@@ -161,7 +161,9 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   // way the rows that did not change are not rendered again.
   const projectLog = createTurnLogProjector();
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
-  let factsCache: { thread: AgentThreadApi; turn: number; facts: ThreadFacts } | undefined;
+  let factsCache:
+    | { jobId: string; thread: AgentThreadApi; turn: number; facts: ThreadFacts }
+    | undefined;
   return (job, options = {}) => {
     const nextScope = options.thread?.thread_id ?? job.thread_id;
     if (scope !== nextScope || options.threadEvents === undefined) {
@@ -174,11 +176,15 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
     let facts: ThreadFacts | undefined;
     if (options.thread) {
       const turn = job.turn_no;
-      if (factsCache?.thread === options.thread && factsCache.turn === turn) {
+      if (
+        factsCache?.jobId === job.id &&
+        factsCache.thread === options.thread &&
+        factsCache.turn === turn
+      ) {
         facts = factsCache.facts;
       } else {
         facts = threadFacts(job, options.thread);
-        factsCache = { thread: options.thread, turn, facts };
+        factsCache = { jobId: job.id, thread: options.thread, turn, facts };
       }
     }
     const adapted = adaptJob(job, options, projectHistory, projectLog, facts);
