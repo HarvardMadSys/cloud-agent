@@ -110,6 +110,8 @@ interface ThreadSources {
   thread?: AgentThreadApi | null;
   threadEvents?: AgentThreadEventApi[];
   historyLoading: boolean;
+  /** The conversation's facts, computed once per thread rather than per event. */
+  facts?: ThreadFacts;
 }
 
 /** The job ids of the turns before this one, or null when the thread lists no turns. */
@@ -143,6 +145,35 @@ function historyTurnsOf(
   );
 }
 
+/** Everything about the conversation that streamed events cannot change. */
+export interface ThreadFacts {
+  messagesByJob: Map<string, AgentThreadMessageApi[]>;
+  priorMessages: DisplayThreadMessage[];
+  historicalJobs: AgentJobApi[];
+}
+
+/** The jobs before `currentTurn`, and their messages, ready for every projection. */
+export function threadFacts(
+  job: AgentJobApi,
+  thread: AgentThreadApi | null | undefined,
+): ThreadFacts {
+  const threadJobs = thread?.jobs ?? [];
+  const threadMessages = thread?.messages ?? [];
+  const currentTurn = job.turn_no;
+  const priorJobIds = thread ? priorJobIdsOf(thread, currentTurn) : null;
+  return {
+    messagesByJob: groupByJob(threadMessages),
+    priorMessages: threadMessages
+      .filter((message) =>
+        priorJobIds ? priorJobIds.has(message.job_id) : message.job_id !== job.id,
+      )
+      .map(mapThreadMessage),
+    historicalJobs: threadJobs.filter(
+      (threadJob) => threadJob.id !== job.id && threadJob.turn_no < currentTurn,
+    ),
+  };
+}
+
 /** The newest pull request of the conversation this turn may link to. */
 function publishedPrUrlOf(job: AgentJobApi, thread: AgentThreadApi | null | undefined) {
   const threadPrJob = [...(thread?.jobs ?? [])]
@@ -157,22 +188,10 @@ function publishedPrUrlOf(job: AgentJobApi, thread: AgentThreadApi | null | unde
 export function projectThread(
   job: AgentJobApi,
   events: AgentJobEventApi[],
-  { thread, threadEvents, historyLoading }: ThreadSources,
+  { thread, threadEvents, historyLoading, facts }: ThreadSources,
   projectHistory?: HistoryProjector,
 ): ThreadProjection {
-  const threadJobs = thread?.jobs ?? [];
-  const threadMessages = thread?.messages ?? [];
-  const currentTurn = job.turn_no;
-  const priorJobIds = thread ? priorJobIdsOf(thread, currentTurn) : null;
-  const messagesByJob = groupByJob(threadMessages);
-  const priorMessages = threadMessages
-    .filter((message) =>
-      priorJobIds ? priorJobIds.has(message.job_id) : message.job_id !== job.id,
-    )
-    .map(mapThreadMessage);
-  const historicalJobs = threadJobs.filter(
-    (threadJob) => threadJob.id !== job.id && threadJob.turn_no < currentTurn,
-  );
+  const { messagesByJob, priorMessages, historicalJobs } = facts ?? threadFacts(job, thread);
   const historyTurns =
     threadEvents === undefined
       ? undefined

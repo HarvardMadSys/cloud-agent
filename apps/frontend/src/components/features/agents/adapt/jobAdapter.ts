@@ -36,8 +36,10 @@ import {
   groupByJob,
   projectThread,
   sameRecords,
+  threadFacts,
   transcriptRows,
   type HistoryProjector,
+  type ThreadFacts,
 } from './threadAdapter';
 import {
   createTurnLogProjector,
@@ -159,6 +161,7 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   // way the rows that did not change are not rendered again.
   const projectLog = createTurnLogProjector();
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
+  let factsCache: { thread: AgentThreadApi; turn: number; facts: ThreadFacts } | undefined;
   return (job, options = {}) => {
     const nextScope = options.thread?.thread_id ?? job.thread_id;
     if (scope !== nextScope || options.threadEvents === undefined) {
@@ -166,8 +169,19 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
       history = [];
       grouped = { turns: '', events: [], groups: new Map() };
       scope = nextScope;
+      factsCache = undefined;
     }
-    const adapted = adaptJob(job, options, projectHistory, projectLog);
+    let facts: ThreadFacts | undefined;
+    if (options.thread) {
+      const turn = job.turn_no;
+      if (factsCache?.thread === options.thread && factsCache.turn === turn) {
+        facts = factsCache.facts;
+      } else {
+        facts = threadFacts(job, options.thread);
+        factsCache = { thread: options.thread, turn, facts };
+      }
+    }
+    const adapted = adaptJob(job, options, projectHistory, projectLog, facts);
     const rows =
       live.jobId === job.id ? keepUnchangedRows(live.rows, adapted.events) : adapted.events;
     live = { jobId: job.id, rows };
@@ -238,6 +252,7 @@ function adaptJob(
   options: AdaptOptions,
   projectHistory?: HistoryProjector,
   projectLog: TurnLogProjector = readTurnLog,
+  facts?: ThreadFacts,
 ): AgentJob {
   const failureCause = failureCauseOf(job.detail);
   const events = options.events ?? [];
@@ -256,7 +271,7 @@ function adaptJob(
   const thread = projectThread(
     job,
     events,
-    { thread: options.thread, threadEvents: options.threadEvents, historyLoading },
+    { thread: options.thread, threadEvents: options.threadEvents, historyLoading, facts },
     projectHistory,
   );
   const publishedPrUrl = thread.publishedPrUrl;
