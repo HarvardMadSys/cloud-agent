@@ -411,11 +411,12 @@ export function useAgentJob(
           ? loadedStreamCursor.current.cursor
           : 0,
       onOpen: () => {
-        if (!readWhileDown.current) return;
+        if (controller.signal.aborted || !readWhileDown.current) return;
         readWhileDown.current = false;
         reload();
       },
       onEvent: (event) => {
+        if (controller.signal.aborted) return;
         streamFailures.current = 0;
         const threadEvent = { ...event, job_id: jobId, turn_no: currentTurnNo };
         if (historyRead.current?.jobId === jobId) {
@@ -432,11 +433,11 @@ export function useAgentJob(
           historyRead.current.lifecycleEvents.set(event.id, threadEvent);
         }
         queueLive(event, threadEvent);
-        // The stream is also the fastest authority for a queued child
-        // becoming active; keep the status pill in step without polling.
+        // The stream is the fastest authority for a queued child becoming active.
         setApi((cur) => (cur?.id === jobId ? applyAgentLifecycleEvent(cur, event) : cur));
       },
       onFinished: () => {
+        if (controller.signal.aborted) return;
         finished = true;
         streamFailures.current = 0;
         // Commit the frames received in this window before the reload replaces
