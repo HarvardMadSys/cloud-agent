@@ -2109,81 +2109,61 @@ class _StubControl:
         self.closed = True
 
 
-def test_a_frozen_measurement_is_delivered_after_the_turn(monkeypatch, tmp_path):
-    """The record the exporter wrote reaches the control plane."""
+_MANIFEST = {"run_id": "run-1", "operations": ["attempt.startup"]}
 
-    sink = _sink_with(monkeypatch, tmp_path, [_frozen()])
+
+def _deliver(control: Any) -> dict[str, int]:
+    """Deliver one frozen record the way the runner's delivery thread does."""
+    return measurement_sender.deliver_measurement_record(
+        control=control, job_id="ajob_1", record=_frozen(), manifest=_MANIFEST
+    )
+
+
+def test_a_frozen_measurement_is_delivered_with_its_manifest():
+    """The record reaches the control plane, and the manifest travels with it."""
     control = _StubControl([(200, {"result": "stored"})])
 
-    counts = measurement_sender.deliver_measurements(control=control, job_id="ajob_1")
+    counts = _deliver(control)
 
     assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
-    assert len(control.sent) == 1
-    job_id, body = control.sent[0]
+    [(job_id, body)] = control.sent
     assert job_id == "ajob_1"
     assert body["record"]["measurement_id"] == "msm_1"
-    # The manifest travels with the record, derived from the same descriptor.
-    assert body["run"]["run_id"] == "run-1"
-    assert body["run"]["operations"] == ["attempt.startup"]
-    # The sink is append-only and may be shared, so the record stays in it
-    # and this process remembers it was delivered. Rewriting the file to
-    # remove it would race another process appending to the same path.
-    with open(sink) as handle:
-        assert len([line for line in handle if line.strip()]) == 1
-    assert {"msm_1"} == measurement_sender._DELIVERED_MEASUREMENT_IDS
+    assert body["run"] == _MANIFEST
 
 
-def test_a_duplicate_is_counted_as_such(monkeypatch, tmp_path):
+def test_a_duplicate_is_counted_as_such():
     """The control plane already having it is a success, said differently."""
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
     control = _StubControl([(200, {"result": "duplicate"})])
 
-    counts = measurement_sender.deliver_measurements(control=control, job_id="ajob_1")
+    counts = _deliver(control)
 
     assert counts["duplicate"] == 1
     assert counts["delivered"] == 0
 
 
-def test_a_refusal_is_not_retried(monkeypatch, tmp_path):
+def test_a_refusal_is_not_retried():
     """A conflict is terminal: the same bytes get the same answer."""
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
     control = _StubControl([(200, {"result": "run_conflict"})])
 
-    counts = measurement_sender.deliver_measurements(control=control, job_id="ajob_1")
+    counts = _deliver(control)
 
     assert counts["dropped"] == 1
     assert counts["retried"] == 0
     assert len(control.sent) == 1, "a refusal must not be sent again"
 
 
-def test_a_transport_failure_is_retried_then_given_up_on(monkeypatch, tmp_path):
+def test_a_transport_failure_is_retried_then_given_up_on():
     """A destination that never answers costs bounded attempts, not a hang."""
     import httpx
 
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
     failure = httpx.ConnectError("refused")
     control = _StubControl([failure, failure, failure])
 
-    counts = measurement_sender.deliver_measurements(control=control, job_id="ajob_1")
+    counts = _deliver(control)
 
     assert counts["dropped"] == 1
     assert len(control.sent) == 3, "the stated attempt ceiling, no more"
-
-
-def test_a_turn_with_no_measurement_delivers_nothing(monkeypatch, tmp_path):
-    """Profiling off means no sink, no request and no cost."""
-    import os
-
-    from cloud_agent_shared import operation_profiling
-
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
-    control = _StubControl([])
-
-    counts = measurement_sender.deliver_measurements(control=control, job_id="ajob_1")
-
-    assert counts == {"delivered": 0, "duplicate": 0, "dropped": 0, "retried": 0}
-    assert control.sent == []
-    assert not os.path.exists(str(tmp_path / "records.jsonl"))
 
 
 def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
@@ -2211,19 +2191,6 @@ def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
         measurement.measurement_id
     ]
     assert control.sent[0][1]["run"]["admission_instances"]
-
-
-def test_only_this_turns_record_is_delivered(monkeypatch, tmp_path):
-    """A sink shared with an earlier turn does not re-send its samples."""
-    _sink_with(monkeypatch, tmp_path, [_frozen("msm_old"), _frozen("msm_this")])
-    control = _StubControl([(200, {"result": "stored"})])
-
-    counts = measurement_sender.deliver_measurements(
-        control=control, job_id="ajob_1", measurement_ids=["msm_this"]
-    )
-
-    assert counts["delivered"] == 1
-    assert [body["record"]["measurement_id"] for _job, body in control.sent] == ["msm_this"]
 
 
 # ── When the startup sample is queued, and who waits for it ────────────
@@ -2616,78 +2583,6 @@ def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch
         assert finished.is_set(), "the first enqueue must wait out its own bound"
     finally:
         release.set()
-
-
-def test_a_sink_that_does_not_exist_yet_is_not_a_completed_send(
-    startup_measurement, monkeypatch, tmp_path
-):
-    """A record queued in the exporter is not yet a file on disk.
-
-    The existence check ran before the drain, so a frozen record whose JSONL
-    had not been created yet was read as "nothing to send" -- and the turn's
-    exit only joins a send that already finished, so it was lost for good.
-    """
-    import json as _json
-
-    from cloud_agent_shared import operation_profiling
-
-    class _Recorder:
-        """Records what a delivery would have sent, without a network."""
-
-        def __init__(self) -> None:
-            self.sent: list[dict[str, Any]] = []
-
-        def record_measurement(self, job_id: str, body: dict[str, Any]) -> Any:
-            """Keep the body and report it stored."""
-            self.sent.append(body)
-            return (200, {"result": "stored"})
-
-        def close(self) -> None:
-            """Release nothing."""
-
-    sink = tmp_path / "late" / "records.jsonl"
-    sink.parent.mkdir()
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, _json.dumps(_descriptor()))
-    operation_profiling.reset_cache()
-
-    # Hold the exporter's write until the delivery drains it. Left to its own
-    # thread, the exporter can win the race against the assertion below on a
-    # busy machine; gated, the record is certainly still queued when the
-    # delivery starts, and only the delivery's own drain can release it.
-    import threading
-
-    drained = threading.Event()
-    publish = operation_profiling._Exporter._publish
-    flush_sink = operation_profiling.flush_sink
-
-    def held_publish(self: Any, line: str, target: str | None) -> None:
-        drained.wait(timeout=10)
-        publish(self, line, target)
-
-    def draining_flush(timeout: float = 2.0) -> None:
-        drained.set()
-        flush_sink(timeout)
-
-    monkeypatch.setattr(operation_profiling._Exporter, "_publish", held_publish)
-    monkeypatch.setattr(operation_profiling, "flush_sink", draining_flush)
-
-    # The record is frozen into the exporter while the file does not exist.
-    frozen = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert frozen is not None
-    operation_profiling.finish(frozen, outcome="dispatched")
-    assert not sink.exists(), "the exporter has not written it yet"
-
-    control = _Recorder()
-    counts = measurement_sender.deliver_measurements(
-        control=control, job_id="ajob_1", measurement_ids=[frozen.measurement_id]
-    )
-
-    assert counts["delivered"] == 1, "the queued record must still be delivered"
-    assert [body["record"]["measurement_id"] for body in control.sent] == [frozen.measurement_id]
-    operation_profiling.reset_cache()
 
 
 def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeypatch, tmp_path):

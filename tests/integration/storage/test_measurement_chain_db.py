@@ -41,7 +41,7 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.service.measurement_sender import deliver_measurements
+from cloud_agent_host.service.measurement_sender import deliver_measurement_record
 from cloud_agent_shared import operation_profiling
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -260,12 +260,15 @@ def _send_once(base_url: str, body: dict[str, Any], *, token: str | None = None)
         control.close()
 
 
-def _deliver_once(base_url: str, measurement_id: str) -> dict[str, int]:
-    """Run the delivery runtime to completion, as the runner's thread does."""
+def _deliver_once(base_url: str, measurement: Any) -> dict[str, int]:
+    """Deliver one frozen measurement to completion, as the runner's thread does."""
     control = _HttpControl(base_url, _token())
     try:
-        return deliver_measurements(
-            control=control, job_id=JOB_ID, measurement_ids=[measurement_id]
+        return deliver_measurement_record(
+            control=control,
+            job_id=JOB_ID,
+            record=operation_profiling.frozen_record(measurement, measurement.frozen_outcome),
+            manifest=operation_profiling.manifest_for_measurement(measurement),
         )
     finally:
         control.close()
@@ -310,7 +313,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     # Off the event loop, because this test's server runs on it: the producer
     # under test uses a synchronous client, exactly as the runner does, and a
     # blocking call here would deadlock the listener answering it.
-    counts = await asyncio.to_thread(_deliver_once, base_url, measurement.measurement_id)
+    counts = await asyncio.to_thread(_deliver_once, base_url, measurement)
     assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
 
     # 3. It is in the real table, attributed to the attempt that ran it.
