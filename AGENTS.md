@@ -383,7 +383,7 @@ sibling that reaches its port can do nothing through it that the public egress
 does not already allow. A CLI pointed at its vendor's own host (Claude Code on
 `api.anthropic.com`) is not metered, and a meter that cannot start leaves its
 CLI pointed at the provider directly
-([design](docs/agents/specs/2026-11-05-request-prefix-meter.zh-CN.md)).
+([operations](docs/developer/operations.md#the-request-meter)).
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
