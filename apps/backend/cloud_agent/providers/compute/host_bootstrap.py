@@ -1,6 +1,6 @@
 """Deploy the reviewed host recipe over SSH; do not reproduce its security checks.
 
-The first supported bootstrap OS is Ubuntu 22.04/24.04 amd64 with passwordless
+The supported bootstrap OS is Ubuntu 22.04, 24.04 or 26.04 amd64 with passwordless
 sudo and KVM. Docker/Compose and pinned Kata can be installed by the trusted
 profile. Tunnel permissions and sandbox manager routing must already be provisioned on
 the stable control-plane machine and supplied through the profile.
@@ -324,7 +324,7 @@ def works(command):
     return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 root = os.geteuid() == 0 or (shutil.which('sudo') and works(['sudo', '-n', 'true']))
 checks = {
-    'supported_os': osinfo.get('ID') == 'ubuntu' and osinfo.get('VERSION_ID') in ('22.04', '24.04'),
+    'supported_os': osinfo.get('ID') == 'ubuntu' and osinfo.get('VERSION_ID') in ('22.04', '24.04', '26.04'),
     'architecture': platform.machine() == 'x86_64',
     'privileged_deploy': bool(root),
     'kvm': Path('/dev/kvm').exists(),
