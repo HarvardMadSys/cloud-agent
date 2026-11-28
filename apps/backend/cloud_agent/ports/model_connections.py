@@ -83,10 +83,6 @@ class ModelConnectionRepository(Protocol):
         """Atomically count ``count`` provider calls against the owner's hourly limit, or none."""
         ...
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Scan-only copies of the key revisions handed to one sandbox group, at most ``limit``."""
-        ...
-
     async def bind_residency(
         self,
         *,

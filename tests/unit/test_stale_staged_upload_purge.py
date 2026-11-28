@@ -24,9 +24,6 @@ class _Store(AllCapabilities):
         self.events: list[object] = []
         self.purge_error = purge_error
 
-    async def list_terminal_resumes_pending(self) -> list[object]:
-        return []
-
     async def reap_offline_hosts(self, **_kwargs: object) -> list[object]:
         return []
 

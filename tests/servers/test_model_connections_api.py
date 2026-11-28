@@ -72,7 +72,6 @@ class FakeModelConnections:
         self.bound: list[dict[str, Any]] = []
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
-        self.scan_copies: list[tuple[str, str]] = []
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -171,9 +170,6 @@ class FakeModelConnections:
         self.checks.extend([user_id] * count)
         return True
 
-    async def scan_key_ciphertexts(self, *, sandbox_id, limit):
-        return [c for group, c in self.scan_copies if group == sandbox_id][:limit]
-
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext
     ):
@@ -187,7 +183,6 @@ class FakeModelConnections:
         )
         if ok:
             self.bound.append({"thread_id": thread_id, "generation": generation})
-            self.scan_copies.append(("asbx_bound", scan_key_ciphertext))
         return ok
 
     async def release_stale_residencies(self, *, user_id, connection_id):

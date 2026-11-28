@@ -174,7 +174,6 @@ def test_the_environment_repository_keeps_its_methods() -> None:
         "get_environment_binding",
         "get_environment_run",
         "get_global_environment",
-        "get_job_environment",
         "list_environment_orphans",
         "list_environment_versions",
         "list_environments",

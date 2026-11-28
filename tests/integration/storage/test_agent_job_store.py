@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import heartbeat_one, reset_agent_tables
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations
 
@@ -1077,11 +1077,11 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         is None
     )
     assert (
-        await store.residency.heartbeat_residency(
+        await heartbeat_one(
+            store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
-            ttl_seconds=120,
         )
         == ""
     )
@@ -1235,11 +1235,11 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         is None
     )
     assert (
-        await store.residency.heartbeat_residency(
+        await heartbeat_one(
+            store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
-            ttl_seconds=120,
         )
         == ""
     )
@@ -4624,9 +4624,9 @@ async def test_reap_fails_job_after_max_attempts(pool, store: Storage):
     fetched = await store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "failed"
     assert "exhausted" in fetched["detail"]
-    assert await store.sandbox.list_terminal_resumes_pending() == [job["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
     assert await store.sandbox.mark_terminal_resume_complete(job_id=job["id"]) is True
-    assert await store.sandbox.list_terminal_resumes_pending() == []
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == []
 
 
 async def test_cancel_queued_and_running(store: Storage):
@@ -4634,7 +4634,7 @@ async def test_cancel_queued_and_running(store: Storage):
     queued = await _create_job(store)
     assert await store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
     assert (await store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
-    assert await store.sandbox.list_terminal_resumes_pending() == [queued["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [queued["id"]]
     assert await store.sandbox.mark_terminal_resume_complete(job_id=queued["id"]) is True
 
     # Owner scoping: the wrong user cannot cancel.
@@ -5216,7 +5216,7 @@ async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(store: Stora
 
     fetched = await store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "cancelled", "a cancelled job must not be requeued"
-    assert await store.sandbox.list_terminal_resumes_pending() == [job["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
 
 
 async def test_an_uncancelled_job_still_returns_to_the_queue(store: Storage):

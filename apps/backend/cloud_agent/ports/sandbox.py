@@ -319,10 +319,6 @@ class SandboxRepository(Protocol):
         """Revoke readiness only for the still-live fenced attempt."""
         ...
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        """List settled workspaces whose sandbox manager resume still needs confirmation."""
-        ...
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         """Clear durable recovery state after the sandbox manager confirms a resume."""
         ...

@@ -564,11 +564,6 @@ class FakeHostPoolStore(AllCapabilities):
         self.linked.append((thread_id, generation, grant_id))
         return self.link_ok
 
-    async def heartbeat_residency(
-        self, *, thread_id: str, generation: int, host: str, ttl_seconds: float
-    ) -> str | None:
-        return self.beat_answers.get((thread_id, generation))
-
     async def heartbeat_residencies(
         self, *, residencies: list[tuple[str, int]], host: str, ttl_seconds: float
     ) -> dict[tuple[str, int], str]:

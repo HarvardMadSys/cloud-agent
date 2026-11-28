@@ -111,10 +111,6 @@ class EnvironmentBindingRepository(Protocol):
         """Read execution variables and consume explicit one-turn recovery."""
         ...
 
-    async def get_job_environment(self, job_id: str) -> BoundEnvironment | None:
-        """Resolve a turn's immutable owned configuration, for masking."""
-        ...
-
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
         """Read bound configuration, preparation facts and each action's latest run."""
         ...

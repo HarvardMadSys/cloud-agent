@@ -37,7 +37,6 @@ BEFORE_SPLIT = frozenset(
         "fence_terminal_workspace",
         "fence_workspace_start",
         "finish_admin_sandbox_deletion_attempt",
-        "list_terminal_resumes_pending",
         "mark_terminal_resume_complete",
         "mark_thread_sandbox_running",
         "reconcile_thread_sandbox_observation",

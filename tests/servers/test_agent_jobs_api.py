@@ -1852,14 +1852,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.terminal_readiness[attempt_id] = False
         return True
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        return [
-            job["id"]
-            for job in self.jobs.values()
-            if job["terminal_resume_pending"]
-            and job["state"] in {"succeeded", "failed", "cancelled"}
-        ][:limit]
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         job = self.jobs[job_id]
         if not job["terminal_resume_pending"]:
