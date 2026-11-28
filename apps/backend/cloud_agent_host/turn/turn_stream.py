@@ -137,7 +137,7 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
     interrupt_deadline: float | None = None
     agent_error: str | None = None
     sandbox_error: str | None = None
-    hint_relay = question_change_signals.QuestionHintRelay(control, job.job_id)
+    hint_relay = question_change_signals.QuestionHintRelay(control, getattr(job, "job_id", None))
 
     def outcome(exit_code: int) -> tuple[int, str, list[str], dict[str, Any] | None, str | None]:
         # Events the control plane could not record fail the turn before its outcome counts.

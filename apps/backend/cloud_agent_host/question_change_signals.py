@@ -91,6 +91,8 @@ class QuestionHintRelay:
 
     def report_question_change(self, job_id: str) -> None:
         """Accept one hint and return without waiting for its POST."""
+        if not isinstance(self._job_id, str) or not self._job_id:
+            raise ValueError("question-change frame has no job identity")
         if job_id != self._job_id:
             raise ValueError("question hint is for another job")
         with self._lock:
