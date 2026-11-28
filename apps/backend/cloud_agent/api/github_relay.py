@@ -238,9 +238,7 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
                 if inflater is not None:
                     # No more than could still be ref updates: a small body
                     # must not inflate to whatever it claims to hold.
-                    plain += inflater.decompress(
-                        chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain)
-                    )
+                    plain += inflater.decompress(chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain))
                 else:
                     plain += chunk
             except zlib.error:

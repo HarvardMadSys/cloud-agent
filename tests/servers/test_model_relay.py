@@ -901,9 +901,11 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
     store = _Store()
     pending = model_relay.PendingCharges(delays=(0.0,))
     store.write_failures = [asyncio.CancelledError()]
-    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
-        with pytest.raises(asyncio.CancelledError):
-            await _send(store, _Provider(), pending=pending)
+    with (
+        caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await _send(store, _Provider(), pending=pending)
     assert pending.count == 0 and store.charges == []
     [unknown] = _events(caplog.records, "agent_model_relay_charge_unknown")
     assert (unknown.levelno, unknown.cost_microusd) == (logging.ERROR, _COST)
