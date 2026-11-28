@@ -153,7 +153,11 @@ move out of HybridInference and are retired.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
    Gateway sign-in, admission, grant or catalog. They were removed
    ([decision](docs/agents/specs/2026-10-30-independent-accounts-only.md)), and
-   a configuration that names them is refused at startup.
+   a configuration that names them is refused at startup. Signing in at a
+   model provider to get the owner's own key (`api/model_sign_in.py`) is none
+   of these, as long as it meets the four conditions in its
+   [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
+   a change that breaks one of them changes this rule.
 
 ## 6. Key concepts
 
