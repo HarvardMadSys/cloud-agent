@@ -848,10 +848,6 @@ class SshHostBootstrap:
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
 
-    async def preflight(self, node: NodeObservation, profile: DeploymentProfile) -> PreflightResult:
-        """Verify identity, prerequisites and selected storage without changing state."""
-        return await self._preflight(node, profile)
-
     async def _preflight(
         self,
         node: NodeObservation,
@@ -859,7 +855,10 @@ class SshHostBootstrap:
         *,
         deployment: dict[str, Any] | None = None,
     ) -> PreflightResult:
-        """Only an existing allocation may attest ownership of retained storage."""
+        """Verify identity, prerequisites and selected storage without changing state.
+
+        Only an existing allocation may attest ownership of retained storage.
+        """
         data_mount = profile.sandbox_storage_path or profile.data_mount
         parameters: dict[str, Any] = {
             "data_mount": data_mount,

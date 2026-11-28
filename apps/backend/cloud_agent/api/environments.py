@@ -391,19 +391,6 @@ async def set_default(
     )
 
 
-@router.delete("/environment-default")
-async def clear_default(
-    repo: str = Query(pattern=REPO_PATTERN),
-    revision: int = Query(ge=0),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Any = Depends(get_storage),
-) -> dict[str, Any]:
-    """Clear an owner-reviewed default choice."""
-    return await require_store(store).environments.set_environment_default(
-        user["user_id"], repo, None, revision
-    )
-
-
 @router.post("/environments/{environment_id}/copy")
 async def copy_environment(
     environment_id: str,

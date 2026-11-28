@@ -1,4 +1,4 @@
-"""Acquire a server, register its node and deploy its Host: the acquire, import and preflight steps.
+"""Acquire a server, register its node and deploy its Host: the acquire and import steps.
 
 Split from :mod:`cloud_agent.application.compute_reconcile`, which claims each
 operation and dispatches it here. Every provider mutation is preceded by a
@@ -23,7 +23,6 @@ from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
-    AcquireRequest,
     NodeObservation,
     NodeRegistration,
     ProviderError,
@@ -39,17 +38,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
-
-_PREFLIGHT_CHECKS = {
-    "supported_os",
-    "architecture",
-    "privileged_deploy",
-    "kvm",
-    "docker",
-    "compose",
-    "data_mount_available",
-    "data_mount_conflict_free",
-}
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
 _REGISTRATION_TTL_SECONDS = 2 * 3600
@@ -102,7 +90,7 @@ def registers_host_keys(allocation: dict[str, Any]) -> bool:
 
 
 class ComputeAcquisition:
-    """The acquire, import and preflight workflows, executed by the compute reconciler."""
+    """The acquire and import workflows, executed by the compute reconciler."""
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
@@ -110,54 +98,6 @@ class ComputeAcquisition:
         self.repository = reconciler.repository
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
-
-    async def preflight(self, operation: dict[str, Any]) -> None:
-        """Check a provider connection, or an attachable node, before anything is registered."""
-        parameters = operation["parameters"]
-        entry = self.commands.registry.get(parameters["provider_id"])
-        config = parameters["validated_configuration"]
-        await self.reconciler._checkpoint(operation, "checking_configuration")
-        if parameters["mode"] == "provision":
-            await entry.validate_connection(config["credential_ref"], {})
-            await self.reconciler._finish(
-                operation,
-                "succeeded",
-                "preflight_complete",
-                "Credentials and configuration checked. Capacity and SSH readiness are checked after allocation.",
-                result={
-                    "checks": {
-                        "credentials": True,
-                        "configuration": True,
-                        "capacity_reserved": False,
-                    }
-                },
-            )
-            return
-        # Attachment is read-only; it neither registers inventory nor installs Host software.
-        intent = self.reconciler._intent(
-            operation, {"id": operation["id"], "mode": "attach", "configuration": config}
-        )
-        receipt = await entry.provider.acquire(AcquireRequest(mode="attach", config=config), intent)
-        observation = receipt.observation
-        if observation is None or observation.state != "ready" or len(observation.nodes) != 1:
-            raise ProviderError("resource_not_ready", "Preflight needs one ready node")
-        checked = await self.bootstrap.preflight(
-            observation.nodes[0], DeploymentProfile.model_validate(parameters["profile"])
-        )
-        if not checked.ready:
-            await self.reconciler._bootstrap_blocked(operation, checked.blocked_reasons)
-            return
-        await self.reconciler._finish(
-            operation,
-            "succeeded",
-            "preflight_complete",
-            "Connection, identity and deployment prerequisites checked.",
-            result={
-                "checks": {
-                    key: value for key, value in checked.checks.items() if key in _PREFLIGHT_CHECKS
-                }
-            },
-        )
 
     async def acquire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         """Acquire or import the resource, then deploy and verify its Host."""
