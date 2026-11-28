@@ -21,6 +21,10 @@ rules. Repository-wide references stay at the root: [AGENTS.md](../AGENTS.md),
 Every record in [agents/specs/](agents/specs/), by area, with the status its
 own status line gives. Most are written in Chinese.
 
+### Codebase
+
+- [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; nothing has moved yet.
+
 ### Sandbox and security
 
 - [Sandbox security model](agents/specs/2026-09-01-agent-sandbox-security-model.zh.md): current security contract; known gaps in §17.
