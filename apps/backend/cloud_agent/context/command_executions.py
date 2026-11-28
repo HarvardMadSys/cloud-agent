@@ -114,14 +114,6 @@ _COMMAND_KEYS = ("command", "cmd")
 CONTEXT_COMMANDS_CURSOR_VERSION = 1
 
 
-def command_tool_names() -> tuple[str, ...]:
-    """Every recorded tool name the query should fetch, for all runtimes."""
-    names = set(_GENERIC_COMMAND_TOOLS)
-    for tools in _COMMAND_TOOLS.values():
-        names.update(tools)
-    return tuple(sorted(names))
-
-
 def poll_tool_names() -> tuple[str, ...]:
     """Recorded tool names that continue an existing command session."""
     return tuple(sorted(_POLL_TOOLS))

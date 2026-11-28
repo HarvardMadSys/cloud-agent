@@ -48,7 +48,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
@@ -971,15 +971,6 @@ def _bounded(requests: list[_Request]) -> tuple[list[_Request], int]:
         return requests, 0
     half = MAX_ATTEMPT_POINTS // 2
     return [*requests[:half], *requests[-half:]], len(requests) - MAX_ATTEMPT_POINTS
-
-
-@dataclass(frozen=True)
-class StoredProfile:
-    """A stored attempt profile, read back with the identity it belongs to."""
-
-    attempt_id: int
-    job_id: str
-    profile: dict[str, Any] = field(default_factory=dict)
 
 
 def main_prefix(profile: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

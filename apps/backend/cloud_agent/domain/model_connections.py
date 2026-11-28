@@ -25,7 +25,6 @@ dropped on the way: anything else is refused with what *is* offered.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -247,14 +246,6 @@ def is_connection_id(value: object) -> bool:
     return isinstance(value, str) and CONNECTION_ID.fullmatch(value) is not None
 
 
-@dataclass(frozen=True)
-class TurnSource:
-    """Which model a turn runs, and on which of its owner's connections."""
-
-    model: str
-    connection_id: str | None = None
-
-
 #: A verification outcome for one native API: the round trip worked, the
 #: provider answered that it cannot, or it could not be determined.
 SUPPORTED = "supported"
@@ -374,7 +365,6 @@ __all__ = [
     "ModelConnectionConflict",
     "ModelConnectionInvalid",
     "ModelConnectionUnusable",
-    "TurnSource",
     "UnusableReason",
     "clean_base_url",
     "clean_models",
