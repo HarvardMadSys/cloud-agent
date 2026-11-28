@@ -118,8 +118,7 @@
   .ui-focus-ring:focus-visible,
   .ui-button:focus-visible,
   .ui-icon-button:focus-visible,
-  .ui-tab:focus-visible,
-  .ui-tool-row:focus-visible {
+  .ui-tab:focus-visible {
     @apply outline outline-2 outline-offset-2 outline-focus;
   }
 
@@ -145,8 +144,7 @@
   }
 
   .ui-button:disabled,
-  .ui-icon-button:disabled,
-  .ui-tool-row:disabled {
+  .ui-icon-button:disabled {
     @apply cursor-not-allowed opacity-50;
   }
 
@@ -249,14 +247,6 @@
   /* Tabs sit in a scrolling strip; keep their focus indicator inside it. */
   .ui-tab:focus-visible {
     @apply -outline-offset-2;
-  }
-
-  .ui-tool-row {
-    @apply flex items-center gap-1.5 rounded-md border border-border bg-surface-muted text-muted transition-colors duration-150;
-  }
-
-  .ui-tool-row:hover:not(:disabled) {
-    @apply border-border-strong bg-surface-hover text-foreground;
   }
 
   /* Fields: a light frame that firms up under the pointer and takes an accent
@@ -436,7 +426,6 @@
     .ui-button,
     .ui-icon-button,
     .ui-tab,
-    .ui-tool-row,
     .ui-input {
       min-height: 44px;
     }

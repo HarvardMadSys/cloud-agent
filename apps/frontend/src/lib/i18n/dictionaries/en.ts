@@ -257,17 +257,6 @@ export const en = {
   'approvals.empty': 'No tool requests are waiting for your approval.',
   'approvals.openConversation': 'Open conversation',
   'approvals.loadMore': 'Load more approvals',
-  'rewrite.button': 'Rewrite prompt',
-  'rewrite.clarify': 'Ask clarification questions first',
-  'rewrite.questionsTitle': 'Add a few details',
-  'rewrite.questionsHint': 'Answer these questions to create a more complete prompt.',
-  'rewrite.generate': 'Generate prompt',
-  'rewrite.generating': 'Rewriting…',
-  'rewrite.asking': 'Preparing questions…',
-  'rewrite.cancel': 'Cancel',
-  'rewrite.error': 'Could not rewrite your prompt. Please try again.',
-  'rewrite.invalidResponse': 'The rewrite response was incomplete. Please try again.',
-  'rewrite.applied': 'Prompt rewritten. Review it before sending.',
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
@@ -419,10 +408,6 @@ export const en = {
   'nav.switchAccount': 'Switch account',
   'session.switchedElsewhere':
     'Agents switched to another account in a different tab, so this tab went back to the start.',
-  'session.consoleMismatch':
-    'You opened Agents from a different account than the one Agents is signed in to.',
-  'session.consoleMismatchSwitch': 'Switch to that account',
-  'session.consoleMismatchDismiss': 'Keep this account',
   'nav.account': 'Account menu',
   'nav.help': 'Help',
   'nav.docsNamed': '{name} Docs',
@@ -978,7 +963,6 @@ export const en = {
   'skills.atMost': 'Select at most {limit} skills.',
   'skills.oversized': 'Unselect a skill to fit the combined instruction size limit.',
   'skills.appliesNext': 'Applies to your next message.',
-  'skills.pickerLabel': 'Skills for this conversation: {count} selected',
   // ── Conversation goal ───────────────────────────────────────────────────
   // Everything here is the compact band above the message box and the `/goal`
   // command below it. There is no dialog, so there is no dialog copy.
