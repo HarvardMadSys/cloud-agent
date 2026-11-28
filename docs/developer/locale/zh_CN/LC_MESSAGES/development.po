@@ -745,7 +745,6 @@ msgid "Runners and forks"
 msgstr "runner 与 fork"
 
 #: ../developer/development.md:278
-#, fuzzy
 msgid ""
 "Every pull request, from a fork or from a branch here, runs on disposable"
 " GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, "
@@ -760,9 +759,10 @@ msgid ""
 "each week builds cold."
 msgstr ""
 "每个 pull request，无论来自 fork 还是本仓库的分支，都在可丢弃的 GitHub 托管虚拟机上运行（ARM64 产物用 "
-"`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只有只读令牌且 checkout "
-"不会持久保存它，镜像仓库匿名拉取，不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发、发布和同步使用自托管的 runner "
-"池。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
+"`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只拿到只读令牌（checkout "
+"不会保存它），从镜像仓库匿名拉取，也不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发、发布和同步都使用自托管的 runner"
+" 池；例外是 CI 的分类器、Publish 工作流的 `commit` 任务和 `pr-caches.yml`，它们在 "
+"`ubuntu-24.04` 上运行。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
 "构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 `buildcache-<artifact>-<ISO "
 "week>` 标签，所以每周的第一次发布会从头构建。"
 

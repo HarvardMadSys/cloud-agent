@@ -813,6 +813,10 @@ msgid ""
 "(**Admin → Settings → CloudLab**, under Advanced), initially "
 "`AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`."
 msgstr ""
+"提供一个公开的 HTTPS 控制平面地址，填写为 **Public API URL**（位于 **Admin → Settings → "
+"General**）或 **Compute node registration URL**（位于 **Admin → Settings → "
+"CloudLab** 的 Advanced 下）；两者的初始值分别来自 `AGENT_PUBLIC_API_URL` 和 "
+"`AGENT_COMPUTE_REGISTRATION_URL`。"
 
 #: ../developer/operations-compute.md:302
 msgid ""
@@ -892,7 +896,6 @@ msgstr ""
 "`openssh-client`；控制平面没有 Docker socket，也没有 root 权限。启动 worker 之前先执行数据库迁移。"
 
 #: ../developer/operations-compute.md:346
-#, fuzzy
 msgid ""
 "CloudLab has no default endpoint. Set the **CloudLab API URL** setting "
 "(or `AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API, "
@@ -911,9 +914,9 @@ msgstr ""
 "CloudLab 没有默认端点。把 **CloudLab API URL** 设置（或 "
 "`AGENT_CLOUDLAB_API_URL`）设为生产环境的 HTTPS Portal API "
 "`https://boss.emulab.net:43794`，这个地址出自 CloudLab 的 [portal-api "
-"README](https://gitlab.flux.utah.edu/emulab/portal-api)，然后运行 "
-"**Connections → Validate**。门户的网页地址 `www.cloudlab.us` 不提供这个 API：它的 43794 "
-"端口被过滤，填了这个地址会一直等到 60 秒连接超时，然后报告无法连接 "
+"README](https://gitlab.flux.utah.edu/emulab/portal-api)，然后在某台服务器的 "
+"**Accounts & SSH keys** 下，对 CloudLab 账号点 **Check**。门户的网页地址 "
+"`www.cloudlab.us` 不提供这个 API：它的 43794 端口被过滤，填了这个地址会一直等到 60 秒连接超时，然后报告无法连接 "
 "CloudLab。验证会发送一个只读的实验列表请求，检查响应格式，并拒绝重定向。参见 [Portal API "
 "手册](https://docs.cloudlab.us/advanced-topics.html)及其 [OpenAPI "
 "源文件](https://gitlab.flux.utah.edu/emulab/portal-"
@@ -1021,7 +1024,7 @@ msgid "CloudLab could not be reached"
 msgstr "连不上 CloudLab"
 
 #: ../developer/operations-compute.md
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid ""
 "The message names the endpoint and the reason. An unresolved name, a "
 "refused connection or a 60-second connect timeout points at the "
@@ -1032,10 +1035,11 @@ msgid ""
 " **Check** on the account (`POST /admin/agent/compute-"
 "connections/{connection_id}/validate`) checks at once."
 msgstr ""
-"消息会写明尝试的端点和原因。域名无法解析、连接被拒绝或 60 秒连接超时，说明 **CloudLab API "
-"URL**（`https://boss.emulab.net:43794`）有误，或者中间有防火墙；连接被重置通常意味着中间有代理；TLS "
-"握手失败说明 URL 指向的端口不是 HTTPS。证书过期需要 CloudLab 更换，请报告给他们。操作每 30 "
-"秒自动重试一次；**Connections → Validate** 会立即检查。"
+"消息会写明端点和原因。域名无法解析、连接被拒绝或 60 秒连接超时，说明问题出在 **CloudLab API "
+"URL**（`https://boss.emulab.net:43794`）或中间的防火墙；连接被重置通常意味着中间有代理；TLS 握手失败说明 "
+"URL 指向的端口不是 HTTPS。证书过期只能由 CloudLab 更换，请报告给他们。操作每 30 秒自动重试一次；对账号点 "
+"**Check**（`POST /admin/agent/compute-"
+"connections/{connection_id}/validate`）会立即检查。"
 
 #: ../developer/operations-compute.md
 msgid "SSH key or identity refused"
@@ -1449,12 +1453,13 @@ msgstr ""
 "分钟的替换提前量**和 **7 天的节点最长寿命**。保存策略不会立即开始迁移。"
 
 #: ../developer/operations-compute.md:514
-#, fuzzy
 msgid ""
 "Set **Alert webhook URL** under **Admin → Settings → Operations** "
 "(initially `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, "
 "events stay in the logs and operation status."
-msgstr "设置 `AGENT_ALERT_WEBHOOK_URL` 以接收外部告警；不设置的话，事件只留在日志和操作状态中。"
+msgstr ""
+"要接收外部告警，在 **Admin → Settings → Operations** 中设置 **Alert webhook "
+"URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）；不设置的话，事件只留在日志和操作状态中。"
 
 #: ../developer/operations-compute.md:518
 msgid ""
@@ -1566,13 +1571,4 @@ msgstr ""
 "秒。唯一的源磁盘丢失，或者到期前没有替换容量，仍然可能丢失会话；必要时请另做节点外备份。上线真实流量之前，端到端验证这个 CloudLab "
 "profile：部署、一个真实任务、保留会话的续接，以及同一台 Host 上的 Fork。续期成功和单元测试（它们模拟 HTTP 和 "
 "SSH）都不能证明这个 profile 的虚拟化和网络是否合适。"
-
-#~ msgid ""
-#~ "Provide a public HTTPS control-plane "
-#~ "address through `AGENT_PUBLIC_API_URL` or "
-#~ "`AGENT_COMPUTE_REGISTRATION_URL`."
-#~ msgstr ""
-#~ "通过 `AGENT_PUBLIC_API_URL` 或 "
-#~ "`AGENT_COMPUTE_REGISTRATION_URL` 提供一个公开的 HTTPS "
-#~ "控制平面地址。"
 

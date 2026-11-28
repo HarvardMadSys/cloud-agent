@@ -29,7 +29,7 @@ msgstr "运维"
 
 #: ../developer/index.md:84
 msgid "Troubleshooting and recovery"
-msgstr ""
+msgstr "故障排查与恢复"
 
 #: ../developer/index.md:1
 msgid "HybridInference Cloud Agent"
@@ -135,25 +135,25 @@ msgstr "[面向所有者的 Web 应用](web-app.md)"
 
 #: ../developer/index.md
 msgid "Set up sign-up and the waiting list, and see how a request is admitted"
-msgstr ""
+msgstr "配置注册和等候名单，了解请求如何准入"
 
 #: ../developer/index.md
 msgid "[Accounts and the waiting list](local-accounts.md)"
-msgstr ""
+msgstr "[账号与等候名单](local-accounts.md)"
 
 #: ../developer/index.md
 msgid ""
 "See what each context status means, and why an answer can seem to forget "
 "earlier turns"
-msgstr ""
+msgstr "了解每种上下文状态的含义，以及回答为什么看起来会忘掉前面的轮次"
 
 #: ../developer/index.md
 msgid "[Native conversation recall](context-recall.md)"
-msgstr ""
+msgstr "[原生会话的上下文记忆](context-recall.md)"
 
 #: ../developer/index.md
 msgid "Report a vulnerability, or see what a deployment must not assume"
-msgstr ""
+msgstr "报告漏洞，或者了解部署时不能想当然的地方"
 
 #: ../developer/index.md
 msgid "[Security](security.md)"
@@ -171,11 +171,11 @@ msgstr "[运维手册](operations.md)"
 msgid ""
 "Add SSH or CloudLab servers, manage their leases, and choose where new "
 "sandboxes run"
-msgstr ""
+msgstr "添加 SSH 或 CloudLab 服务器，管理它们的租约，并选择新沙箱在哪里运行"
 
 #: ../developer/index.md
 msgid "[Compute resources](operations-compute.md)"
-msgstr ""
+msgstr "[计算资源](operations-compute.md)"
 
 #: ../developer/index.md
 msgid "Look up a configuration name, default, or owning component"
@@ -205,35 +205,35 @@ msgstr "[升级说明](upgrade-notes.md)"
 msgid ""
 "Roll out without interrupting work, and catch a failed deployment or a "
 "stuck queue"
-msgstr ""
+msgstr "在不中断工作的情况下发布新版本，并及时发现失败的部署或卡住的队列"
 
 #: ../developer/index.md
 msgid "[Deployment reliability](deployment-reliability.md)"
-msgstr ""
+msgstr "[部署可靠性](deployment-reliability.md)"
 
 #: ../developer/index.md
 msgid "Check a staging deployment end to end, from sign-up to a pull request"
-msgstr ""
+msgstr "从注册到 pull request，端到端检查一套 staging 部署"
 
 #: ../developer/index.md
 msgid "[Staging smoke test](smoke.md)"
-msgstr ""
+msgstr "[Staging 冒烟测试](smoke.md)"
 
 #: ../developer/index.md
 msgid "Diagnose a runner lease failure, and decide whether the chat can continue"
-msgstr ""
+msgstr "诊断 runner 租约失效，并判断对话能否继续"
 
 #: ../developer/index.md
 msgid "[Runner lease failures](runner-lease-troubleshooting.md)"
-msgstr ""
+msgstr "[Runner 租约失效](runner-lease-troubleshooting.md)"
 
 #: ../developer/index.md
 msgid "Back up a deployment, restore it, or recover a previous release"
-msgstr ""
+msgstr "备份部署、从备份中恢复，或者恢复到之前的版本"
 
 #: ../developer/index.md
 msgid "[Backup and recovery](disaster-recovery.md)"
-msgstr ""
+msgstr "[备份与恢复](disaster-recovery.md)"
 
 #: ../developer/index.md:42
 msgid "Scope of this site"
@@ -249,7 +249,4 @@ msgid ""
 msgstr ""
 "这些页面讲的是软件本身，而不是某一套具体的部署。某个部署的终端用户怎么使用它、提供哪些 agent "
 "和模型、怎么申请账号，由各自的运维方发布。仓库里的设计记录能说明当前设计时，这些页面会附上链接。"
-
-#~ msgid "Understand the sandbox trust model before deploying"
-#~ msgstr "部署之前，先弄清沙箱的信任模型"
 

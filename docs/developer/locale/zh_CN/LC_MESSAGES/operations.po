@@ -200,11 +200,11 @@ msgstr "[任务的事件记录与审计](#reading-a-tasks-recorded-events)"
 
 #: ../developer/operations.md
 msgid "Measure startup, terminal and file latency"
-msgstr ""
+msgstr "测量启动、终端和文件操作的延迟"
 
 #: ../developer/operations.md
 msgid "[Operation measurements](#operation-measurements)"
-msgstr ""
+msgstr "[操作耗时测量](#operation-measurements)"
 
 #: ../developer/operations.md
 msgid "Choose the tests for a runtime or MCP change"
@@ -1111,7 +1111,6 @@ msgstr ""
 "也可以把它隐藏。"
 
 #: ../developer/operations.md:498
-#, fuzzy
 msgid ""
 "**Sandboxes of deleted chats are removed automatically.** When an owner "
 "permanently deletes the last chat in a sandbox on an online host, a sweep"
@@ -1120,9 +1119,9 @@ msgid ""
 "archives** policy is enabled. A sandbox that another chat still uses is "
 "never touched."
 msgstr ""
-"**已删除对话的沙箱会被自动移除**。所有者永久删除某个在线主机上沙箱的最后一个对话后，一个每分钟运行一次的清理任务（操作者为 `user-"
-"deletion-sweeper`，来源为 "
-"`system`）会停止该沙箱并为其排队删除；配置了存储桶时会先归档。仍被其他对话使用的沙箱永远不会被动。"
+"**已删除对话的沙箱会被自动移除**。所有者永久删除在线主机上某个沙箱里的最后一个对话后，一个每分钟运行一次的清理任务（操作者为 `user-"
+"deletion-sweeper`，来源为 `system`）会停止该沙箱并排队删除它；**Sandbox archives** "
+"策略启用时，删除前会先归档。仍被其他对话使用的沙箱永远不会被动。"
 
 #: ../developer/operations.md:505
 msgid ""
@@ -1429,9 +1428,8 @@ msgstr ""
 "agent、续接时重放的通知以及格式错误的报告都不计入任何地方，所以服务商的账单可能高于这些总数。页面上显示数字的地方都注明了这一点。"
 
 #: ../developer/operations.md:618
-#, fuzzy
 msgid "Operation measurements"
-msgstr "资源测量"
+msgstr "操作耗时测量"
 
 #: ../developer/operations.md:620
 msgid ""
@@ -1444,6 +1442,12 @@ msgid ""
 "runs` and `POST /admin/agent/profiling-runs/<run>/stop`, and the audit "
 "log records every **Turn on** and **Turn off** under `measurements`."
 msgstr ""
+"管理员开启采集后，**Admin → Measurements** "
+"会记录沙箱启动、终端打开以及文件列出和读取的耗时，并在开关下方显示耗时数据和样本。这个页面不需要任何配置；[采集相关变量](../../ENVIRONMENT.md"
+"#sandbox-manager-runtime-and-reporting)可以覆盖由谁来控制它。页面使用 `GET /admin/agent"
+"/profiling-control`、`POST /admin/agent/profiling-runs` 和 `POST "
+"/admin/agent/profiling-runs/<run>/stop`，审计日志会在 `measurements` 下记录每一次 "
+"**Turn on** 和 **Turn off**。"
 
 #: ../developer/operations.md:629
 msgid ""
@@ -1452,6 +1456,9 @@ msgid ""
 "**All hosts**), then collects until **Turn off**, whether or not the page"
 " stays open."
 msgstr ""
+"**Turn on** 会询问要测量什么（**Sandbox startup**、**Terminal opening**、**File "
+"access**）以及在哪里测量（某一台在线或正在排空的主机，或 **All hosts**），然后持续采集，直到点 **Turn off** "
+"为止，不管页面是否一直开着。"
 
 #: ../developer/operations.md:632
 msgid ""
@@ -1461,12 +1468,14 @@ msgid ""
 "switch starts no work of its own. One terminal interaction can store "
 "several samples."
 msgstr ""
+"**样本只来自真实使用**。沙箱启动这一项测量每个被认领的轮次从认领到提示词送达 agent "
+"的时间；另外两项测量在工作区中打开终端、列出或打开文件的时间。开关本身不会启动任何工作。一次终端交互可能存下多个样本。"
 
 #: ../developer/operations.md:636
 msgid ""
 "**Turn off** stops selecting new operations. Measurements already under "
 "way finish, and stored samples stay."
-msgstr ""
+msgstr "**Turn off** 会停止选取新的操作。已在进行的测量会完成，已存储的样本会保留。"
 
 #: ../developer/operations.md:638
 msgid ""
@@ -1477,6 +1486,9 @@ msgid ""
 " stop. A runner that cannot reach the control plane keeps its last "
 "configuration until it can."
 msgstr ""
+"**状态行反映的是已保存的配置**，而不是每个进程都已应用的配置。控制平面会立即应用变更；每个 runner 在下一次同步时获取变更，再传给自己的"
+" Sandbox Manager，所以一台主机可能要约 30 秒才开始采集，约 5 秒才停止采集。连不上控制平面的 runner "
+"会一直沿用最后一次拿到的配置，直到重新连上。"
 
 #: ../developer/operations.md:644
 msgid ""
@@ -1488,6 +1500,11 @@ msgid ""
 "**Measurement unavailable** means profiling is disabled on the control "
 "plane (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value)."
 msgstr ""
+"**页面没有开关**。显示 **Measurement set by deployment configuration** "
+"表示控制平面处于环境变量模式（`AGENT_OPERATION_PROFILING_MODE=environment`，或设置了 "
+"`AGENT_OPERATION_PROFILING_ENABLED=true` 但没有设置模式）：由静态的运行描述决定，部署可能仍在采集。显示 "
+"**Measurement unavailable** "
+"表示控制平面上的采集已被禁用（`AGENT_OPERATION_PROFILING_MODE=disabled`，或取值无效）。"
 
 #: ../developer/operations.md:652
 msgid "Reading a task's recorded events"
@@ -2792,6 +2809,8 @@ msgid ""
 "control** (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply "
 "address."
 msgstr ""
+"在 **Admin → Settings → Source control** 中把 **Agent commit co-"
+"author**（初始值来自 `AGENT_GITHUB_COAUTHOR`）设为 App bot 的 noreply 地址。"
 
 #: ../developer/operations.md:1207
 msgid ""
@@ -3455,7 +3474,6 @@ msgstr ""
 "内存，所以每个槽位大致按此预留。主机从下一次心跳应答中读取新的限制，不需要重启任何东西。"
 
 #: ../developer/operations.md:1467
-#, fuzzy
 msgid ""
 "Saving is not applying, and the page shows the difference. Claims admit "
 "against the lower of the saved number and the host's reported "
@@ -3467,8 +3485,8 @@ msgid ""
 msgstr ""
 "保存不等于生效，页面会显示两者的区别。认领按已保存的数值与主机报告的 `slots_total` "
 "中较小的一个来准入，所以调低立即生效（正在运行的轮次显示为 _finishing_ 直至结束），调高则要等主机确认（显示 _applying "
-"N_）。离线主机显示 _N not applied_，不支持远程限制的旧 runner 显示 _redeploy to change_。只有 "
-"**Host default** 能把主机恢复为环境变量中的值。"
+"N_）。离线主机显示 _N not applied_，不支持远程限制的旧 runner 显示 _redeploy to "
+"change_。页面上没有重置操作；只有在 API 中传入 `null`，才能把主机恢复为环境变量中的值。"
 
 #: ../developer/operations.md:1474
 msgid "Member process cleanup"
@@ -4085,14 +4103,11 @@ msgid "Environment installation snapshots"
 msgstr "环境安装快照"
 
 #: ../developer/operations.md:1785
-#, fuzzy
 msgid ""
 "A new task whose environment has an install script can start from a saved"
 " installation: a container after installation, without the repository's "
 "files, stored like a checkpoint."
-msgstr ""
-"环境带有安装脚本的新任务，可以从保存的安装结果启动：安装完成后的容器，不含仓库文件，像检查点一样保存（[设计](../agents/specs/2026-10-15"
-"-environment-install-snapshots-design.zh-CN.md)）。"
+msgstr "环境带有安装脚本的新任务，可以从保存的安装结果启动：即安装完成后的容器，不含仓库文件，像检查点一样保存。"
 
 #: ../developer/operations.md:1789
 msgid ""
@@ -4115,7 +4130,6 @@ msgstr ""
 "hash>:<snapshot id>`，其他主机在首次使用时，经过与恢复相同的检查后加载它。"
 
 #: ../developer/operations.md:1795
-#, fuzzy
 msgid ""
 "**Building.** Only `prebuild` runs build snapshots, in disposable "
 "containers, never from a chat or a test. A prebuild runs only the install"
@@ -4127,12 +4141,12 @@ msgid ""
 "run slots. After a failed build, tasks queue none for that installation "
 "for 6 hours, and a prebuild no host started within a day is failed."
 msgstr ""
-"**构建**。只有 `prebuild` "
-"运行会构建快照，在一次性容器中进行，从不基于对话或测试。当新任务没有可用快照、其锁文件有变化、所有者要求，或环境测试通过时，会排队一次构建。预构建使用环境运行槽位。构建失败后，任务在"
+"**构建**。只有 `prebuild` 运行会构建快照，在一次性容器中进行，从不基于对话或测试。预构建只运行安装脚本，所以只在运行时可用的变量或"
+" Secret 永远不会进入快照。以下情况会排队一次预构建：新任务没有可用快照、其锁文件有变化、所有者要求（**Prebuild "
+"again**，它会先删除当前的快照），或环境测试通过；同一个安装同一时间只会有一个预构建在排队或运行。预构建使用环境运行槽位。构建失败后，任务在"
 " 6 小时内不会再为该安装排队构建；一天内没有主机开始的预构建会被判定失败。"
 
 #: ../developer/operations.md:1804
-#, fuzzy
 msgid ""
 "**Use.** A new group uses a snapshot only on a host whose sandbox image "
 "is the snapshot's base, when the setup fingerprint (an HMAC of the "
@@ -4143,7 +4157,8 @@ msgid ""
 "installs in full and queues a build on that image."
 msgstr ""
 "**使用**。只有在主机的沙箱镜像就是快照的基础镜像，且安装指纹（由 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` "
-"作为密钥、对安装脚本和安装阶段变量计算的 HMAC）和检出代码的锁文件都一致时，新组才会使用快照。否则完整安装；快照从不会让一轮失败。"
+"作为密钥、对安装脚本和安装阶段变量计算的 "
+"HMAC）和检出代码的锁文件都一致时，新组才会使用快照。否则完整安装；快照从不会让一轮失败。因此，换了新的沙箱镜像之后，每个安装的下一个任务都会完整安装，并在该镜像上排队一次构建。"
 
 #: ../developer/operations.md:1810
 msgid ""
@@ -4154,6 +4169,9 @@ msgid ""
 "`composer.lock`), compared by Git object id. A checkout with more than "
 "200 of them never uses a snapshot."
 msgstr ""
+"**锁文件**。指任意目录中受 Git 跟踪的依赖清单（`package-lock.json`、`pnpm-"
+"lock.yaml`、`yarn.lock`、`bun.lock`、`bun.lockb`、`uv.lock`、`poetry.lock`、`Pipfile.lock`、`requirements*.txt`、`Cargo.lock`、`go.sum`、`Gemfile.lock`、`composer.lock`），按"
+" Git 对象 ID 比较。检出代码中的锁文件超过 200 个时，永远不会使用快照。"
 
 #: ../developer/operations.md:1815
 msgid ""
@@ -4162,9 +4180,10 @@ msgid ""
 "or load one logs `environment_snapshot_unavailable` and leaves it on "
 "offer."
 msgstr ""
+"**加载失败**。对象与记录不符（大小、SHA-256 或归档检查未通过）的快照会被删除。获取或加载快照时出现其他失败，只会记录 "
+"`environment_snapshot_unavailable`，快照仍会继续提供。"
 
 #: ../developer/operations.md:1818
-#, fuzzy
 msgid ""
 "**Retention.** A newer snapshot, or a change to the install script or a "
 "setup-time variable or Secret, supersedes older ones, which are deleted "
@@ -4175,7 +4194,8 @@ msgid ""
 "in `detail`."
 msgstr ""
 "**保留**。更新的快照，或对安装脚本、安装阶段变量或 Secret 的修改，会取代旧快照，旧快照在 24 小时后删除。快照超过 25 "
-"天不再提供；在 7 天未使用、其环境被归档或删除，或某个所有者的就绪快照超过 20 GiB 时被删除。"
+"天不再提供；在 7 天未使用、其环境被归档或删除，或某个所有者的就绪快照超过 20 GiB 时被删除。每个快照在 "
+"`agent_environment_snapshots` 中的行会在 `detail` 里记录它失败或退役的原因。"
 
 #: ../developer/operations.md:1824
 msgid ""
@@ -4205,6 +4225,9 @@ msgid ""
 "15-minute limit. A failed update stops the turn like a failed "
 "installation and can be retried."
 msgstr ""
+"**准备标记**。安装会写入 `/var/lib/freeinference-broker/environment-"
+"setup-v1.json`，沙箱用户无法写入这个文件。主机没有准备回执的容器（来自快照，或从检查点恢复）如果标记中的指纹一致，就跳过安装脚本。之后只有来自快照的容器会在启动脚本之前运行可选的更新脚本（用于随源码变化的步骤，比如代码生成或迁移），使用安装阶段变量，时限为"
+" 15 分钟。更新失败会像安装失败一样停止该轮，可以重试。"
 
 #: ../developer/operations.md:1840
 msgid ""
@@ -4638,7 +4661,6 @@ msgstr ""
 "](upgrade-notes.md#independent-accounts-cutover)）。"
 
 #: ../developer/operations.md:2071
-#, fuzzy
 msgid ""
 "To read old history with the current schema, "
 "`scripts/convert_legacy_database_copy.py` converts a separately restored "
@@ -4648,9 +4670,7 @@ msgid ""
 msgstr ""
 "要用当前 schema 查看旧的历史，`scripts/convert_legacy_database_copy.py` 可以转换单独恢复出来的 "
 "`0025_retained_followup_gate` 数据库副本，并把每一条原始记录保留在 `legacy_archive` "
-"中。转换后的副本仍属于 "
-"Gateway，同样会被拒绝，所以绝不要让部署指向它。见[旧数据库副本计划](../agents/specs/2026-09-18-legacy-"
-"database-copy.md)。"
+"中。转换后的副本仍属于 Gateway，同样会被拒绝，所以绝不要让部署指向它。"
 
 #: ../developer/operations.md:2077
 msgid ""
@@ -4668,6 +4688,15 @@ msgid ""
 "The report holds counts and hashes, never row contents. Job artifacts and"
 " the retired `replay` continuity stay only in `legacy_archive`."
 msgstr ""
+"把副本恢复到任何应用和 runner 都访问不到的地方，数据库名为 "
+"`agent_legacy_copy_<suffix>`（只含小写字母、数字和下划线）。脚本只从 "
+"`LEGACY_COPY_DATABASE_URL` 读取 DSN，从不读取 "
+"`AGENT_DATABASE_URL`，并且需要数据库的确切名称（`--database`）和一个尚不存在的报告路径（`--report`）。不加"
+" `--apply` "
+"时只做只读审计。它会拒绝处于其他修订版本的副本、已经转换过的副本，也会在有其他客户端连接或有未完成的工作时拒绝执行。转换在一个事务中完成：根据仓库的迁移建立"
+" "
+"schema，复制各行，把每个序列设到超过其原最大值的位置，并把保留的每个字段与归档逐一比较；出现任何差异或约束失败，都会整体回滚。报告只包含计数和哈希，从不包含行内容。任务产物和已退役的"
+" `replay` 续接记录只保留在 `legacy_archive` 中。"
 
 #: ../developer/operations.md:2090
 msgid "Rebuilding the agent database"
@@ -6450,7 +6479,6 @@ msgstr ""
 "`AGENT_EGRESS_PROTECTED_CIDRS`）的检查，并固定到检查过的地址，不跟随重定向、不使用代理，也从不回显或记录上游的响应体或密钥。"
 
 #: ../developer/operations.md:3010
-#, fuzzy
 msgid ""
 "**Reasoning levels** come only from the provider's model listings, read "
 "with each verification and on **Refresh reasoning levels**: `GET <Base "
@@ -6467,7 +6495,10 @@ msgstr ""
 "<Base URL>/models`（`reasoning.supported_efforts`，或 DeepSeek 的 "
 "`effort.supported_levels`）和 Anthropic 的 `GET "
 "/v1/models?limit=1000`（`capabilities.effort`）。agent 可选的是其 CLI "
-"能发送的已声明级别，外加 Auto，后者不额外发送任何内容。模型不提供的级别会以 `effort_level_unsupported` 被拒绝。"
+"能发送的已声明级别，外加 Auto，后者不额外发送任何内容。如果服务商什么都不声明（OpenAI "
+"自己的列表和大多数自托管服务器就是这样），它的模型只能用 "
+"Auto。未提供的级别会被拒绝（`effort_unknown`、`effort_unsupported` 或 "
+"`effort_level_unsupported`）；见[推理级别](local-accounts.md#reasoning-levels)。"
 
 #: ../developer/operations.md:3020
 msgid ""
@@ -6557,7 +6588,7 @@ msgstr ""
 
 #: ../developer/operations.md:3054
 msgid "The request meter"
-msgstr ""
+msgstr "请求计量器"
 
 #: ../developer/operations.md:3056
 msgid ""
@@ -6571,6 +6602,12 @@ msgid ""
 "only shown to the owner and nothing acts on them; the request meter entry"
 " in [AGENTS.md](../../AGENTS.md) §7 describes the boundary."
 msgstr ""
+"每个模型请求都在对话内容之前带上系统提示词和工具 schema。没有哪个 CLI "
+"报告它们的大小，平台也不保存这两者，所以由成员的回环服务在每个请求经过时测量，并把大小（从不包括文本本身）写到 CLI 的 stderr "
+"中。对话的 **Context** 标签页在 Token Stats 和 Context Browser "
+"中把它们显示为估计值；对话中还没有任何一轮被测量过时，显示为未记录。CLI "
+"或同组的兄弟成员可以伪造记录，所以记录只展示给所有者，也没有任何逻辑依据它们采取行动；[AGENTS.md](../../AGENTS.md) "
+"§7 中关于请求计量器的条目描述了这条边界。"
 
 #: ../developer/operations.md:3066
 msgid ""
@@ -6586,6 +6623,13 @@ msgid ""
 "MCP tool search from the host it is pointed at (`FIRST_PARTY_HOSTS` in "
 "`cloud_agent_host/runtimes/base.py`)."
 msgstr ""
+"**在哪里运行**。经转换的轮次由转换器测量。其他所有轮次，无论用的是所有者的连接还是部署提供的连接，都在同一个启动器（`model-"
+"protocol-translator.pyz`）后面启动 CLI，并让服务以直通模式运行：它只绑定一个上游源（部署提供的模型则是主机的 "
+"`model-tunnel`），不持有任何密钥，原样转发请求和响应。CLI 拿到的地址是 "
+"`http://127.0.0.1:<port>/<authority><path>`，这样 URL "
+"中仍保留服务商的主机名，供按主机名识别服务商的 CLI 使用。指向 `api.anthropic.com` 的 Claude Code "
+"不计量，因为它会根据所指向的主机决定 MCP 工具搜索等功能（见 `cloud_agent_host/runtimes/base.py` 中的 "
+"`FIRST_PARTY_HOSTS`）。"
 
 #: ../developer/operations.md:3076
 msgid ""
@@ -6596,6 +6640,9 @@ msgid ""
 "record that finds the CLI's stderr backed up is dropped. No setting turns"
 " the meter off."
 msgstr ""
+"**它从不阻塞轮次**。如果服务无法启动，或 10 秒内没有报告就绪，启动器会让 CLI 直接连接服务商，并在 CLI 的 stderr "
+"中说明。超过 16 MiB 的请求体，或计量器无法解析的请求体，会不经测量直接转发；写入记录时如果发现 CLI 的 stderr "
+"已经堵塞，这条记录会被丢弃。没有任何设置可以关闭计量器。"
 
 #: ../developer/operations.md:3081
 msgid ""
@@ -6610,6 +6657,11 @@ msgid ""
 " latest measured turn's, and the Context Browser shows each request's "
 "attempt's, with its tools by size."
 msgstr ""
+"**记录与事件**。一条记录就是 stderr 中以 `\\x1emodel-request-prefix` "
+"开头的一行，包含系统提示词和每个工具（最多取最大的 200 个）的字符数，以及整段前缀的指纹。主机会把这些行从它为诊断而保留的 stderr "
+"中取出，每轮对每个不同的前缀报告一次，最多 20 个，形式是带 `phase: \"request_prefix\"` 的 `lifecycle`"
+" 事件。对话自己的前缀是一次 attempt 中第一个带工具的前缀（标题或摘要请求不提供工具，子 agent 的前缀则出现得更晚）：Token "
+"Stats 显示最近一个已测量轮次的前缀，Context Browser 显示每个请求所属 attempt 的前缀，并按大小列出其中的工具。"
 
 #: ../developer/operations.md:3091
 msgid "Signing in at a provider for a key"
@@ -7120,64 +7172,4 @@ msgid ""
 "**Rollback.** Downgrading below `0082_team_environments` is refused while"
 " any team environment exists, archived ones included."
 msgstr "**回滚。** 只要还存在任何团队环境（包括已归档的），降级到 `0082_team_environments` 以下就会被拒绝。"
-
-#~ msgid "Set `AGENT_GITHUB_COAUTHOR` to the App bot's noreply address."
-#~ msgstr "把 `AGENT_GITHUB_COAUTHOR` 设为 App bot 的 noreply 地址。"
-
-#~ msgid "`AGENT_REPO_ALLOWLIST`"
-#~ msgstr "`AGENT_REPO_ALLOWLIST`"
-
-#~ msgid ""
-#~ "`owner/name` or `owner/*`, comma-separated;"
-#~ " see [the deployment allowlist](#who-"
-#~ "may-run-a-job-against-which-repository)"
-#~ msgstr ""
-#~ "`owner/name` 或 `owner/*`，以逗号分隔；见[部署允许列表](#who-"
-#~ "may-run-a-job-against-which-repository)"
-
-#~ msgid "`AGENT_GITHUB_APP_CLIENT_ID` / `_CLIENT_SECRET`"
-#~ msgstr "`AGENT_GITHUB_APP_CLIENT_ID` / `_CLIENT_SECRET`"
-
-#~ msgid "The App's OAuth half, needed only for the connect flow"
-#~ msgstr "App 的 OAuth 部分，只有连接流程需要"
-
-#~ msgid "`AGENT_GITHUB_APP_INSTALL_URL`"
-#~ msgstr "`AGENT_GITHUB_APP_INSTALL_URL`"
-
-#~ msgid ""
-#~ "`https://github.com/apps/<slug>/installations/new`; see "
-#~ "[2. Credentials](#2-credentials)"
-#~ msgstr ""
-#~ "`https://github.com/apps/<slug>/installations/new`；见 [2. "
-#~ "凭据](#2-credentials)"
-
-#~ msgid "`AGENT_GITLAB_OAUTH_CLIENT_ID` / `_CLIENT_SECRET`"
-#~ msgstr "`AGENT_GITLAB_OAUTH_CLIENT_ID` / `_CLIENT_SECRET`"
-
-#~ msgid ""
-#~ "GitLab.com OAuth application, with only "
-#~ "the `read_user` and `read_api` scopes"
-#~ msgstr "GitLab.com 的 OAuth 应用，只授予 `read_user` 和 `read_api` 两个范围"
-
-#~ msgid "`AGENT_GITLAB_OAUTH_REDIRECT_URI`"
-#~ msgstr "`AGENT_GITLAB_OAUTH_REDIRECT_URI`"
-
-#~ msgid ""
-#~ "Exact registered callback, normally "
-#~ "`<frontend>/agents/connected?provider=gitlab`; HTTPS "
-#~ "except for localhost"
-#~ msgstr ""
-#~ "注册的精确回调地址，通常是 `<frontend>/agents/connected?provider=gitlab`；除"
-#~ " localhost 外必须使用 HTTPS"
-
-#~ msgid ""
-#~ "**Preparation marker.** Installation writes "
-#~ "`/var/lib/freeinference-broker/environment-setup-v1.json`;"
-#~ " a container from a snapshot or "
-#~ "checkpoint with a matching fingerprint "
-#~ "skips the install script and runs "
-#~ "the optional update script."
-#~ msgstr ""
-#~ "**准备标记**。安装会写入 `/var/lib/freeinference-broker"
-#~ "/environment-setup-v1.json`；从快照或检查点创建、且指纹一致的容器会跳过安装脚本，只运行可选的更新脚本。"
 

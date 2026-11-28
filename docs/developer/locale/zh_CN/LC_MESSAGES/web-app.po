@@ -217,7 +217,6 @@ msgid "The turn rail"
 msgstr "轮次导航条"
 
 #: ../developer/web-app.md:75
-#, fuzzy
 msgid ""
 "The rail sits in the Chat column's right gutter when the conversation has"
 " at least two visible turns, the column is at least 720px wide, the "
@@ -230,8 +229,10 @@ msgid ""
 "rail scrolls on its own and fades at each end that has more marks."
 msgstr ""
 "当对话至少有两个可见轮次、栏宽至少 720px、阅读区高度至少 200px，且指针为精确指针时，轮次导轨出现在 Chat "
-"栏右侧的边距中；Trajectory 视图没有导轨。当前轮次的标记最长、颜色最深。标记长度只表示交互状态，从不表示消息长度、耗时或 token "
-"数。在很长的对话中，导轨自己滚动。"
+"栏右侧的边距中。Trajectory 和 Context 视图没有导轨；打开子 agent 的对话或 **Tasks and "
+"subagents** "
+"窗口时，导轨会隐藏。当前标记表示正在阅读的轮次，而不是正在运行的轮次；它最长，对比度也最高。标记长度只表示交互状态，从不表示消息长度、耗时或 "
+"token 数。标记之间保持 24px 间距；放不下时，导轨自己滚动，哪一端还有更多标记，哪一端就渐隐。"
 
 #: ../developer/web-app.md:85
 msgid ""
@@ -240,6 +241,9 @@ msgid ""
 "one: a link to an older turn ends there, and **Load older conversation "
 "history** adds earlier turns."
 msgstr ""
+"每个标记对应一轮，不管这一轮包含多少次 "
+"attempt、多少条消息和工具调用。导轨列出页面已加载的轮次，直到所选的那一轮为止：通过链接打开较早的轮次时，导轨就止于那一轮，**Load "
+"older conversation history** 会加入更早的轮次。"
 
 #: ../developer/web-app.md:90
 msgid ""
@@ -268,6 +272,10 @@ msgid ""
 "region names the turn; when the turn is not on the page, the position "
 "stays and a visible notice says it could not be located."
 msgstr ""
+"按 Tab 会进入导轨并落在当前标记上，获得焦点的标记会像悬停时一样显示预览。方向键只移动焦点；Enter 或 Space "
+"执行跳转，焦点仍留在导轨上。Escape 关闭预览，但不会顺带停止正在运行的任务。预览会向屏幕阅读器提供该轮的状态；对话记录显示较早的 "
+"attempt 时，还会提供该 attempt 的编号。无论状态如何，标记看起来都一样。跳转之后，一个 polite "
+"实时区域会播报该轮；如果该轮不在页面上，位置保持不变，并显示一条可见的提示，说明无法定位到它。"
 
 #: ../developer/web-app.md:108
 msgid "Reading position"
@@ -296,6 +304,8 @@ msgid ""
 "turn being read is the last one that starts above that line, or the "
 "newest one when the transcript is at its end."
 msgstr ""
+"阅读区是吸附的输入框上方可见的那部分对话记录。阅读线位于阅读区从上往下 20% 处，且距顶部不超过 "
+"96px。正在阅读的轮次，是起点位于这条线上方的最后一轮；对话记录处于末尾时，则是最新的一轮。"
 
 #: ../developer/web-app.md:122
 msgid ""
@@ -310,7 +320,7 @@ msgid ""
 "remaining turn. The transcript's own scrolling is instant, never "
 "animated: an animation would race the reader and the output that keeps "
 "moving its target."
-msgstr ""
+msgstr "只有滚轮、触摸、拖动滚动条，以及在文本框之外按滚动键，才算读者在滚动。它们会立即取消尚未完成的跳转；也只有用它们滚动到末尾，才会恢复跟随，所以跳转到最新一轮时，即使正好落在末尾，也会保持固定。跟随期间，如果焦点等其他原因让对话记录离开了末尾，它就固定在落下的位置。固定期间发生重排时，阅读线上的那一行保持在原处；如果那一行已经不存在，对话记录会移到该行所在轮次的开头，或最近一个仍然存在的轮次的开头。对话记录自身的滚动都是瞬时的，从不使用动画：动画会和读者的操作冲突，而持续到来的输出也会不断移动动画的目标位置。"
 
 #: ../developer/web-app.md:133
 msgid ""
@@ -327,6 +337,13 @@ msgid ""
 "array when no mark changed, so a field added to an entry must be compared"
 " there too."
 msgstr ""
+"对话记录和导轨由同一份轮次描述（`conversationTurnNavigation.ts`）渲染，所以每个标记都有可以落到的正文。对话记录滚动位置的每一次写入都由"
+" `useConversationScroll` 完成；其他视图取代对话记录时，它会暂停。导轨和 **Back to bottom** "
+"只是请求它移动，**Side Chat** 标签页也使用它。它通过 `data-turn-key` 查找轮次、通过 `data-block-"
+"key` 查找行，键由任务 ID 加上该行的持久消息或已存储事件组成，所以新增一种行时，需要给它一个 `data-block-key` "
+"作为锚点。`useJobConversation` "
+"在每个流式事件到达时都会重新推导导轨的条目；没有标记变化时，`sameNavigationEntries` 会把上一次的数组交给 memo "
+"化的导轨，所以给条目新增字段时，也必须在那里加入比较。"
 
 #: ../developer/web-app.md:145
 msgid "Tasks and subagents"
@@ -460,11 +477,10 @@ msgid ""
 msgstr "阅读历史时展开工具行、调整输入框大小、开关工作区：文字保持不动。"
 
 #: ../developer/web-app.md:198
-#, fuzzy
 msgid ""
 "With about 100 turns loaded, check mark spacing, rail scrolling and "
 "keyboard access."
-msgstr "在约 100 轮的对话中，检查标记间距、导轨滚动和键盘访问。"
+msgstr "加载约 100 轮后，检查标记间距、导轨滚动和键盘访问。"
 
 #: ../developer/web-app.md:200
 msgid "Fork a conversation: the copied turns have marks and previews."
@@ -481,7 +497,6 @@ msgid ""
 msgstr "在两种语言、两种主题以及减少动态效果的设置下重复键盘检查。"
 
 #: ../developer/web-app.md:205
-#, fuzzy
 msgid ""
 "Sources: "
 "[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),"
@@ -494,8 +509,9 @@ msgid ""
 " and "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)."
 msgstr ""
-"设计：[轮次导航](../agents/specs/2026-09-11-conversation-turn-navigation-"
-"design.zh.md)。源码：[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx)、[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx)、[`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)"
+"源码：[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx)、[`useJobConversation.ts`](../../apps/frontend/src/components/features/agents"
+"/job-"
+"detail/useJobConversation.ts)、[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx)、[`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)"
 " 和 "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)。"
 

@@ -1726,11 +1726,12 @@ msgid "`AGENT_GITLAB_OAUTH_CLIENT_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-#, fuzzy
 msgid ""
 "GitLab.com OAuth application client ID for user connections. The "
 "application needs only the `read_user` and `read_api` scopes."
-msgstr "用户连接 GitLab 时用到的 GitLab.com OAuth 应用 client ID。"
+msgstr ""
+"用户连接 GitLab 时用到的 GitLab.com OAuth 应用 client ID。这个应用只需要 `read_user` 和 "
+"`read_api` 两个权限范围。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITLAB_OAUTH_CLIENT_SECRET`"
@@ -1745,15 +1746,14 @@ msgid "`AGENT_GITLAB_OAUTH_REDIRECT_URI`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-#, fuzzy
 msgid ""
 "Public OAuth callback URI registered with GitLab, normally "
 "`<frontend>/connected?provider=gitlab`. Must use HTTPS, except for "
 "localhost development, and anything else is refused when saved or "
 "imported; update the registration when the deployment URL changes."
 msgstr ""
-"在 GitLab 上登记的公开 OAuth 回调地址。必须用 HTTPS（localhost "
-"开发环境除外），其他情况在保存或导入时都会被拒绝。部署地址变了，要同步更新 GitLab 上的登记。"
+"在 GitLab 上登记的公开 OAuth 回调地址，通常是 `<frontend>/connected?provider=gitlab`。必须用"
+" HTTPS（localhost 开发环境除外），其他地址在保存或导入时都会被拒绝。部署地址变了，要同步更新 GitLab 上的登记。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_REPO_ALLOWLIST`"
@@ -3047,7 +3047,6 @@ msgid "`AGENT_OPERATION_PROFILING_MODE`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-#, fuzzy
 msgid ""
 "Optional override of who controls collection: `admin`, `environment` or "
 "`disabled`. Unset or blank means Admin, except that legacy `ENABLED=true`"
@@ -3063,11 +3062,12 @@ msgid ""
 " in-flight work keeps its deadline."
 msgstr ""
 "可选，覆盖由谁控制采集：`admin`、`environment` 或 `disabled`。未设置或为空表示由 Admin 控制，但旧的 "
-"`ENABLED=true` 会保持环境变量模式。`disabled` 或无效值会禁止采集，并让 Admin "
-"开关不可用。每个进程只读取一次；平常的 Enable 和 Disable 无需重启。控制平面和 runner 在后台同步（空闲时约 30 "
-"秒，活跃时 5 秒）；Disable "
-"会停止新的选取，进行中的工作保持原定截止时间。见[默认控制设计](docs/agents/specs/2026-09-22"
-"-measurement-admin-default.zh-CN.md)。"
+"`ENABLED=true` 仍保持环境变量模式。`admin` 忽略 `ENABLED` 和 `RUN`；`environment` 只在 "
+"`ENABLED=true` 且 `RUN` 有效时采集。`disabled` "
+"或无效值（会产生警告）禁止该进程采集，即使是其他进程已经选中的工作也不例外；在控制平面上，它还会让 Admin "
+"中的开关不可用。每个进程只读取一次；在 Admin 中开启或关闭采集无需重启。控制平面和 runner 在后台同步（间隔约为：空闲时 30 "
+"秒，活跃时 5 秒，读取失败后 10 秒），runner 再把策略传给它的 sandbox "
+"manager。关闭采集后不再选取新的工作，进行中的工作保持原定的截止时间。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_OPERATION_PROFILING_DEPLOYMENT`"
@@ -3086,7 +3086,6 @@ msgstr ""
 " `default` 并记录警告。"
 
 #: ../../ENVIRONMENT.md:565
-#, fuzzy
 msgid ""
 "The Compose files pass these through to each producer. Collection starts "
 "disabled on a fresh database. The **Turn on**/**Turn off** switch on "
@@ -3099,9 +3098,11 @@ msgid ""
 "run started through the Admin API is capped per process by "
 "`max_operations` (`budget_scope=producer_instance`)."
 msgstr ""
-"各 Compose 文件会把这些变量传给各自的生产者。在新数据库上，采集初始为关闭。Admin 的 Enable/Disable "
-"按钮控制持久化的运行，无需重启；重启会恢复尚未到期的运行。采集关闭时，操作不会读取数据库，但后台的策略同步仍在运行。Admin API 在报告 "
-"`max_operations` 时带有 `budget_scope=producer_instance`。"
+"各 Compose 文件会把这些变量传给各个生产者。在新数据库上，采集初始为关闭。**Admin → Measurements** 上的 "
+"**Turn on**/**Turn off** "
+"开关控制持久化的运行，无需重启；重启后会恢复尚未到期的运行。采集关闭时，没有任何操作会读取数据库，但后台的策略同步仍在运行。从页面开始的运行会一直采集到被关闭为止，除了导出队列本身有上限之外，不限制样本数量（`budget_scope=unlimited`）；无法同步的主机会继续采集，直到同步恢复。通过"
+" Admin API 开始的限时运行，每个进程最多测量 `max_operations` "
+"个操作（`budget_scope=producer_instance`）。"
 
 #: ../../ENVIRONMENT.md:576
 msgid ""
