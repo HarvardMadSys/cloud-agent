@@ -896,6 +896,19 @@ async def test_a_charge_whose_outcome_is_unknown_is_reported_not_written_twice(c
     assert (unknown.levelno, unknown.cost_microusd) == (logging.ERROR, _COST)
 
 
+async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> None:
+    """As when the server stops while an answer ends: not written, so not let go unsaid."""
+    store = _Store()
+    pending = model_relay.PendingCharges(delays=(0.0,))
+    store.write_failures = [asyncio.CancelledError()]
+    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
+        with pytest.raises(asyncio.CancelledError):
+            await _send(store, _Provider(), pending=pending)
+    assert pending.count == 0 and store.charges == []
+    [unknown] = _events(caplog.records, "agent_model_relay_charge_unknown")
+    assert (unknown.levelno, unknown.cost_microusd) == (logging.ERROR, _COST)
+
+
 async def test_closing_with_nothing_waiting_returns_at_once() -> None:
     pending = model_relay.PendingCharges()
     await asyncio.wait_for(pending.close(), 1)

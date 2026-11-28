@@ -263,6 +263,11 @@ class _Admitted:
         except ChargeOutcomeUnknown:
             report("agent_model_relay_charge_unknown", charge, error=True)
             return
+        except asyncio.CancelledError:
+            # Cancelled mid-write, as when the server stops while an answer
+            # ends: whether the write landed is not known here either.
+            report("agent_model_relay_charge_unknown", charge, error=True)
+            raise
         except Exception:
             # The answer was relayed: its record is kept and written later
             # rather than failing the turn or being let go.
