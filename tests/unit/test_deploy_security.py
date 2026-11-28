@@ -47,6 +47,8 @@ def test_ci_runner_routing_keeps_local_pools_and_isolates_every_pull_request() -
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
     special_runners = {
+        # Hosted on every event, so no image pool waits on the ci-general pool.
+        "changes": ["ubuntu-24.04"],
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
         "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
@@ -55,7 +57,7 @@ def test_ci_runner_routing_keeps_local_pools_and_isolates_every_pull_request() -
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
         expected = special_runners.get(name, ["self-hosted", "Linux", "ci-general"])
-        if name == "kata":
+        if name in {"kata", "changes"}:
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
         routing = job["runs-on"]
