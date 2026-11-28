@@ -6,10 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import GitHubAppSetupCard from './GitHubAppSetupCard';
 
-function snapshot(
-  values: Record<string, string>,
-  missing: string[] = [],
-): AgentAdminSettings {
+function snapshot(values: Record<string, string>, missing: string[] = []): AgentAdminSettings {
   return {
     revision: 1,
     definitions: [],
