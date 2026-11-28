@@ -220,6 +220,13 @@ class SourceControlRepository(Protocol):
         """Consume one live state exactly once for its owning user/provider."""
         ...
 
+    async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
+        """How many states the user was issued for ``provider`` in the last ``seconds``.
+
+        Consumed or not: each one is a flow the user started.
+        """
+        ...
+
     async def upsert_gitlab_connection(
         self,
         *,

@@ -43816,6 +43816,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner started too many sign-ins in the last hour."
           }
         },
         "summary": "Start Model Sign In",

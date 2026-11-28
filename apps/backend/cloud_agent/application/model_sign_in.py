@@ -87,6 +87,17 @@ _EXCHANGE_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 #: A key exchange answers one short JSON object.
 _MAX_EXCHANGE_BYTES = 64 * 1024
 _MAX_CODE_CHARS = 2048
+#: How many sign-ins one owner may start in an hour. Every one that comes back
+#: makes this service exchange a code, and a provider that limits failed
+#: exchanges per client address counts all of them against this one address:
+#: without a cap per owner, one account sending back made-up codes could spend
+#: that allowance for every owner. One or two is what a real sign-in takes.
+STARTS_PER_HOUR = 5
+_HOUR_SECONDS = 3600
+
+
+class SignInLimitReached(Exception):
+    """The owner started :data:`STARTS_PER_HOUR` sign-ins in the last hour; none was issued."""
 
 
 class SignInStorage(Protocol):
@@ -180,12 +191,21 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 async def start_sign_in(store: SignInStorage, *, user_id: str) -> str:
-    """Issue the owner's state and verifier; answer where to send the browser."""
+    """Issue the owner's state and verifier; answer where to send the browser.
+
+    Raises ``SignInLimitReached`` once the owner started :data:`STARTS_PER_HOUR`
+    sign-ins in the last hour, finished or not.
+    """
     provider = _ready()
     rows = await store.model_connections.list_model_connections(user_id=user_id)
     existing = connected_to(provider, rows)
     if existing is not None:
         raise _already_connected(provider, existing)
+    started = await store.source_control.count_recent_oauth_states(
+        user_id=user_id, provider=STATE_PROVIDER, seconds=_HOUR_SECONDS
+    )
+    if started >= STARTS_PER_HOUR:
+        raise SignInLimitReached
     verifier, challenge = _pkce_pair()
     state = await issue_oauth_state(
         store.source_control,
@@ -410,7 +430,9 @@ async def exchange_code(
 
 
 __all__ = [
+    "STARTS_PER_HOUR",
     "STATE_PROVIDER",
+    "SignInLimitReached",
     "SignInSaved",
     "SignInStorage",
     "connected_to",

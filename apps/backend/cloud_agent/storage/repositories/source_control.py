@@ -352,6 +352,26 @@ class PostgresSourceControlRepository:
                 expires_at,
             )
 
+    async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
+        """How many states the user was issued for ``provider`` in the last ``seconds``.
+
+        Read on the database's clock, which ``created_at`` was written with. A
+        state is kept a day past its expiry, so a window of up to a day sees
+        every one.
+        """
+        async with self._pool.acquire() as conn:
+            count = await conn.fetchval(
+                """
+                SELECT COUNT(*) FROM agent_oauth_states
+                WHERE user_id = $1 AND provider = $2
+                  AND created_at > clock_timestamp() - make_interval(secs => $3)
+                """,
+                user_id,
+                provider,
+                float(seconds),
+            )
+        return int(count or 0)
+
     async def consume_oauth_state(
         self, *, state_hash: str, user_id: str, provider: str
     ) -> dict[str, Any] | None:
