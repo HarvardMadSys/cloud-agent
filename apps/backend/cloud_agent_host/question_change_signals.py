@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import threading
 from typing import TYPE_CHECKING, Any, TypeVar, overload
+
+from cloud_agent_host.claimed_job import LeaseLost
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -65,6 +68,70 @@ class QuestionChangeTrackable:
         """Consume the pending question-change signal under its owner lock."""
         with self._questions_lock:
             return self._questions.take_change()
+
+
+class QuestionHintRelay:
+    """Post question hints off the frame loop, coalescing changes in flight.
+
+    A hint is best-effort: the owner's background poll recovers a dropped one.
+    It must never hold the loop for the POST deadline, so one daemon thread owns
+    the call. Changes arriving while a POST is in flight collapse into one
+    follow-up, and a lost lease is handed back to the loop instead of being
+    raised on a thread nobody joins.
+    """
+
+    def __init__(self, control: Any, job_id: str) -> None:
+        self._control = control
+        self._job_id = job_id
+        self._lock = threading.Lock()
+        self._in_flight = False
+        self._pending = False
+        self._lease_lost = False
+        self._closed = False
+
+    def report_question_change(self, job_id: str) -> None:
+        """Accept one hint and return without waiting for its POST."""
+        if job_id != self._job_id:
+            raise ValueError("question hint is for another job")
+        with self._lock:
+            if self._closed:
+                return
+            self._pending = True
+            if self._in_flight:
+                return
+            self._in_flight = True
+        threading.Thread(target=self._post_pending, name="question-hint", daemon=True).start()
+
+    def _post_pending(self) -> None:
+        while True:
+            with self._lock:
+                self._pending = False
+            try:
+                self._control.report_question_change(self._job_id)
+            except LeaseLost:
+                with self._lock:
+                    self._lease_lost = True
+            except Exception:
+                # A hint is best-effort, including against an unexpected client
+                # failure; never strand the relay with its in-flight flag set.
+                pass
+            with self._lock:
+                again = not self._closed and self._pending
+                if not again:
+                    self._in_flight = False
+            if not again:
+                break
+
+    @property
+    def lease_lost(self) -> bool:
+        """Whether a hint POST was fenced out by a newer attempt."""
+        with self._lock:
+            return self._lease_lost
+
+    def close(self) -> None:
+        """Stop accepting hints; an active POST finishes on its daemon thread."""
+        with self._lock:
+            self._closed = True
 
 
 def question_change_frames(turn: Any) -> Iterator[str]:

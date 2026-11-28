@@ -9,6 +9,7 @@ core module keeps the shared fakes and the autouse profiling-cache fixture.
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,7 +26,7 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
     _virtual_clock,
 )
 
-from cloud_agent_host import control_plane_client, runtimes
+from cloud_agent_host import control_plane_client, question_change_signals, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.service import local_settings
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
@@ -99,9 +100,11 @@ def test_question_change_frame_only_reports_the_claimed_job():
         def __init__(self):
             super().__init__()
             self.question_hints = []
+            self.hinted = threading.Event()
 
         def report_question_change(self, job_id):
             self.question_hints.append(job_id)
+            self.hinted.set()
 
     control = _QuestionControl()
     supervisor = _Supervisor(
@@ -120,8 +123,40 @@ def test_question_change_frame_only_reports_the_claimed_job():
     )
 
     assert result[0] == 0
+    assert control.hinted.wait(2)
     assert control.question_hints == ["ajob_1"]
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
+
+
+def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
+    """The loop reads the relay's fence beside the heartbeat's, before any frame."""
+
+    class _FencedRelay:
+        lease_lost = True
+
+        def report_question_change(self, _job_id):
+            raise AssertionError("a fenced relay never posts another hint")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        question_change_signals,
+        "QuestionHintRelay",
+        lambda _control, _job_id: _FencedRelay(),
+    )
+    supervisor = _Supervisor([{"kind": "result", "status": "completed", "exit_code": 0}])
+    with pytest.raises(LeaseLost):
+        turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=_Control(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+
+    assert supervisor.interrupted is True
 
 
 def _uploaded_events(request: httpx.Request) -> list[dict[str, Any]]:

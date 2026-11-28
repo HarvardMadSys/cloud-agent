@@ -1102,6 +1102,8 @@ describe('a hinted refresh racing an in-flight question read', () => {
     // clocks.refresh, whose tick calls readQuestions synchronously: that call
     // used to return early (the flag is still set) and the aborted read only
     // settled later, so the hint's notification waited for the next 12 s poll.
+    // Intentionally never settled: holding the first read open is what forces
+    // the hint to race it. The abort from invalidate settles it inside act.
     const pending = deferred<AgentQuestionsApi>();
     questions.mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot());
 
