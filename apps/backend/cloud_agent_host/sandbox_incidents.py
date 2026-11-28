@@ -639,12 +639,13 @@ class SandboxIncidents:
         # chose. A time far from the host's is not one the line was written
         # at: far ahead, it would hold its window open for good and be a row
         # the control plane cannot store, which holds back the whole beat.
-        trusted = (
+        observed_at = now
+        if (
             isinstance(at, (int, float))
             and not isinstance(at, bool)
             and abs(at - now) <= JOURNAL_CLOCK_SLACK_S
-        )
-        observed_at = float(at) if trusted else now
+        ):
+            observed_at = float(at)
         incident_id = f"journal:{target.container_id[:12]}:{journal[:16]}:{seq}"
         signal = _int(entry.get("signal"))
         exit_code = _int(entry.get("exit_code"))
