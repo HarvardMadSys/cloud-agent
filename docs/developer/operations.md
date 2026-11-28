@@ -29,6 +29,7 @@ Start with the task you need:
 | Configure or troubleshoot tools and repository access | [MCP servers](#mcp-servers), [repository entitlements](#who-may-run-a-job-against-which-repository) |
 | Answer a waiting agent question | [Native agent questions](#native-agent-questions) |
 | Investigate a task | [Recorded events and audit](#reading-a-tasks-recorded-events) |
+| Measure startup, terminal and file latency | [Operation measurements](#operation-measurements) |
 | Choose the tests for a runtime or MCP change | [Runtime verification](#runtime-verification) |
 | Let owners reach their own servers | [SSH servers](#ssh-servers) |
 | Let owners run tasks on their own inference endpoint | [Owner model connections](#owner-model-connections) |
@@ -612,6 +613,40 @@ turn, or comes from a subagent spawned during it. Calls from a subagent after it
 turn ended, or spawned in an earlier turn or process, notifications replayed on
 resume, and malformed reports count nowhere, so a provider can bill more than the
 totals show. The pages say so where the numbers appear.
+
+## Operation measurements
+
+**Admin → Measurements** times sandbox startups, terminal opens, and file
+listings and reads while an administrator has turned collection on, and shows
+the timings and samples below its switch. It needs no configuration; the
+[profiling variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)
+can override who controls it. The page uses
+`GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-runs` and
+`POST /admin/agent/profiling-runs/<run>/stop`, and the audit log records every
+**Turn on** and **Turn off** under `measurements`.
+
+- **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
+  **File access**) and where (one online or draining host, or **All hosts**),
+  then collects until **Turn off**, whether or not the page stays open.
+- **Samples come only from real use.** Sandbox startup times each claimed turn
+  from its claim to the prompt reaching the agent; the other two time opening a
+  terminal and listing or opening files in a workspace. The switch starts no
+  work of its own. One terminal interaction can store several samples.
+- **Turn off** stops selecting new operations. Measurements already under way
+  finish, and stored samples stay.
+- **The status line is the stored configuration,** not what every process has
+  applied. The control plane applies a change at once; each runner picks it up
+  at its next sync and passes it to its sandbox manager, so a host can take
+  about 30 seconds to start collecting and about 5 seconds to stop. A runner
+  that cannot reach the control plane keeps its last configuration until it
+  can.
+- **No switch.** **Measurement set by deployment configuration** means the
+  control plane is in environment mode
+  (`AGENT_OPERATION_PROFILING_MODE=environment`, or
+  `AGENT_OPERATION_PROFILING_ENABLED=true` with no mode): a static run
+  descriptor decides, and the deployment may still be collecting. **Measurement
+  unavailable** means profiling is disabled on the control plane
+  (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ## Reading a task's recorded events
 
