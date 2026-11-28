@@ -17,7 +17,7 @@ import base64
 import copy
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -100,7 +100,18 @@ class FakeOAuthStates:
             "code_verifier_ciphertext": code_verifier_ciphertext,
             "expires_at": expires_at,
             "consumed_at": None,
+            "created_at": datetime.now(UTC),
         }
+
+    async def count_recent_oauth_states(self, *, user_id, provider, seconds):
+        cutoff = datetime.now(UTC) - timedelta(seconds=seconds)
+        return sum(
+            1
+            for row in self.rows.values()
+            if row["user_id"] == user_id
+            and row["provider"] == provider
+            and row["created_at"] > cutoff
+        )
 
     async def consume_oauth_state(self, *, state_hash, user_id, provider):
         row = self.rows.get(state_hash)
@@ -469,6 +480,37 @@ async def test_switched_off_connections_offer_and_start_nothing(monkeypatch):
     assert listed["sign_in"] is None
     assert started.status_code == 403
     assert started.json()["detail"]["error"]["type"] == "model_connections_disabled"
+
+
+async def test_an_owner_starts_at_most_five_sign_ins_an_hour(key_endpoint):
+    """Each start can end in an exchange the provider counts against this service's address."""
+    store = _Store()
+    for _ in range(flow.STARTS_PER_HOUR):
+        await _start(store)
+
+    async with await _client(_app(store)) as client:
+        refused = await client.post(START)
+        other_owner = await _client(_app(store, owner="owner-2"))
+        async with other_owner:
+            elsewhere = await other_owner.post(START)
+
+    assert refused.status_code == 429
+    assert refused.headers["Retry-After"] == "3600"
+    assert refused.json()["detail"]["error"]["type"] == "model_sign_in_rate_limited"
+    # Refused before anything was issued; another owner is not affected.
+    assert len(store.source_control.rows) == flow.STARTS_PER_HOUR + 1
+    assert elsewhere.status_code == 200
+    assert key_endpoint.requests == []
+
+
+async def test_sign_ins_started_over_an_hour_ago_no_longer_count():
+    store = _Store()
+    for _ in range(flow.STARTS_PER_HOUR):
+        await _start(store)
+    for row in store.source_control.rows.values():
+        row["created_at"] -= timedelta(hours=1, seconds=1)
+
+    await _start(store)
 
 
 async def test_a_finish_body_is_refused_without_echoing_it():

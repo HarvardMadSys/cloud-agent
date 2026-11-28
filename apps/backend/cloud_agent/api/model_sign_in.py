@@ -36,6 +36,7 @@ from cloud_agent.application.model_connection_save import (
     VerificationTimedOut,
 )
 from cloud_agent.application.model_sign_in import (
+    SignInLimitReached,
     SignInStorage,
     finish_sign_in,
     sign_in_provider,
@@ -71,13 +72,30 @@ class ModelSignInSaved(BaseModel):
     skipped_models: list[str]
 
 
-@router.post("", response_model=ModelSignInStart)
+@router.post(
+    "",
+    response_model=ModelSignInStart,
+    responses={429: {"description": "The owner started too many sign-ins in the last hour."}},
+)
 async def start_model_sign_in(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: SignInStorage | None = Depends(get_storage),
 ) -> ModelSignInStart:
     """Start signing in at the provider; nothing is saved until it sends the owner back."""
-    url = await start_sign_in(require_store(store), user_id=user["user_id"])
+    try:
+        url = await start_sign_in(require_store(store), user_id=user["user_id"])
+    except SignInLimitReached:
+        raise HTTPException(
+            429,
+            {
+                "error": {
+                    "type": "model_sign_in_rate_limited",
+                    "message": "You started signing in too many times in the last hour. "
+                    "Try again later, or add the connection by hand.",
+                }
+            },
+            headers={"Retry-After": "3600"},
+        ) from None
     return ModelSignInStart(authorization_url=url)
 
 

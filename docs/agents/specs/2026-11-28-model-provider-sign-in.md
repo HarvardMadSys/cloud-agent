@@ -71,6 +71,7 @@ A change that breaks one of these is a § 5 change and needs its own review.
 
 - **A key the provider issued can be orphaned.** This happens when the provider issues a key and then no model verifies, or verification times out. Nothing is saved here, and the message says the key can be deleted at the provider. Everything that can be refused without a key is checked first, the hourly check budget included.
 - **The provider sees the callback host and the challenge.** It does not see the state's meaning, the owner's identity here, or the verifier.
+- **Every exchange comes from the control plane's one address.** A provider that limits failed exchanges per client address (the HybridInference Gateway allows 30 an hour) cannot tell owners apart, so one owner sending back made-up codes could use up that allowance for all of them. Two limits make that expensive: each owner may start five sign-ins an hour (`STARTS_PER_HOUR`, counted from their `agent_oauth_states` rows), and each finish reserves the owner's hourly checks before it exchanges anything. Using up the provider's allowance now takes several admitted accounts, and the attempts are attributable to them. Adding a connection by hand keeps working throughout.
 
 ## Deployment
 

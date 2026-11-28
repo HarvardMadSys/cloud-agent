@@ -4472,6 +4472,13 @@ Anything refused before step 3 issues no key. If the provider issues a key and
 no model verifies, or verification times out, nothing is saved here, and the
 message says the key can be deleted at the provider.
 
+An owner may start five sign-ins an hour, finished or not; the sixth gets 429
+`model_sign_in_rate_limited`. Every sign-in that comes back makes the control
+plane exchange a code. A provider that limits failed exchanges per client
+address counts all of them against the control plane's one address, so
+without this cap one account sending back made-up codes could use up that
+allowance for every owner.
+
 Configure it under **Admin → Settings → Models → Provider sign-in**. Fill in
 the provider's name, its authorization page URL, its key exchange URL, the
 inference Base URL the connection uses, and up to sixteen model ids.
