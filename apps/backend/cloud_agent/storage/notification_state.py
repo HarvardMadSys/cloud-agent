@@ -274,6 +274,7 @@ async def _bootstrap(
 
 _CHANGE_KEYSET_CLAUSE = "AND (c.change_xid,c.entity_id)>($5::text::xid8,$6::text)"
 
+
 def _change_after_clauses(cursor: NotificationStateCursor) -> tuple[str, str]:
     """Build kind-local keysets without nullable predicates in either index scan."""
     if cursor.after_xid is None:
