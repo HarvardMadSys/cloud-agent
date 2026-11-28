@@ -108,7 +108,7 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
 }
 
 /** The overview's window: the latest `size` columns by default. */
-export const OVERVIEW_DEFAULT = 120;
+const OVERVIEW_DEFAULT = 120;
 
 export function initialWindow(n: number, size = OVERVIEW_DEFAULT): { from: number; to: number } {
   return n <= size ? { from: 0, to: Math.max(0, n - 1) } : { from: n - size, to: n - 1 };

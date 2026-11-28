@@ -14,7 +14,7 @@ export function isS3BucketName(bucket: string): boolean {
   );
 }
 
-export function displayValue(value: AdminSettingValue): string {
+function displayValue(value: AdminSettingValue): string {
   return typeof value === 'boolean' ? (value ? 'Enabled' : 'Disabled') : String(value);
 }
 

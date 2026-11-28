@@ -178,7 +178,7 @@ export function formatDayValue(metric: ChartMetric, value: number | null): strin
 }
 
 /** `Oct 9`, for a UTC calendar date; `Oct 9, 2025` with ``withYear``. */
-export function shortDay(date: string, locale: string, withYear = false): string {
+function shortDay(date: string, locale: string, withYear = false): string {
   const time = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(time)) return date;
   return new Date(time).toLocaleDateString(locale, {

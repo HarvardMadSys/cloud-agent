@@ -26,7 +26,7 @@ interface ReadState {
 interface ReadEventDetail extends ReadState {
   key: string;
 }
-export const CONVERSATION_READ_EVENT = 'agent:conversation-read';
+const CONVERSATION_READ_EVENT = 'agent:conversation-read';
 export const conversationReadStorageKey = (userId: string) =>
   `agents.sidebar.read.${encodeURIComponent(userId)}`;
 const numberOrNull = (value: unknown): number | null =>

@@ -29,7 +29,7 @@ type RecordedTurnJob = Pick<
 >;
 type RecordedTurnEvent = AgentJobEventApi | AgentThreadEventApi;
 
-export interface RecordedOutputsSelector {
+interface RecordedOutputsSelector {
   select(
     jobs: readonly RecordedTurnJob[],
     events: readonly RecordedTurnEvent[],

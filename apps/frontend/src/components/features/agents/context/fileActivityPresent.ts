@@ -53,7 +53,7 @@ export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {
 };
 
 /** A path split so a narrow column can wrap on its separators, not mid-token. */
-export interface PathParts {
+interface PathParts {
   directory: string;
   name: string;
 }
@@ -83,7 +83,7 @@ export function rowHasUnsettled(row: FileActivityRowApi): boolean {
  * The line churn to show, in the form the design asks for: both sides known,
  * one side known, or neither. A dash is never a zero.
  */
-export interface LineChurn {
+interface LineChurn {
   added: string;
   removed: string;
   /** Which side has no recorded number; null when both do. */

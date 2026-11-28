@@ -20,7 +20,7 @@ import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
 
-export interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
+interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Values offered while typing. The field still takes any text; none offers nothing. */
   suggestions?: readonly string[] | null;
 }

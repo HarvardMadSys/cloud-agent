@@ -101,7 +101,7 @@ function wholeNumber(
     : { error };
 }
 
-export function validateSandboxArchiveSettings(
+function validateSandboxArchiveSettings(
   draft: Draft,
   revision: number,
   saved: { accessKeyId: string; secretConfigured: boolean } = {

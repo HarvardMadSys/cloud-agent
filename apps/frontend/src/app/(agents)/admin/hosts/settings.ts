@@ -11,12 +11,12 @@ import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '
 import { HOST_SETTINGS_CAPABILITY } from '@/lib/api/admin';
 
 /** Where the value a server should use comes from. */
-export type SettingSource = 'server' | 'global' | 'own';
+type SettingSource = 'server' | 'global' | 'own';
 
 /** Whether the server has taken that value up. */
-export type SettingState = 'applied' | 'applying' | 'unreported' | 'unsupported';
+type SettingState = 'applied' | 'applying' | 'unreported' | 'unsupported';
 
-export interface SettingFact {
+interface SettingFact {
   definition: HostSettingDefinition;
   /** The admin value that applies to this server, or null when none does. */
   admin: number | null;
@@ -64,7 +64,7 @@ export function settingFact(
   return { definition, admin, source, inUse, own, state };
 }
 
-export interface GlobalRollout {
+interface GlobalRollout {
   /** Servers taking this setting from the global value, and applying it. */
   applied: number;
   /** Servers taking it from the global value that have not applied it yet. */

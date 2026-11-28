@@ -44,7 +44,7 @@ export interface SelectGroup<T extends string = string> {
 
 export type SelectItem<T extends string = string> = SelectOption<T> | SelectGroup<T>;
 
-export interface SelectProps<T extends string> {
+interface SelectProps<T extends string> {
   value: T;
   onValueChange: (value: T) => void;
   options: readonly SelectItem<T>[];

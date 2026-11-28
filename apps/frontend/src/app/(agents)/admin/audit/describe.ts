@@ -491,7 +491,7 @@ const SYSTEM: Record<string, string> = {
   'admin-emails': 'Administrator email list',
 };
 
-export interface AuditActor {
+interface AuditActor {
   label: string;
   title?: string;
   /** ``alert``: access that belongs to no account; ``quiet``: automation. */
