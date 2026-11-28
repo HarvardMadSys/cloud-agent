@@ -25,9 +25,9 @@ from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _OWNER,
     FakeStore,
+    _auth,
     _binding,
     _connection,
-    _residency_auth,
     _rpc,
 )
 from tests.support.storage import OneFake
@@ -132,7 +132,7 @@ async def test_a_programs_tools_are_stored_for_the_chats_own_sandbox_binding(
     client: AsyncClient, store: ReportingStore
 ) -> None:
     every = dict.fromkeys(("browser", "github", "theirs", "off", "unbound"), _TOOLS)
-    response = await client.post(_HOST_URL, json=_report(**every), headers=_residency_auth())
+    response = await client.post(_HOST_URL, json=_report(**every), headers=_auth())
 
     assert response.status_code == 200, response.text
     assert response.json()["result"] == {"stored": ["browser"]}
@@ -154,12 +154,10 @@ async def test_an_unchanged_list_is_not_stored_again(
     client: AsyncClient, store: ReportingStore
 ) -> None:
     for _ in range(2):
-        await client.post(_HOST_URL, json=_report(browser=_TOOLS), headers=_residency_auth())
+        await client.post(_HOST_URL, json=_report(browser=_TOOLS), headers=_auth())
     assert len(store.saved) == 1
     changed = [*_TOOLS, {"name": "click"}]
-    response = await client.post(
-        _HOST_URL, json=_report(browser=changed), headers=_residency_auth()
-    )
+    response = await client.post(_HOST_URL, json=_report(browser=changed), headers=_auth())
     assert response.json()["result"] == {"stored": ["browser"]}
     assert len(store.saved) == 2
 
@@ -170,7 +168,7 @@ async def test_a_report_needs_the_members_credential_and_a_valid_body(
     refused = await client.post(_HOST_URL, json=_report(browser=_TOOLS))
     assert refused.status_code == 401
     malformed = await client.post(
-        _HOST_URL, json=_rpc(sandbox_tools.METHOD, tools=_TOOLS), headers=_residency_auth()
+        _HOST_URL, json=_rpc(sandbox_tools.METHOD, tools=_TOOLS), headers=_auth()
     )
     assert malformed.json()["error"]["code"] == -32602
     assert not store.saved

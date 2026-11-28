@@ -382,10 +382,13 @@ def store() -> FakeStore:
     return FakeStore()
 
 
+def _token(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> str:
+    """The MCP credential a chat's resident process keeps across its turns."""
+    return mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
+
+
 def _auth(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> dict[str, str]:
-    """The credential a chat's resident process keeps across its turns."""
-    token = mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {_token(thread_id, generation)}"}
 
 
 def _rpc(method: str, request_id: Any = 1, **params: Any) -> dict[str, Any]:
