@@ -74,10 +74,13 @@ Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agent
 
 The rail sits in the Chat column's right gutter when the conversation has at
 least two visible turns, the column is at least 720px wide, the reading area
-at least 200px high, and the pointer is fine; Trajectory has none. The current
-turn has the longest, darkest mark. Mark length shows interaction state only,
-never message length, duration or tokens. The rail scrolls on its own in long
-conversations.
+at least 200px high, and the pointer is fine. Trajectory and Context have
+none, and the rail hides while a subagent's conversation or the **Tasks and
+subagents** window is open. The current mark follows the turn being read, not
+the running one, and is the longest, with the most contrast. Mark length shows
+interaction state only, never message length, duration or tokens. Marks stay
+24px apart; when they do not fit, the rail scrolls on its own and fades at
+each end that has more marks.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without
@@ -88,6 +91,20 @@ rail is a named navigation region of buttons with one mark in the tab order;
 arrow keys, Home and End reach the others, and the current mark has
 `aria-current`.
 
+Each mark is one turn, however many attempts, messages and tool calls it
+holds. The rail lists the turns the page has loaded, up to the selected one: a
+link to an older turn ends there, and **Load older conversation history** adds
+earlier turns. A turn's state, and the attempt a preview describes when it is
+not the newest, are read to screen readers only; marks look alike whatever the
+state.
+
+Tab enters the rail on the current mark, and a focused mark shows its preview
+as a hovered one does. Arrow keys only move focus; Enter or Space jumps and
+leaves focus on the rail. Escape closes a preview without also stopping a
+running task. After a jump, a polite live region names the turn; when the
+turn is not on the page, the position stays and a visible notice says it could
+not be located.
+
 ### Reading position
 
 The transcript either follows new output or holds the reader's text in place.
@@ -96,6 +113,32 @@ the live end, or a follow-up the reader sent. Scrolling up, jumping through
 the rail or selecting an older attempt holds the position; new content then
 marks **Back to bottom** without pulling the reader back. Switching to
 Trajectory and back keeps the position, and reloading opens at the end.
+
+The current mark belongs to the last turn that starts above the reading line,
+which sits 20% of the reading area's height below its top, at most 96px. The
+reading area is the visible transcript above the sticky composer. At the end
+of the transcript the newest turn is current.
+
+Only the reader's wheel, touch, scrollbar drag or scroll keys outside the
+composer count as scrolling. They cancel a pending jump at once, and reaching
+the end with them is the only scroll that resumes following, so jumping to the
+newest turn holds even when it lands at the end. While holding, a reflow keeps
+the row at the reading line where it was; if that row is gone, the view goes
+to the start of its turn, or of the nearest remaining turn. The view's own
+scrolling is instant, never animated, so arriving output cannot move a jump's
+target.
+
+The transcript and the rail render from the same turn descriptions
+(`conversationTurnNavigation.ts`), so every mark has a body to land on.
+`useConversationScroll` makes every write to the transcript's scroll position
+and pauses while another view fills the region; the rail and **Back to
+bottom** only ask it to move, and the side chat uses it too. It finds turns
+by `data-turn-key` and rows by `data-block-key`, keyed by job id and the row's
+durable message or stored event, so a new kind of row needs a `data-block-key`
+to serve as an anchor. The page derives the rail's entries again on every
+streamed event, and `sameNavigationEntries` hands the memoized rail its
+previous array when no mark changed, so a field added to an entry must be
+compared there too.
 
 ### Tasks and subagents
 
@@ -150,15 +193,15 @@ several turns:
    and touch input.
 6. Expand a tool row, resize the composer, and toggle the workspace while
    reading history: the text stays in place.
-7. With about 100 turns, check mark spacing, rail scrolling and keyboard
-   access.
+7. With about 100 turns loaded, check mark spacing, rail scrolling and
+   keyboard access.
 8. Fork a conversation: the copied turns have marks and previews.
 9. Switch to Trajectory and back: no rail there, and Chat keeps its position.
 10. Repeat the keyboard checks in both languages and themes, and with reduced
     motion.
 
-Design: [turn navigation](../agents/specs/2026-09-11-conversation-turn-navigation-design.zh.md).
 Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
+[`useJobConversation.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobConversation.ts),
 [`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),
 [`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)
 and [`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts).

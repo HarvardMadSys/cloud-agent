@@ -1752,8 +1752,7 @@ remove its old containers with the admin **Discard** action.
 
 A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
-stored like a checkpoint
-([design](../agents/specs/2026-10-15-environment-install-snapshots-design.zh-CN.md)).
+stored like a checkpoint.
 
 - **Requirements.** Archives and **Save restorable checkpoints** must be on, and
   prebuilds go only to hosts that advertise `environment-snapshot-v1`.
@@ -1762,21 +1761,34 @@ stored like a checkpoint
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
   on first use after the same checks as a restore.
 - **Building.** Only `prebuild` runs build snapshots, in disposable containers,
-  never from a chat or a test. One is queued when a new task had none, its
-  lockfiles changed, the owner asked, or an environment test passed. Prebuilds
-  use environment-run slots. After a failed build, tasks queue none for that
-  installation for 6 hours, and a prebuild no host started within a day is
-  failed.
+  never from a chat or a test. A prebuild runs only the install script, so a
+  variable or Secret available only at run time never reaches a snapshot. One
+  is queued when a new task had none, its lockfiles changed, the owner asked
+  (**Prebuild again**, which first deletes the current snapshots), or an
+  environment test passed, and only one per installation is queued or running
+  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  queue none for that installation for 6 hours, and a prebuild no host started
+  within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
   snapshot's base, when the setup fingerprint (an HMAC of the install script and
   setup-time variables, keyed by `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`) and the
   checkout's lockfiles match. Otherwise it installs in full; a snapshot never
-  fails a turn.
+  fails a turn. After a new sandbox image, each installation's next task
+  therefore installs in full and queues a build on that image.
+- **Lockfiles.** The tracked dependency manifests in any directory
+  (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt`, `Cargo.lock`,
+  `go.sum`, `Gemfile.lock`, `composer.lock`), compared by Git object id. A
+  checkout with more than 200 of them never uses a snapshot.
+- **Failed loads.** A snapshot whose object does not match its record (size,
+  SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
+  logs `environment_snapshot_unavailable` and leaves it on offer.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days
   unused, when its environment is archived or deleted, or beyond 20 GiB of ready
-  snapshots per owner.
+  snapshots per owner. Each snapshot's row in `agent_environment_snapshots`
+  keeps the reason it failed or was retired in `detail`.
 - **Deletion.** Hosts poll `/v1/agent/worker/environment-snapshots/deletions`
   every 10 minutes and ask `/v1/agent/worker/environment-snapshots/retired`
   which local `freeinference-environment/*` images to drop. Without the optional
@@ -1785,9 +1797,14 @@ stored like a checkpoint
   rule that expires current versions after 30 days and noncurrent ones after 1
   day.
 - **Preparation marker.** Installation writes
-  `/var/lib/freeinference-broker/environment-setup-v1.json`; a container from a
-  snapshot or checkpoint with a matching fingerprint skips the install script and
-  runs the optional update script.
+  `/var/lib/freeinference-broker/environment-setup-v1.json`, which the sandbox
+  user cannot write. A container the host has no preparation receipt for, from a
+  snapshot or restored from a checkpoint, skips the install script when the
+  marker's fingerprint matches. Only one from a snapshot then runs the optional
+  update script (for steps that follow the source, such as code generation or
+  migrations), before the start script, with setup-time variables and a
+  15-minute limit. A failed update stops the turn like a failed installation and
+  can be retried.
 - **Team environments.** A team environment's snapshot serves every active
   member and counts toward the quota of the member who queued it; only the
   team's owner and admins can delete or rebuild it.
@@ -2023,8 +2040,20 @@ To read old history with the current schema,
 `scripts/convert_legacy_database_copy.py` converts a separately restored copy of
 a `0025_retained_followup_gate` database, keeping every original row in
 `legacy_archive`. The converted copy is still Gateway-owned and refused like the
-original, so never point a deployment at it. See
-[the legacy database copy plan](../agents/specs/2026-09-18-legacy-database-copy.md).
+original, so never point a deployment at it.
+
+Restore the copy where no application or runner can reach it, into a database
+named `agent_legacy_copy_<suffix>` (lowercase letters, digits and underscores).
+The script takes its DSN only from `LEGACY_COPY_DATABASE_URL`, never
+`AGENT_DATABASE_URL`, and needs the database's exact name (`--database`) and a
+report path that does not exist yet (`--report`). Without `--apply` it only
+audits, read-only. It refuses any other revision, a copy it already converted,
+other connected clients and unfinished work. The conversion is one transaction:
+it builds the schema from the repository's migrations, copies the rows, sets
+each sequence past its old maximum and compares every kept field with the
+archive, and any difference or constraint failure rolls all of it back. The
+report holds counts and hashes, never row contents. Job artifacts and the
+retired `replay` continuity stay only in `legacy_archive`.
 
 ### Rebuilding the agent database
 
@@ -2986,6 +3015,43 @@ the protocol matrix and the accepted risks.
   against the sandbox group, kept after the connection is deleted, though
   nothing reads it. Deleting a connection does not revoke the key at the
   provider.
+
+### The request meter
+
+Every model request carries a system prompt and tool schemas ahead of the
+conversation. No CLI reports their size and the platform stores neither, so the
+member's loopback service measures each request as it passes and writes the
+sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
+shows them as estimates in Token Stats and the Context Browser, and as not
+recorded until one of the conversation's turns is measured. A CLI or a sibling
+member can forge a record, so records are only shown to the owner and nothing
+acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
+describes the boundary.
+
+- **Where it runs.** On a translated turn, the translator measures. Every other
+  turn, on an owner's connection or a provided one, starts its CLI behind the
+  same launcher (`model-protocol-translator.pyz`) with the service in
+  passthrough: bound to one upstream origin (for a provided model, the host's
+  `model-tunnel`), it holds no key and forwards requests and answers unchanged.
+  The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
+  provider's host in the URL for CLIs that recognize a provider by it. Claude
+  Code on `api.anthropic.com` is not metered, because it decides features such
+  as MCP tool search from the host it is pointed at (`FIRST_PARTY_HOSTS` in
+  `cloud_agent_host/runtimes/base.py`).
+- **It never holds up a turn.** If the service cannot start, or does not report
+  ready within 10 seconds, the launcher points the CLI at the provider directly
+  and says so on the CLI's stderr. A request body over 16 MiB, or one the meter
+  cannot parse, is forwarded unmeasured, and a record that finds the CLI's
+  stderr backed up is dropped. No setting turns the meter off.
+- **Records and events.** A record is a stderr line starting with
+  `\x1emodel-request-prefix`, holding the character counts of the system prompt
+  and of each tool (the largest 200) and a fingerprint of the exact prefix. The
+  host takes these lines out of the stderr it keeps for diagnostics and reports
+  each distinct prefix once per turn, up to 20, as a `lifecycle` event with
+  `phase: "request_prefix"`. A conversation's own prefix is the first with tools
+  in an attempt (a title or summary request offers none, and a subagent's comes
+  later): Token Stats shows the latest measured turn's, and the Context Browser
+  shows each request's attempt's, with its tools by size.
 
 ### Signing in at a provider for a key
 

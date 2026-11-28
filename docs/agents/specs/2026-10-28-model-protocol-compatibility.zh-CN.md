@@ -57,7 +57,7 @@
 
 - 支持：`system`（文本块）；`text`、`image`、`tool_use`、`tool_result` 内容块；无类型的自定义工具；`tool_choice`（含 `none`）、`max_tokens`、`temperature`、`top_p`、`stop_sequences`；流式与非流式。
 - 拒绝：服务端工具（如 `web_search_20250305`）、`document`、`server_tool_use`、各类服务端工具结果、工具结果里的 `search_result`、`mcp_servers`、`container`。
-- 不转发但如实说明：历史中的 `thinking` 和 `redacted_thinking` 块（签名只对原服务商有效）、`thinking`、`context_management`、`output_config`、`metadata`（含设备标识，不发给服务商）。上游的 `reasoning_content` 以无签名的 thinking 块返回给 CLI。推理强度见[上游声明的推理强度](2026-11-05-upstream-reasoning-effort.md)。
+- 不转发但如实说明：历史中的 `thinking` 和 `redacted_thinking` 块（签名只对原服务商有效）、`thinking`、`context_management`、`output_config`、`metadata`（含设备标识，不发给服务商）。上游的 `reasoning_content` 以无签名的 thinking 块返回给 CLI。推理强度见[账号指南的推理强度一节](../../developer/local-accounts.md#reasoning-levels)。
 - 转换模式下 Claude Code 带 `--disallowedTools WebSearch` 启动，因为它依赖 Anthropic 的服务端工具。
 - `count_tokens`、`/v1/models`、`HEAD /api/hello` 返回 404，CLI 允许它们缺失。
 
