@@ -74,8 +74,6 @@ MAX_OUTPUT_PREVIEW = 2_000
 #: the response says how many there are in total; a capped subset is never
 #: presented as the whole conversation.
 MAX_COMMAND_EXECUTIONS = 2_000
-#: Results and polls fetched beside the covered calls.
-MAX_RELATED_EVENTS = 20_000
 #: Programs listed in the histogram.
 MAX_PROGRAMS = 200
 #: Characters of a program name retained (defined in command_program).

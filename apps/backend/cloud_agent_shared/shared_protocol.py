@@ -118,12 +118,6 @@ INPUT_REFUSALS = frozenset(
     }
 )
 
-#: Header the runner uses when it hands its sandbox manager the profiling policy
-#: a control plane sent it. The sandbox manager has no host credential and never will --
-#: the design forbids widening that -- so the policy travels over the existing
-#: sandbox-manager-authenticated channel and is carried in a header whose value is an
-#: opaque, bounded, revision-stamped message rather than a bearer token.
-PROFILING_POLICY_HEADER = "X-Agent-Profiling-Policy"
 #: How many turns at once an operator may ask a host for. Two is the
 #: shared-live floor — a fork's sibling runs beside its parent, not behind it —
 #: and 128 is a typo guard, checked again by the host that would act on it.
@@ -145,7 +139,6 @@ ABANDON_DETAIL_MAX_CHARS = 1000
 #: what takes a host out of the pool.
 HOST_VERSION_MENU_MAX_ITEMS = 64
 SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
-ENV_DEPLOYMENT_SHA = "AGENT_DEPLOYMENT_SHA"
 #: Stored in the legacy-named ``sampler_version`` field for a current retained
 #: member turn.  Sharing this value with the control-plane schema makes the
 #: no-container-attribution invariant a wire-level contract, not a convention

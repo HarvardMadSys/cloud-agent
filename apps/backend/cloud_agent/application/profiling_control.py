@@ -79,9 +79,6 @@ KNOWN_OPERATIONS = frozenset(
     operation for group in SELECTABLE_OPERATIONS.values() for operation in group
 )
 
-#: What a request body names, so a typo is refused rather than silently
-#: selecting nothing.
-SELECTABLE_GROUPS = frozenset(SELECTABLE_OPERATIONS)
 
 #: Duration bounds. The UI offers four choices; the bounds are enforced here
 #: because a request that did not come from the UI is still a request.
@@ -575,7 +572,6 @@ __all__ = [
     "OPERATION_FILES_OPEN",
     "OPERATION_STARTUP",
     "OPERATION_TERMINAL_OPEN",
-    "SELECTABLE_GROUPS",
     "SELECTABLE_OPERATIONS",
     "STATUS_OFF",
     "STATUS_ON",

@@ -117,8 +117,6 @@ _CONTENT_EVENT: dict[str, ContentCategory] = {
     # the job's, counted from ``task_prompt``.
     "user_message": "user_messages",
 }
-#: Where each runtime's evidence came from, as a profile names it.
-RequestSource = Literal["claude_usage", "codex_token_usage", "pi_usage", "opencode_step"]
 CompactionSource = Literal[
     "cli_compact_boundary",
     "codex_context_compaction",

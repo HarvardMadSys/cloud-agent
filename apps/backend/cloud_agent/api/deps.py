@@ -327,8 +327,6 @@ def _permitted(decision: AgentAccessDecision, permission: str) -> AgentAccessDec
 #: fails the moment the two drift.
 AGENT_TOKEN_PREFIX = "ajt."
 
-#: The namespace :func:`cloud_agent.tokens.mint_host_token` mints into.
-HOST_TOKEN_PREFIX = "aht."
 
 ENV_ADMIN_TOKEN = "ADMIN_TOKEN"
 
