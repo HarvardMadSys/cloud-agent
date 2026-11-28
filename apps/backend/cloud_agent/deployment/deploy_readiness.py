@@ -13,8 +13,10 @@ until every new-chat placement host has heartbeated at the exact target commit
 and every online retained owner has proved its compatible sandbox manager path. There
 is no alternate executor to enable or fall back to.
 
-A Host of a managed compute allocation is not a placement host here. Only the
-new control plane rolls it forward, so waiting for it would never end. Claim
+A Host this control plane installed (a compute allocation with a deployment
+profile, provisioned and managed or attached over SSH) is not a placement host
+here. Only the new control plane rolls it forward, so waiting for it would
+never end. Claim
 admission keeps it from creating a group until it reports the target commit;
 until then it is checked like any other retained owner.
 """
