@@ -485,3 +485,27 @@ describe('Select inside a modal dialog', () => {
     expect(screen.getByRole('combobox', { name: 'Fruit' })).toHaveFocus();
   });
 });
+
+describe('Select inside a native modal dialog', () => {
+  it('renders the menu inside the dialog, not behind its top layer', () => {
+    function NativeDialog() {
+      const [value, setValue] = useState('apple');
+      // A dialog opened with showModal() has no aria-modal attribute.
+      return (
+        <dialog open aria-label="Add server">
+          <Select aria-label="Fruit" value={value} options={FRUIT} onValueChange={setValue} />
+        </dialog>
+      );
+    }
+    render(<NativeDialog />);
+    const dialog = screen.getByRole('dialog', { name: 'Add server' });
+    const trigger = within(dialog).getByRole('combobox', { name: 'Fruit' });
+    fireEvent.click(trigger);
+
+    const listbox = screen.getByRole('listbox', { name: /Fruit/ });
+    expect(dialog).toContainElement(listbox);
+
+    fireEvent.click(within(dialog).getByRole('option', { name: 'Cherry' }));
+    expect(trigger).toHaveTextContent('Cherry');
+  });
+});
