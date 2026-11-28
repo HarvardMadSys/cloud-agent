@@ -26,10 +26,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
     from datetime import datetime
 
 # --------------------------------------------------------------------------
@@ -363,45 +363,6 @@ class McpConnection:
         """Whether this connection may currently authorize anything."""
         return self.enabled and self.status in (ConnectionStatus.ACTIVE, ConnectionStatus.DRAFT)
 
-    def revision_tuple(self) -> tuple[int, int, int, int, int]:
-        """Every version that a decision must be fenced against, in order.
-
-        One call site asking for "the versions" is safer than five call sites
-        each remembering a different subset, which is how a stale approval
-        survives a reconfiguration.
-        """
-        return (
-            self.config_revision,
-            self.authorization_epoch,
-            self.oauth_generation,
-            self.credential_version,
-            self.capability_revision,
-        )
-
-
-@dataclass(frozen=True)
-class McpCredential:
-    """The stored secret material for one connection.
-
-    Absent for ``none``: there is nothing on the platform to hold. ``expires_at`` is ``None`` when the
-    issuer gave no expiry, which reads as "live until refused" rather than
-    "never expires".
-    """
-
-    connection_id: str
-    access_token_ciphertext: str | None = None
-    refresh_token_ciphertext: str | None = None
-    client_secret_ciphertext: str | None = None
-    expires_at: datetime | None = None
-    scopes: tuple[str, ...] = ()
-    issuer: str | None = None
-    resource: str | None = None
-    credential_version: int = 1
-    #: Whether the issuer rotates the refresh token, and whether it issued a
-    #: new one last time. Guessing here loses the ability to refresh at all.
-    refresh_rotates: bool = False
-    updated_at: datetime | None = None
-
 
 @dataclass(frozen=True)
 class Capability:
@@ -521,22 +482,6 @@ class ThreadBinding:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-    def policy_for(self, kind: CapabilityKind, name: str) -> ToolPolicy:
-        """Read an explicit override, then the binding's confirmation or deny default."""
-        match kind:
-            case CapabilityKind.RESOURCE | CapabilityKind.RESOURCE_TEMPLATE:
-                rules = self.resource_rules
-            case CapabilityKind.PROMPT:
-                rules = self.prompt_rules
-            case _:
-                rules = {name: rule.policy for name, rule in self.rules.items()}
-        policy = rules.get(name)
-        if policy is not None:
-            return policy
-        # Default access advertises capabilities without approving execution.
-        # Explicit selections keep their original deny-by-default semantics.
-        return ToolPolicy.CONFIRM if self.selection_pending else ToolPolicy.DENY
-
     def rule_for(self, kind: CapabilityKind, name: str) -> ToolRule | None:
         """The stored rule for one capability, if the owner enabled it."""
         if kind in (CapabilityKind.RESOURCE, CapabilityKind.RESOURCE_TEMPLATE):
@@ -637,25 +582,6 @@ class McpServer:
         }
 
 
-@runtime_checkable
-class ConnectionStore(Protocol):
-    """The storage operations the MCP package needs.
-
-    Declared here rather than imported from ``storage.store`` so that the
-    package's logic can be exercised without a database, and so that a caller
-    can see the whole contract in one place. The concrete store satisfies it
-    structurally; nothing inherits from it.
-    """
-
-    async def list_mcp_connections(self, *, user_id: str) -> Sequence[Mapping[str, Any]]:
-        """Return every connection this user owns."""
-        ...
-
-    async def get_mcp_connection(self, *, connection_id: str) -> Mapping[str, Any] | None:
-        """Return one connection by immutable id, whoever owns it."""
-        ...
-
-
 __all__ = [
     "ALIAS_PATTERN",
     "PREFERRED_PROTOCOL_VERSION",
@@ -675,7 +601,6 @@ __all__ = [
     "InvocationStatus",
     "LaunchSpec",
     "McpConnection",
-    "McpCredential",
     "McpServer",
     "Mount",
     "OAuthProfile",

@@ -31,7 +31,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -807,23 +807,6 @@ def presenting(identity: Mapping[str, Any], presented: str) -> dict[str, Any]:
     return {**identity, "mcp_bindings": narrowed}
 
 
-def build_namespace(
-    alias: str,
-    capabilities: Sequence[Capability],
-) -> dict[str, str]:
-    """Map presented names to the server's own names, for one binding.
-
-    Returned as presented -> original. The reverse direction is what a call
-    needs and is built by inverting this; keeping one direction as the stored
-    artefact means a duplicate can never silently overwrite an entry.
-    """
-    mapping: dict[str, str] = {}
-    for capability in capabilities:
-        name = presented_name(alias, capability.name)
-        mapping[name] = capability.name
-    return mapping
-
-
 __all__ = [
     "CANCELLED",
     "ELICITATION_CREATE",
@@ -860,7 +843,6 @@ __all__ = [
     "ProtocolError",
     "ProtocolProfile",
     "ProtocolTransport",
-    "build_namespace",
     "client_capabilities",
     "continuation_params",
     "discover",

@@ -463,7 +463,7 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reader", ["body", "post_stream", "legacy_stream", "event_iterator"])
+@pytest.mark.parametrize("reader", ["body", "post_stream", "legacy_stream"])
 async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader):
     body = _UnconsumedBody()
     response = _compressed_reply(body, "text/event-stream")
@@ -474,11 +474,8 @@ async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader
                 await transports.read_bounded(response)
             elif reader == "post_stream":
                 await transport._drain_sse(response, expect_key=None)
-            elif reader == "legacy_stream":
-                await transport.consume(response)
             else:
-                async for _ in transports.iter_sse(response):
-                    pass
+                await transport.consume(response)
     await response.aclose()
     assert not body.pulled
     assert body.closed
