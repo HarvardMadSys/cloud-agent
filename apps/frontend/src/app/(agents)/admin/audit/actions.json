@@ -170,6 +170,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.source_control.github_app_created",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.runtime_version.set",
     "category": "settings",
     "kind": "change"

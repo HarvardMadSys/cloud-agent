@@ -14688,6 +14688,131 @@
         "title": "FileOperationsPage",
         "type": "object"
       },
+      "GitHubAppCreated": {
+        "description": "The App this deployment now uses. No secret is answered.",
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "integer"
+          },
+          "coauthor": {
+            "title": "Coauthor",
+            "type": "string"
+          },
+          "html_url": {
+            "title": "Html Url",
+            "type": "string"
+          },
+          "install_url": {
+            "title": "Install Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "slug",
+          "name",
+          "owner",
+          "html_url",
+          "install_url",
+          "coauthor",
+          "revision"
+        ],
+        "title": "GitHubAppCreated",
+        "type": "object"
+      },
+      "GitHubAppManifestFinish": {
+        "additionalProperties": false,
+        "description": "What GitHub sent back to the setup page.",
+        "properties": {
+          "code": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "GitHubAppManifestFinish",
+        "type": "object"
+      },
+      "GitHubAppManifestRequest": {
+        "additionalProperties": false,
+        "description": "The App to create: its name, who owns it, and who may install it.",
+        "properties": {
+          "name": {
+            "maxLength": 68,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "organization": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Organization",
+            "type": "string"
+          },
+          "public": {
+            "default": true,
+            "title": "Public",
+            "type": "boolean"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GitHubAppManifestRequest",
+        "type": "object"
+      },
+      "GitHubAppManifestStart": {
+        "description": "Post ``manifest`` as the form field of that name to ``action_url``.",
+        "properties": {
+          "action_url": {
+            "title": "Action Url",
+            "type": "string"
+          },
+          "manifest": {
+            "title": "Manifest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_url",
+          "manifest"
+        ],
+        "title": "GitHubAppManifestStart",
+        "type": "object"
+      },
       "GitHubConnectRequest": {
         "description": "The callback values GitHub hands back after the user authorizes.",
         "properties": {
@@ -34066,6 +34191,132 @@
           }
         },
         "summary": "Update Settings"
+      }
+    },
+    "/admin/agent/source-control/github-app/manifest": {
+      "post": {
+        "description": "Start creating the App on GitHub; nothing is saved until GitHub sends the code back.",
+        "operationId": "start_github_app_manifest_admin_agent_source_control_github_app_manifest_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubAppManifestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAppManifestStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "A GitHub App is configured and `replace` was not set."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The administrator started too many setups in the last hour."
+          }
+        },
+        "summary": "Start Github App Manifest",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agent/source-control/github-app/manifest/finish": {
+      "post": {
+        "description": "Exchange GitHub's code for the App's credentials and save them all at once.\n\nThe state works once, for the administrator it was issued to, and is\nchecked before the code is exchanged.",
+        "operationId": "finish_github_app_manifest_admin_agent_source_control_github_app_manifest_finish_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubAppManifestFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAppCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Github App Manifest",
+        "tags": [
+          "admin"
+        ]
       }
     },
     "/admin/agent/teams": {

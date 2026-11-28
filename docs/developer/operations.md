@@ -1048,6 +1048,29 @@ Manager. A new installation generates it, and server setup writes it into the
 hosts it sets up. It authorizes file, terminal, Git and session-lifecycle calls,
 is not a claim credential, and never enters a chat container.
 
+**Creating the GitHub App from the dashboard.** On github.com, an
+administrator can skip registering the App by hand: **Admin → Settings →
+Source control → Create the GitHub App** opens a setup page that posts a
+manifest to GitHub (GitHub's
+[App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
+The control plane builds the manifest from **Web app URL**: the connect
+callback below, the permissions under _App permissions_, and no webhook. The
+administrator picks the App's name, an organization they manage or their own
+account, and whether any account may install it (users who install it on
+their own accounts need that). GitHub sends the browser back to
+`/admin/settings/github-app` with a one-time code, and the control plane
+exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
+client ID and secret, private key and installation URL in **one** settings
+write, with the App's bot as **Agent commit co-author** when GitHub names it.
+The state is single-use and bound to the administrator, and the audit trail
+records `agent.source_control.github_app_created` without a secret. Replacing
+a configured App needs confirmation, because every user connects and installs
+the new one again. GitHub answers the secrets only once: if the save fails
+after the exchange, the error names the App to delete on GitHub. The page is
+the only one whose policy lets a form post to `https://github.com`, and it is
+reached by a full page load. Everything below still applies to an App
+registered by hand.
+
 **GitHub credential.** Install a GitHub App and give the _control plane_ its
 private key. The platform signs a nine-minute App JWT (`github_app.py`; GitHub
 refuses more than ten) and exchanges it for an hour-long installation token for
