@@ -147,7 +147,6 @@ def _host(
         "AGENT_SANDBOX_BACKEND",
         "AGENT_SANDBOX_IMAGE",
         "AGENT_HOST_SLOTS",
-        "AGENT_RUNNER_REPLICAS",
         "AGENT_SHARED_RESIDENT_CAPACITY",
         "AGENT_CHAT_IDLE_TIMEOUT_S",
         "AGENT_HOST_STATE_ROOT",
@@ -764,17 +763,6 @@ def test_shared_live_refuses_a_default_pool_size_outside_the_bounds(tmp_path: Pa
 
     assert result.returncode != 0
     assert "AGENT_HOST_SLOTS must be an integer from 2 through 128" in result.stderr
-
-
-def test_a_leftover_replica_count_is_warned_about_not_read(tmp_path: Path) -> None:
-    env = _host(tmp_path)
-    with (Path(env["APP_DIR"]) / ".env").open("a") as dotenv:
-        dotenv.write("AGENT_RUNNER_REPLICAS=3\n")
-
-    result = _run(env, "preflight")
-
-    assert result.returncode == 0, result.stderr
-    assert "AGENT_RUNNER_REPLICAS is no longer read" in result.stderr
 
 
 def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) -> None:

@@ -684,12 +684,6 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "retired",
-        "No longer read: sandbox_host.sh only warns that AGENT_RUNNER_REPLICAS is set and "
-        "should be removed from .env.",
-        names=("AGENT_RUNNER_REPLICAS",),
-    ),
-    Family(
-        "retired",
         "Mounting the web app under a path prefix was removed. Named only so deploy.sh and "
         "the release deployer refuse a deployment that still sets it.",
         names=("AGENT_WEB_BASE_PATH",),

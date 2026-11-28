@@ -413,9 +413,6 @@ validate_retained_config() {
   slots="${slots:-3}"
   [[ "$slots" =~ ^[0-9]+$ && "$slots" -ge 2 && "$slots" -le 128 ]] \
     || die "AGENT_HOST_SLOTS must be an integer from 2 through 128 (got '${slots:-unset}')"
-  if [[ -n "$(env_or_dotenv AGENT_RUNNER_REPLICAS)" ]]; then
-    warn "AGENT_RUNNER_REPLICAS is no longer read: this host takes its concurrency limit from the admin Servers page and AGENT_HOST_SLOTS is only the default it starts with. Remove it from .env."
-  fi
   resident_capacity="$(env_or_dotenv AGENT_SHARED_RESIDENT_CAPACITY)"
   resident_capacity="${resident_capacity:-8}"
   [[ "$resident_capacity" =~ ^[0-9]+$ \
