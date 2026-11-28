@@ -18,7 +18,11 @@ from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import operator_connection_cipher
-from cloud_agent.domain.model_usage import IMAGE_TOKEN_ESTIMATE, estimated_prompt_tokens
+from cloud_agent.domain.model_usage import (
+    IMAGE_TOKEN_ESTIMATE,
+    TokenUsage,
+    estimated_prompt_tokens,
+)
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import (
@@ -901,14 +905,73 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
     store = _Store()
     pending = model_relay.PendingCharges(delays=(0.0,))
     store.write_failures = [asyncio.CancelledError()]
-    with (
-        caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await _send(store, _Provider(), pending=pending)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
+        with pytest.raises(asyncio.CancelledError):
+            await _send(store, _Provider(), pending=pending)
+        await asyncio.sleep(0)
     assert pending.count == 0 and store.charges == []
     [unknown] = _events(caplog.records, "agent_model_relay_charge_unknown")
     assert (unknown.levelno, unknown.cost_microusd) == (logging.ERROR, _COST)
+
+
+def _admitted(store: _Store, pending: model_relay.PendingCharges) -> Any:
+    """A request the relay admitted, as it stands when its answer has ended."""
+    return model_relay._Admitted(
+        store=store,  # type: ignore[arg-type]
+        pending=pending,
+        caller={"connection": store.connection, "user_id": "user_1", "job_id": "ajob_1"},
+        model="model-1",
+        prices=_PRICES,
+    )
+
+
+async def _cancelled_mid_write(store: _Store, pending: model_relay.PendingCharges) -> Any:
+    """Cancel a request while its charge is being written; returns what lets the write end."""
+    writing, release = asyncio.Event(), asyncio.Event()
+    record = store.record_operator_request
+
+    async def slow(**row: Any) -> None:
+        writing.set()
+        await release.wait()
+        await record(**row)
+
+    store.record_operator_request = slow  # type: ignore[method-assign]
+    usage = TokenUsage(prompt=1000, output=100)
+    request = asyncio.create_task(_admitted(store, pending).charge(usage, estimated=False))
+    await writing.wait()
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    return release
+
+
+async def test_a_request_cancelled_while_its_charge_is_written_is_still_charged(caplog) -> None:
+    store = _Store()
+    pending = model_relay.PendingCharges(delays=(0.0,))
+    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
+        release = await _cancelled_mid_write(store, pending)
+        assert store.charges == []
+        release.set()
+        for _ in range(5):
+            await asyncio.sleep(0)
+    assert store.charges == [_charge(_COST, prompt=1000, output=100)]
+    assert len(_events(caplog.records, "agent_model_relay_charged")) == 1
+    assert _events(caplog.records, "agent_model_relay_charge_unknown") == []
+
+
+async def test_a_cancelled_request_s_charge_that_fails_is_kept_and_written_later(caplog) -> None:
+    store = _Store()
+    pending = model_relay.PendingCharges(delays=(0.0,))
+    store.write_failures = [OSError("the database is away")]
+    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
+        release = await _cancelled_mid_write(store, pending)
+        release.set()
+        for _ in range(50):
+            if store.charges:
+                break
+            await asyncio.sleep(0)
+    assert store.charges == [_charge(_COST, prompt=1000, output=100)]
+    assert len(_events(caplog.records, "agent_model_relay_charge_retry")) == 1
 
 
 async def test_closing_with_nothing_waiting_returns_at_once() -> None:

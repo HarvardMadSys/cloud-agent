@@ -28,6 +28,8 @@ _OWNER_TOKEN = "ghu_owner_token"
 @pytest.fixture(autouse=True)
 def _secret(monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "github-relay-test-secret")
+    # What one test's GitHub accepted says nothing of the next test's.
+    monkeypatch.setattr(github_relay, "_token_accepted", {})
 
 
 class _Store:
@@ -402,6 +404,18 @@ async def test_a_401_from_one_endpoint_does_not_cost_the_owner_their_connection(
     )
     assert response.status_code == 401
     assert [request.url.path for request in github.requests][-1] == "/user"
+    assert store.cleared == []
+
+    # Asked again within the minute, GitHub is not asked about the token again:
+    # the owner's rate limit is not spent twice on each such request.
+    await _send(
+        store,
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo/installation",
+        auth=f"token {_placeholder()}",
+    )
+    assert [request.url.path for request in github.requests].count("/user") == 1
     assert store.cleared == []
 
 

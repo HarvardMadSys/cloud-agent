@@ -35,7 +35,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
+import time
 import zlib
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -103,6 +105,13 @@ _HOP_HEADERS = frozenset(
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
 #: The body of ``POST /pulls`` and ``POST /git/refs`` is a small JSON document.
 _MAX_JSON_BODY = 1 << 20
+#: How long GitHub's acceptance of a token is taken as still standing, so a
+#: sandbox that keeps asking an endpoint that answers 401 does not spend the
+#: owner's rate limit a second time on every such request.
+_TOKEN_ACCEPTED_S = 60.0
+_TOKEN_ACCEPTED_MAX = 1024
+#: When each token was last accepted, by its digest and the monotonic clock.
+_token_accepted: dict[str, float] = {}
 
 
 class _RelayStorage(Protocol):
@@ -289,8 +298,14 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
     """Whether GitHub refuses the token itself, asked where any live token is accepted.
 
     A 401 to one request does not say so: some endpoints take only another
-    kind of credential and answer 401 to every user token.
+    kind of credential and answer 401 to every user token. An acceptance is
+    remembered for a minute; a token revoked within it is forgotten at the
+    first 401 after.
     """
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    accepted = _token_accepted.get(digest)
+    if accepted is not None and time.monotonic() - accepted < _TOKEN_ACCEPTED_S:
+        return False
     client = http if http is not None else httpx.AsyncClient()
     try:
         answer = await client.get(
@@ -304,7 +319,14 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
     finally:
         if http is None:
             await client.aclose()
-    return answer.status_code == 401
+    if answer.status_code == 401:
+        _token_accepted.pop(digest, None)
+        return True
+    if answer.status_code == 200:
+        if len(_token_accepted) >= _TOKEN_ACCEPTED_MAX:
+            _token_accepted.clear()
+        _token_accepted[digest] = time.monotonic()
+    return False
 
 
 @router.api_route(
