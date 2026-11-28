@@ -24,8 +24,9 @@ interface SettingOption {
 }
 
 // Named choices for free-text settings whose usual values are internal names.
-// The server still accepts any value (a registered email provider, say), so a
-// saved value outside this list stays selectable instead of being replaced.
+// The server still accepts any value (an email provider it has no transport
+// for, say), so a saved value outside this list stays selectable instead of
+// being replaced.
 const NAMED_OPTIONS = new Map<string, SettingOption[]>([
   [
     'accounts.email_provider',
