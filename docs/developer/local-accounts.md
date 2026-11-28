@@ -443,45 +443,61 @@ Usage pages count.
 
 ### Reasoning levels
 
-Only the provider's model listing says which reasoning levels a model takes,
+Only the provider's model listings say which reasoning levels a model takes,
 per model and per API. Nothing is inferred from a model's name, and an
 accepted request proves nothing, since a provider may ignore a parameter.
 `GET <Base URL>/models` may carry OpenRouter's `reasoning.supported_efforts`,
 which covers both OpenAI APIs at that Base URL, or DeepSeek's
-`effort.supported_levels`, which covers Chat Completions only. The Anthropic
+`effort.supported_levels`, which covers Chat Completions only. In OpenRouter's
+field, `null` means every level OpenRouter documents, and a model whose
+reasoning is `mandatory` is never offered `none`. The Anthropic
 `GET /v1/models?limit=1000` carries `capabilities.effort` for Anthropic
-Messages. Each model and API is then `supported` with its levels,
-`unsupported`, or `unknown` with a reason. Unsupported and unknown both leave
-only Auto, and the composer says which applies.
+Messages.
+
+Each model and API is then `supported` with its levels, `unsupported` when the
+provider declares none, or `unknown` with a reason: `not_read` until a listing
+is read, `listing_unavailable`, `not_listed`, `not_declared` for a missing or
+malformed field, or `conflicting_declarations` when the two `/models` fields
+disagree. OpenAI's own listing and most self-hosted servers declare nothing,
+so their models stay unknown. Unsupported and unknown both leave only Auto,
+and the composer says which applies.
 
 A save reads both listings for the models it verifies, with the connection's
-key and the same address rules as verification, at no extra check and within
-the save's deadline. A listing that fails leaves its APIs unknown and never
-fails the save. **Refresh reasoning levels**
-(`POST /v1/agent/model-connections/{id}/refresh-efforts`) reads them again for
-a saved connection's verified models, for one of the owner's hourly checks. It
-changes nothing else and closes no process. A provided connection's levels are
-read only when its models are verified.
+key and the same address rules as verification, within the save's deadline
+and without spending a check. A listing that fails leaves its APIs unknown
+and never fails the save. **Refresh reasoning levels** on a connection in
+**Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
+reads them again for its verified models with the saved key, spending one of
+the owner's hourly checks. It writes only the levels, answers 409 if the
+connection changed meanwhile, and closes no process. A provided connection has
+no refresh: a model's levels are read when it is verified, that is, when the
+connection is created or gets a new key or Base URL, and when **Read models
+again** adds the model.
 
 `GET /v1/agent/config` gives the composer, per model and agent, the levels it
-offers besides Auto (`model_efforts`): the declared levels of the plan's
-upstream API (Chat Completions on a translated plan) that the agent's pinned
-CLI can send (`runtime_catalog`), in the agent's order. Admission, follow-ups,
-waiting messages, goal rounds, Fork, and every claim and residency accept
-exactly those levels. Any other is refused with `model_connection_unusable`
-and reason `effort_unknown`, `effort_unsupported` or
-`effort_level_unsupported`, the last with `offered_efforts`. A follow-up
-inherits its parent's level, as it does the model, and `"auto"` clears it. The
+offers besides Auto (`model_efforts`, with a status and reason): the declared
+levels of the API the turn calls upstream (Chat Completions on a translated
+turn) that the agent's pinned CLI can send (`runtime_catalog`), in the agent's
+order. An agent whose CLI can send none of them gets Auto only
+(`agent_cannot_express`). Admission, follow-ups, waiting messages, goal
+rounds, Fork, and every claim and residency accept exactly those levels. Any
+other is refused with `model_connection_unusable` and reason `effort_unknown`,
+`effort_unsupported` or `effort_level_unsupported`, the last with
+`offered_efforts`. A follow-up inherits its parent's level, as it does the
+model, and is checked at the level it will run; `"auto"` clears it. The
 control plane never renames, rounds or drops a level.
 
-Auto adds nothing to the launch, so each CLI sends its own default: no level,
-except Claude Code on its own Anthropic Messages API, which sends `high`. A
-chosen level goes out through the CLI's own flag or setting
-(`tests/fixtures/agent_runtime_streams/effort_wire_shapes.md` records each). On
-a translated plan, the translator gets the turn's level at launch
+Auto adds nothing to the launch, and each CLI then sends its own default:
+none, except Claude Code, which sends `output_config.effort: high`. A chosen
+level goes out as `--effort` for Claude Code, `model_reasoning_effort` and the
+`turn/start` effort for Codex, `--thinking` for pi, and
+`options.reasoningEffort` in OpenCode's and Kilo's provider config
+(`tests/fixtures/agent_runtime_streams/effort_wire_shapes.md` records the wire
+shapes). On a translated turn, the translator gets the turn's level at launch
 (`AGENT_COMPAT_REASONING_EFFORT`) and sends it as `reasoning_effort` on every
-request, never the CLI's own field. The level is part of a member process's
-launch identity, so a turn at another level starts a new one.
+request. It never forwards the CLI's own field, so at Auto the provider gets
+no level. The level is part of a member process's launch identity, so a turn
+at another level starts a new one.
 
 Code: [`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),
 [`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)
@@ -492,7 +508,8 @@ and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_c
 The account tables are `agent_local_*`: `0108_local_accounts` creates them,
 and `0109_local_account_parity` splits sign-in identities from passwords and
 adds the rest. An account's ID is a ULID that never changes. Everything the
-account owns names it by that ID, never by an email, phone or role.
+account owns names it by that ID (`user_id`), never by an email, phone or
+role.
 
 The rules, credentials, mail and parity features have unit tests
 (`tests/unit/test_local_account_*.py`,
