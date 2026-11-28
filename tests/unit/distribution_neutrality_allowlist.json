@@ -151,9 +151,7 @@
     "tests/unit/test_no_committed_credentials.py": 2
   },
   "hosted-deployment-mention": {
-    "README.md": 4,
-    "apps/frontend/next.config.js": 1,
-    "apps/frontend/src/components/features/team/TeamPage.tsx": 1
+    "README.md": 4
   },
   "migration-source": {
     "apps/backend/cloud_agent/accounts/import_accounts.py": 2,
