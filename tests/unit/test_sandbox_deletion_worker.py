@@ -922,3 +922,41 @@ async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monk
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+def _sweep_store(policy):
+    """One stopped sandbox whose chats were all deleted, and an archive policy."""
+    row = {
+        "sandbox_id": "group",
+        "state": "stopped",
+        "generation": 4,
+        "container_id": "container-one",
+        "last_activity_at": datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    return SimpleNamespace(
+        host_pool=SimpleNamespace(sandbox_archive_policy=policy),
+        sandbox=SimpleNamespace(
+            sandboxes_of_deleted_sessions=AsyncMock(return_value=[row]),
+            request_admin_delete=AsyncMock(return_value="accepted"),
+            request_deleted_sessions_stop=AsyncMock(return_value="accepted"),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_sweep_discards_nothing_while_the_archive_policy_cannot_be_read():
+    from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
+
+    store = _sweep_store(
+        AsyncMock(side_effect=SandboxArchivePolicyError("secret could not be decrypted"))
+    )
+    with pytest.raises(SandboxArchivePolicyError):
+        await worker.retire_deleted_session_sandboxes(store)  # type: ignore[arg-type]
+    store.sandbox.request_admin_delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sweep_discards_when_the_archive_policy_is_disabled():
+    store = _sweep_store(AsyncMock(return_value=SimpleNamespace(enabled=False)))
+    assert await worker.retire_deleted_session_sandboxes(store) == 1  # type: ignore[arg-type]
+    assert store.sandbox.request_admin_delete.await_args.kwargs["discard"] is True

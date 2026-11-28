@@ -328,6 +328,22 @@ async def test_a_password_change_keeps_this_session_and_ends_every_other(storage
     assert await _hash(storage, account_id) == new_hash
 
 
+async def test_a_password_change_spends_a_pending_link_to_change_the_email(storage):
+    """Whoever held the old password may have requested it to their own address."""
+    account_id = await make_account(storage, "owner@example.edu")
+    current = await _hash(storage, account_id)
+    token_hash = await _bind_token(storage, account_id, "intruder@example.org")
+    assert await storage.local_accounts.change_password(
+        account_id=account_id,
+        expected_hash=current,
+        new_hash=await hash_password("Another1Horse"),
+        keep_session_id=None,
+    )
+    assert await storage.local_accounts.bind_email(token_hash=token_hash) is None
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None and record.email == "owner@example.edu"
+
+
 async def test_a_phone_account_sets_its_first_password_once(storage):
     accounts = storage.local_accounts
     await accounts.create_phone_account(

@@ -211,6 +211,11 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     )
 
 
+#: Charge writes still running after their request was cancelled, held so the
+#: loop does not drop them before they end.
+_settling: set[asyncio.Task[None]] = set()
+
+
 @dataclass
 class _Admitted:
     """One request this relay will forward, and whose use it is recorded as."""
@@ -258,11 +263,19 @@ class _Admitted:
             estimated=estimated,
             job_id=self.caller.get("job_id"),
         )
+        write = asyncio.get_running_loop().create_task(write_charge(self.store, charge))
         try:
-            await write_charge(self.store, charge)
+            # Shielded: a request cancelled while its charge is written, as
+            # when the server stops while an answer ends, leaves the write to
+            # finish rather than abandoning it half sent.
+            await asyncio.shield(write)
         except ChargeOutcomeUnknown:
             report("agent_model_relay_charge_unknown", charge, error=True)
             return
+        except asyncio.CancelledError:
+            _settling.add(write)
+            write.add_done_callback(lambda done: self._settle(charge, done))
+            raise
         except Exception:
             # The answer was relayed: its record is kept and written later
             # rather than failing the turn or being let go.
@@ -274,6 +287,21 @@ class _Admitted:
             self.pending.keep(self.store, charge)
             return
         report("agent_model_relay_charged", charge)
+
+    def _settle(self, charge: Charge, write: asyncio.Task[None]) -> None:
+        """Say how a charge ended whose request was cancelled while it was written."""
+        _settling.discard(write)
+        failure = None if write.cancelled() else write.exception()
+        if write.cancelled() or isinstance(failure, ChargeOutcomeUnknown):
+            report("agent_model_relay_charge_unknown", charge, error=True)
+        elif failure is not None:
+            logger.warning(
+                "agent_model_relay_charge_retry",
+                extra={"event": "agent_model_relay_charge_retry", **charge.facts()},
+            )
+            self.pending.keep(self.store, charge)
+        else:
+            report("agent_model_relay_charged", charge)
 
     async def charge_estimate(self) -> None:
         """Record a request whose answer was never read: its input, by estimate."""
