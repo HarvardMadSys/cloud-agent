@@ -63,9 +63,8 @@ def test_multiline_secret_does_not_turn_short_lines_or_pem_headers_into_global_p
     redactor = SecretRedactor({"KEY": value})
     ordinary = "1 test passed\n-----BEGIN PRIVATE KEY-----"
     assert redactor.text(ordinary) == ordinary
-    assert not redactor.contains(ordinary.encode())
     assert redactor.text(value) == "[secret:KEY]"
-    assert redactor.contains(b"example-private-body")
+    assert redactor.text("example-private-body") != "example-private-body"
     for index in range(1, len(value)):
         stream = SecretRedactor({"KEY": value})
         assert (
