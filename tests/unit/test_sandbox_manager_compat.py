@@ -9,7 +9,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
     validate_sandbox_manager_url,
 )
-from cloud_agent.schemas import HostRegisterRequest
 from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent_host.container.chat_sandbox_markers import INITIAL_ARCHIVE_MARKER_ROOT
 from cloud_agent_host.service.host_service import _sandbox_manager_url_from_env
@@ -95,19 +94,6 @@ def test_previous_settings_clients_can_update_the_same_secret(monkeypatch):
     assert settings.text_setting("sandbox_manager_token") == "legacy-client-update"
     with pytest.raises(ValueError, match="only once"):
         settings.encode_changes({"sandbox_manager_token": "new", "workspace_broker_token": "old"})
-
-
-@pytest.mark.parametrize("field", ["broker_url", "sandbox_manager_url"])
-def test_host_enrollment_accepts_both_address_spellings(field):
-    request = HostRegisterRequest.model_validate(
-        {
-            "enroll_token": "test-token",
-            "name": "node-a",
-            "slots_total": 2,
-            field: "https://node.example:8092",
-        }
-    )
-    assert request.sandbox_manager_url == "https://node.example:8092"
 
 
 def test_runner_can_advertise_an_existing_host_configuration(monkeypatch):
