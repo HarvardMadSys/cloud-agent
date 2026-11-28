@@ -213,27 +213,50 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
     received: list[bytes] = []
-    plain = b""
-    async for chunk in stream:
-        received.append(chunk)
-        try:
-            plain += inflater.decompress(chunk) if inflater is not None else chunk
-        except zlib.error:
-            return None, "the push body is not valid gzip"
-        try:
-            split = split_push_commands(plain)
-        except PushRefused as exc:
-            return None, str(exc)
-        if split is not None:
+    plain = bytearray()
+    # The size at which the head is next worth reading again. It doubles, so a
+    # body that arrives in many small pieces is read a few times, not once per
+    # piece: each read starts from the first byte, on the loop every chat shares.
+    read_at = 0
+    read_size = -1
+
+    def ref_updates_checked() -> bool:
+        """Whether the whole command section has arrived, and is allowed."""
+        nonlocal read_at, read_size
+        read_size = len(plain)
+        read_at = 2 * read_size
+        split = split_push_commands(bytes(plain))
+        if split is None:
+            return False
+        check_push_commands(split[0])
+        return True
+
+    try:
+        async for chunk in stream:
+            received.append(chunk)
             try:
-                check_push_commands(split[0])
-            except PushRefused as exc:
-                return None, str(exc)
-            break
-        if len(plain) > MAX_PUSH_COMMAND_BYTES:
-            return None, "the push names more ref updates than this session may send"
-    else:
-        return None, "the push ended before its ref updates did"
+                if inflater is not None:
+                    # No more than could still be ref updates: a small body
+                    # must not inflate to whatever it claims to hold.
+                    plain += inflater.decompress(
+                        chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain)
+                    )
+                else:
+                    plain += chunk
+            except zlib.error:
+                return None, "the push body is not valid gzip"
+            over = len(plain) > MAX_PUSH_COMMAND_BYTES
+            if len(plain) < read_at and not over:
+                continue
+            if ref_updates_checked():
+                break
+            if over:
+                return None, "the push names more ref updates than this session may send"
+        else:
+            if read_size == len(plain) or not ref_updates_checked():
+                return None, "the push ended before its ref updates did"
+    except PushRefused as exc:
+        return None, str(exc)
 
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:
@@ -244,14 +267,46 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
     return body(), None
 
 
-async def _bounded_json(request: Request) -> Any:
-    body = await request.body()
-    if len(body) > _MAX_JSON_BODY:
+async def _bounded_json(request: Request) -> tuple[Any, bytes]:
+    """The request's JSON document and the bytes it came as, read up to the bound.
+
+    The bound is applied while reading: a body is never held whole only to be
+    found too large.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > _MAX_JSON_BODY:
         raise PushRefused("the request body is too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > _MAX_JSON_BODY:
+            raise PushRefused("the request body is too large")
     try:
-        return json.loads(body or b"{}")
+        return json.loads(bytes(body) or b"{}"), bytes(body)
     except ValueError as exc:
         raise PushRefused("the request body is not JSON") from exc
+
+
+async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
+    """Whether GitHub refuses the token itself, asked where any live token is accepted.
+
+    A 401 to one request does not say so: some endpoints take only another
+    kind of credential and answer 401 to every user token.
+    """
+    client = http if http is not None else httpx.AsyncClient()
+    try:
+        answer = await client.get(
+            f"https://{API_HOST}/user",
+            headers={"authorization": f"Bearer {token}", "accept": "application/vnd.github+json"},
+            timeout=_UPSTREAM_TIMEOUT,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError:
+        return False
+    finally:
+        if http is None:
+            await client.aclose()
+    return answer.status_code == 401
 
 
 @router.api_route(
@@ -370,12 +425,11 @@ async def _forward_as_owner(
             return _push_refusal(refusal)
     elif decision.inspect_ref_creation or decision.records_pull_request:
         try:
-            document = await _bounded_json(request)
+            document, content = await _bounded_json(request)
             if decision.inspect_ref_creation:
                 check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
         except PushRefused as exc:
             return _refusal(host, 403 if decision.inspect_ref_creation else 400, str(exc))
-        content = await request.body()
 
     response = await _forward(
         request,
@@ -385,8 +439,8 @@ async def _forward_as_owner(
         content=content,
         buffer=decision.records_pull_request,
     )
-    if response.status_code == 401:
-        # GitHub refused the owner's token outright: forget it so they reconnect.
+    if response.status_code == 401 and await _token_refused(http, token.value):
+        # GitHub refuses the owner's token outright: forget it so they reconnect.
         await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
     if decision.records_pull_request and response.status_code == 201:
         await _record_pull_request(store, caller, response)

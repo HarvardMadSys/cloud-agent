@@ -383,6 +383,106 @@ async def test_a_token_github_refuses_is_forgotten_so_the_owner_reconnects():
     assert store.cleared == ["user_1"]
 
 
+async def test_a_401_from_one_endpoint_does_not_cost_the_owner_their_connection():
+    """Some endpoints take another kind of credential and answer 401 to any user token."""
+
+    class OneEndpoint(_GitHub):
+        async def handle(self, request: httpx.Request) -> httpx.Response:
+            self.status = 200 if request.url.path == "/user" else 401
+            return await super().handle(request)
+
+    github = OneEndpoint()
+    store = _Store()
+    response = await _send(
+        store,
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo/installation",
+        auth=f"token {_placeholder()}",
+    )
+    assert response.status_code == 401
+    assert [request.url.path for request in github.requests][-1] == "/user"
+    assert store.cleared == []
+
+
+async def _pieces(body: bytes, size: int):
+    for start in range(0, len(body), size):
+        yield body[start : start + size]
+
+
+async def test_a_push_arriving_in_small_pieces_is_not_read_again_for_each(monkeypatch):
+    reads: list[int] = []
+    split = github_relay.split_push_commands
+
+    def counted(data: bytes):
+        reads.append(len(data))
+        return split(data)
+
+    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    github = _GitHub()
+    updates = b"".join(_pkt(f"{_ZERO} {_OID} refs/heads/b{n}\n") for n in range(400))
+    body = updates + b"0000PACK-bytes"
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_pieces(body, 64),
+        headers={"Content-Type": "application/x-git-receive-pack-request"},
+    )
+    assert response.status_code == 200
+    assert github.bodies == [body]
+    assert len(body) // 64 > 500 and len(reads) < 30
+
+
+async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(monkeypatch):
+    reads: list[int] = []
+    split = github_relay.split_push_commands
+
+    def counted(data: bytes):
+        reads.append(len(data))
+        return split(data)
+
+    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    github = _GitHub()
+    line = _pkt(f"{_ZERO} {_OID} refs/heads/branch\n")
+    plain = line * (8 * github_relay.MAX_PUSH_COMMAND_BYTES // len(line))  # never flushed
+    body = gzip.compress(plain)
+    assert len(body) < github_relay.MAX_PUSH_COMMAND_BYTES // 8
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=body,
+        headers={
+            "Content-Type": "application/x-git-receive-pack-request",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200 and b"ERR " in response.content
+    assert github.requests == []
+    assert max(reads) <= github_relay.MAX_PUSH_COMMAND_BYTES + 1
+
+
+async def test_a_json_body_past_its_bound_is_refused_while_it_arrives():
+    github = _GitHub()
+    body = b'{"ref": "refs/heads/x", "pad": "' + b"a" * (2 << 20) + b'"}'
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/git/refs",
+        auth=f"token {_placeholder()}",
+        content=_pieces(body, 1 << 16),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 403
+    assert github.requests == []
+
+
 async def test_only_github_s_two_names_are_served():
     github = _GitHub()
     response = await _send(
