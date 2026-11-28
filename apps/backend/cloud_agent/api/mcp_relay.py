@@ -17,14 +17,8 @@ outlives the turn it was started for and serves the next ones, which are other
 jobs, so a per-attempt token would force a restart at every message. Its
 ``amr.`` credential names the chat's residency, and the fence resolves it on
 every call to the turn that residency is running; with none running it buys
-nothing. From there it is fenced exactly like a turn's own token.
-
-**The scope check is positive.** It covers an attempt's ``ajt`` token, which
-the claim still mints. ``parse_worker_token`` reads a token minted before
-scopes existed as ``full`` — the conservative reading for signing, and exactly
-the wrong one here: a check written as "not full" would admit every such
-token to the tool surface. So this requires ``scope == SCOPE_MCP`` and refuses
-everything else, ``full`` included. A runner has no business making tool calls.
+nothing. It is the only credential the relay accepts: a runner's ``ajt.``
+token does not parse as one, and a runner has no business making tool calls.
 
 **The upstream credential never travels.** A server's URL and headers stay in
 this process; the sandbox addresses the relay, and the relay addresses the

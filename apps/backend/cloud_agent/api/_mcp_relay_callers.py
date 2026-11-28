@@ -24,13 +24,7 @@ from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
-from cloud_agent.tokens import (
-    SCOPE_MCP,
-    InvalidAgentToken,
-    parse_residency_mcp_token,
-    parse_worker_token,
-)
-from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
+from cloud_agent.tokens import InvalidAgentToken, parse_residency_mcp_token
 
 if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
@@ -83,7 +77,7 @@ def bearer(authorization: str | None) -> str:
         token = authorization[7:].strip()
     if not token:
         raise typed_error(
-            401, "invalid_request_error", "This endpoint takes an MCP-scoped job token."
+            401, "invalid_request_error", "This endpoint takes a residency MCP credential."
         )
     return token
 
@@ -106,7 +100,7 @@ async def authorize_fence(
     authorization: str | None,
     store: McpRelayStorage | None,
 ) -> dict[str, Any]:
-    """Resolve the token to the job it was minted for, or refuse.
+    """Resolve the credential to the turn its residency is running, or refuse.
 
     Split from the per-alias resolution below because the host endpoint serves
     every binding of one job from a single URL: it needs the fence once and the
@@ -114,44 +108,23 @@ async def authorize_fence(
     revocation take effect at a different moment for each tool in one listing.
 
     """
-    token = bearer(authorization)
-    residency_generation = None
-
-    if is_residency_mcp_credential(token):
-        # A resident process's credential: it names the chat's residency, not
-        # an attempt, because the process serves turn after turn. It parses
-        # only as that, so it is MCP-only by construction, like the scope
-        # check below.
-        try:
-            residency = parse_residency_mcp_token(token)
-            residency_generation = residency["residency_generation"]
-        except InvalidAgentToken as exc:
-            raise refused(401, "invalid_request_error", str(exc)) from exc
-        store = require_relay_store(store)
-        # Which turn it speaks for is decided now, on every call: the one the
-        # residency is serving. Between turns, or once the residency rotated,
-        # expired or was released, there is none and nothing is authorized.
-        claims = await store.credential_queries.resolve_residency_attempt(
-            thread_id=residency["thread_id"],
-            residency_generation=residency["residency_generation"],
-        )
-        if claims is None:
-            raise refused(
-                401, "invalid_request_error", "This chat has no running turn for tool calls."
-            )
-    else:
-        # COMPAT(remove-after=2026-11-30): no host reads the claim's mcp_token;
-        # this branch goes with its mint in api/worker.py.
-        try:
-            claims = parse_worker_token(token)
-        except InvalidAgentToken as exc:
-            raise refused(401, "invalid_request_error", str(exc)) from exc
-
-        # Positive, as the module docstring explains: a token minted before
-        # scopes reads as `full`, and a runner's full-scope token buys no tools.
-        if claims.get("scope") != SCOPE_MCP:
-            raise refused(403, "insufficient_scope", "This endpoint requires an MCP-scoped token.")
-        store = require_relay_store(store)
+    # A resident process's credential: it names the chat's residency, not an
+    # attempt, because the process serves turn after turn. It parses only as
+    # that, so it is MCP-only by construction.
+    try:
+        residency = parse_residency_mcp_token(bearer(authorization))
+    except InvalidAgentToken as exc:
+        raise refused(401, "invalid_request_error", str(exc)) from exc
+    residency_generation = residency["residency_generation"]
+    store = require_relay_store(store)
+    # Which turn it speaks for is decided now, on every call: the one the
+    # residency is serving. Between turns, or once the residency rotated,
+    # expired or was released, there is none and nothing is authorized.
+    claims = await store.credential_queries.resolve_residency_attempt(
+        thread_id=residency["thread_id"], residency_generation=residency_generation
+    )
+    if claims is None:
+        raise refused(401, "invalid_request_error", "This chat has no running turn for tool calls.")
 
     # The fence, read fresh on every call. The claims name an attempt; this
     # asks whether that attempt is still the job's current one, still running,

@@ -588,34 +588,6 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     assert "wiki.example.com" not in json.dumps(body)
 
 
-async def test_the_claim_hands_over_the_mcp_credential_too(client: AsyncClient):
-    """**The whole MCP chain, measured across the claim boundary.**
-
-    This is where it broke and nothing noticed. `worker_claim` minted an
-    `mcp`-scoped token and computed the relay address, and
-    `WorkerClaimResponse` declared neither — so pydantic dropped both on the
-    way out and every sandbox got an empty MCP credential.
-
-    The relay's own tests all passed, because they construct a token and call
-    the endpoint directly. They never cross this boundary, which is exactly
-    where the two halves stopped agreeing: a field with a writer, a reader, and
-    a schema in between that knew about neither.
-    """
-    await _create_job(client)
-
-    body = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
-
-    assert body["mcp_token"], "the sandbox was handed no MCP credential"
-
-    from cloud_agent.tokens import SCOPE_MCP, parse_worker_token
-
-    # Scoped, and not the same credential as the runner's.
-    assert parse_worker_token(body["mcp_token"])["scope"] == SCOPE_MCP
-    assert body["mcp_token"] != body["worker_token"]
-
-
 @pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
 @pytest.mark.parametrize(
     ("selection", "serper_key", "brave_key", "parallel_key"),
@@ -657,7 +629,6 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
         web_search.RUNTIME_SERVER_ID,
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert body["mcp_token"]
     assert all(
         secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
     )

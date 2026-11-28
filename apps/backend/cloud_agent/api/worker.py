@@ -97,7 +97,6 @@ from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
-    SCOPE_FULL,
     InvalidAgentToken,
     InvalidHostToken,
     mint_residency_mcp_token,
@@ -254,25 +253,10 @@ def _worker_claims(authorization: str | None) -> dict[str, Any]:
     if not token:
         raise typed_error(401, "unauthorized", "Missing worker token.")
     try:
-        claims = parse_worker_token(token)
+        # Only the runner's full-scope control token parses as a worker token.
+        return parse_worker_token(token)
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
-    if claims.get("scope") != SCOPE_FULL:
-        # Anything that is not the runner's full-scope control token. The one
-        # narrower worker scope is ``mcp``, which the sandbox carries to reach
-        # this service's MCP relay. (The old ``model`` scope no longer parses
-        # at all: #822.)
-        #
-        # This is the structural refusal — and the reason the relay's own
-        # check is written positively rather than as "not full". A sandbox
-        # credential arriving on the worker surface is what an escaped
-        # credential looks like.
-        raise typed_error(
-            403,
-            "insufficient_scope",
-            "This credential may only be used for MCP relay calls, not for reporting job state.",
-        )
-    return claims
 
 
 def _lease_lost() -> HTTPException:

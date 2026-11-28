@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.worker import router
 from cloud_agent.attachments.models import AttachmentLeaseLost
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -103,18 +103,13 @@ async def test_empty_manifest_and_missing_upload_keep_distinct_results(client):
 
 
 @pytest.mark.parametrize("suffix", ["", "/11"])
-@pytest.mark.parametrize(
-    ("claims", "status"),
-    [({"job_id": "job-other"}, 409), ({"scope": SCOPE_MCP}, 403)],
-)
-async def test_another_job_or_sandbox_scope_never_reaches_uploads(
-    client, attachments, suffix, claims, status
-):
-    """Signed capabilities retain their job and runner-only scope restrictions."""
+async def test_another_job_never_reaches_uploads(client, attachments, suffix):
+    """Signed capabilities retain their job restriction."""
     response = await client.get(
-        f"/v1/agent/worker/jobs/job-current/attachments{suffix}", headers=authorization(**claims)
+        f"/v1/agent/worker/jobs/job-current/attachments{suffix}",
+        headers=authorization(job_id="job-other"),
     )
-    assert response.status_code == status
+    assert response.status_code == 409
     attachments.list_worker_attachments.assert_not_awaited()
     attachments.read_worker_attachment.assert_not_awaited()
 

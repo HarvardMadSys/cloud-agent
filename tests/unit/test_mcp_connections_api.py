@@ -2621,22 +2621,6 @@ class TestInvocationDecisions:
         assert view["capability_description"] == "A prompt of the same name."
 
 
-class TestMcpAvailableOnDeployment:
-    """A normal deployment immediately supports connections and bindings."""
-
-    @pytest.mark.parametrize("legacy_value", ["0", "off", ""])
-    def test_no_rollout_flag_is_needed(self, monkeypatch, legacy_value):
-        monkeypatch.setenv("AGENT_MCP_ENABLED", legacy_value)
-        store = FakeStore()
-        connection = _seed(store)
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/connections/{connection}/secret",
-                json={"expected_authorization_epoch": 1, "secret": "test-token"},
-            )
-        assert response.status_code == 200
-
-
 class TestPerServiceTimeouts:
     """One service's patience is not every service's limit."""
 

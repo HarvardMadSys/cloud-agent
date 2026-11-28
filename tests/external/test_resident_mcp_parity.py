@@ -36,6 +36,7 @@ from tests.external.test_agent_mcp_end_to_end import (
     _handler,
     _Recorder,
     _seed,
+    establish_residency,
 )
 from tests.support.claude_cli import sse
 from tests.support.migrations import apply_migrations
@@ -44,7 +45,7 @@ from tests.support.one_shot import one_shot_argv, one_shot_env
 from cloud_agent.mcp.protocol import presented_name
 from cloud_agent.settings import initialize_settings
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token, parse_worker_token
+from cloud_agent.tokens import parse_residency_mcp_token
 from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.sandbox import _PopenProcess
@@ -612,8 +613,13 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             policy=policy,
             tool_name=tool_name,
         )
-        claims = parse_worker_token(token)
+        thread_id = parse_residency_mcp_token(token)["thread_id"]
         store = Storage(pool)
+        async with pool.acquire() as conn:
+            job = await conn.fetchrow(
+                "SELECT id, current_attempt_id FROM agent_jobs WHERE thread_id = $1", thread_id
+            )
+        claims = {"job_id": str(job["id"]), "attempt_id": int(job["current_attempt_id"])}
 
         async def approve_pending() -> None:
             while True:
@@ -645,16 +651,10 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         async def rotate_token() -> str:
             nonlocal current_token
             old_token = current_token
-            async with pool.acquire() as conn:
-                generation = await conn.fetchval(
-                    "UPDATE agent_attempts SET lease_generation = lease_generation + 1 WHERE id = $1 RETURNING lease_generation",
-                    claims["attempt_id"],
-                )
-            current_token = mint_worker_token(
-                job_id=claims["job_id"],
-                attempt_id=claims["attempt_id"],
-                lease_generation=generation,
-                scope=SCOPE_MCP,
+            # A relaunched resident process takes the chat's next residency,
+            # which retires the credential of the one before.
+            current_token = await establish_residency(
+                store, thread_id=thread_id, attempt_id=claims["attempt_id"], runtime=runtime
             )
             async with httpx.AsyncClient() as client:
                 refused = await client.post(

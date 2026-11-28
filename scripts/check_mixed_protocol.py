@@ -70,6 +70,9 @@ ACCEPTED_DROPS = {
     # suspend and resume (this one stopped); delete these then.
     ("sandbox manager", "/workspaces/{workspace_id}/terminals/suspend", "lease_generation"),
     ("sandbox manager", "/workspaces/{workspace_id}/terminals/resume", "lease_generation"),
+    # COMPAT(remove-after=2026-12-31): the previous release's control plane no
+    # longer sends the claim's mcp_token, which no host reads; delete this then.
+    ("host", "/v1/agent/worker/claim", "mcp_token"),
 }
 
 

@@ -108,31 +108,14 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-# Three scopes, because the runner and the sandbox need different powers — and
-# the sandbox's two powers come from two different services.
-#
-# ``full`` is held by the runner (a trusted process outside the sandbox): it
-# reports events, renews the lease and drives terminal
-# transitions.
-#
-# ``mcp`` is what a sandbox carries to reach tools, and it is minted and
-# verified **here** — this service owns the MCP registry, its upstream
-# credentials and the attempt fence, so it is the only place that can decide a
-# tool call. Model calls are a different credential entirely: the gateway's
-# ``agr`` grant, which this service never mints and the relay never accepts.
-# The two are deliberately not interchangeable, so a leaked MCP token buys no
-# inference and a leaked grant buys no tools.
-#
-# ``model`` was the sandbox's *previous* inference credential, kept only while
-# jobs started before the cutover were still running (issue #822). The H4
-# removal of the gateway's legacy MCP route (2026-08-09) ended the last use:
-# production mints only ``full`` and ``mcp`` (api/worker.py), model calls ride
-# the gateway's ``agr`` grant, and an old ``model`` token no longer parses.
+# ``full`` is the one worker scope. The runner (a trusted process outside the
+# sandbox) holds it to report events, renew the lease and drive terminal
+# transitions; it never enters the sandbox, whose credentials are the residency
+# ones below. A signed worker token naming any other scope does not parse.
 SCOPE_FULL = "full"
-SCOPE_MCP = "mcp"
-_VALID_SCOPES = (SCOPE_FULL, SCOPE_MCP)
+_VALID_SCOPES = (SCOPE_FULL,)
 
-# ``host`` is the third scope, and it is deliberately *not* in the tuple above.
+# ``host`` is a scope too, and it is deliberately *not* in the tuple above.
 #
 # A worker token names an attempt; a host token names a machine, and lives for
 # as long as that machine is enrolled. Putting them in one namespace would mean
@@ -191,8 +174,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     Returns ``{"job_id", "attempt_id", "lease_generation", "scope"}``. Raises
     :class:`InvalidAgentToken` on any structural or signature problem — the
-    caller maps that to 401. Tokens minted before scopes existed parse as
-    ``full``, which is the conservative reading for an already-signed token.
+    caller maps that to 401.
     """
     if not token:
         raise InvalidAgentToken("empty token")
@@ -211,7 +193,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     try:
         claims = json.loads(payload)
-        scope = str(claims.get("s", SCOPE_FULL))
+        scope = str(claims["s"])
         if scope not in _VALID_SCOPES:
             raise InvalidAgentToken(f"unknown scope {scope!r}")
         return {
