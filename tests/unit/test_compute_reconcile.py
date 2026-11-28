@@ -1083,6 +1083,40 @@ async def test_a_managed_host_off_the_control_plane_commit_is_queued(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_an_attached_host_this_control_plane_installed_is_queued_too(monkeypatch):
+    """An attached SSH server only observes its machine's lifecycle, but its Host
+    was installed from a deployment profile: left on an old commit, the exact-SHA
+    claim fence would keep it from ever taking a new chat."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", provider_id="existing_ssh", mode="attach", management_mode="observe"
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    queued = h.repository.create_operation.await_args.kwargs
+    assert queued["kind"] == "upgrade"
+    assert queued["parameters"] == {
+        "allocation_id": h.allocation["id"],
+        "deployment_sha": RELEASE.sha,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", [None, {}])
+async def test_an_observation_only_import_is_never_upgraded(monkeypatch, profile):
+    """Nothing was installed there by this control plane: no deployment profile."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", mode="attach", management_mode="observe", deployment_profile=profile
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    h.repository.create_operation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_no_host_release_is_queued_without_a_control_plane_bundle(monkeypatch):
     h = harness(monkeypatch, identified=True)
     h.allocation["observed_state"] = "ready"
@@ -1132,8 +1166,13 @@ async def test_host_release_waits_for_an_exclusive_machine(monkeypatch, blocker)
 
 
 @pytest.mark.asyncio
-async def test_upgrade_deploys_the_release_then_records_it(monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "management_mode"), [("provision", "manage"), ("attach", "observe")]
+)
+async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, management_mode):
+    """Managed or attached alike: the control plane installed the Host."""
     h = harness(monkeypatch, identified=True)
+    h.allocation.update(mode=mode, management_mode=management_mode)
     release = _arm_upgrade(monkeypatch, h)
     old = shared_deployment_capability(PROFILE.deployment_sha)
     new = shared_deployment_capability(release.sha)

@@ -1886,8 +1886,8 @@ The claim route enforces the same capability: a pending runner registers and
 heartbeats but does not poll, so a runner with a pending or failed marker takes
 no work, even during a cold-start bootstrap.
 
-A host of a compute allocation the control plane manages is not waited for,
-because only the new control plane rolls it forward
+A host the control plane installed (a managed server, or an attached SSH
+server) is not waited for, because only the new control plane rolls it forward
 ([Compute resources](operations-compute.md)). If it owns a retained group, it
 must send a fresh compatible heartbeat and answer its sandbox manager, and it
 starts no new chats until it reports the target commit.

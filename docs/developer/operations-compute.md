@@ -147,7 +147,10 @@ its credentials and routes. **Start new setup** keeps the infrastructure inputs
 and creates a new request, leaving an unfinished setup unavailable. A setup's
 tunnel credentials, install directory and enrollment stay fixed.
 
-A control-plane release rolls managed hosts forward once it runs. Stored
+A control-plane release rolls forward every host it installed once it runs:
+managed servers, and attached SSH servers too, whose machine lifecycle it only
+observes. A host left on an older commit would take no new chat. An
+observation-only import has no deployment profile, so it is never upgraded. Stored
 profiles that share the previous commit and bundle advance together with the
 allocations and autoscaling reservations using them, so a later replacement or
 pool member sees one revision. The deployment's readiness check does not wait
