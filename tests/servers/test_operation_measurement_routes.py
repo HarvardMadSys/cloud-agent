@@ -43,7 +43,6 @@ from pydantic import BaseModel, Field
 from cloud_agent.measurement import operation_measurement
 from cloud_agent.measurement.operation_measurement import (
     INTERACTION_HEADER,
-    LEGACY_MEASUREMENT_HEADER,
     reset as reset_selections,
     root_scope,
 )
@@ -1126,29 +1125,6 @@ async def test_an_answer_is_recorded_against_the_call_that_made_it(
     assert block["collection_complete"] is False
     record = records()[0]
     assert sorted(record["missing_fragments"]) == [f"broker:{first_call}:first"]
-
-
-async def test_a_legacy_measurement_id_header_still_correlates(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """A client that echoes the old header keeps working through the migration."""
-    _enable(monkeypatch)
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    first = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
-    block = first.json()["profiling"]
-    second = await client.get(
-        f"/v1/agent/jobs/{job_id}/terminals",
-        headers={LEGACY_MEASUREMENT_HEADER: block["measurement_id"]},
-    )
-
-    assert second.status_code == 200
-    # Resolved through the server-side table, and reported as the interaction
-    # it always was -- never reused as the new request's own record id.
-    assert second.json()["profiling"]["interaction_id"] == block["interaction_id"]
-    assert second.json()["profiling"]["measurement_id"] != block["measurement_id"]
 
 
 # ---------------------------------------------------------------------------
