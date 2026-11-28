@@ -66,6 +66,8 @@ logger = get_logger(__name__)
 
 #: Repeats of a kind for one subject within this long become one summary row.
 WINDOW_S = 60.0
+#: How far a journal line's own time may be from the host's and still be used.
+JOURNAL_CLOCK_SLACK_S = 86400.0
 #: Rows one sandbox may send an hour, summaries included; the rest are counted.
 HOURLY_CAP = 60
 #: Rows one sandbox's outbox holds unconfirmed; the oldest go first, counted.
@@ -632,7 +634,17 @@ class SandboxIncidents:
     ) -> None:
         kind = entry.get("kind")
         at = entry.get("ts")
-        observed_at = float(at) if isinstance(at, (int, float)) and at > 0 else self._clock()
+        now = self._clock()
+        # The journal is written inside the sandbox, by programs its user
+        # chose. A time far from the host's is not one the line was written
+        # at: far ahead, it would hold its window open for good and be a row
+        # the control plane cannot store, which holds back the whole beat.
+        trusted = (
+            isinstance(at, (int, float))
+            and not isinstance(at, bool)
+            and abs(at - now) <= JOURNAL_CLOCK_SLACK_S
+        )
+        observed_at = float(at) if trusted else now
         incident_id = f"journal:{target.container_id[:12]}:{journal[:16]}:{seq}"
         signal = _int(entry.get("signal"))
         exit_code = _int(entry.get("exit_code"))
