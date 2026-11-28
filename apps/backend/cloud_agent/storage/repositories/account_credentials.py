@@ -310,9 +310,11 @@ class CredentialsMixin:
         ``expected_hash`` is the hash the current password was verified
         against, or ``None`` when the account had no password (a phone account
         confirming with a code). Every other session ends, as with a reset;
-        ``keep_session_id`` stays signed in. Open reset links are consumed:
-        each would be another way back in. ``False`` when the password changed
-        meanwhile, or the account is no longer active.
+        ``keep_session_id`` stays signed in. Open reset links are consumed,
+        and so are links to change the email, which whoever held the old
+        password could have requested to an address of their own: each would
+        be another way back in. ``False`` when the password changed meanwhile,
+        or the account is no longer active.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
@@ -329,6 +331,7 @@ class CredentialsMixin:
                 REVOKE_OTHER_SESSIONS_SQL, account_id, "password_changed", keep_session_id
             )
             await conn.execute(_CONSUME_ALL_OF_SQL, account_id, "reset_password")
+            await conn.execute(_CONSUME_ALL_OF_SQL, account_id, "bind_email")
             await conn.execute(BUMP_VERSION_SQL, account_id)
             return True
 
