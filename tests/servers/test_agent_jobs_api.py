@@ -4227,25 +4227,13 @@ class _TerminalSessionSandboxManager:
         self.calls.append(("list", workspace_id))
         return {"terminals": [_terminal_session_descriptor()]}
 
-    async def suspend_terminals(
-        self,
-        workspace_id: str,
-        *,
-        lease_generation: int,
-        job_id: str | None = None,
-    ):
-        self.calls.append(("suspend_all", workspace_id, lease_generation, job_id))
+    async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
+        self.calls.append(("suspend_all", workspace_id, job_id))
         self.suspended.add(workspace_id)
         return {"ok": True}
 
-    async def resume_terminals(
-        self,
-        workspace_id: str,
-        *,
-        lease_generation: int,
-        job_id: str | None = None,
-    ):
-        self.calls.append(("resume_all", workspace_id, lease_generation, job_id))
+    async def resume_terminals(self, workspace_id: str, *, job_id: str | None = None):
+        self.calls.append(("resume_all", workspace_id, job_id))
         self.suspended.discard(workspace_id)
         return {"ok": True}
 
@@ -4608,12 +4596,12 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
     assert finished.status_code == 200
     assert input_after_finish.status_code == 200
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
-        ("resume_all", workspace_id, 1, job_id),
+        ("resume_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
     ]
 
@@ -4678,9 +4666,9 @@ async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "lease_lost"
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
+        ("suspend_all", workspace_id, job_id),
     ]
 
 
@@ -4721,9 +4709,9 @@ async def test_worker_re_suspends_terminals_if_finish_loses_lease(
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "lease_lost"
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
+        ("suspend_all", workspace_id, job_id),
     ]
 
 

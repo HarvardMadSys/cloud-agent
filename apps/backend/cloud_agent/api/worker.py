@@ -307,21 +307,13 @@ def _match_job(claims: dict[str, Any], job_id: str) -> None:
 
 
 async def _restore_terminal_suspension(
-    sandbox_manager: SandboxManagerClient | None,
-    *,
-    workspace_id: str,
-    job_id: str,
-    lease_generation: int,
+    sandbox_manager: SandboxManagerClient | None, *, workspace_id: str, job_id: str
 ) -> None:
     """Best-effort compensation after a worker fails to finalize a resume."""
     if sandbox_manager is None:
         return
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=lease_generation,
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError:
         logger.warning(
             "agent_terminal_resume_compensation_failed",
@@ -330,7 +322,6 @@ async def _restore_terminal_suspension(
                 "event": "agent_terminal_resume_compensation_failed",
                 "workspace_id": workspace_id,
                 "job_id": job_id,
-                "lease_generation": lease_generation,
             },
         )
 
@@ -1134,11 +1125,7 @@ async def worker_suspend_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     return WorkerAckResponse(ok=True)
@@ -1169,17 +1156,10 @@ async def worker_resume_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.resume_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
+            sandbox_manager, workspace_id=workspace_id, job_id=job_id
         )
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     try:
@@ -1191,18 +1171,12 @@ async def worker_resume_terminals(
         )
     except Exception:
         await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
+            sandbox_manager, workspace_id=workspace_id, job_id=job_id
         )
         raise
     if event_id is None:
         await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
+            sandbox_manager, workspace_id=workspace_id, job_id=job_id
         )
         raise _lease_lost()
     return WorkerAckResponse(ok=True)
@@ -1340,17 +1314,10 @@ async def worker_finish(
     )
     if sandbox_manager is not None:
         try:
-            await sandbox_manager.resume_terminals(
-                workspace_id,
-                lease_generation=claims["lease_generation"],
-                job_id=job_id,
-            )
+            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
         except SandboxManagerError as exc:
             await _restore_terminal_suspension(
-                sandbox_manager,
-                workspace_id=workspace_id,
-                job_id=job_id,
-                lease_generation=claims["lease_generation"],
+                sandbox_manager, workspace_id=workspace_id, job_id=job_id
             )
             raise typed_error(503, "workspace_unavailable", exc.message) from exc
     # Read the turn's self-report before its outcome is committed, so both land
@@ -1370,18 +1337,12 @@ async def worker_finish(
         )
     except Exception:
         await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
+            sandbox_manager, workspace_id=workspace_id, job_id=job_id
         )
         raise
     if not ok:
         await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
+            sandbox_manager, workspace_id=workspace_id, job_id=job_id
         )
         raise _lease_lost()
     # The owner's waiting messages go before anything the goal would add, so
