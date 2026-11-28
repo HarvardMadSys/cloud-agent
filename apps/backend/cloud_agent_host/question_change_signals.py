@@ -80,7 +80,7 @@ class QuestionHintRelay:
     raised on a thread nobody joins.
     """
 
-    def __init__(self, control: Any, job_id: str) -> None:
+    def __init__(self, control: Any, job_id: str | None) -> None:
         self._control = control
         self._job_id = job_id
         self._lock = threading.Lock()
