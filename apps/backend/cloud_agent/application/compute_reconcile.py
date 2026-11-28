@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _BOOTSTRAP_REASONS = {
-    "supported_os": "Use Ubuntu 22.04 or 24.04.",
+    "supported_os": "Use Ubuntu 22.04, 24.04 or 26.04.",
     "architecture": "The deployment requires x86-64.",
     "privileged_deploy": "SSH deployment requires passwordless sudo.",
     "kvm": "KVM is required for sandbox isolation.",

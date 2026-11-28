@@ -321,3 +321,23 @@ def test_legacy_preflight_without_a_storage_selection_keeps_its_original_checks(
     }
     assert not disk.sudo_inspected
     assert not any(command[0] == "mountpoint" for command in disk.calls)
+
+
+@pytest.mark.parametrize(
+    ("os_release", "supported"),
+    [
+        ('ID=ubuntu\nVERSION_ID="22.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="24.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="26.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="20.04"\n', False),
+        ('ID=ubuntu\nVERSION_ID="25.10"\n', False),
+        ('ID=debian\nVERSION_ID="12"\n', False),
+    ],
+    ids=["22.04", "24.04", "26.04", "20.04", "interim-25.10", "debian"],
+)
+def test_bootstrap_takes_the_ubuntu_lts_releases_it_supports(
+    disk, monkeypatch, capsys, os_release, supported
+):
+    """Ubuntu 22.04, 24.04 and 26.04 LTS; an older LTS, an interim release or another OS is refused."""
+    (disk.root / "etc/os-release").write_text(os_release)
+    assert inspect(disk, monkeypatch, capsys)["supported_os"] is supported

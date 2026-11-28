@@ -33,7 +33,7 @@ which is pool-wide: every deployment profile uses the control plane's value.
 
 Automatic SSH bootstrap supports:
 
-- Ubuntu 22.04 or 24.04 on x86-64;
+- Ubuntu 22.04, 24.04 or 26.04 on x86-64;
 - Python 3, passwordless `sudo` and working KVM;
 - reachable package repositories and the pinned Kata release, when it installs
   prerequisites.

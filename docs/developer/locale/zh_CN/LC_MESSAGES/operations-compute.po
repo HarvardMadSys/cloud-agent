@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:59+0000\n"
+"POT-Creation-Date: 2026-11-28 15:44+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -94,8 +94,9 @@ msgid "Automatic SSH bootstrap supports:"
 msgstr "自动 SSH 初始化支持以下环境："
 
 #: ../developer/operations-compute.md:36
-msgid "Ubuntu 22.04 or 24.04 on x86-64;"
-msgstr "x86-64 上的 Ubuntu 22.04 或 24.04；"
+msgid "Ubuntu 22.04, 24.04 or 26.04 on x86-64;"
+msgstr ""
+"x86-64 上的 Ubuntu 22.04、24.04 或 26.04；"
 
 #: ../developer/operations-compute.md:37
 msgid "Python 3, passwordless `sudo` and working KVM;"
