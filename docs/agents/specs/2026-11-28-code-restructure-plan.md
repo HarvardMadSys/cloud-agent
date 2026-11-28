@@ -178,9 +178,8 @@ facade, `operation_profiling`.
   to `fences.py`, where the lease fence it once held now lives.
 - **Stale after earlier moves:** `domain/thread_stats.py:30,128` cite
   `cloud_agent.model_ttft` and the gateway's request log, both gone.
-  `deploy/sandbox/Dockerfile.agent-sandbox:20,82`,
-  `deploy/sandbox/opencode-freeinference:30,34` and
-  `deploy/sandbox/kilo-freeinference:33,37` cite `cloud_agent_host/runtimes.py`,
+  `deploy/sandbox/Dockerfile.agent-sandbox:20,82` and the OpenCode and Kilo
+  provider wrappers beside it (two lines each) cite `cloud_agent_host/runtimes.py`,
   a package since the per-CLI split; the constants they track are in
   `runtimes/base.py`. Earlier moves updated imports but not comments outside
   Python, which the checklist below addresses.
