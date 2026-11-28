@@ -114,9 +114,6 @@ class _FakeGitHubApp:
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
 
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        return self.repos.get(installation_id, [])
-
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
 

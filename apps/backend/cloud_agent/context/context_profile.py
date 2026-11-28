@@ -78,8 +78,6 @@ MAX_ATTEMPT_EVENTS = 200
 MAX_ATTEMPT_PREFIXES = 20
 #: Names one platform injection lists (skills, attachments); counted beyond.
 MAX_INJECTION_NAMES = 20
-#: The reference plugin's density, and the harness token meter it mirrors.
-CHARS_PER_TOKEN = 4
 
 ContentCategory = Literal[
     "user_messages",
@@ -132,11 +130,6 @@ CompactionSource = Literal[
 _CODEX_COMPACTION_ITEM = "contextCompaction"
 _PI_RAW_COMPACTION = re.compile(r"^unknown type '(compaction_end)'$")
 _RAW_TRIGGER = re.compile(r'"reason"\s*:\s*"(manual|threshold|overflow)"')
-
-
-def estimate_tokens(chars: int) -> int:
-    """Price stored characters at the reference density, rounding up."""
-    return -(-max(0, chars) // CHARS_PER_TOKEN)
 
 
 def _count(value: Any) -> int | None:

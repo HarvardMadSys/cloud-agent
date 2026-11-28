@@ -233,7 +233,6 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     service = ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
     worker = ProfilingPolicyWorker(service=service)
     worker._wait = _no_wait  # type: ignore[method-assign]

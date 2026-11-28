@@ -117,7 +117,6 @@ async def build_policy_for_host(
     service = ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
     # Every runner asks every few seconds while a run is in force, so this is
     # the producers' read: the revision and the run, not the Admin card's sample

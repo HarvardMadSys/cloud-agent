@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from cloud_agent.api import mcp_authorization, mcp_connections, mcp_relay
+from cloud_agent.application import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
     catalog,
@@ -143,8 +144,9 @@ def test_sse_rejects_oversized_retry_values_with_a_bounded_typed_error(value, te
     "name", ["Host", "Cookie", "Content-Length", "X-Forwarded-For", "x-real-ip", "Accept-Encoding"]
 )
 def test_owner_api_rejects_forbidden_static_credential_headers(name):
-    with pytest.raises(HTTPException) as raised:
-        mcp_connections._build_auth("static", name, "")
+    # The owner API validates the choice this way before it saves anything.
+    with pytest.raises(HTTPException) as raised, mcp_connections._answered():
+        mcp_connection_inputs.build_auth("static", name, "")
     assert raised.value.status_code == 400
 
 
