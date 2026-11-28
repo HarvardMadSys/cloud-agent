@@ -899,6 +899,54 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested_by", "may_wait"),
+    [
+        ("admin:a", True),
+        ("admin-token", True),
+        ("system:cloudlab-autoscaler", False),
+        ("compute-rotation", False),
+    ],
+)
+async def test_only_an_administrators_provision_may_wait_for_a_reserved_slot(
+    monkeypatch, requested_by, may_wait
+):
+    """Automatic acquisitions want capacity now; an administrator would rather wait."""
+    h = harness(monkeypatch)
+    h.operation["requested_by"] = requested_by
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=REF)
+    h.provider.inspect.return_value = observed(state="pending")
+    await h.reconciler.execute(h.operation)
+    assert h.provider.acquire.await_args.args[0].schedule_when_unavailable is may_wait
+
+
+@pytest.mark.asyncio
+async def test_a_reserved_slot_keeps_the_registration_open_until_the_node_boots(monkeypatch):
+    """The node posts its host keys at first boot, the scheduled start: two days on,
+    the usual two-hour window would long have closed."""
+    h = registering(monkeypatch)
+    start = NOW + timedelta(hours=47)
+    ref = h.provider.acquire.return_value.resource
+    scheduled = observed(state="pending").model_copy(
+        update={"ref": ref, "nodes": (), "scheduled_start_at": start}
+    )
+    h.provider.acquire.return_value = ProviderReceipt(
+        outcome="pending", resource=ref, observation=scheduled
+    )
+    h.repository.reopen_node_registration = AsyncMock(return_value=True)
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_resource")
+    finish = h.repository.finish_operation.await_args.kwargs
+    assert finish["message"] == (
+        f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC."
+    )
+    assert finish["retry_after_seconds"] == 900
+    assert h.operation["result"]["scheduled_start_at"] == start.isoformat()
+    assert h.repository.reopen_node_registration.await_args.kwargs["ttl_seconds"] == 49 * 3600
+    h.bootstrap.deploy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_the_registered_key_is_pinned_before_the_first_ssh_connection(monkeypatch):
     h = registering(monkeypatch)
     rsa_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7"

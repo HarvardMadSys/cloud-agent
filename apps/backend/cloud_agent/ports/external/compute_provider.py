@@ -59,6 +59,11 @@ class AcquireRequest(ComputeValue):
     mode: Literal["attach", "provision"]
     config: dict[str, Any]
     registration: NodeRegistration | None = None
+    # When no capacity is free now, the provider may reserve the earliest slot
+    # and schedule the resource to start then, instead of refusing. Only an
+    # administrator's own request allows this: automatic acquisitions want
+    # capacity now, not days from now.
+    schedule_when_unavailable: bool = False
 
 
 class OperationIntent(ComputeValue):
@@ -128,6 +133,9 @@ class ResourceObservation(ComputeValue):
     lease_known: bool = False
     nodes: tuple[NodeObservation, ...] = ()
     scope_complete: bool = False
+    # When the provider starts a resource it scheduled for later; None once it
+    # has started, or when it was never scheduled.
+    scheduled_start_at: datetime | None = None
 
 
 class ProviderReceipt(ComputeValue):
