@@ -19,7 +19,9 @@ from tests.unit.test_compute_providers import (
     resource,
 )
 
+from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError, ResourceRef
+from cloud_agent.providers.compute.cloudlab_reservations import NODE_TYPE_CLUSTERS
 
 
 @pytest.mark.parametrize(
@@ -540,3 +542,11 @@ async def test_cloudlab_capacity_error_with_unknown_creation_status_does_not_fal
     )
     assert attempted == ["r6615"]
     assert receipt.outcome == "unknown"
+
+
+def test_every_default_node_type_is_checked_against_reservations():
+    # A type without a cluster is submitted unchecked, and reservations held by
+    # other projects then fail its experiment a minute after CloudLab accepts it.
+    assert len(DEFAULT_CLOUDLAB_NODE_TYPES) == len(set(DEFAULT_CLOUDLAB_NODE_TYPES))
+    assert len(DEFAULT_CLOUDLAB_NODE_TYPES) <= 20
+    assert set(DEFAULT_CLOUDLAB_NODE_TYPES) <= set(NODE_TYPE_CLUSTERS)
