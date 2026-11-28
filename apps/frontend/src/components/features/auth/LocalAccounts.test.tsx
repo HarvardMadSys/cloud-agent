@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
-import { SignupForm } from './SignupForm';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
 import { LocalLogin } from './LocalLogin';
@@ -30,41 +29,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('independent account forms', () => {
-  it('rejects a weak password and a mismatched confirmation before sending credentials', async () => {
-    render(<SignupForm />);
-    fill('Email', 'user@example.test');
-    fill('Password', 'short');
-    fill('Confirm password', 'different');
-    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
-    expect(screen.getByRole('alert')).toHaveTextContent('8–1024');
-    expect(api.signupAccount).not.toHaveBeenCalled();
-    fill('Password', 'Goodpass123');
-    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
-    expect(screen.getByRole('alert')).toHaveTextContent('do not match');
-    expect(api.signupAccount).not.toHaveBeenCalled();
-  });
-  it('sends only the email/password and does not imply automatic approval', async () => {
-    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
-    render(<SignupForm />);
-    fill('Email', 'user@example.test');
-    fill('Password', 'Goodpass123');
-    fill('Confirm password', 'Goodpass123');
-    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
-    await screen.findByText('Check your email');
-    expect(api.signupAccount).toHaveBeenCalledWith('user@example.test', 'Goodpass123');
-    expect(screen.getByRole('status')).toHaveTextContent('sign in to submit your application');
-  });
-  it('holds duplicate submissions while the first request is pending', () => {
-    vi.mocked(api.signupAccount).mockReturnValue(new Promise(() => {}));
-    render(<SignupForm />);
-    fill('Email', 'user@example.test');
-    fill('Password', 'Goodpass123');
-    fill('Confirm password', 'Goodpass123');
-    const form = screen.getByRole('button', { name: 'Create account' }).closest('form')!;
-    fireEvent.submit(form);
-    fireEvent.submit(form);
-    expect(api.signupAccount).toHaveBeenCalledTimes(1);
-  });
   it('verification consumes a fragment only after an explicit action and clears it from the address', async () => {
     vi.mocked(api.verifyAccountEmail).mockResolvedValue({ ok: true });
     window.history.replaceState(null, '', '/verify-email#token=mail-secret');

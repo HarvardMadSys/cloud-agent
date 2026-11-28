@@ -56,15 +56,6 @@ export function compactCount(value: number | null | undefined): string {
   return amount < 10_000 ? amount.toLocaleString('en-US') : COMPACT.format(amount);
 }
 
-/** A recorded USD amount to the cent; an unknown amount is a dash, never $0. */
-export function formatCost(value: string | null | undefined): string {
-  if (value == null || !/^\d+(\.\d+)?$/.test(value)) return '—';
-  const amount = Number(value);
-  if (amount === 0) return '$0';
-  if (amount < 0.01) return '<$0.01';
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
 /** Hours of running time, or minutes when under one hour. */
 export function duration(seconds: number): { unit: 'hours' | 'minutes'; value: string } {
   if (seconds < HOUR) return { unit: 'minutes', value: String(Math.round(seconds / 60)) };
