@@ -178,10 +178,11 @@ member's CLI. A deployment may also provide connections: an administrator saves
 an endpoint and the deployment's key, every admitted owner may use it, and the
 key stays in the control plane behind the model relay
 ([design](docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md)). A turn
-runs at Auto, the provider's default, unless its owner picks a reasoning level
-that the provider's model listing declares for that model and API and that the
-agent's CLI can send
-([design](docs/agents/specs/2026-11-05-upstream-reasoning-effort.md)).
+runs at Auto, which leaves the level to the agent's CLI (Claude Code sends
+`high`; the others send none, so the provider's default applies), unless its
+owner picks a reasoning level that the provider's model listing declares for
+that model and API and that the agent's CLI can send
+([guide](docs/developer/local-accounts.md#reasoning-levels)).
 
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's

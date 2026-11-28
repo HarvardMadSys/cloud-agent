@@ -3015,8 +3015,11 @@ the protocol matrix and the accepted risks.
   (`reasoning.supported_efforts`, or DeepSeek's `effort.supported_levels`) and
   the Anthropic `GET /v1/models?limit=1000` (`capabilities.effort`). An agent is
   offered the declared levels its CLI can send, plus Auto, which sends nothing
-  extra. A level the model does not offer is refused with
-  `effort_level_unsupported`.
+  extra. A provider that declares nothing, as OpenAI's own listing and most
+  self-hosted servers do, leaves its models at Auto only. A level not offered
+  is refused (`effort_unknown`, `effort_unsupported` or
+  `effort_level_unsupported`); see
+  [reasoning levels](local-accounts.md#reasoning-levels).
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
