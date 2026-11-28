@@ -76,11 +76,16 @@ The rail sits in the Chat column's right gutter when the conversation has at
 least two visible turns, the column is at least 720px wide, the reading area
 at least 200px high, and the pointer is fine. Trajectory and Context have
 none, and the rail hides while a subagent's conversation or the **Tasks and
-subagents** window is open. The current mark follows the turn being read, not
-the running one, and is the longest, with the most contrast. Mark length shows
-interaction state only, never message length, duration or tokens. Marks stay
-24px apart; when they do not fit, the rail scrolls on its own and fades at
-each end that has more marks.
+subagents** window is open. The current mark shows the turn being read, not
+the running one; it is the longest and has the most contrast. Mark length
+shows interaction state only, never message length, duration or tokens. Marks
+stay 24px apart; when they do not fit, the rail scrolls on its own and fades
+at each end that has more marks.
+
+Each mark is one turn, however many attempts, messages and tool calls it
+holds. The rail lists the turns the page has loaded, up to the selected one: a
+link to an older turn ends there, and **Load older conversation history** adds
+earlier turns.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without
@@ -91,19 +96,14 @@ rail is a named navigation region of buttons with one mark in the tab order;
 arrow keys, Home and End reach the others, and the current mark has
 `aria-current`.
 
-Each mark is one turn, however many attempts, messages and tool calls it
-holds. The rail lists the turns the page has loaded, up to the selected one: a
-link to an older turn ends there, and **Load older conversation history** adds
-earlier turns. A turn's state, and the attempt a preview describes when it is
-not the newest, are read to screen readers only; marks look alike whatever the
-state.
-
 Tab enters the rail on the current mark, and a focused mark shows its preview
 as a hovered one does. Arrow keys only move focus; Enter or Space jumps and
 leaves focus on the rail. Escape closes a preview without also stopping a
-running task. After a jump, a polite live region names the turn; when the
-turn is not on the page, the position stays and a visible notice says it could
-not be located.
+running task. The preview gives screen readers the turn's state and, while the
+transcript shows an older attempt, that attempt's number; marks look alike
+whatever the state. After a jump, a polite live region names the turn; when
+the turn is not on the page, the position stays and a visible notice says it
+could not be located.
 
 ### Reading position
 
@@ -114,31 +114,33 @@ the rail or selecting an older attempt holds the position; new content then
 marks **Back to bottom** without pulling the reader back. Switching to
 Trajectory and back keeps the position, and reloading opens at the end.
 
-The current mark belongs to the last turn that starts above the reading line,
-which sits 20% of the reading area's height below its top, at most 96px. The
-reading area is the visible transcript above the sticky composer. At the end
-of the transcript the newest turn is current.
+The reading area is the visible transcript above the sticky composer. Its
+reading line lies 20% of the way down, at most 96px from the top. The turn
+being read is the last one that starts above that line, or the newest one when
+the transcript is at its end.
 
-Only the reader's wheel, touch, scrollbar drag or scroll keys outside the
-composer count as scrolling. They cancel a pending jump at once, and reaching
-the end with them is the only scroll that resumes following, so jumping to the
-newest turn holds even when it lands at the end. While holding, a reflow keeps
-the row at the reading line where it was; if that row is gone, the view goes
-to the start of its turn, or of the nearest remaining turn. The view's own
-scrolling is instant, never animated, so arriving output cannot move a jump's
-target.
+Only wheel, touch, scrollbar drag and scroll keys outside a text field count
+as the reader scrolling. They cancel a pending jump at once, and reaching the
+end with them is the only scroll that resumes following, so a jump to the
+newest turn holds even when it lands at the end. When anything else, such as
+focus, scrolls the transcript away from the end while it follows, it holds
+where it landed. While holding, a reflow keeps the row at the reading line
+where it was; if that row is gone, the transcript goes to the start of the
+row's turn, or of the nearest remaining turn. The transcript's own scrolling
+is instant, never animated: an animation would race the reader and the output
+that keeps moving its target.
 
 The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
-`useConversationScroll` makes every write to the transcript's scroll position
-and pauses while another view fills the region; the rail and **Back to
-bottom** only ask it to move, and the side chat uses it too. It finds turns
-by `data-turn-key` and rows by `data-block-key`, keyed by job id and the row's
-durable message or stored event, so a new kind of row needs a `data-block-key`
-to serve as an anchor. The page derives the rail's entries again on every
-streamed event, and `sameNavigationEntries` hands the memoized rail its
-previous array when no mark changed, so a field added to an entry must be
-compared there too.
+`useConversationScroll` makes every write to the transcript's scroll position,
+and pauses while another view takes the transcript's place; the rail and
+**Back to bottom** only ask it to move, and a **Side Chat** tab uses it too.
+It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
+id and the row's durable message or stored event, so a new kind of row needs a
+`data-block-key` to serve as an anchor. `useJobConversation` derives the
+rail's entries again on every streamed event, and `sameNavigationEntries`
+hands the memoized rail its previous array when no mark changed, so a field
+added to an entry must be compared there too.
 
 ### Tasks and subagents
 
