@@ -176,6 +176,8 @@ from cloud_agent.schemas.config import (
     AgentConfigResponse,
     ModelConnectionOption,
     ModelEffortOffer,
+    ModelSignInOffer,
+    ProvidedModelSource,
 )
 from cloud_agent.schemas.conversations import (
     AgentConversation,
@@ -288,6 +290,13 @@ from cloud_agent.schemas.messages import (
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
+)
+from cloud_agent.schemas.operator_models import (
+    OperatorModelConnectionList,
+    OperatorModelConnectionView,
+    OperatorModelPrices,
+    OperatorModelUsageResponse,
+    OperatorModelUsageRow,
 )
 from cloud_agent.schemas.resources import (
     MAX_TRAJECTORY_TIMING_ATTEMPTS,
@@ -629,9 +638,15 @@ __all__ = [
     "ModelConnectionOption",
     "ModelEffortOffer",
     "ModelPreferenceView",
+    "ModelSignInOffer",
     "NotificationStateCursor",
     "OAuthConnectRequest",
     "OkResponse",
+    "OperatorModelConnectionList",
+    "OperatorModelConnectionView",
+    "OperatorModelPrices",
+    "OperatorModelUsageResponse",
+    "OperatorModelUsageRow",
     "OwnJoinRequestListResponse",
     "OwnJoinRequestResponse",
     "OwnedTeamEntry",
@@ -645,6 +660,7 @@ __all__ = [
     "PhoneVerifyRequest",
     "ProcessObservation",
     "ProfileView",
+    "ProvidedModelSource",
     "PurgedResponse",
     "QueuePausedReason",
     "ReleaseHostDrainFenceRequest",

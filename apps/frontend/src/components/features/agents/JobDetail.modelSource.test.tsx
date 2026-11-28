@@ -242,6 +242,58 @@ describe('follow-up model sources', () => {
   });
 });
 
+describe('a conversation on a model the deployment provides', () => {
+  const PROVIDED = 'oconn_0123456789abcdef0123456789abcdef';
+
+  /** One provided source with two models. */
+  function providing() {
+    vi.mocked(getAgentConfig).mockResolvedValue({
+      ...CONFIG,
+      provided_sources: [
+        {
+          id: PROVIDED,
+          name: 'House models',
+          models: ['shared', 'house-fast'],
+          model_runtimes: { shared: ['codex'], 'house-fast': ['codex'] },
+        },
+      ],
+    });
+  }
+
+  it('names the provided source the turn ran on, and inherits it without naming it again', async () => {
+    providing();
+    render(<JobDetail job={makeJob({ modelConnectionId: PROVIDED })} />);
+    // `shared` is on three sources: the control says which one this chat runs on.
+    await waitFor(() =>
+      expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription(
+        'shared · House models',
+      ),
+    );
+    fireEvent.click(screen.getByLabelText('Model for this turn'));
+    expect(screen.getByRole('option', { name: 'shared · House models' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('option', { name: 'house-fast' })).toBeVisible();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await send('Go on');
+    await waitFor(() => expect(sentBody()).toMatchObject({ prompt: 'Go on' }));
+    expect(sentBody()).not.toHaveProperty('model');
+    expect(sentBody()).not.toHaveProperty('model_connection_id');
+  });
+
+  it('switches a personal conversation onto a provided model by its source id', async () => {
+    providing();
+    render(<JobDetail job={makeJob()} />);
+    await screen.findByLabelText('Model for this turn');
+    chooseModel('house-fast');
+    await send('Use the house model');
+    await waitFor(() =>
+      expect(sentBody()).toMatchObject({ model: 'house-fast', model_connection_id: PROVIDED }),
+    );
+  });
+});
+
 it('refreshes an explicitly switched personal source and blocks click, Enter and form submission after deletion', async () => {
   render(<JobDetail job={makeJob()} />);
   await screen.findByLabelText('Model for this turn');

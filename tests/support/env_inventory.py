@@ -9,8 +9,7 @@ table lives with the tests, not in an image: nothing at runtime reads it.
 
 Dispositions say where a variable's value should come from, not every fact
 about it. Secrets, restart needs and irreversibility are orthogonal and stay in
-each reason. ``docs/agents/specs/2026-10-29-env-inventory-and-gates.zh-CN.md``
-explains each family and what moving one would take.
+each reason. AGENTS.md section 3 describes the ratchet these dispositions feed.
 """
 
 from __future__ import annotations
@@ -157,14 +156,10 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Sandbox archives and database tools (MIGRATED_SETTINGS). A saved pgAdmin URL is "
+        "Database tools (MIGRATED_SETTINGS). A saved pgAdmin URL is "
         "proxied only when the deployment also names that service "
         "(AGENT_PGADMIN_URL/AGENT_PGADMIN_BOOTSTRAP_URL, read raw as the allowlist).",
         names=(
-            "AGENT_SANDBOX_ARCHIVE_S3_BUCKET",
-            "AGENT_SANDBOX_ARCHIVE_S3_REGION",
-            "AGENT_SANDBOX_ARCHIVE_S3_ENDPOINT",
-            "AGENT_SANDBOX_ARCHIVE_S3_PREFIX",
             "AGENT_PGADMIN_URL",
             "AGENT_PGADMIN_PUBLIC_URL",
         ),
@@ -256,10 +251,6 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "AGENT_LOCAL_ADMIN_EMAILS",
             "AGENT_LOCAL_EMAIL_PROVIDER",
-            "AGENT_LOCAL_INFERENCE_PROVISIONING_API_URL",
-            "AGENT_LOCAL_INFERENCE_PROVISIONING_DISPATCH_TOKEN",
-            "AGENT_LOCAL_INFERENCE_PROVISIONING_ENABLED",
-            "AGENT_LOCAL_INFERENCE_PROVISIONING_WEB_URL",
             "AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN",
             "AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN",
             "AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP",
@@ -376,6 +367,8 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_GITHUB_RELAY_BIND",
             "AGENT_GITHUB_RELAY_PORT",
             "AGENT_GITHUB_RELAY_TLS_DIR",
+            "AGENT_MODEL_RELAY_BIND",
+            "AGENT_MODEL_RELAY_PORT",
             "AGENT_WEB_BIND",
             "AGENT_WEB_PORT",
             "AGENT_NETWORK_NAME",
@@ -426,6 +419,8 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_MCP_HOSTNAME",
             "AGENT_SANDBOX_MCP_URL",
             "AGENT_SANDBOX_GITHUB_RELAY_CA_FILE",
+            "AGENT_MODEL_RELAY_HOSTNAME",
+            "AGENT_SANDBOX_MODEL_RELAY_URL",
             "AGENT_SHARED_LIVE_READY_FILE",
             "AGENT_RUNTIME_DOWNLOAD_NETWORK",
             "AGENT_REPO_CLONE_BASE_URL",
@@ -447,6 +442,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_MCP_TUNNEL_",
             "AGENT_CONTROL_PLANE_TUNNEL_",
             "AGENT_GITHUB_TUNNEL_",
+            "AGENT_MODEL_TUNNEL_",
         ),
     ),
     Family(
@@ -556,6 +552,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_COMPAT_MODEL",
             "AGENT_COMPAT_TOKEN",
             "AGENT_COMPAT_REASONING_EFFORT",
+            "AGENT_COMPAT_UPSTREAM_RELAY",
             "AGENT_LIVE_SESSION_ID",
             "AGENT_LIVE_WORKDIR",
             "AGENT_MCP_SERVERS",
@@ -611,10 +608,12 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "internal",
         "Compose maps the operator's AGENT_*TUNNEL_* values onto the tunnel container's "
-        "own names; a deploy script hands its child a held lock.",
+        "own names, and marks the model relay's tunnel as one that may wait idle "
+        "(TUNNEL_OPTIONAL); a deploy script hands its child a held lock.",
         names=(
             "_KATA_RUNTIME_EPOCH_LOCK_FD",
             "TUNNEL_LISTEN_PORT",
+            "TUNNEL_OPTIONAL",
             "TUNNEL_REMOTE_HOST",
             "TUNNEL_REMOTE_PORT",
             "TUNNEL_REVERSE_BIND",

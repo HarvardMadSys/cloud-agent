@@ -86,6 +86,23 @@ export interface ModelConnectionList {
   /** How many models one connection may list. */
   max_models?: number;
   connections: ModelConnection[];
+  /**
+   * The model provider the owner can create or link an account at for a key
+   * of their own; absent when none is offered or a connection already uses it.
+   */
+  sign_in?: ModelSignInOffer | null;
+}
+
+/** A model provider the owner can sign in to, or sign up at, for a key of their own. */
+export interface ModelSignInOffer {
+  name: string;
+  base_url: string;
+}
+
+/** What a finished sign-in saved, and the configured models it left off. */
+export interface ModelSignInResult {
+  connection: ModelConnection;
+  skipped_models: string[];
 }
 
 /** The server's per-connection limit, when an older answer does not say. */
@@ -101,6 +118,15 @@ export function refusedModels(cause: unknown): ModelStatus[] | null {
   return Array.isArray(models) ? (models as ModelStatus[]) : null;
 }
 
+/** The model a refused save named as already listed elsewhere, and where; `null` otherwise. */
+export function takenModel(cause: unknown): { model: string; connection: string } | null {
+  if (!(cause instanceof APIError)) return null;
+  const taken = cause.details?.taken as { model?: unknown; connection?: unknown } | undefined;
+  return typeof taken?.model === 'string' && typeof taken.connection === 'string'
+    ? { model: taken.model, connection: taken.connection }
+    : null;
+}
+
 /** The fields a refused request named (`base_url`, `models.0`…); `null` for other failures. */
 export function invalidFields(cause: unknown): string[] | null {
   if (!(cause instanceof APIError)) return null;
@@ -111,14 +137,19 @@ export function invalidFields(cause: unknown): string[] | null {
 interface ErrorBody {
   models?: unknown;
   fields?: { field?: unknown }[];
+  budget?: unknown;
+  taken?: { model?: unknown; connection?: unknown };
 }
 
 /**
  * `jsonOrThrow`, keeping what a refusal adds: each model's result from a
- * refused verification, and which fields an invalid request named (never
- * the values). The shared error parser keeps only the type and the message.
+ * refused verification, which fields an invalid request named (never the
+ * values), which model a save found already listed elsewhere (`taken`), and
+ * what a provided connection that could not be enabled still lacks (the
+ * `models` without prices, and whether its `budget`). The shared
+ * error parser keeps only the type and the message.
  */
-async function connectionJson<T>(resp: Response): Promise<T> {
+export async function connectionJson<T>(resp: Response): Promise<T> {
   if (resp.ok) return resp.json() as Promise<T>;
   let error: ErrorBody | undefined;
   try {
@@ -138,6 +169,10 @@ async function connectionJson<T>(resp: Response): Promise<T> {
       if (Array.isArray(error.models)) extra.models = error.models;
       if (Array.isArray(error.fields)) {
         extra.fields = error.fields.map((item) => String(item?.field ?? ''));
+      }
+      if (typeof error.budget === 'boolean') extra.budget = error.budget;
+      if (typeof error.taken?.model === 'string' && typeof error.taken.connection === 'string') {
+        extra.taken = { model: error.taken.model, connection: error.taken.connection };
       }
       cause.details = { ...(cause.details ?? {}), ...extra };
     }
@@ -211,4 +246,31 @@ export async function discoverModels(
     signal,
   });
   return (await jsonOrThrow<{ models: string[] }>(response)).models;
+}
+
+const SIGN_IN = '/v1/agent/model-sign-in';
+
+/**
+ * Where to send the browser to sign in at the deployment's model provider:
+ * its page, with a state and a challenge the server bound to this owner.
+ */
+export async function startModelSignIn(): Promise<string> {
+  const response = await fetchWithAuth(config.apiBase, SIGN_IN, {
+    method: 'POST',
+    cache: 'no-store',
+  });
+  return (await jsonOrThrow<{ authorization_url: string }>(response)).authorization_url;
+}
+
+/**
+ * Hand the provider's code and the state back: the server exchanges them for
+ * the owner's key and saves the verified connection. Works once per state.
+ */
+export async function finishModelSignIn(code: string, state: string): Promise<ModelSignInResult> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, `${SIGN_IN}/finish`, {
+      ...json('POST', { code, state }),
+      cache: 'no-store',
+    }),
+  );
 }

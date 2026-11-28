@@ -8,9 +8,6 @@ transaction ownership it has here.
 
 from __future__ import annotations
 
-from cloud_agent.storage.repositories.account_provisioning import (
-    PostgresAccountProvisioningRepository,
-)
 from cloud_agent.storage.repositories.accounts import PostgresLocalAccountRepository
 from cloud_agent.storage.repositories.agent_memory import PostgresAgentMemoryRepository
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
@@ -47,6 +44,7 @@ from cloud_agent.storage.repositories.notification_maintenance import (
 from cloud_agent.storage.repositories.operation_measurements import (
     PostgresOperationMeasurementRepository,
 )
+from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 from cloud_agent.storage.repositories.owner_usage import PostgresOwnerUsageRepository
 from cloud_agent.storage.repositories.owner_work import PostgresOwnerWorkRepository
 from cloud_agent.storage.repositories.pending_messages import PostgresPendingMessageRepository
@@ -68,7 +66,6 @@ from cloud_agent.storage.repositories.web_search import PostgresWebSearchReposit
 from cloud_agent.storage.repositories.work_insights import PostgresWorkInsightsRepository
 
 __all__ = [
-    "PostgresAccountProvisioningRepository",
     "PostgresAgentMemoryRepository",
     "PostgresAttachmentRepository",
     "PostgresAttemptCommands",
@@ -95,6 +92,7 @@ __all__ = [
     "PostgresModelPreferenceRepository",
     "PostgresNotificationMaintenanceRepository",
     "PostgresOperationMeasurementRepository",
+    "PostgresOperatorModelRepository",
     "PostgresOwnerUsageRepository",
     "PostgresOwnerWorkRepository",
     "PostgresPendingMessageRepository",

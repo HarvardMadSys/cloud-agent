@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
+import { useT } from '@/components/providers/LocaleProvider';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
@@ -23,28 +24,34 @@ import {
   ApplicationSettingsHeader,
   categoryTabId,
   useApplicationSettings,
+  type ApplicationSettingsState,
 } from './ApplicationSettings';
 import CloudLabSettings from './CloudLabSettings';
+import { ProvidedModelsPanel } from './ProvidedModels';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
 import { isLegacyDeploymentHash, legacyDeploymentSetting } from './legacyDeploymentLinks';
 import { HOSTED_CATEGORIES, applicationCategoryName } from './settingsOrganization';
-import { buildSettingsSearchItems, type SettingsSearchItem } from './settingsSearchIndex';
+import {
+  buildSettingsSearchItems,
+  providedModelsSearchItem,
+  type SettingsSearchItem,
+} from './settingsSearchIndex';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { GlobalSettingsCard, type NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
-
-/** The application settings category shown on the Agent versions tab. */
-const AGENT_VERSIONS_CATEGORY = 'Agent versions';
 
 const OTHER_SETTINGS_TABS = [
   { id: 'versions', label: 'Agent versions' },
   { id: 'sandbox', label: 'Sandbox' },
   { id: 'cloudlab', label: 'CloudLab' },
 ] as const;
+
+/** The Models tab sits after Sandbox, among the tabs that are not application settings. */
+const MODELS_TAB_AFTER = 2;
 
 export default function AdminSettingsPage() {
   const { state } = useAuth();
@@ -63,6 +70,46 @@ function savedRegistry(settings: AgentAdminSettings | null): string {
   return String(settings?.values.runtime_registry_url ?? '');
 }
 
+/** The application settings a tab shows above its own, each in a card of its own. */
+function HostedApplicationSettings({
+  settings,
+  tab,
+  selected,
+}: {
+  settings: ApplicationSettingsState;
+  tab: string;
+  selected: boolean;
+}) {
+  const hosted = [...HOSTED_CATEGORIES].filter(
+    ([category, place]) => place.tab === tab && settings.groups.has(category),
+  );
+  return (
+    <>
+      {hosted.map(([category, { title }]) => (
+        <section key={category} className="ui-card mt-6 p-4 sm:p-6" aria-label={title}>
+          <ApplicationSettingsHeader settings={settings} title={title} />
+          <ApplicationSettingsFeedback settings={settings} />
+          <ApplicationSettingsCategory
+            settings={settings}
+            category={category}
+            active={selected}
+            showHeading={false}
+          />
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** Opens every collapsed section around a search result, so it can take focus. */
+function openEnclosingDetails(target: HTMLElement) {
+  let details = target.closest('details');
+  while (details) {
+    details.open = true;
+    details = details.parentElement?.closest('details') ?? null;
+  }
+}
+
 function AccessDenied() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
@@ -77,6 +124,7 @@ function AccessDenied() {
 }
 
 function SettingsView() {
+  const t = useT();
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
@@ -136,7 +184,10 @@ function SettingsView() {
     ...(applicationCategories.length
       ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
       : [{ id: 'application', label: 'Application' }]),
-    ...OTHER_SETTINGS_TABS,
+    ...OTHER_SETTINGS_TABS.slice(0, MODELS_TAB_AFTER),
+    // The models this deployment provides, in the administrator's language.
+    { id: 'models', label: t('adminModels.tab') },
+    ...OTHER_SETTINGS_TABS.slice(MODELS_TAB_AFTER),
   ];
   // Preserve a requested category in the URL while its definitions are loading.
   // Missing, legacy, or unknown tabs display the first available category.
@@ -278,18 +329,21 @@ function SettingsView() {
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
-  const searchItems = buildSettingsSearchItems({
-    snapshot: applicationSettings.snapshot,
-    hostDefinitions: definitions,
-    runtimes: [
-      ...new Set([
-        ...versionMenu.map(([runtime]) => runtime),
-        ...Object.keys(pool?.runtime_versions ?? {}),
-      ]),
-    ],
-    archiveAvailable: archiveSettings !== null,
-    isSettingVisible: applicationSettings.isSettingVisible,
-  });
+  const searchItems = [
+    ...buildSettingsSearchItems({
+      snapshot: applicationSettings.snapshot,
+      hostDefinitions: definitions,
+      runtimes: [
+        ...new Set([
+          ...versionMenu.map(([runtime]) => runtime),
+          ...Object.keys(pool?.runtime_versions ?? {}),
+        ]),
+      ],
+      archiveAvailable: archiveSettings !== null,
+      isSettingVisible: applicationSettings.isSettingVisible,
+    }),
+    providedModelsSearchItem(t),
+  ];
 
   const selectSearchResult = (item: SettingsSearchItem) => {
     if (item.applicationKey) {
@@ -328,6 +382,7 @@ function SettingsView() {
     const focusTarget = () => {
       const target = document.getElementById(searchTarget);
       if (!target || !root.contains(target) || target.closest('[hidden]')) return false;
+      openEnclosingDetails(target);
       let control = target.matches('input, select, textarea, button, [tabindex]')
         ? target
         : target.querySelector<HTMLElement>('input, select, textarea, button');
@@ -497,24 +552,11 @@ function SettingsView() {
             hidden={selectedTab !== 'versions'}
             tabIndex={0}
           >
-            {applicationSettings.groups.has(AGENT_VERSIONS_CATEGORY) && (
-              <section
-                className="ui-card mt-6 p-4 sm:p-6"
-                aria-label="Where agent versions come from"
-              >
-                <ApplicationSettingsHeader
-                  settings={applicationSettings}
-                  title="Where agent versions come from"
-                />
-                <ApplicationSettingsFeedback settings={applicationSettings} />
-                <ApplicationSettingsCategory
-                  settings={applicationSettings}
-                  category={AGENT_VERSIONS_CATEGORY}
-                  active={selectedTab === 'versions'}
-                  showHeading={false}
-                />
-              </section>
-            )}
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="versions"
+              selected={selectedTab === 'versions'}
+            />
             {pool && (
               <AgentVersions
                 menu={versionMenu}
@@ -560,28 +602,11 @@ function SettingsView() {
             hidden={selectedTab !== 'sandbox'}
             tabIndex={0}
           >
-            {(applicationSettings.groups.has('Sandbox archives') ||
-              (!applicationSettings.snapshot &&
-                (applicationSettings.loading || applicationSettings.error))) && (
-              <section
-                className="ui-card mt-6 p-4 sm:p-6"
-                aria-label="Deletion archive destination"
-              >
-                <ApplicationSettingsHeader
-                  settings={applicationSettings}
-                  title="Deletion archive destination"
-                />
-                <ApplicationSettingsFeedback settings={applicationSettings} />
-                {applicationSettings.groups.has('Sandbox archives') && (
-                  <ApplicationSettingsCategory
-                    settings={applicationSettings}
-                    category="Sandbox archives"
-                    active={selectedTab === 'sandbox'}
-                    showHeading={false}
-                  />
-                )}
-              </section>
-            )}
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="sandbox"
+              selected={selectedTab === 'sandbox'}
+            />
             {pool &&
               (definitions.length > 0 ? (
                 <GlobalSettingsCard
@@ -627,6 +652,13 @@ function SettingsView() {
               />
             )}
           </div>
+          <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="models"
+              selected={selectedTab === 'models'}
+            />
+          </ProvidedModelsPanel>
           <div
             role="tabpanel"
             id="admin-settings-panel-cloudlab"
@@ -634,6 +666,11 @@ function SettingsView() {
             hidden={selectedTab !== 'cloudlab'}
             tabIndex={0}
           >
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="cloudlab"
+              selected={selectedTab === 'cloudlab'}
+            />
             {(cloudLabVisited || selectedTab === 'cloudlab') && (
               <CloudLabSettings onAccessDenied={fail} />
             )}

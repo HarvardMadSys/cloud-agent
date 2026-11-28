@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import type { ModelSignInOffer } from '../modelConnections';
 import { config } from '@/config/env';
 import type { GoalLimitsApi } from './goals';
 import type { SourceControlLoadStatus } from './integrations';
@@ -24,6 +25,14 @@ export interface ModelConnectionOptionApi {
    */
   model_efforts?: Record<string, Record<string, ModelEffortOfferApi>>;
 }
+
+/**
+ * A connection the deployment provides to every admitted owner (`oconn_…`),
+ * as a composer offers it: the same shape as an owner's own connection. Only
+ * the models an agent can use are listed, in the order the provider lists
+ * them, and every owner is offered the same.
+ */
+export type ProvidedModelSourceApi = ModelConnectionOptionApi;
 
 /**
  * What the model's provider declared for the API one agent's turn calls.
@@ -66,13 +75,28 @@ export interface AgentConfigApi {
    * until the owner chooses, rather than picking the first model in the list.
    */
   default_model?: string | null;
-  /** The owner's connection `default_model` ran on. */
+  /** The source `default_model` ran on: the owner's connection or a provided one. */
   default_model_connection_id?: string | null;
   /** This owner's enabled model connections. Absent before the feature. */
   model_connections?: ModelConnectionOptionApi[];
+  /**
+   * Connections this deployment provides, each with this owner's daily budget
+   * on its models and what they spent of it today. A model chosen from one is
+   * submitted with the source's id as `model_connection_id`. Absent on a
+   * control plane that predates them.
+   */
+  provided_sources?: ProvidedModelSourceApi[];
   /** Whether this deployment lets owners add and run on their own connections. */
   model_connections_enabled?: boolean;
-  /** No enabled connection can run anything yet; setup is gated separately. */
+  /**
+   * The model provider this owner can create or link an account at for a key
+   * of their own, saved as a new connection; absent when none is offered.
+   */
+  model_sign_in?: ModelSignInOffer | null;
+  /**
+   * Neither an enabled connection of the owner's nor a provided one can run
+   * anything yet; setup is gated separately.
+   */
   model_connection_required?: boolean;
   /**
    * Whether this user has done what the deployment asks before choosing a

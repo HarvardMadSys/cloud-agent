@@ -62,6 +62,10 @@ UnusableReason = Literal[
     "changed",
     "feature_disabled",
     "no_connection",
+    "provided_unavailable",
+    "provided_model_unavailable",
+    "allowance_none",
+    "allowance_exhausted",
 ]
 
 #: What the owner is told when a turn cannot run on its connection. Each names
@@ -103,7 +107,34 @@ UNUSABLE_MESSAGES: dict[str, str] = {
         "This task has no model connection, so it cannot run. Start a new task on a model "
         "from one of your own model connections."
     ),
+    # A model the deployment provides: its administrator's to fix, never the
+    # owner's, and never replaced by one of the owner's own connections.
+    "provided_unavailable": (
+        "This deployment no longer provides the model source this task ran on. "
+        "Choose another model."
+    ),
+    "provided_model_unavailable": (
+        "This deployment no longer provides that model for this agent. Choose another model."
+    ),
+    # No longer raised: provided models have no per-account allowance. Kept
+    # for a turn or waiting message an earlier release refused with them.
+    "allowance_none": (
+        "That model is not provided to your account on this deployment. Choose another "
+        "model, or ask the deployment administrator."
+    ),
+    "allowance_exhausted": (
+        "You have used today's budget for the models this deployment provides. It "
+        "starts over at 00:00 UTC. Choose a model from a connection of your own, or "
+        "continue then."
+    ),
 }
+
+#: What ``require_usable`` says of a model its connection cannot serve, which
+#: on a provided connection is the administrator's to fix and reads as one
+#: answer to the owner.
+PROVIDED_MODEL_REASONS: frozenset[str] = frozenset(
+    {"model_not_listed", "model_unverified", "protocol_unsupported"}
+)
 
 
 class ModelConnectionInvalid(ValueError):
@@ -192,6 +223,23 @@ def clean_models(values: list[str]) -> list[str]:
     if not 1 <= len(models) <= MAX_MODELS:
         raise ModelConnectionInvalid(f"List 1 to {MAX_MODELS} model ids.")
     return models
+
+
+def taken_model(
+    models: list[str], others: list[dict[str, Any]], *, other_than: str = ""
+) -> tuple[str, str] | None:
+    """The first of ``models`` another connection already lists, with that connection's name.
+
+    A model id is listed once among an owner's own connections, and once among
+    the connections a deployment provides, so a picker never shows one name
+    twice. ``others`` are the live connections of the same kind; ``other_than``
+    is the one being edited.
+    """
+    for model in models:
+        for row in others:
+            if row["id"] != other_than and model in (row.get("models") or []):
+                return model, str(row["name"])
+    return None
 
 
 def is_connection_id(value: object) -> bool:
@@ -318,6 +366,7 @@ def _require_offered(offer: EffortOffer | None, level: str) -> None:
 __all__ = [
     "FAILED",
     "MAX_NAME_CHARS",
+    "PROVIDED_MODEL_REASONS",
     "SUPPORTED",
     "UNSUPPORTED",
     "UNUSABLE_MESSAGES",
@@ -336,6 +385,7 @@ __all__ = [
     "model_paths",
     "require_usable",
     "supported_protocols",
+    "taken_model",
     "usable_runtimes",
     "verified_protocols",
 ]

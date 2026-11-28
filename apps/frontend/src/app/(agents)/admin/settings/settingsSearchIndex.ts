@@ -1,12 +1,15 @@
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Translator } from '@/lib/i18n/translate';
 
+import { isAdvancedHostSetting } from '../hosts/HostSettings';
 import { agentName } from './AgentVersions';
 import {
   HOSTED_CATEGORIES,
   applicationCategory,
   applicationCategoryTab,
   applicationSettingGroup,
+  isAdvancedSetting,
 } from './settingsOrganization';
 import {
   GOVERNING_SEARCH_KEYWORDS,
@@ -30,6 +33,16 @@ interface StaticSearchField {
   label: string;
   description: string;
   keywords?: string[];
+  /** Listed under the section's collapsed Advanced part, which a result opens. */
+  advanced?: true;
+}
+
+/**
+ * Where a result lives. A setting under a collapsed Advanced section says so,
+ * which also lets a search for "advanced" list every such setting.
+ */
+function sectionName(section: string, advanced: boolean): string {
+  return advanced ? `${section} · Advanced` : section;
 }
 
 const CLOUDLAB_FIELDS: StaticSearchField[] = [
@@ -72,7 +85,7 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 'enabled',
     label: 'Enable sandbox archives',
     description:
-      'With an access key, uploads use that key. Without one, sandbox managers use their workload identity and need the bucket owner and KMS key. Bucket versioning is required either way.',
+      'With an access key, uploads use that key. Without one, sandbox managers use their workload identity and need the bucket owner and KMS key. Bucket versioning is required either way. Archive to S3 and delete works only while archives are enabled. While they are off, sandboxes of deleted chats are removed without an archive.',
   },
   {
     key: 'checkpoints',
@@ -117,16 +130,19 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 'max_archive_bytes',
     label: 'Maximum archive bytes',
     description: 'Maximum compressed size of one archive. Hard limit: 4 GiB.',
+    advanced: true,
   },
   {
     key: 'multipart_threshold_bytes',
     label: 'Multipart threshold bytes',
     description: 'Archives at or above this size use multipart upload. Maximum: 64 MiB.',
+    advanced: true,
   },
   {
     key: 'multipart_part_bytes',
     label: 'Multipart part bytes',
     description: 'Size of each uploaded part, from 5 MiB through 64 MiB.',
+    advanced: true,
   },
 ];
 
@@ -136,11 +152,11 @@ function staticItems(
   section: string,
   tab: string,
 ): SettingsSearchItem[] {
-  return fields.map(({ key, label, description, keywords = [] }) => ({
+  return fields.map(({ key, label, description, keywords = [], advanced = false }) => ({
     id: `${prefix}:${key}`,
     label,
     description,
-    section,
+    section: sectionName(section, advanced),
     tab,
     targetId: `${prefix}-setting-${key}`,
     keywords: [key, ...keywords],
@@ -170,7 +186,10 @@ export function buildSettingsSearchItems({
         id: `application:${definition.key}`,
         label: definition.label,
         description: definition.description,
-        section: HOSTED_CATEGORIES.get(category)?.section ?? category,
+        section: sectionName(
+          HOSTED_CATEGORIES.get(category)?.section ?? category,
+          isAdvancedSetting(definition),
+        ),
         tab,
         targetId: `application-setting-${definition.key}`,
         applicationKey: definition.key,
@@ -186,7 +205,7 @@ export function buildSettingsSearchItems({
       id: `host:${definition.key}`,
       label: definition.label,
       description: definition.description,
-      section: 'Sandbox',
+      section: sectionName('Sandbox', isAdvancedHostSetting(definition.key)),
       tab: 'sandbox',
       targetId: `host-setting-${definition.key}`,
       keywords: [definition.key, definition.env, 'all servers'],
@@ -205,6 +224,44 @@ export function buildSettingsSearchItems({
       : []),
     ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'CloudLab', 'cloudlab'),
   ];
+}
+
+/**
+ * Where search sends its reader on the Models tab: the section's heading, which
+ * is there before the list has loaded and can take focus.
+ */
+export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
+
+/**
+ * The Models tab, as search finds it. Its text follows the administrator's
+ * language like the tab does, and the words an administrator would look for
+ * lead to it in either.
+ */
+export function providedModelsSearchItem(t: Translator): SettingsSearchItem {
+  return {
+    id: 'provided-models:connections',
+    label: t('adminModels.search.label'),
+    description: t('adminModels.search.description'),
+    section: t('adminModels.tab'),
+    tab: 'models',
+    targetId: PROVIDED_MODELS_TARGET,
+    keywords: [
+      'models',
+      'provided models',
+      'model connection',
+      'API key',
+      'Base URL',
+      'budget',
+      'daily budget',
+      'price',
+      'price per million tokens',
+      'cost',
+      'spend',
+      'concurrency',
+      'model relay',
+      'usage',
+    ],
+  };
 }
 
 function normalizeSearch(text: string): string {

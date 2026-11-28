@@ -356,6 +356,25 @@ def test_an_unknown_or_malformed_journal_line_is_ignored() -> None:
     assert incidents.pending("sb") == []
 
 
+@pytest.mark.parametrize("ts", [1e12, 1e300, float("inf"), 1.0, True, "soon", None])
+def test_a_journal_time_far_from_the_hosts_is_replaced_by_the_hosts(ts) -> None:
+    """Sandbox programs write the journal; a made-up time must not reach a row."""
+    line = json.dumps(
+        {
+            "journal": "k",
+            "seq": 1,
+            "ts": ts,
+            "kind": "mcp_server_failed",
+            "member": A,
+            "alias": "docs",
+            "phase": "start",
+        }
+    )
+    incidents = _observer(lambda *_: json.dumps({slot_journal(0): [line]}).encode())
+    incidents.drain("sb")
+    assert [row["observed_at"] for row in incidents.pending("sb")] == [1_800_000_000.0]
+
+
 def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> None:
     browser, slot = tmp_path / "browser.jsonl", tmp_path / "slot.jsonl"
     browser.write_text("\n".join([_line("j", 1, "a"), _line("j", 2, "b"), "garbage"]) + "\n")

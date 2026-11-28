@@ -14,7 +14,8 @@ a worker's name), and the database derives the kind from it in a generated
 column (migration ``0114_admin_audit_attribution``), so a row a previous
 release writes is classified the same way as one this release writes.
 
-The design record is ``docs/agents/specs/2026-11-05-admin-audit-redesign.zh-CN.md``.
+Operators read the trail as "Reading a task's recorded events" in
+``docs/developer/operations.md`` describes.
 """
 
 from __future__ import annotations
@@ -117,6 +118,12 @@ def _setting(name: str, target: str) -> AuditAction:
     return AuditAction(name, "settings", "setting", fixed_target=target)
 
 
+def _provided(name: str) -> AuditAction:
+    return AuditAction(
+        f"agent.operator_model_connection.{name}", "settings", "model_source", "connection_id"
+    )
+
+
 def _sandbox(name: str, *, correlated: bool = False) -> AuditAction:
     return AuditAction(
         f"agent.sandbox.{name}",
@@ -147,6 +154,8 @@ _DECLARED: tuple[AuditAction, ...] = (
             "transfer_team",
             "setup_admin",
             "import",
+            # Written while accounts were invited to a connected inference
+            # service; rows remain, so they still read as what they were.
             "provision_invite",
             "provision_revoke",
         )
@@ -179,6 +188,31 @@ _DECLARED: tuple[AuditAction, ...] = (
     AuditAction("agent.runtime_version.set", "settings", "runtime", "runtime"),
     AuditAction("agent.runtime_version.upgrade", "settings", "runtime", "runtime"),
     _host("set_settings", category="settings"),
+    # Models the deployment provides.
+    *(
+        _provided(name)
+        for name in (
+            "create",
+            "update",
+            "rotate_key",
+            "enable",
+            "disable",
+            "delete",
+            # No longer written: written while an administrator set a model's
+            # prices (``set_terms``) or its daily request limit (``set_limit``),
+            # and each account's budget and models (below). Rows remain, so
+            # they still read as what they were.
+            "set_terms",
+            "set_limit",
+        )
+    ),
+    AuditAction("agent.operator_model_user_budget.set", "accounts", "account"),
+    AuditAction("agent.operator_model_user_budget.clear", "accounts", "account"),
+    AuditAction("agent.operator_model_user_access.set", "accounts", "account"),
+    AuditAction("agent.operator_model_user_access.clear", "accounts", "account"),
+    # An account's own request limit on one model, from the same time.
+    AuditAction("agent.operator_model_user_limit.set", "accounts", "account"),
+    AuditAction("agent.operator_model_user_limit.clear", "accounts", "account"),
     # Servers in the pool.
     # Placement: no host named means "any available server".
     AuditAction("agent.runner_host.set_active", "servers", "host", "new_host", fixed_target="any"),

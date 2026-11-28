@@ -23,7 +23,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.storage.repositories import (
-    PostgresAccountProvisioningRepository,
     PostgresAgentMemoryRepository,
     PostgresAttachmentRepository,
     PostgresAttemptCommands,
@@ -50,6 +49,7 @@ from cloud_agent.storage.repositories import (
     PostgresModelPreferenceRepository,
     PostgresNotificationMaintenanceRepository,
     PostgresOperationMeasurementRepository,
+    PostgresOperatorModelRepository,
     PostgresOwnerUsageRepository,
     PostgresOwnerWorkRepository,
     PostgresPendingMessageRepository,
@@ -84,7 +84,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AccountProvisioningRepository,
         AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
@@ -109,6 +108,7 @@ if TYPE_CHECKING:
         McpConnectionRepository,
         ModelConnectionRepository,
         OperationMeasurements,
+        OperatorModelRepository,
         OwnerUsageQueries,
         OwnerWorkTermination,
         PendingMessageRepository,
@@ -188,6 +188,7 @@ class Storage:
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers: SshServerRepository = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
+        self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights: PostgresWorkInsightsRepository = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
         self.user_profile: UserProfileRepository = PostgresUserProfileRepository(pool)
@@ -196,9 +197,6 @@ class Storage:
         self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
         #: Accounts and the work ended with them.
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
-        self.account_provisioning: AccountProvisioningRepository = (
-            PostgresAccountProvisioningRepository(pool)
-        )
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
 
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:

@@ -238,6 +238,22 @@ describe('adding a connection', () => {
     expect(screen.getByLabelText('API key')).toHaveValue('private-provider-key');
   });
 
+  it('names the model another of the owner’s connections already lists', async () => {
+    vi.mocked(api.createModelConnection).mockRejectedValue(
+      new APIError('model_connection_model_taken', 'raw', 409, {
+        taken: { model: 'm1', connection: 'Work key' },
+      }),
+    );
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    fillNew(['m1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'm1 is already on your connection Work key.',
+    );
+    expect(screen.getByLabelText('API key')).toHaveValue('private-provider-key');
+  });
+
   it('adds model IDs from the keyboard and caps them at the server limit', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue({
       configured: true,
@@ -551,5 +567,52 @@ describe('reasoning levels', () => {
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       'Could not refresh the reasoning levels. Nothing was changed; try again later.',
     );
+  });
+});
+
+describe('signing in at the deployment provider', () => {
+  const offer = { name: 'Example Inference', base_url: 'https://api.provider.example/v1' };
+
+  it('offers it above adding a connection by hand, and steps aside while a form is open', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue({
+      configured: true,
+      enabled: true,
+      connections: [],
+      sign_in: offer,
+    });
+    renderSettings();
+    const button = await screen.findByRole('button', {
+      name: 'Create or link a Example Inference account',
+    });
+    expect(region()).toHaveTextContent(
+      'Sign up at Example Inference, or sign in to the account you have there',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    expect(button).not.toBeInTheDocument();
+  });
+
+  it('offers nothing while connections are switched off', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue({
+      configured: true,
+      enabled: false,
+      connections: [connection],
+      sign_in: offer,
+    });
+    renderSettings();
+    await screen.findByRole('article', { name: connection.name });
+    expect(screen.queryByRole('button', { name: /Create or link/ })).not.toBeInTheDocument();
+  });
+
+  it('reads in Chinese', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue({
+      configured: true,
+      enabled: true,
+      connections: [],
+      sign_in: offer,
+    });
+    renderSettings('zh-CN');
+    expect(
+      await screen.findByRole('button', { name: '创建或关联 Example Inference 账号' }),
+    ).toBeInTheDocument();
   });
 });

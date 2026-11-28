@@ -59,6 +59,31 @@ class ModelConnectionOption(BaseModel):
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
 
 
+class ProvidedModelSource(BaseModel):
+    """One connection the deployment provides, as the composer offers it to every owner.
+
+    The same shape as an owner's own connection option. Only the models an
+    agent can use are listed, in the order the provider lists them.
+    """
+
+    id: str
+    name: str
+    models: list[str]
+    model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
+    model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
+
+
+class ModelSignInOffer(BaseModel):
+    """A model provider this owner can sign in to for a key of their own.
+
+    Offered while the deployment configures one and the owner has no
+    connection that uses its Base URL. Signing in saves a new connection.
+    """
+
+    name: str
+    base_url: str
+
+
 class AgentConfigResponse(BaseModel):
     """What this deployment will actually accept, for the task composer.
 
@@ -84,8 +109,9 @@ class AgentConfigResponse(BaseModel):
     model_connection_required: bool = Field(
         default=False,
         description=(
-            "True while none of this owner's enabled model connections has a model "
-            "verified for any Agent: nothing can run until one is set up."
+            "True while neither one of this owner's enabled model connections nor a "
+            "connection the deployment provides has a model this owner can run: "
+            "nothing can run until one is set up."
         ),
     )
     runtime_reasoning_efforts: dict[str, list[str]] = Field(
@@ -114,9 +140,25 @@ class AgentConfigResponse(BaseModel):
             "model chosen from one is submitted with its `model_connection_id`."
         ),
     )
+    provided_sources: list[ProvidedModelSource] = Field(
+        default_factory=list,
+        description=(
+            "Connections this deployment provides to every admitted owner, each with "
+            "this owner's daily budget on its models and what they spent of it today. "
+            "A model chosen from one is submitted with the source's id as "
+            "`model_connection_id`."
+        ),
+    )
     model_connections_enabled: bool = Field(
         default=False,
         description="Whether this deployment lets owners add and run on their own connections.",
+    )
+    model_sign_in: ModelSignInOffer | None = Field(
+        default=None,
+        description=(
+            "The model provider this owner can create or link an account at for a key of "
+            "their own, saved as a new connection; absent when none is offered."
+        ),
     )
     default_model_connection_id: str | None = Field(
         default=None,

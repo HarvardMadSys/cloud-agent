@@ -8,7 +8,6 @@ handed any object with the right shape.
 
 from __future__ import annotations
 
-from cloud_agent.ports.account_provisioning import AccountProvisioningRepository
 from cloud_agent.ports.accounts import LocalAccountRepository, OwnerWorkTermination
 from cloud_agent.ports.agent_memory import AgentMemoryRepository
 from cloud_agent.ports.attachments import AttachmentRepository
@@ -44,6 +43,7 @@ from cloud_agent.ports.operation_measurements import (
     MeasurementWriteResult,
     OperationMeasurements,
 )
+from cloud_agent.ports.operator_models import OperatorModelRepository
 from cloud_agent.ports.owner_usage import OwnerUsageQueries
 from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.profiling_control import ProfilingControl
@@ -60,7 +60,6 @@ from cloud_agent.ports.user_profile import UserProfileRepository
 from cloud_agent.ports.web_search import WebSearchAdmission, WebSearchRepository
 
 __all__ = [
-    "AccountProvisioningRepository",
     "AgentMemoryRepository",
     "AttachmentRepository",
     "AttemptCommands",
@@ -92,6 +91,7 @@ __all__ = [
     "MeasurementWriteResult",
     "ModelConnectionRepository",
     "OperationMeasurements",
+    "OperatorModelRepository",
     "OwnerUsageQueries",
     "OwnerWorkTermination",
     "PendingMessageRepository",

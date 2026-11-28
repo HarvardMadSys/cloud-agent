@@ -21,6 +21,7 @@ from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, bootstrap_snapshot
+from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
     Setting,
@@ -31,9 +32,6 @@ from cloud_agent.setting_definition import (
     _gitlab_redirect_uri,
     _numeric,
     _package_registry_url,
-    _s3_bucket,
-    _s3_prefix,
-    _s3_region,
 )
 from cloud_agent_shared.sandbox_manager_compat import (
     manager_env,
@@ -538,47 +536,6 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         ),
     ),
     Setting(
-        "sandbox_archive.bucket",
-        "Sandbox archive S3 bucket",
-        "Sandbox archives",
-        "",
-        env="AGENT_SANDBOX_ARCHIVE_S3_BUCKET",
-        check=_s3_bucket,
-        hint=(
-            "Use a bucket name such as my-archive-bucket; set cloud-agent/sandbox "
-            "in Sandbox archive S3 prefix."
-        ),
-        description="Enter a bucket name, or paste an S3 URI such as s3://my-archive-bucket/cloud-agent/sandbox to save the bucket and prefix together. Required for sandbox deletion; the completed archive is verified before removal. Empty disables deletion.",
-    ),
-    Setting(
-        "sandbox_archive.region",
-        "Sandbox archive S3 region",
-        "Sandbox archives",
-        "",
-        env="AGENT_SANDBOX_ARCHIVE_S3_REGION",
-        check=_s3_region,
-        description="Optional AWS region. Empty uses the control plane's standard AWS SDK configuration.",
-    ),
-    Setting(
-        "sandbox_archive.endpoint",
-        "Sandbox archive S3 endpoint",
-        "Sandbox archives",
-        "",
-        env="AGENT_SANDBOX_ARCHIVE_S3_ENDPOINT",
-        url=True,
-        https_only=True,
-        description="Optional HTTPS S3-compatible endpoint supporting conditional PUT and full-object SHA-256 checksums. Empty uses AWS S3.",
-    ),
-    Setting(
-        "sandbox_archive.prefix",
-        "Sandbox archive S3 prefix",
-        "Sandbox archives",
-        "sandbox-archives",
-        env="AGENT_SANDBOX_ARCHIVE_S3_PREFIX",
-        check=_s3_prefix,
-        description="Object key prefix for new deletion requests. Each request has an immutable object; completed receipts retain their original bucket and key.",
-    ),
-    Setting(
         "pgadmin_url",
         "Private pgAdmin URL",
         "Database tools",
@@ -772,6 +729,8 @@ MIGRATED_SETTINGS: tuple[Setting, ...] = (
     + ACCOUNT_SETTINGS
 )
 SETTINGS += ACCOUNT_SETTINGS
+#: Administrator-only: none has an environment name, so none is imported.
+SETTINGS += MODEL_SIGN_IN_SETTINGS
 SETTINGS_BY_KEY = {setting.key: setting for setting in SETTINGS}
 SETTINGS_BY_STORAGE_KEY = {setting.storage_key: setting for setting in SETTINGS}
 _SETTINGS_BY_ENV = {setting.env: setting for setting in SETTINGS if setting.env}

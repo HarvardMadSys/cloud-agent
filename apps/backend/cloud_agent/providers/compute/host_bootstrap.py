@@ -1,6 +1,6 @@
 """Deploy the reviewed host recipe over SSH; do not reproduce its security checks.
 
-The first supported bootstrap OS is Ubuntu 22.04/24.04 amd64 with passwordless
+The supported bootstrap OS is Ubuntu 22.04, 24.04 or 26.04 amd64 with passwordless
 sudo and KVM. Docker/Compose and pinned Kata can be installed by the trusted
 profile. Tunnel permissions and sandbox manager routing must already be provisioned on
 the stable control-plane machine and supplied through the profile.
@@ -324,7 +324,7 @@ def works(command):
     return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 root = os.geteuid() == 0 or (shutil.which('sudo') and works(['sudo', '-n', 'true']))
 checks = {
-    'supported_os': osinfo.get('ID') == 'ubuntu' and osinfo.get('VERSION_ID') in ('22.04', '24.04'),
+    'supported_os': osinfo.get('ID') == 'ubuntu' and osinfo.get('VERSION_ID') in ('22.04', '24.04', '26.04'),
     'architecture': platform.machine() == 'x86_64',
     'privileged_deploy': bool(root),
     'kvm': Path('/dev/kvm').exists(),
@@ -628,6 +628,9 @@ _ALLOWED_NON_AGENT_ENV = {
 #: The relays a host's sandboxes and runner reach: the MCP-only relay and the
 #: control-plane API. Each has its own key and known_hosts file.
 _TUNNEL_PREFIXES = ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL")
+#: Tunnels a profile may leave out: the model relay's, absent from setups
+#: saved before server setup wrote it. Present, it is held to the same rule.
+_OPTIONAL_TUNNEL_PREFIXES = ("AGENT_MODEL_TUNNEL",)
 _FORBIDDEN_ENV = {
     "AGENT_COMPUTE_SECRET_KEY",
     "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
@@ -1004,9 +1007,14 @@ class SshHostBootstrap:
             # OpenSSH refuses a private key without its final newline, and
             # profiles saved before inputs were kept exactly have lost it.
             assets[name] = ((await self._resolver.resolve(ref)).rstrip() + "\n").encode()
-        for prefix in _TUNNEL_PREFIXES:
+        prefixes = _TUNNEL_PREFIXES + tuple(
+            prefix
+            for prefix in _OPTIONAL_TUNNEL_PREFIXES
+            if values.get(f"{prefix}_SSH_DESTINATION")
+        )
+        for prefix in prefixes:
             for suffix in ("SSH_KEY", "SSH_KNOWN_HOSTS"):
-                path = values[f"{prefix}_{suffix}"] or ""
+                path = values.get(f"{prefix}_{suffix}") or ""
                 relative = path.removeprefix(profile.deploy_root + "/")
                 if relative not in assets or not relative.startswith(".compute-secrets/"):
                     raise ProviderError(

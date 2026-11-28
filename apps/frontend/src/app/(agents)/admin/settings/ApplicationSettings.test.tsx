@@ -107,40 +107,6 @@ function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
   };
 }
 
-function archiveSnapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
-  const current = snapshot();
-  return {
-    ...current,
-    definitions: [
-      ...current.definitions,
-      {
-        key: 'sandbox_archive.bucket',
-        label: 'Sandbox archive S3 bucket',
-        description: 'S3 bucket for sandbox deletion.',
-        category: 'Sandbox archives',
-        kind: 'string',
-        default: '',
-        secret: false,
-      },
-      {
-        key: 'sandbox_archive.prefix',
-        label: 'Sandbox archive S3 prefix',
-        description: 'Object key prefix for new deletion requests.',
-        category: 'Sandbox archives',
-        kind: 'string',
-        default: 'sandbox-archives',
-        secret: false,
-      },
-    ],
-    values: {
-      ...current.values,
-      'sandbox_archive.bucket': '',
-      'sandbox_archive.prefix': 'sandbox-archives',
-    },
-    ...over,
-  };
-}
-
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -460,27 +426,49 @@ describe('application settings', () => {
     const navigation = await screen.findByRole('navigation', {
       name: 'Application setting categories',
     });
+    // Categories follow the order administrators reach for them, not the registry's.
     expect(
       within(navigation)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Identity & access2', 'Source control2', 'Content3', 'Operations3', 'Compute2']);
+    ).toEqual([
+      'General1',
+      'Source control2',
+      'Content3',
+      'Security1',
+      'Operations3',
+      'Sandbox1',
+      'CloudLab1',
+    ]);
     expect(screen.getByRole('heading', { name: 'Sign-in', level: 4 })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
-    for (const [category, labels] of [
-      ['Identity & access', ['Sign-in authorization URL', 'Require HTTPS session cookies']],
-      ['Source control', ['GitHub App ID', 'Agent commit co-author']],
+    for (const [category, labels, advanced] of [
+      ['General', ['Sign-in authorization URL'], []],
+      ['Security', [], ['Require HTTPS session cookies']],
+      ['Source control', ['GitHub App ID', 'Agent commit co-author'], []],
       [
         'Content',
-        ['Maximum upload file count', 'Maximum selected skills', 'Maximum task title length'],
+        ['Maximum upload file count', 'Maximum selected skills'],
+        ['Maximum task title length'],
       ],
-      ['Operations', ['Alert webhook URL', 'Goal stall timeout']],
-      ['Compute', ['CloudLab API URL', 'New session isolation policy']],
+      ['Operations', ['Alert webhook URL', 'Private pgAdmin URL'], ['Goal stall timeout']],
+      ['Sandbox', ['New session isolation policy'], []],
+      ['CloudLab', ['CloudLab API URL'], []],
     ] as const) {
       selectCategory(category);
-      for (const label of labels) expect(screen.getByLabelText(label)).toBeVisible();
+      const region = screen.getByRole('region', { name: category });
+      for (const label of labels) {
+        expect(within(region).getByLabelText(label)).toBeVisible();
+      }
+      // Tuning is in the same category, collapsed under Advanced until opened.
+      for (const label of advanced) {
+        expect(within(region).getByLabelText(label)).not.toBeVisible();
+        fireEvent.click(within(region).getByText('Advanced'));
+        expect(within(region).getByLabelText(label)).toBeVisible();
+      }
     }
-    expect(screen.getByLabelText('Private pgAdmin URL')).toBeInTheDocument();
+    // An opened section stays open while its category is away.
+    selectCategory('Security');
+    expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
   });
 
   it('shows related fields together and preserves drafts across category changes', async () => {
@@ -489,36 +477,40 @@ describe('application settings', () => {
     await loadedField('Application name');
     selectCategory('Source control');
     const appId = editField('GitHub App ID');
-    const timeout = editField('GitHub request timeout');
     expect(appId).toBeVisible();
     expect(editField('Agent commit co-author')).toBeVisible();
+    // The request timeout is tuning, in the same category under Advanced.
+    const region = screen.getByRole('region', { name: 'Source control' });
+    fireEvent.click(within(region).getByText('Advanced'));
+    const timeout = editField('GitHub request timeout');
     expect(timeout).toBeVisible();
     fireEvent.change(appId, { target: { value: '456' } });
     fireEvent.change(timeout, { target: { value: '180' } });
-    selectCategory('Appearance');
+    selectCategory('General');
     selectCategory('Source control');
     expect(editField('GitHub request timeout')).toBe(timeout);
+    expect(timeout).toBeVisible();
     expect(timeout).toHaveValue(180);
     expect(appId).toHaveValue('456');
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('focuses an initially linked field from a merged original category without a disclosure', async () => {
+  it('opens Advanced to focus an initially linked tuning field in its category', async () => {
     read.mockResolvedValue(organizedSnapshot());
     window.history.replaceState(null, '', '#application-setting-trust_proxy_headers');
     render(<ApplicationSettings />);
     const input = await screen.findByLabelText('Trust forwarded client addresses');
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(input.closest('details')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Identity & access' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Identity & access' })).toHaveAttribute(
+    expect(input.closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('region', { name: 'Security' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
   });
 
-  it('focuses a missing setup field in its merged category without a disclosure', async () => {
+  it('opens Advanced to focus a missing setup field in its category', async () => {
     read.mockResolvedValue({
       ...organizedSnapshot(),
       setup: {
@@ -540,173 +532,15 @@ describe('application settings', () => {
     const link = await screen.findByRole('link', { name: 'Trust forwarded client addresses' });
     const input = screen.getByLabelText('Trust forwarded client addresses');
     expect(input).not.toBeVisible();
+    expect(input.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(link);
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(input.closest('details')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Identity & access' })).toBeVisible();
-    expect(screen.getByLabelText('Sign-in authorization URL')).toBeVisible();
-  });
-
-  it('saves an archive URI as an atomic bucket and prefix patch and resets both drafts', async () => {
-    const current = archiveSnapshot();
-    read.mockResolvedValue(current);
-    write.mockResolvedValue(
-      archiveSnapshot({
-        revision: 2,
-        values: {
-          ...current.values,
-          'sandbox_archive.bucket': 'freeinference',
-          'sandbox_archive.prefix': 'cloud-agent/sandbox',
-        },
-      }),
-    );
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'Unsaved name' },
-    });
-    selectCategory('Sandbox archives');
-    editField('Sandbox archive S3 bucket');
-    expect(screen.getByText(/Saving an S3 URI replaces the prefix/)).toBeInTheDocument();
-    fireEvent.change(editField('Sandbox archive S3 prefix'), {
-      target: { value: 'unsaved-prefix' },
-    });
-    fireEvent.change(editField('Sandbox archive S3 bucket'), {
-      target: { value: 's3://freeinference/cloud-agent/sandbox' },
-    });
-    saveField('Sandbox archive S3 bucket');
-    await screen.findByText('Deletion archive storage settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      {
-        'sandbox_archive.bucket': 'freeinference',
-        'sandbox_archive.prefix': 'cloud-agent/sandbox',
-      },
-      1,
-      expect.any(AbortSignal),
-    );
-    expect(editField('Sandbox archive S3 bucket')).toHaveValue('freeinference');
-    expect(editField('Sandbox archive S3 prefix')).toHaveValue('cloud-agent/sandbox');
-    expect(reviewButton('Sandbox archive S3 bucket')).toBeDisabled();
-    expect(reviewButton('Sandbox archive S3 prefix')).toBeDisabled();
-    selectCategory('Site');
-    expect(editField('Product name')).toHaveValue('Unsaved name');
-  });
-
-  it('saves a bare archive bucket and an explicitly edited prefix together', async () => {
-    const current = archiveSnapshot();
-    read.mockResolvedValue(current);
-    write.mockResolvedValue(
-      archiveSnapshot({
-        values: {
-          ...current.values,
-          'sandbox_archive.bucket': 'freeinference',
-          'sandbox_archive.prefix': 'unsaved-prefix',
-        },
-      }),
-    );
-    render(<ApplicationSettings />);
-    await loadedField('Product name');
-    selectCategory('Sandbox archives');
-    fireEvent.change(editField('Sandbox archive S3 prefix'), {
-      target: { value: 'unsaved-prefix' },
-    });
-    fireEvent.change(editField('Sandbox archive S3 bucket'), {
-      target: { value: 'freeinference' },
-    });
-    saveField('Sandbox archive S3 bucket');
-    await screen.findByText('Deletion archive storage settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { 'sandbox_archive.bucket': 'freeinference', 'sandbox_archive.prefix': 'unsaved-prefix' },
-      1,
-      expect.any(AbortSignal),
-    );
-    expect(editField('Sandbox archive S3 prefix')).toHaveValue('unsaved-prefix');
-    expect(reviewButton('Sandbox archive S3 prefix')).toBeDisabled();
-  });
-
-  it.each([
-    ['s3://freeinference/cloud-agent/sandbox/', 'cloud-agent/sandbox'],
-    ['s3://freeinference', ''],
-    ['s3://freeinference/', ''],
-    [`s3://freeinference/${'a'.repeat(512)}`, 'a'.repeat(512)],
-  ])('saves the canonical prefix for %s', async (uri, prefix) => {
-    const current = archiveSnapshot();
-    read.mockResolvedValue(current);
-    write.mockResolvedValue(
-      archiveSnapshot({
-        values: {
-          ...current.values,
-          'sandbox_archive.bucket': 'freeinference',
-          'sandbox_archive.prefix': prefix,
-        },
-      }),
-    );
-    render(<ApplicationSettings />);
-    await loadedField('Product name');
-    selectCategory('Sandbox archives');
-    fireEvent.change(editField('Sandbox archive S3 bucket'), {
-      target: { value: uri },
-    });
-    saveField('Sandbox archive S3 bucket');
-    await screen.findByText('Deletion archive storage settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { 'sandbox_archive.bucket': 'freeinference', 'sandbox_archive.prefix': prefix },
-      1,
-      expect.any(AbortSignal),
-    );
-    expect(editField('Sandbox archive S3 bucket')).toHaveValue('freeinference');
-    expect(editField('Sandbox archive S3 prefix')).toHaveValue(prefix);
-  });
-
-  it('rejects malformed archive buckets and URIs before making an API call', async () => {
-    read.mockResolvedValue(archiveSnapshot());
-    render(<ApplicationSettings />);
-    await loadedField('Product name');
-    selectCategory('Sandbox archives');
-    const input = editField('Sandbox archive S3 bucket');
-    for (const value of [
-      's3:/freeinference/cloud-agent/sandbox',
-      'S3://freeinference/cloud-agent/sandbox',
-      'https://freeinference/cloud-agent/sandbox',
-      's3:///cloud-agent/sandbox',
-      's3://user@freeinference/cloud-agent/sandbox',
-      's3://freeinference:443/cloud-agent/sandbox',
-      's3://FreeInference/cloud-agent/sandbox',
-      's3://freeinference/cloud agent/sandbox',
-      's3://freeinference/cloud-agent/sandbox?version=1',
-      's3://freeinference/cloud-agent/sandbox#fragment',
-      's3://freeinference//',
-      's3://freeinference/cloud-agent//sandbox',
-      's3://freeinference/cloud-agent/sandbox//',
-      's3://freeinference/cloud-agent/./sandbox',
-      's3://freeinference/cloud-agent/../sandbox',
-      's3://freeinference/cloud-agent/%2e%2e/sandbox',
-      's3://freeinference/cloud-agent%2fsandbox',
-      `s3://freeinference/${'a'.repeat(513)}`,
-      ' s3://freeinference/cloud-agent/sandbox',
-      'invalid..bucket',
-      'invalid.-bucket',
-      'invalid-.bucket',
-      '127.0.0.1',
-      'xn--bucket',
-      'sthree-bucket',
-      'amzn-s3-demo-bucket',
-      'bucket-s3alias',
-      'bucket--ol-s3',
-      'bucket.mrap',
-      'bucket--x-s3',
-      'bucket--table-s3',
-      'ab',
-      'a'.repeat(64),
-    ]) {
-      fireEvent.change(input, { target: { value } });
-      saveField('Sandbox archive S3 bucket');
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        /Enter (a valid S3 bucket name|an S3 URI)/,
-      );
-      expect(input).toHaveAttribute('aria-invalid', 'true');
-      expect(write).not.toHaveBeenCalled();
-    }
+    expect(input.closest('details')).toHaveAttribute('open');
+    const region = screen.getByRole('region', { name: 'Security' });
+    expect(region).toBeVisible();
+    expect(within(region).getByRole('heading', { name: 'Session security' })).toBeVisible();
+    expect(screen.getByText('Administrator setup required')).toBeVisible();
   });
 
   it('shows one category with accessible navigation and keeps other fields mounted', async () => {

@@ -632,6 +632,37 @@ async def test_oauth_state_is_consumed_exactly_once(store: PostgresSourceControl
     )
 
 
+async def test_recent_oauth_states_are_counted_per_user_and_provider(pool, store) -> None:
+    """Consumed or not, a state is a flow its user started; an old one no longer counts."""
+    expires = datetime.now(UTC) + timedelta(minutes=10)
+    for state_hash, user_id, provider in [
+        ("recent-1", _OWNER, "model-sign-in"),
+        ("recent-2", _OWNER, "model-sign-in"),
+        ("old", _OWNER, "model-sign-in"),
+        ("other-user", _OTHER, "model-sign-in"),
+        ("other-provider", _OWNER, "github"),
+    ]:
+        await store.create_oauth_state(
+            state_hash=state_hash,
+            user_id=user_id,
+            provider=provider,
+            code_verifier_ciphertext=None,
+            expires_at=expires,
+        )
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_oauth_states SET created_at = NOW() - INTERVAL '2 hours' "
+            "WHERE state_hash = 'old'"
+        )
+    await store.consume_oauth_state(state_hash="recent-1", user_id=_OWNER, provider="model-sign-in")
+
+    count = store.count_recent_oauth_states
+    assert await count(user_id=_OWNER, provider="model-sign-in", seconds=3600) == 2
+    assert await count(user_id=_OWNER, provider="model-sign-in", seconds=3 * 3600) == 3
+    assert await count(user_id=_OTHER, provider="model-sign-in", seconds=3600) == 1
+    assert await count(user_id=_OWNER, provider="gitlab", seconds=3600) == 0
+
+
 async def test_oauth_state_is_scoped_to_its_user_and_provider(
     store: PostgresSourceControlRepository,
 ) -> None:
