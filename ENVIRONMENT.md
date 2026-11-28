@@ -557,7 +557,7 @@ Compose: they name the stack rather than configure it.
 | `AGENT_LOG_FORMAT` | `text` (default) or `json`, one object per record with the structured `extra` fields, uvicorn's included. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
 | `AGENT_OPERATION_PROFILING_ENABLED` | Legacy static switch. With no `MODE`, `true` selects environment mode, which needs a valid `RUN`; unset or `false` leaves control to Admin, with collection off until an administrator starts a run. Ignored under `MODE=admin`. In environment mode every producer (control plane, runner, sandbox manager) needs the same descriptor. Read once per process. |
 | `AGENT_OPERATION_PROFILING_RUN` | JSON descriptor of a static run: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
-| `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well; an external benchmark reads it. Delivery to Postgres and Admin does not need it. |
+| `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well. Delivery to Postgres and Admin does not need it. |
 | `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin, except that legacy `ENABLED=true` keeps environment mode. `disabled`, or an invalid value, forbids collection and makes the Admin switch unavailable. Read once per process; ordinary Enable and Disable need no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active), and Disable stops new selection while in-flight work keeps its deadline. See the [default-control design](docs/agents/specs/2026-09-22-measurement-admin-default.zh-CN.md). |
 | `AGENT_OPERATION_PROFILING_DEPLOYMENT` | Which deployment's control row this control plane commands, default `default`. Set it when deployments share a database (staging and production), so neither can see or stop the other's experiment. It comes from configuration, never from a request; a malformed value falls back to `default` with a warning. |
 
@@ -567,15 +567,6 @@ persisted run without a restart, and a restart resumes an unexpired run. While
 collection is disabled no operation reads the database, though the background
 policy sync still runs. The Admin API reports `max_operations` with
 `budget_scope=producer_instance`.
-
-Two benchmarks answer different questions.
-`scripts/bench_startup_profiling_overhead.py` measures the collector's own cost
-on a synthetic attempt, with no container or network.
-`scripts/bench_operation_overhead.py` drives the real control-plane routes and
-database and, where a container runtime is available, the real supervisor; it
-reports per-operation p50/p95 against an uninstrumented cohort and the
-`max(10 ms, baseline p95 × 1%)` budget verdict. Read each script's
-`what`/`not_what` block before quoting either.
 
 ### Tunnels and relays
 
