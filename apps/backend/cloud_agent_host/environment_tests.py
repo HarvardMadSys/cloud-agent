@@ -454,16 +454,13 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
     try:
         held = supervisor.environment_snapshot_images()
     except SandboxManagerError:
-        # An older Sandbox Manager cannot list them.
+        # The next pass lists them again.
         return
     for start in range(0, len(held), _RETIRED_IMAGES_BATCH):
         answer = client.post(
             "/v1/agent/worker/environment-snapshots/retired",
             json={"snapshot_ids": held[start : start + _RETIRED_IMAGES_BATCH]},
         )
-        if answer.status_code == 404:
-            # An older control plane names them among its deletions instead.
-            return
         answer.raise_for_status()
         drop = [
             {**item, "object_key": None, "version_id": None}
