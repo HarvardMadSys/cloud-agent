@@ -498,7 +498,8 @@ host is gone, the next message to one of its chats restores it, and
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
 runs every minute (actor `user-deletion-sweeper`, source `system`) stops it and
-queues its deletion, archived first when a bucket is configured. A sandbox that
+queues its deletion, archived first while the **Sandbox archives** policy is
+enabled. A sandbox that
 another chat still uses is never touched.
 
 **Verify stopped and force delete** recovers a sandbox still recorded as
@@ -1200,7 +1201,8 @@ To turn it on:
 3. Enable the `github-relay` Compose profile on the control plane and on each
    host, and give each host's `github-tunnel` its own SSH key, limited by
    `permitopen` to the relay's port (`AGENT_GITHUB_TUNNEL_*`).
-4. Set `AGENT_GITHUB_COAUTHOR` to the App bot's noreply address.
+4. Set **Agent commit co-author** under **Admin → Settings → Source control**
+   (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
 GitHub's push protection and the repository's CI still apply
@@ -1302,11 +1304,6 @@ sharding.
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, a new sandbox allocation is declined without spending the turn; existing sandboxes may resume. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_UID` / `_GID` | `10001` | Only for a custom sandbox image; must match its user |
-| `AGENT_REPO_ALLOWLIST` | none | `owner/name` or `owner/*`, comma-separated; see [the deployment allowlist](#who-may-run-a-job-against-which-repository) |
-| `AGENT_GITHUB_APP_CLIENT_ID` / `_CLIENT_SECRET` | none | The App's OAuth half, needed only for the connect flow |
-| `AGENT_GITHUB_APP_INSTALL_URL` | none | `https://github.com/apps/<slug>/installations/new`; see [2. Credentials](#2-credentials) |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` / `_CLIENT_SECRET` | none | GitLab.com OAuth application, with only the `read_user` and `read_api` scopes |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | none | Exact registered callback, normally `<frontend>/agents/connected?provider=gitlab`; HTTPS except for localhost |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -1471,8 +1468,8 @@ Saving is not applying, and the page shows the difference. Claims admit against
 the lower of the saved number and the host's reported `slots_total`, so lowering
 takes effect at once (running turns finish as _finishing_), while raising waits
 for the host to confirm (_applying N_). An offline host shows _N not applied_,
-and a runner too old for remote limits shows _redeploy to change_. Only
-**Host default** returns the host to its environment value.
+and a runner too old for remote limits shows _redeploy to change_. The page
+has no reset; only the API's `null` returns the host to its environment value.
 
 #### Member process cleanup
 

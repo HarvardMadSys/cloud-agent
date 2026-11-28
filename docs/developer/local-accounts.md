@@ -302,7 +302,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
-| `GET`/`POST`/`DELETE /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
@@ -321,7 +321,7 @@ code sent to its verified phone.
 
 | Change | Rules |
 |---|---|
-| Password | Change it, or set a phone account's first one. Other sessions end, open reset links stop working, and a verified email is told |
+| Password | Change it, or set a phone account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a code-proven number to an account that has none. A bound number is not removed or replaced |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
