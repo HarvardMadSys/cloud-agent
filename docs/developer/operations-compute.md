@@ -72,12 +72,28 @@ more than 20 nodes, checked against the
 
 Change the list in **Admin → Settings → CloudLab**, or override it for one
 server or autoscaling policy; each allocation saves the list it used. Free
-counts are shown but do not reorder it. A confirmed capacity refusal moves to
+counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
 the next type, an uncertain answer pauses acquisition for review, and when every
 type lacks capacity the operation waits and retries from the top. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
+
+Free counts ignore reservations. CloudLab often promises its free nodes to other
+projects' reservations, and an experiment that needs one is accepted, then fails
+about a minute later with no reason in the API; the portal's experiment page
+shows "Resource reservation violation". So before creating an experiment,
+Cloud Agent asks CloudLab's reservation search when one node of each listed type
+fits for the experiment's duration, and submits the first type that fits now. A
+type it cannot check is submitted as before: one whose cluster the adapter does
+not know, or whose search fails. When no listed type fits now, a server an
+administrator adds reserves one node of the type with the earliest slot, up to a
+week ahead, and creates its experiment scheduled for that slot. CloudLab starts
+the experiment then; until it does, the server shows **Reserved: the provider
+starts this server at …**, and the node's host-key registration stays open
+until it boots. Autoscaling and replacement nodes do not wait: they name the
+earliest slot and retry. Removing the server deletes its experiment and the
+reservation.
 
 ### Sandbox storage path
 
