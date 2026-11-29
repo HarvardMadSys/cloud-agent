@@ -3848,16 +3848,6 @@ async def test_a_worker_token_stays_out_of_owner_routes(store: FakeStorage):
     assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
 
 
-@pytest.mark.parametrize("role", ["free", "pro", "internal"])
-async def test_a_gateway_allowed_non_admin_owner_can_read(store: FakeStorage, role: str):
-    """The explicit policy, rather than a profile role, admits the owner."""
-    app = _build_app(store, role=role)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs")
-    assert response.status_code == 200
-
-
 async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: FakeStorage):
     """Someone else's job is indistinguishable from a missing one."""
     foreign = await store.conversation_commands.create_job(

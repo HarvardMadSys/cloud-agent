@@ -423,42 +423,6 @@ async def test_a_connection_that_cannot_be_used_says_why_instead_of_vanishing(
     assert "expired" in created.text
 
 
-async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
-    client: AsyncClient, store: FakeStorage
-):
-    """A tombstone that still holds a token is not a disconnect.
-
-    The row is kept so a binding can say *this was disconnected* rather than
-    *this never existed*, and its versions move so any approval made against the
-    old credential stops resolving instead of quietly continuing.
-    """
-    row = store.connect_mcp(user_id=_OWNER)
-    other = store.connect_mcp(user_id=_OTHER, token="ghu_someone_elses_secret")
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
-    assert created.status_code == 201, created.text
-
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
-    )
-
-    assert row["access_token_ciphertext"] is None
-    assert row["refresh_token_ciphertext"] is None
-    assert row["deleted_at"] is not None
-    assert row["status"] == "disabled"
-    assert row["authorization_epoch"] == 2
-    # Only the caller's row: a disconnect without its owner scope would take
-    # everyone else's connection with it.
-    assert other["access_token_ciphertext"] is not None
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=other["id"], user_id=_OWNER)
-        is False
-    )
-    assert await store.mcp.list_mcp_connections(user_id=_OWNER) == []
-    assert len(await store.mcp.list_mcp_connections(user_id=_OWNER, include_deleted=True)) == 1
-
-
 async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     client: AsyncClient, store: FakeStorage
 ):

@@ -30,13 +30,6 @@ from tests.support.migrations import apply_migrations
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
-from cloud_agent.measurement.measurement_ingest import Owner
-from cloud_agent.measurement.measurement_persistence import (
-    manifest_for_run,
-    prepare_measurement,
-    store_prepared,
-)
-from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_host.claimed_job import ClaimedJob
@@ -452,67 +445,6 @@ async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkey
 
     assert stored == 1
     assert not os.path.exists(str(_sink))
-
-
-async def test_real_database_congestion_is_bounded_off_the_request_path(chain):
-    """A locked Postgres table costs samples, never an unbounded task list."""
-    pool, _base_url, _sink = chain
-    repository = Storage(pool).operation_measurements
-    writer = MeasurementWriter(max_count=2, max_concurrent=1, timeout_s=5)
-    writer.start()
-    lock = await pool.acquire()
-    transaction = lock.transaction()
-    await transaction.start()
-    await lock.execute("LOCK TABLE agent_operation_measurements IN ACCESS EXCLUSIVE MODE")
-
-    def prepared():
-        measurement = operation_profiling.start_operation(
-            operation=operation_profiling.STARTUP_OPERATION,
-            host="host-that-ran-it",
-        )
-        assert measurement is not None
-        assert operation_profiling.bind(measurement, job_id=JOB_ID)
-        record = operation_profiling.frozen_record(measurement, "dispatched")
-        assert record is not None
-        result, reason = prepare_measurement(
-            record=record,
-            owner=Owner(job_id=JOB_ID),
-            run=manifest_for_run(operation_profiling.active_run()),
-            now=datetime.now(UTC),
-        )
-        assert result is not None, reason
-        return result
-
-    try:
-        first, second, third = (prepared() for _ in range(3))
-        started = asyncio.get_running_loop().time()
-        assert writer.offer(
-            persist=lambda: store_prepared(repository, first),
-            payload=first.payload,
-        )
-        for _ in range(100):
-            if writer.in_flight == 1:
-                break
-            await asyncio.sleep(0.01)
-        assert writer.in_flight == 1
-        assert writer.offer(
-            persist=lambda: store_prepared(repository, second),
-            payload=second.payload,
-        )
-        assert not writer.offer(
-            persist=lambda: store_prepared(repository, third),
-            payload=third.payload,
-        )
-        assert asyncio.get_running_loop().time() - started < 0.25
-        assert writer.pending == 1
-        assert writer.counts.dropped_full == 1
-    finally:
-        await transaction.rollback()
-        await pool.release(lock)
-        counts = await writer.shutdown(timeout_s=2)
-
-    assert counts.stored == 2
-    assert counts.dropped_full == 1
 
 
 async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, expires_at):

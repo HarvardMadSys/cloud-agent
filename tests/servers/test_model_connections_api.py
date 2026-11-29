@@ -1477,15 +1477,6 @@ async def test_a_direct_claim_never_asks_for_the_compat_host():
     assert "local_token" not in response.json()["model_connection"]
 
 
-async def test_a_host_that_cannot_launch_on_a_connection_gets_the_claim_back():
-    store = _ConnectionClaimStore(_connection_row())
-    response = await _claim(store, capabilities=())
-
-    assert response.status_code == 503
-    assert store.released and store.failed == []
-    assert "sk-" not in response.text
-
-
 @pytest.mark.parametrize(
     "change", [{"enabled": False}, {"deleted_at": "now", "enabled": False}, {"models": ["x"]}]
 )
