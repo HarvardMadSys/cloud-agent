@@ -16,8 +16,13 @@ from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
+from cloud_agent.application import model_sign_in_secret
 from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.model_connections import operator_connection_cipher
+from cloud_agent.application.model_connections import (
+    model_connection_cipher,
+    operator_connection_cipher,
+)
+from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.domain.model_usage import (
     IMAGE_TOKEN_ESTIMATE,
     TokenUsage,
@@ -1186,3 +1191,192 @@ async def test_without_a_database_the_relay_refuses() -> None:
     provider = _Provider()
     response = await _send(None, provider)
     assert response.status_code == 503 and provider.requests == []
+
+
+# -- an owner's own connection, relayed ------------------------------------------
+#
+# A turn on an owner's connection to the sign-in provider is launched at the
+# relay while the deployment holds a secret for that provider. The sandbox
+# holds neither the key nor the secret; the relay adds both.
+
+_OWNER_KEY = "sk-owner-own-provider-key-0123"
+_SECRET = "s3cret-" + "a" * 32
+_OWNER_CONNECTION = "mconn_" + "d" * 32
+
+
+@pytest.fixture
+def _owner_keys(monkeypatch):
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "owner-relay-credential-key")
+    values = {KEY_BASE_URL: "https://provider.example/v1", KEY_SECRET: _SECRET}
+    monkeypatch.setattr(model_sign_in_secret, "text_setting", lambda key: values.get(key, ""))
+    return values
+
+
+class _OwnerStore(_Store):
+    """A running turn of ``athr_1`` (residency 2) by ``user_1`` on their own connection."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connection = {
+            "id": _OWNER_CONNECTION,
+            "user_id": "user_1",
+            "name": "Provider",
+            "base_url": "https://provider.example/v1",
+            "models": ["model-1", "model-2"],
+            "enabled": True,
+            "deleted_at": None,
+            "credential_revision": 3,
+            "api_key_ciphertext": model_connection_cipher().encrypt(_OWNER_KEY),
+        }
+
+    async def resolve_model_relay_caller(self, *, thread_id, residency_generation, model):
+        caller = await super().resolve_model_relay_caller(
+            thread_id=thread_id, residency_generation=residency_generation, model=model
+        )
+        if caller is None:
+            return None
+        return {**caller, "model_connection_id": _OWNER_CONNECTION, "owned": True, "prices": None}
+
+    async def record_operator_request(self, **_charge: Any):
+        raise AssertionError("the owner's provider bills the owner; nothing is recorded here")
+
+    async def mark_operator_key_refused(self, **_mark: Any):
+        raise AssertionError("an owner's key is not the administrator's to fix")
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_the_request_goes_out_with_the_owners_key_and_the_secret() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    response = await _send(store, provider)
+
+    assert response.status_code == 200 and response.json() == _ANSWER
+    [sent] = provider.requests
+    assert str(sent.url) == "https://provider.example/v1/chat/completions"
+    assert sent.headers["authorization"] == f"Bearer {_OWNER_KEY}"
+    assert sent.headers["x-application-secret"] == _SECRET
+    # None of the three comes back to the sandbox.
+    for held_outside in (_OWNER_KEY, _SECRET, "amd."):
+        assert held_outside not in response.text
+        assert held_outside not in str(dict(response.headers))
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_an_anthropic_client_gets_both_too() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    body = {"model": "model-1", "max_tokens": 8, "messages": []}
+    response = await _send(
+        store,
+        provider,
+        path="/v1/messages",
+        bearer=None,
+        headers={"x-api-key": _placeholder(), "anthropic-version": "2023-06-01"},
+        json=body,
+    )
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.headers["x-api-key"] == _OWNER_KEY
+    assert sent.headers["x-application-secret"] == _SECRET
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_secret_the_sandbox_sends_never_stands_in_for_the_deployments() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    await _send(store, provider, headers={"X-Application-Secret": "from-the-sandbox"})
+    [sent] = provider.requests
+    assert sent.headers.get_list("x-application-secret") == [_SECRET]
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_nothing_is_recorded_as_the_deployments_use() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    response = await _send(store, provider)
+    # ``record_operator_request`` raises if it is ever called.
+    assert response.status_code == 200 and store.charges == []
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_the_providers_refusal_of_the_owners_key_is_theirs_to_read() -> None:
+    store, provider = _OwnerStore(), _Provider(401, {"error": {"message": "bad key"}})
+    response = await _send(store, provider)
+    assert response.status_code == 401
+    assert response.json() == {"error": {"message": "bad key"}}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"enabled": False},
+        {"deleted_at": "2026-11-29"},
+        # A new key or Base URL: the process was started on an older revision.
+        {"credential_revision": 4},
+    ],
+)
+@pytest.mark.usefixtures("_owner_keys")
+async def test_an_owner_connection_changed_under_a_running_process_stops_serving_it(change) -> None:
+    store, provider = _OwnerStore(), _Provider()
+    assert store.connection is not None
+    store.connection.update(change)
+    response = await _send(store, provider)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_connection_unusable"
+    assert provider.requests == []
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_connection_that_is_gone_is_refused() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    store.connection = None
+    response = await _send(store, provider)
+    assert response.status_code == 403 and provider.requests == []
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_model_the_owner_connection_does_not_list_is_refused() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    response = await _send(store, provider, json={"model": "model-9", "messages": []})
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_not_allowed"
+    assert provider.requests == []
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_stopped_turn_buys_nothing() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    store.running = False
+    response = await _send(store, provider)
+    assert response.status_code == 401 and provider.requests == []
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_process_started_relayed_keeps_working_once_the_secret_is_cleared(
+    _owner_keys,
+) -> None:
+    """Its requests go on with the owner's key alone; the next turn starts a new process."""
+    _owner_keys[KEY_SECRET] = ""
+    store, provider = _OwnerStore(), _Provider()
+    response = await _send(store, provider)
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.headers["authorization"] == f"Bearer {_OWNER_KEY}"
+    assert "x-application-secret" not in sent.headers
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_connection_moved_to_another_provider_is_never_sent_the_secret() -> None:
+    store, provider = _OwnerStore(), _Provider()
+    assert store.connection is not None
+    store.connection["base_url"] = "https://other.example/v1"
+    response = await _send(store, provider)
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert str(sent.url) == "https://other.example/v1/chat/completions"
+    assert "x-application-secret" not in sent.headers
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_a_provided_connection_to_the_same_provider_is_sent_the_secret_too() -> None:
+    """The secret follows the origin a request is dialled to, whoever's key goes with it."""
+    store, provider = _Store(), _Provider()
+    await _send(store, provider)
+    [sent] = provider.requests
+    assert sent.headers["x-application-secret"] == _SECRET

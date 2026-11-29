@@ -27,6 +27,7 @@ import {
   type ApplicationSettingsState,
 } from './ApplicationSettings';
 import CloudLabSettings from './CloudLabSettings';
+import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import { ProvidedModelsPanel } from './ProvidedModels';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
@@ -530,6 +531,9 @@ function SettingsView() {
                   tabIndex={0}
                   className="mt-6"
                 >
+                  {category === GITHUB_APP_CATEGORY && (
+                    <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
+                  )}
                   <ApplicationSettingsCategory
                     settings={applicationSettings}
                     category={category}

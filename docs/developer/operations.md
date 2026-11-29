@@ -1084,6 +1084,29 @@ Manager. A new installation generates it, and server setup writes it into the
 hosts it sets up. It authorizes file, terminal, Git and session-lifecycle calls,
 is not a claim credential, and never enters a chat container.
 
+**Creating the GitHub App from the dashboard.** On github.com, an
+administrator can skip registering the App by hand: **Admin → Settings →
+Source control → Create the GitHub App** opens a setup page that posts a
+manifest to GitHub (GitHub's
+[App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
+The control plane builds the manifest from **Web app URL**: the connect
+callback below, the permissions under _App permissions_, and no webhook. The
+administrator picks the App's name, an organization they manage or their own
+account, and whether any account may install it (users who install it on
+their own accounts need that). GitHub sends the browser back to
+`/admin/settings/github-app` with a one-time code, and the control plane
+exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
+client ID and secret, private key and installation URL in **one** settings
+write, with the App's bot as **Agent commit co-author** when GitHub names it.
+The state is single-use and bound to the administrator, and the audit trail
+records `agent.source_control.github_app_created` without a secret. Replacing
+a configured App needs confirmation, because every user connects and installs
+the new one again. GitHub answers the secrets only once: if the save fails
+after the exchange, the error names the App to delete on GitHub. The page is
+the only one whose policy lets a form post to `https://github.com`, and it is
+reached by a full page load. Everything below still applies to an App
+registered by hand.
+
 **GitHub credential.** Install a GitHub App and give the _control plane_ its
 private key. The platform signs a nine-minute App JWT (`github_app.py`; GitHub
 refuses more than ten) and exchanges it for an hour-long installation token for
@@ -1935,8 +1958,8 @@ The claim route enforces the same capability: a pending runner registers and
 heartbeats but does not poll, so a runner with a pending or failed marker takes
 no work, even during a cold-start bootstrap.
 
-A host of a compute allocation the control plane manages is not waited for,
-because only the new control plane rolls it forward
+A host the control plane installed (a managed server, or an attached SSH
+server) is not waited for, because only the new control plane rolls it forward
 ([Compute resources](operations-compute.md)). If it owns a retained group, it
 must send a fresh compatible heartbeat and answer its sandbox manager, and it
 starts no new chats until it reports the target commit.
@@ -3138,6 +3161,49 @@ of these empty, nothing is offered and both routes refuse. None of these
 settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
+
+#### Models the provider keeps for this deployment
+
+A provider may serve some models to this deployment's tasks only. An owner's
+key cannot prove a request is one of them: the owner can read their key at the
+provider, and a sandbox holds it. The provider therefore issues the deployment
+a secret and asks for it with each request, in the `X-Application-Secret`
+header
+([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+
+Save it as **Application secret** in the same section. It is optional, takes
+at least 32 printable characters without spaces, and has no environment
+variable. While it is set, for every connection whose Base URL is on the
+inference Base URL's host, whether sign-in made it or its owner typed it:
+
+- Verification, the model listing and the reasoning-level read send the
+  secret.
+- A task on the connection reaches the provider through the model relay, as a
+  task on a [provided model](#provided-models) does. The agent holds a
+  placeholder, and the relay adds the owner's key and the secret. Neither
+  enters the sandbox. The relay records no use for these requests, since the
+  owner's provider bills the owner, and passes the provider's answer through
+  unchanged.
+
+The secret is sent to that host and to no other.
+
+Before you set it:
+
+1. Upgrade every server that has a model relay. Only a server advertising
+   `model-relay-owner-v1` runs such a task, and a task waits until one is
+   free. A deployment with no model relay should leave the secret empty.
+2. Register the same secret with the provider for this deployment. On the
+   HybridInference Gateway, add `<web app host>=<secret>` to
+   `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
+   `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
+3. Add the model ids to the **Models** setting, so new sign-ins list them. An
+   owner who already has the connection adds them on **Settings → Models**.
+
+Setting or clearing the secret starts a new agent process on each
+connection's next task; a task already running keeps the way it started.
+The model requests of these tasks pass through the control plane, so allow
+for that traffic. What an owner runs in their own sandbox during a running
+task can reach the provider through the relay too.
 
 ## Provided models
 

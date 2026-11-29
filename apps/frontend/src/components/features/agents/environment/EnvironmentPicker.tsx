@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
+import { getErrorMessage } from '@/lib/utils/errors';
 import type { EnvironmentConfig, EnvironmentVariable } from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
@@ -136,7 +137,7 @@ export function EnvironmentPicker({
         .catch((e) => {
           if (active) {
             onStatusChange?.('error');
-            setError(e instanceof Error ? e.message : String(e));
+            setError(getErrorMessage(e));
           }
         });
       return () => {
@@ -167,7 +168,7 @@ export function EnvironmentPicker({
       .catch((e) => {
         if (active) {
           onStatusChange?.('error');
-          setError(e instanceof Error ? e.message : String(e));
+          setError(getErrorMessage(e));
         }
       });
     return () => {

@@ -129,8 +129,9 @@ Complexity and size limits only ratchet down (#771):
   that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
 - Hosts roll out before the control plane, and each side supports the previous
-  release only. Managed compute hosts are the exception: the new control plane
-  rolls them forward ([Compute resources](docs/developer/operations-compute.md)).
+  release only. Compute hosts the control plane installed (managed servers and
+  attached SSH servers) are the exception: the new control plane rolls them
+  forward ([Compute resources](docs/developer/operations-compute.md)).
 - Mark code kept for an older release with a comment,
   `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
   `tests/unit/test_compat_markers.py` fails after that date: remove the code,
@@ -157,7 +158,10 @@ move out of HybridInference and are retired.
    model provider to get the owner's own key (`api/model_sign_in.py`) is none
    of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
-   a change that breaks one of them changes this rule.
+   a change that breaks one of them changes this rule. The one secret a
+   deployment may send that provider with its requests
+   (`application/model_sign_in_secret.py`) identifies no owner and is within
+   them ([design](docs/agents/specs/2026-11-29-sign-in-provider-secret.md)).
 
 ## 6. Key concepts
 
@@ -259,7 +263,9 @@ design change, not a configuration.
   owner's own key and quota, and grants no MCP or platform-management authority
   ([decision](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)).
   On a provided model the sandbox holds only a placeholder
-  ([Provided models](#provided-models)).
+  ([Provided models](#provided-models)). So does it on an owner's connection
+  to the sign-in provider while the deployment holds a secret for that
+  provider ([Owner model connections](#owner-model-connections)).
 
 ### GitHub
 
@@ -386,6 +392,20 @@ does not already allow. A CLI pointed at its vendor's own host (Claude Code on
 CLI pointed at the provider directly
 ([operations](docs/developer/operations.md#the-request-meter)).
 
+**The sign-in provider's secret.** A deployment may hold one secret that its
+sign-in provider requires with a request (`model_sign_in.secret`), for models
+the provider serves to this deployment only. While it is set, every owner
+connection whose Base URL is on that provider's origin is *relayed*, however
+it was made: the claim carries no key, the member's CLI holds its residency's
+`amd.` placeholder, and the model relay forwards the request with the owner's
+key and the secret. Neither enters the sandbox, and the control plane's own
+calls to that origin carry the secret too. It goes to that origin and nowhere
+else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+The relay records nothing for it and passes the provider's answer through.
+Accepted: whatever runs in the sandbox during a running turn can reach the
+provider through the relay, as with a provided model
+([design](docs/agents/specs/2026-11-29-sign-in-provider-secret.md)).
+
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
 state; a rename, removing models or enabling makes no provider call and closes
@@ -415,8 +435,10 @@ sixteen) to every admitted owner alike, with no setup on their part
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
   calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so an owner's key never comes this way.
-  Nothing falls back between a provided connection and an owner's own.
+  credential but its own placeholder, so no sandbox presents a provider key
+  here. Nothing falls back between a provided connection and an owner's own.
+  The one owner connection it serves is a relayed one, with that owner's own
+  key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
   key bound what the deployment spends.
 - Accepted: an owner can relay their own running turn's requests to something

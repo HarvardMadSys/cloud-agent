@@ -54,30 +54,66 @@ still be observed. A failed installation leaves the resource visible and intact.
 
 ### Preferred CloudLab node types
 
-New CloudLab allocations try these types in order. They are general-purpose
-families from 2021 or later with at least 16 physical cores, 128 GiB RAM and
-more than 20 nodes, checked against the
+New CloudLab allocations try these types in order. The first six are
+general-purpose families from 2021 or later with at least 16 physical cores,
+128 GiB RAM and more than 20 nodes, checked against the
 [CloudLab hardware catalog](https://docs.cloudlab.us/hardware.html) and
 [public inventory](https://www.cloudlab.us/portal-hardware.php) on October 12,
-2026.
+2026. The rest are older or smaller x86 fallbacks, roughly strongest first, for
+when reservations hold every one of the first six. They were checked against
+the same pages and the [Emulab hardware catalog](https://docs.emulab.net/hardware.html)
+on November 28, 2026. The catalogs give no introduction year for them.
 
-| Preference | Type | Introduced | Total nodes | Physical cores | RAM (GiB) |
-|---|---|---|---|---|---|
-| 1 | `r6615` | 2025 | 80 | 32 | 192 |
-| 2 | `c6620` | 2025 | 132 | 28 | 128 |
-| 3 | `r650` | 2022 | 32 | 72 | 256 |
-| 4 | `r6525` | 2022 | 32 | 64 | 256 |
-| 5 | `c6525-100g` | 2021 | 36 | 24 | 128 |
-| 6 | `c6525-25g` | 2021 | 144 | 16 | 128 |
+| Preference | Type | Cluster | Introduced | Total nodes | Physical cores | RAM (GiB) |
+|---|---|---|---|---|---|---|
+| 1 | `r6615` | Clemson | 2025 | 80 | 32 | 192 |
+| 2 | `c6620` | Utah | 2025 | 132 | 28 | 128 |
+| 3 | `r650` | Clemson | 2022 | 32 | 72 | 256 |
+| 4 | `r6525` | Clemson | 2022 | 32 | 64 | 256 |
+| 5 | `c6525-100g` | Utah | 2021 | 36 | 24 | 128 |
+| 6 | `c6525-25g` | Utah | 2021 | 144 | 16 | 128 |
+| 7 | `c6420` | Clemson | — | 72 | 32 | 384 |
+| 8 | `c220g5` | Wisconsin | — | 224 | 20 | 192 |
+| 9 | `d6515` | Utah | — | 28 | 32 | 128 |
+| 10 | `c6320` | Clemson | — | 84 | 28 | 256 |
+| 11 | `c220g2` | Wisconsin | — | 163 | 20 | 160 |
+| 12 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
+| 13 | `c8220` | Clemson | — | 96 | 20 | 256 |
+| 14 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
+| 15 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
+| 16 | `d820` | Emulab | — | 10 | 32 | 128 |
+| 17 | `xl170` | Utah | — | 199 | 10 | 64 |
+| 18 | `d430` | Emulab | — | 160 | 16 | 64 |
+| 19 | `c6220` | APT | — | 64 | 16 | 64 |
+| 20 | `m510` | Utah | — | 270 | 8 | 64 |
+
+`c240g5` also has one NVIDIA P100 GPU. Smaller nodes hold fewer sandbox slots.
+The preferred-node availability panel lists only the first six.
 
 Change the list in **Admin → Settings → CloudLab**, or override it for one
 server or autoscaling policy; each allocation saves the list it used. Free
-counts are shown but do not reorder it. A confirmed capacity refusal moves to
+counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
 the next type, an uncertain answer pauses acquisition for review, and when every
 type lacks capacity the operation waits and retries from the top. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
+
+Free counts ignore reservations. CloudLab often promises its free nodes to other
+projects' reservations, and an experiment that needs one is accepted, then fails
+about a minute later with no reason in the API; the portal's experiment page
+shows "Resource reservation violation". So before creating an experiment,
+Cloud Agent asks CloudLab's reservation search when one node of each listed type
+fits for the experiment's duration, and submits the first type that fits now. A
+type it cannot check is submitted as before: one whose cluster the adapter does
+not know, or whose search fails. When no listed type fits now, a server an
+administrator adds reserves one node of the type with the earliest slot, up to a
+week ahead, and creates its experiment scheduled for that slot. CloudLab starts
+the experiment then; until it does, the server shows **Reserved: the provider
+starts this server at …**, and the node's host-key registration stays open
+until it boots. Autoscaling and replacement nodes do not wait: they name the
+earliest slot and retry. Releasing the server deletes its experiment and the
+reservation, also before the start: a release does not wait for it.
 
 ### Sandbox storage path
 
@@ -147,7 +183,10 @@ its credentials and routes. **Start new setup** keeps the infrastructure inputs
 and creates a new request, leaving an unfinished setup unavailable. A setup's
 tunnel credentials, install directory and enrollment stay fixed.
 
-A control-plane release rolls managed hosts forward once it runs. Stored
+A control-plane release rolls forward every host it installed once it runs:
+managed servers, and attached SSH servers too, whose machine lifecycle it only
+observes. A host left on an older commit would take no new chat. An
+observation-only import has no deployment profile, so it is never upgraded. Stored
 profiles that share the previous commit and bundle advance together with the
 allocations and autoscaling reservations using them, so a later replacement or
 pool member sees one revision. The deployment's readiness check does not wait

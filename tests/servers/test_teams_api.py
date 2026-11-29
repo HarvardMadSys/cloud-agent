@@ -319,6 +319,31 @@ async def test_roster_shows_names_and_survives_an_email_lookup_failure(app):
     assert bob["avatar_data_url"] == generate_user_avatar("bob").data_url
 
 
+async def test_roster_names_an_account_without_an_email_by_its_own_name(app):
+    # An account that signs in with a username has no email; without its own
+    # name the roster showed its id.
+    app.state.repository.list_members.return_value = [
+        MemberRecord(user_id="ops", first_name="", last_name="", joined_at=NOW, role="owner"),
+        MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member"),
+    ]
+
+    async def email(user_id):
+        return "" if user_id == "ops" else f"{user_id}@example.com"
+
+    async def name(user_id):
+        return {"ops": "ops-login"}[user_id]
+
+    app.state.owners.user_email.side_effect = email
+    app.state.owners.user_name.side_effect = name
+    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    assert response.status_code == 200
+    ops, bob = response.json()["members"]
+    assert (ops["display_name"], ops["email"]) == ("ops-login", "")
+    # Someone with an email is named by it, and is not asked about.
+    assert (bob["display_name"], bob["email"]) == ("bob@example.com", "bob@example.com")
+    app.state.owners.user_name.assert_awaited_once_with("ops")
+
+
 @pytest.mark.parametrize("action", ["team_renamed", "member_role_changed"])
 async def test_audit_pages_with_a_cursor(app, action):
     from cloud_agent.domain.teams import AuditRecord

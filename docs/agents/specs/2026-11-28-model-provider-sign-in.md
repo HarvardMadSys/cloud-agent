@@ -54,13 +54,13 @@ The owner's own key and the owner's own bill are kept exactly as before. Nothing
   The answer is the connection and the models left off.
 - **Callback page.** `/settings/models/connected` submits once, even under Strict Mode. A spent state is not resent after Back or a refresh. The `error` parameter is never displayed as sent. After success, the page returns to where the owner started, or to Models.
 
-What was saved cannot be told apart from a connection typed by hand: the key is write-only, and claim, residency, invalidation, deletion and usage are unchanged.
+What was saved cannot be told apart from a connection typed by hand: the key is write-only, and claim, residency, invalidation, deletion and usage are unchanged. (A later change relays turns on any connection to the provider's origin while the deployment holds a secret for it: [design](2026-11-29-sign-in-provider-secret.md).)
 
 ## AGENTS.md § 5
 
 Section 5 forbids Gateway sign-in, admission, grants and catalogs. This flow is none of them, provided that:
 
-1. It only obtains the owner's key. It signs no one in to Cloud Agent and sends the provider no Cloud Agent identity (no email or account id). The provider learns only that some app on the callback host asked for a key.
+1. It only obtains the owner's key. It signs no one in to Cloud Agent and sends the provider nothing that identifies an owner here (no email or account id). The provider learns only that some app on the callback host asked for a key. A deployment may also send the provider one secret of its own with its requests, the same for every owner ([design](2026-11-29-sign-in-provider-secret.md)); it names the deployment, which the callback host already did.
 2. Admission never depends on it. A provider that is down or refuses blocks neither sign-in to Cloud Agent nor adding a connection by hand.
 3. No turn's start or continuation calls it, and the provider never calls Cloud Agent.
 4. It is configured by URL through this neutral contract, with no Gateway client and none of the retired `GATEWAY_*` or `IDENTITY_*` names.

@@ -517,8 +517,16 @@ class ComputeReconciler:
         release: HostRelease,
         now: datetime | None = None,
     ) -> None:
-        """Queue one rollout when a managed host is not on this control-plane commit."""
-        if row.get("management_mode") != "manage" or not row.get("external_id"):
+        """Queue one rollout when a host this control plane installed is not on its commit.
+
+        Whatever its resource lifecycle: a provisioned server it manages, or an
+        attached SSH server it only observes. Both were installed from a
+        deployment profile, and the exact-SHA claim fence keeps a host off any
+        other commit from taking new chats, so a host left behind would never
+        serve again. An observation-only import has no deployment profile: this
+        control plane installed nothing there, and it never upgrades it.
+        """
+        if not row.get("external_id"):
             return
         if row.get("observed_state") != "ready":
             return
