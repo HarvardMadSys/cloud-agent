@@ -39,7 +39,6 @@ def _host(
     credential_rejected: bool = False,
     attest_exit: int = 0,
     sandbox_manager_running: bool = True,
-    legacy_manager_running: bool = False,
     sandbox_manager_serving: bool = True,
     candidate_exit: int = 0,
     network_settings_exit: int = 0,
@@ -113,12 +112,7 @@ def _host(
         f"  run*'network_from_env()') exit {network_settings_exit} ;;\n"
         f"  *' ps -q runner') printf '%s\\n' '{runner_ids}'; exit {runner_ps_exit} ;;\n"
         f"  *' ps -q sandbox-manager') printf '%s\\n' '{sandbox_manager_id}'; exit {sandbox_manager_ps_exit} ;;\n"
-        + (
-            "  ps*'label=com.docker.compose.service=workspace-broker') echo legacy-manager-1 ;;\n"
-            if legacy_manager_running
-            else ""
-        )
-        + f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
+        f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
         f"  exec*'_shared_live_host_capabilities'*) echo '{capability}'; exit {attest_exit} ;;\n"
         + storage_case
         + f"  exec*8092/health*) exit {sandbox_manager_probe_exit} ;;\n"
@@ -476,29 +470,6 @@ def test_activate_stops_exact_runners_then_exact_sandbox_manager_without_deadlin
         "stop --time=-1 runner-1 runner-2",
         "stop --time=-1 sandbox-manager-1",
     ]
-
-
-def test_upgrade_drains_and_removes_the_previous_service_before_starting_replacement(tmp_path):
-    env = _host(tmp_path, legacy_manager_running=True)
-    _add_required_host_paths(env, tmp_path)
-    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
-    command_log = tmp_path / "docker-calls"
-    env["DOCKER_CALL_LOG"] = str(command_log)
-
-    result = _run(env, "up")
-
-    assert result.returncode == 0, result.stderr
-    calls = command_log.read_text().splitlines()
-    runner_stop = calls.index("stop --time=-1 runner-1")
-    managers_stop = calls.index("stop --time=-1 sandbox-manager-1 legacy-manager-1")
-    previous_removed = calls.index("rm legacy-manager-1")
-    replacement = next(i for i, call in enumerate(calls) if " up -d" in call)
-    assert runner_stop < managers_stop < previous_removed < replacement
-    assert any(
-        "label=com.docker.compose.project=test-retained" in call
-        and "label=com.docker.compose.service=workspace-broker" in call
-        for call in calls
-    )
 
 
 def test_down_drains_runners_then_sandbox_manager_before_compose_removal() -> None:

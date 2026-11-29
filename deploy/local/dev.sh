@@ -416,18 +416,6 @@ wait_ready() {
 }
 
 command=${1:-up}
-retire_legacy_sandbox_manager() {
-  legacy_ids=$(docker ps -aq \
-    --filter "label=com.docker.compose.project=$(local_project_name)" \
-    --filter 'label=com.docker.compose.service=workspace-broker')
-  if [ -n "$legacy_ids" ]; then
-    compose stop --timeout -1 runner
-    for container_id in $legacy_ids; do
-      docker stop --time=-1 "$container_id"
-      docker rm "$container_id"
-    done
-  fi
-}
 
 case "$command" in
   build)
@@ -452,7 +440,6 @@ case "$command" in
       compose build sandbox-image keys
     fi
     start_database_and_probe
-    retire_legacy_sandbox_manager
     compose up --detach "$build_flag"
     wait_ready
     echo "Local Cloud Agent is ready: $(local_base_url)"
