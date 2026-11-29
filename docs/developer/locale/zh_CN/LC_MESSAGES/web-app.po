@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:22+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -209,14 +209,68 @@ msgstr ""
 "[`conversation_queries.py`](../../apps/backend/cloud_agent/storage/repositories/conversation_queries.py)。"
 
 #: ../developer/web-app.md:71
+msgid "Conversation history API"
+msgstr "对话历史 API"
+
+#: ../developer/web-app.md:73
+#, python-brace-format
+msgid ""
+"`GET /v1/agent/jobs/{job_id}/thread` answers with `history_version: 2`. "
+"The message and job arrays keep their chronological order but are a "
+"bounded page: at most 50 turn and message entries by default, `limit` up "
+"to 100, and at most 512 KiB serialized. Small histories stay complete. "
+"`current_job_id` names the newest turn whatever the page, and "
+"`anchor=true` starts the page at the selected job."
+msgstr ""
+"`GET /v1/agent/jobs/{job_id}/thread` 返回 `history_version: "
+"2`。消息和任务数组保持时间顺序，但只是有界的一页：默认最多 50 个轮次和消息条目，`limit` 最大 100，序列化后最多 512 "
+"KiB。较短的历史仍然完整。不管当前是哪一页，`current_job_id` 都指向最新的轮次；`anchor=true` "
+"让这一页从所选任务开始。"
+
+#: ../developer/web-app.md:80
+msgid ""
+"Pass `next_cursor` as `cursor` to load older history. To refresh, keep "
+"older pages, pass `sync_cursor` as `after`, then pass each returned "
+"`next_cursor` as `after` until it is null. This rereads the two mutable "
+"tail turns, so an in-flight write cannot hide behind a newly allocated "
+"ID. Merge messages by ID and jobs by ID and revision, keeping turn order "
+"with each opening prompt before its replies and mid-turn messages. Every "
+"request checks the cursor against the owner's undeleted conversation."
+msgstr ""
+"把 `next_cursor` 作为 `cursor` 传入可以加载更早的历史。刷新时保留已加载的较早页面，把 `sync_cursor` 作为 "
+"`after` 传入，再把每次返回的 `next_cursor` 作为 `after` 传入，直到它为 "
+"null。这样会重新读取末尾两个仍可能变化的轮次，正在写入的内容不会藏到新分配的 ID 后面。按 ID 合并消息，按 ID "
+"和版本合并任务，保持轮次顺序，并让每轮的开场提示排在其回复和轮中消息之前。每个请求都会针对所有者未删除的对话检查游标。"
+
+#: ../developer/web-app.md:88
+#, python-brace-format
+msgid ""
+"A message longer than 4,096 Unicode characters carries "
+"`content_truncated` and `next_offset`. Read the rest through `GET "
+"/v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most"
+" 16,384 characters per request, with offsets in Unicode characters rather"
+" than UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a "
+"job whose wide fields need the single-job detail read. A false "
+"`pending_messages_complete` means read the queue from `GET "
+"/v1/agent/threads/{thread_id}/messages`; an omitted queue snapshot is not"
+" an empty queue."
+msgstr ""
+"超过 4,096 个 Unicode 字符的消息带有 `content_truncated` 和 `next_offset`。其余部分通过 "
+"`GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...` "
+"读取，每次最多 16,384 个字符，偏移量按 Unicode 字符计，而不是 UTF-8 字节或 JavaScript 的 UTF-16 "
+"码元。`thread_preview` 标记需要通过单个任务详情读取宽字段的任务。`pending_messages_complete` 为 "
+"false 时，要从 `GET /v1/agent/threads/{thread_id}/messages` "
+"读取队列；省略的队列快照不等于空队列。"
+
+#: ../developer/web-app.md:97
 msgid "Conversation view"
 msgstr "对话视图"
 
-#: ../developer/web-app.md:73
+#: ../developer/web-app.md:99
 msgid "The turn rail"
 msgstr "轮次导航条"
 
-#: ../developer/web-app.md:75
+#: ../developer/web-app.md:101
 msgid ""
 "The rail sits in the Chat column's right gutter when the conversation has"
 " at least two visible turns, the column is at least 720px wide, the "
@@ -229,7 +283,7 @@ msgstr ""
 "栏右侧的边距中；Trajectory 视图没有导轨。当前轮次的标记最长、颜色最深。标记长度只表示交互状态，从不表示消息长度、耗时或 token "
 "数。在很长的对话中，导轨自己滚动。"
 
-#: ../developer/web-app.md:82
+#: ../developer/web-app.md:108
 msgid ""
 "A mark's preview shows the question as sent and, once the turn has ended,"
 " the attempt's last visible reply, capped at 50 and 120 characters, "
@@ -245,11 +299,11 @@ msgstr ""
 "或工作区。悬停和跳转都不发送请求。导轨是一个带名称的导航区域，由按钮组成，只有一个标记在 Tab 顺序中；方向键、Home 和 End "
 "可以到达其他标记，当前标记带有 `aria-current`。"
 
-#: ../developer/web-app.md:91
+#: ../developer/web-app.md:117
 msgid "Reading position"
 msgstr "阅读位置"
 
-#: ../developer/web-app.md:93
+#: ../developer/web-app.md:119
 msgid ""
 "The transcript either follows new output or holds the reader's text in "
 "place. It opens following, and follows again after **Back to bottom**, a "
@@ -264,11 +318,11 @@ msgstr ""
 "会固定位置；这时新内容只会在 **Back to bottom** 上做标记，不会把读者拉回去。切换到 Trajectory "
 "再切回来位置不变，重新加载则打开在末尾。"
 
-#: ../developer/web-app.md:100
+#: ../developer/web-app.md:126
 msgid "Tasks and subagents"
 msgstr "任务和子代理"
 
-#: ../developer/web-app.md:102
+#: ../developer/web-app.md:128
 msgid ""
 "The **Tasks and subagents** window shows the selected turn and attempt's "
 "latest task list and delegated agents, when either has recorded data. A "
@@ -278,7 +332,7 @@ msgstr ""
 "agent（两者之一有记录数据时才显示）。子 agent 的回复显示在 **Returned to the main agent** "
 "下，来源如下："
 
-#: ../developer/web-app.md:106
+#: ../developer/web-app.md:132
 msgid ""
 "Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's "
 "own result (Claude also records the agent's status);"
@@ -286,15 +340,15 @@ msgstr ""
 "Claude Code 的 Agent 或 Task，以及 OpenCode 和 Kilo 的 task：调用本身的结果（Claude 还会记录该"
 " agent 的状态）；"
 
-#: ../developer/web-app.md:108
+#: ../developer/web-app.md:134
 msgid "Codex: the message of the agent state its `wait` call reports;"
 msgstr "Codex：其 `wait` 调用报告的 agent 状态中的消息；"
 
-#: ../developer/web-app.md:109
+#: ../developer/web-app.md:135
 msgid "pi: nothing, since it has no subagents."
 msgstr "pi：无，因为它没有子 agent。"
 
-#: ../developer/web-app.md:111
+#: ../developer/web-app.md:137
 msgid ""
 "A tool from an MCP server is never shown as a task list or subagent, "
 "whatever its name. Trajectory links a child step to its delegating step "
@@ -304,11 +358,11 @@ msgstr ""
 "来自 MCP 服务器的工具，不管叫什么名字，都不会显示为任务列表或子 agent。Trajectory "
 "通过运行时的归属记录把子步骤链接到委派它的步骤：Claude Code 记录委派调用，Codex 记录子 agent 的线程。"
 
-#: ../developer/web-app.md:116
+#: ../developer/web-app.md:142
 msgid "Turn screenshots and sandbox incidents"
 msgstr "轮次截图和沙箱事件"
 
-#: ../developer/web-app.md:118
+#: ../developer/web-app.md:144
 msgid ""
 "After a turn settles, the transcript shows up to six of the latest raster"
 " images written under the workspace artifacts directory between "
@@ -323,7 +377,7 @@ msgstr ""
 "`lifecycle` "
 "事件（`out_of_memory`、`container_exited`、`mcp_server_failed`）显示为一行提示，不包含限制值或退出码。"
 
-#: ../developer/web-app.md:126
+#: ../developer/web-app.md:152
 msgid ""
 "Sources: "
 "[`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)"
@@ -334,11 +388,11 @@ msgstr ""
 " 和 "
 "[`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts)。"
 
-#: ../developer/web-app.md:129
+#: ../developer/web-app.md:155
 msgid "Workspace pane keyboard"
 msgstr "工作区面板的键盘操作"
 
-#: ../developer/web-app.md:131
+#: ../developer/web-app.md:157
 msgid ""
 "In the workspace, Git, file and terminal tab strips, Left/Right, Home and"
 " End select a view. A narrow Git pane picks the changed file from a "
@@ -349,11 +403,11 @@ msgstr ""
 "在工作区、Git、文件和终端的标签栏中，左右方向键、Home 和 End 用于切换视图。窄的 Git 面板用下拉选择器选择已更改的文件，让 "
 "diff 保持全宽。在窄面板中打开文件会把焦点移到预览，**Back** 或 Escape 返回列表并定位到该文件。"
 
-#: ../developer/web-app.md:136
+#: ../developer/web-app.md:162
 msgid "Checking it in a browser"
 msgstr "在浏览器里检查"
 
-#: ../developer/web-app.md:138
+#: ../developer/web-app.md:164
 msgid ""
 "Unit and DOM tests (`useConversationScroll.dom.test.tsx`) cover the "
 "navigation data, focus and an injected box model. Reflow, the sticky "
@@ -363,62 +417,61 @@ msgstr ""
 "单元测试和 DOM "
 "测试（`useConversationScroll.dom.test.tsx`）覆盖导航数据、焦点和注入的盒模型。重排、吸附的输入框、尺寸变化的时机和真实像素位置，则需要浏览器和一个有多轮的对话："
 
-#: ../developer/web-app.md:143
+#: ../developer/web-app.md:169
 msgid ""
 "Click a middle mark: its question lands about 24px below the top and the "
 "mark becomes current."
 msgstr "点击中间的一个标记：它的问题落在顶部下方约 24px 处，该标记变为当前标记。"
 
-#: ../developer/web-app.md:145
+#: ../developer/web-app.md:171
 msgid "Scroll well into a long turn: its mark stays current."
 msgstr "在一个很长的轮次中向下滚动足够远：它的标记仍是当前标记。"
 
-#: ../developer/web-app.md:146
+#: ../developer/web-app.md:172
 msgid ""
 "Scroll up while output streams: the text holds its position within a few "
 "pixels and **Back to bottom** appears."
 msgstr "在输出流式到达时向上滚动：文字的位置偏差在几个像素以内，并出现 **Back to bottom**。"
 
-#: ../developer/web-app.md:148
+#: ../developer/web-app.md:174
 msgid "Use **Back to bottom** or scroll to the end: following resumes."
 msgstr "使用 **Back to bottom** 或滚动到末尾：恢复跟随。"
 
-#: ../developer/web-app.md:149
+#: ../developer/web-app.md:175
 msgid ""
 "Try columns on both sides of 720px, reading areas on both sides of 200px,"
 " and touch input."
 msgstr "分别试试宽于和窄于 720px 的栏、高于和低于 200px 的阅读区，以及触摸输入。"
 
-#: ../developer/web-app.md:151
+#: ../developer/web-app.md:177
 msgid ""
 "Expand a tool row, resize the composer, and toggle the workspace while "
 "reading history: the text stays in place."
 msgstr "阅读历史时展开工具行、调整输入框大小、开关工作区：文字保持不动。"
 
-#: ../developer/web-app.md:153
+#: ../developer/web-app.md:179
 msgid ""
 "With about 100 turns, check mark spacing, rail scrolling and keyboard "
 "access."
 msgstr "在约 100 轮的对话中，检查标记间距、导轨滚动和键盘访问。"
 
-#: ../developer/web-app.md:155
+#: ../developer/web-app.md:181
 msgid "Fork a conversation: the copied turns have marks and previews."
 msgstr "Fork 一个对话：复制过来的轮次有标记和预览。"
 
-#: ../developer/web-app.md:156
+#: ../developer/web-app.md:182
 msgid "Switch to Trajectory and back: no rail there, and Chat keeps its position."
 msgstr "切到 Trajectory 再切回来：那里没有导航条，Chat 保持原来的位置。"
 
-#: ../developer/web-app.md:157
+#: ../developer/web-app.md:183
 msgid ""
 "Repeat the keyboard checks in both languages and themes, and with reduced"
 " motion."
 msgstr "在两种语言、两种主题以及减少动态效果的设置下重复键盘检查。"
 
-#: ../developer/web-app.md:160
+#: ../developer/web-app.md:186
 msgid ""
-"Design: [turn navigation](../agents/specs/2026-09-11-conversation-turn-"
-"navigation-design.zh.md). Sources: "
+"Sources: "
 "[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),"
 " "
 "[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),"
@@ -427,16 +480,15 @@ msgid ""
 " and "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)."
 msgstr ""
-"设计：[轮次导航](../agents/specs/2026-09-11-conversation-turn-navigation-"
-"design.zh.md)。源码：[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx)、[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx)、[`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)"
+"源码：[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx)、[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx)、[`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)"
 " 和 "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)。"
 
-#: ../developer/web-app.md:166
+#: ../developer/web-app.md:191
 msgid "Models and the composer picker"
 msgstr "模型页面和输入框选择器"
 
-#: ../developer/web-app.md:168
+#: ../developer/web-app.md:193
 msgid ""
 "**Settings → Models** (`/settings/models`) manages the models an owner's "
 "tasks run on. Deployment-provided models come first, by name; the owner's"
@@ -453,7 +505,7 @@ msgstr ""
 " `#settings-connections` "
 "的链接打开时会展开。在输入框中，部署提供的模型在前、所有者已启用的连接在后，组成一个平铺列表。所有者自己的连接会覆盖同名的部署提供模型。后续消息保持其上一轮的模型和连接组合；不可用时标记为不可用，而不会换成另一个同名模型的来源。"
 
-#: ../developer/web-app.md:177
+#: ../developer/web-app.md:202
 msgid ""
 "Sources: "
 "[`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),"
@@ -468,11 +520,11 @@ msgstr ""
 " 和 "
 "[`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts)。"
 
-#: ../developer/web-app.md:182
+#: ../developer/web-app.md:207
 msgid "Tool approvals"
 msgstr "工具审批"
 
-#: ../developer/web-app.md:184
+#: ../developer/web-app.md:209
 msgid ""
 "The **Approvals** inbox lists pending MCP calls across the owner's "
 "conversations. **Approve** releases that one held request under its "
@@ -485,7 +537,7 @@ msgstr ""
 "栅栏下放行这一个被挂起的请求，**Deny** "
 "拒绝它；两者都不会改变对话的权限规则。过期的调用会离开队列；与过期或另一个标签页竞争失败的决定不能让它复活。"
 
-#: ../developer/web-app.md:190
+#: ../developer/web-app.md:215
 msgid ""
 "**Always allow**, in a conversation's tools panel, records the approval "
 "and the permission in one server-side transaction. The rule is saved once"
@@ -498,7 +550,7 @@ msgstr ""
 "对话工具面板中的 **Always allow** "
 "会在一个服务端事务中同时记录这次批准和以后的权限。等该连接上没有调用在等待批准或分发时，规则才会保存，而且只覆盖该对话中的这一项能力。保存前，服务器会再次检查所有者、连接和策略的版本以及能力指纹，任何一项有变化就丢弃这次请求，因此已撤销的权限绝不会被恢复。"
 
-#: ../developer/web-app.md:198
+#: ../developer/web-app.md:223
 msgid ""
 "A held call waits up to ten minutes. Claude Code's per-server request and"
 " idle timeouts match its 26-minute tool timeout, so its network timers "
@@ -512,7 +564,7 @@ msgstr ""
 " Approvals 中仍显示为待处理的调用。接受 SSE 的客户端在等待期间收到保活消息，最后收到唯一的 JSON-RPC "
 "结果。断开连接会取消等待并使批准过期，过期的批准永远不会被分发。分发之后出错时，结果可能未知。"
 
-#: ../developer/web-app.md:205
+#: ../developer/web-app.md:230
 msgid ""
 "`GET /v1/agent/mcp/invocations?pending_only=true` reads the owner's "
 "pending inbox; `job_id` or `thread_id` narrows it, and a history read "
@@ -526,26 +578,24 @@ msgstr ""
 "true 时，把 `next_before_id` 作为 `before_id` 翻页。读取从不改变调用记录，也不授予权限。中继一侧见 [MCP "
 "servers](operations.md#authorization-and-routing)。"
 
-#: ../developer/web-app.md:212
+#: ../developer/web-app.md:237
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-app.md:214
+#: ../developer/web-app.md:239
 msgid ""
-"Memory holds the lasting rules agents follow for an owner "
-"([design](../agents/specs/2026-10-13-memory-redesign.zh-CN.md)). Avatars "
-"and home suggestions are worked out from recent requests on each read; "
-"they are not stored, not given to agents, and not affected by memory "
-"settings."
+"Memory holds the lasting rules agents follow for an owner. Avatars and "
+"home suggestions are worked out from recent requests on each read; they "
+"are not stored, not given to agents, and not affected by memory settings."
 msgstr ""
-"记忆保存 agent 为某个所有者长期遵守的规则（[设计](../agents/specs/2026-10-13-memory-redesign"
-".zh-CN.md)）。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 agent，也不受记忆设置影响。"
+"记忆保存 agent 为某个所有者长期遵守的规则。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 "
+"agent，也不受记忆设置影响。"
 
-#: ../developer/web-app.md:219
+#: ../developer/web-app.md:243
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-app.md:221
+#: ../developer/web-app.md:245
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -560,7 +610,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-app.md:228
+#: ../developer/web-app.md:252
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -656,7 +706,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:247
+#: ../developer/web-app.md:271
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -666,11 +716,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:251
+#: ../developer/web-app.md:275
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:253
+#: ../developer/web-app.md:277
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -690,11 +740,11 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:264
+#: ../developer/web-app.md:288
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:266
+#: ../developer/web-app.md:290
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -712,11 +762,11 @@ msgstr ""
 " 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md#temporary-"
 "workspaces)）。"
 
-#: ../developer/web-app.md:276
+#: ../developer/web-app.md:300
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:278
+#: ../developer/web-app.md:302
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -725,7 +775,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:280
+#: ../developer/web-app.md:304
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -737,7 +787,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:285
+#: ../developer/web-app.md:309
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -747,7 +797,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:289
+#: ../developer/web-app.md:313
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -757,7 +807,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:293
+#: ../developer/web-app.md:317
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

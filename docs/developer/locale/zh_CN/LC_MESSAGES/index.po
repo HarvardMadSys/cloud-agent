@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:18+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -23,7 +23,7 @@ msgstr "快速上手"
 msgid "Concepts"
 msgstr "概念"
 
-#: ../developer/index.md:65
+#: ../developer/index.md:64
 msgid "Operations"
 msgstr "运维"
 
@@ -130,8 +130,8 @@ msgid "[Operations runbook](operations.md)"
 msgstr "[运维手册](operations.md)"
 
 #: ../developer/index.md
-msgid "Upgrade an existing deployment and see what each migration changes"
-msgstr "升级已有部署，了解每个迁移改了什么"
+msgid "Upgrade an existing deployment"
+msgstr "升级已有部署"
 
 #: ../developer/index.md
 msgid "[Upgrade notes](upgrade-notes.md)"
