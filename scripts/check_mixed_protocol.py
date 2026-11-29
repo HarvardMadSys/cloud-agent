@@ -63,8 +63,12 @@ PAIRING_TIMEOUT_S = 240.0
 
 
 #: Fields a receiver is known to drop, by receiver, route and field, each with
-#: the marker that removes the sender's side. Nothing else may be dropped.
+#: the marker that says when the drop ends. Nothing else may be dropped.
 ACCEPTED_DROPS = {
+    # COMPAT(remove-after=2026-12-31): the previous release's hosts read an event
+    # upload's answer with no cancel_requested and learn of a Stop from their
+    # heartbeat. Delete this once a release that answers it is the previous one.
+    ("host", "/v1/agent/worker/jobs/{job_id}/events:batch", "cancel_requested"),
     # COMPAT(remove-after=2026-12-31): no published release's control plane
     # still puts mcp_token in a claim. This checkout's stopped, but the previous
     # release's still mints it, and no host has read it since #974.

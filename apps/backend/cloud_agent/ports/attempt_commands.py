@@ -9,6 +9,7 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 if TYPE_CHECKING:
@@ -22,6 +23,21 @@ if TYPE_CHECKING:
 #: cannot fix, and ``lease_lost`` is the fence every worker write shares: stop
 #: immediately.
 TurnSummaryWrite = Literal["stored", "duplicate", "conflict", "lease_lost"]
+
+
+@dataclass(frozen=True)
+class AppendedEvents:
+    """What :meth:`AttemptCommands.append_events` stored, and whether to stop.
+
+    ``event_ids`` are the stored events' ids in the order given.
+    ``cancel_requested`` is the job's flag as the append's own transaction
+    read it: a runner uploads its events every few hundred milliseconds
+    while a turn's output flows, so the answer brings an owner's Stop well
+    before the next heartbeat does.
+    """
+
+    event_ids: list[int]
+    cancel_requested: bool
 
 
 class AttemptCommands(Protocol):
@@ -173,9 +189,10 @@ class AttemptCommands(Protocol):
         """Request cancellation; returns the job's resulting state.
 
         Queued jobs cancel immediately. Running jobs get the flag
-        set — the worker observes it on its next heartbeat and performs the
-        fenced transition. Terminal jobs are a no-op. ``user_id`` scopes the
-        cancel to the owner. Returns ``None`` for an unknown job.
+        set — the worker observes it on its next event upload or heartbeat,
+        whichever answers first, and performs the fenced transition. Terminal
+        jobs are a no-op. ``user_id`` scopes the cancel to the owner. Returns
+        ``None`` for an unknown job.
 
         Cancelling a queued or running turn also pauses the conversation's
         pending messages, if it has any, with the reason ``stopped``.
@@ -216,12 +233,14 @@ class AttemptCommands(Protocol):
         attempt_id: int,
         lease_generation: int,
         events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
-    ) -> list[int] | None:
+    ) -> AppendedEvents | None:
         """Append ``(event_type, payload, event_seq)`` events in order, in one transaction.
 
         Each event is stored as :meth:`append_event` stores it, side effects
         included, under one fence check. Returns their ids in the order given,
-        or ``None`` when the caller lost the lease, and then stores none.
+        with whether the job has been asked to stop, or ``None`` when the
+        caller lost the lease, and then stores none. Both of a runner's upload
+        routes come here, a single event being a batch of one.
         """
         ...
 

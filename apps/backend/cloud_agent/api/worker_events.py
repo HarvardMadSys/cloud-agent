@@ -6,6 +6,11 @@ attempt that lost its lease is answered 409. A runner sends its events in
 batches, one transaction each. The single upload stays for runners from before
 batches, which keep posting through a rolling deploy, and for a runner whose
 control plane answers the batch route with 404 because it predates it.
+
+Both answers also say whether the job's owner has asked it to stop, read in the
+append's own transaction. A runner uploads every few hundred milliseconds while
+its turn's output flows, so it learns of a Stop from this answer well before
+its next heartbeat; a runner from before the field ignores it.
 """
 
 from __future__ import annotations
@@ -49,21 +54,25 @@ async def worker_append_event(
     authorization: str | None = Header(None),
     store: _EventStorage | None = Depends(get_storage),
 ) -> WorkerEventResponse:
-    """Append one normalized event to the job's append-only log."""
+    """Append one normalized event to the job's append-only log.
+
+    Stored as a batch of one, so its answer says whether the job has been
+    asked to stop, as the batch's does.
+    """
     job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
-    event_id = await job_store.attempt_commands.append_event(
+    appended = await job_store.attempt_commands.append_events(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
-        event_type=body.event_type,
-        payload=body.payload,
-        event_seq=body.event_seq,
+        events=[(body.event_type, body.payload, body.event_seq)],
     )
-    if event_id is None:
+    if appended is None:
         raise _lease_lost()
     await _record_environment_preparation(job_store, job_id, claims, body)
-    return WorkerEventResponse(event_id=event_id)
+    return WorkerEventResponse(
+        event_id=appended.event_ids[0], cancel_requested=appended.cancel_requested
+    )
 
 
 @router.post(
@@ -88,18 +97,20 @@ async def worker_append_events(
     job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
-    event_ids = await job_store.attempt_commands.append_events(
+    appended = await job_store.attempt_commands.append_events(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
         events=[(event.event_type, event.payload, event.event_seq) for event in body.events],
     )
-    if event_ids is None:
+    if appended is None:
         raise _lease_lost()
     # After the commit and in the batch's order, as the single append runs it:
     # the receipt has its own fenced transaction, which locks the job.
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
-    return WorkerEventBatchResponse(event_ids=event_ids)
+    return WorkerEventBatchResponse(
+        event_ids=appended.event_ids, cancel_requested=appended.cancel_requested
+    )
 
 
 async def _record_environment_preparation(

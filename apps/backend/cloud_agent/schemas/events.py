@@ -83,10 +83,23 @@ class WorkerEventRequest(BaseModel):
         return bound_event_payload(value) if value is not None else None
 
 
+#: What both event upload answers say about an owner's Stop. This release
+#: always sends it; the default is how a runner reads an answer without it.
+_UPLOAD_CANCEL_REQUESTED = (
+    "Whether the job's owner has asked it to stop, as the append's own "
+    "transaction read it. The runner acts on it as on a heartbeat's answer, so "
+    "a Stop reaches a turn with its next upload instead of its next renewal. "
+    "An answer without it, from a control plane before this field, means false."
+)
+
+
 class WorkerEventResponse(BaseModel):
-    """Accepted event id (the SSE cursor value)."""
+    """Accepted event id (the SSE cursor value), and whether to stop."""
 
     event_id: int
+    # COMPAT(remove-after=2026-12-31): the previous release's control plane
+    # answers without cancel_requested; require it once every one sends it.
+    cancel_requested: bool = Field(False, description=_UPLOAD_CANCEL_REQUESTED)
 
 
 class WorkerBatchEvent(WorkerEventRequest):
@@ -122,6 +135,9 @@ class WorkerEventBatchRequest(BaseModel):
 
 
 class WorkerEventBatchResponse(BaseModel):
-    """The id of each event in the batch, in the order it was sent."""
+    """The id of each event in the batch, in the order it was sent, and whether to stop."""
 
     event_ids: list[int]
+    # COMPAT(remove-after=2026-12-31): the previous release's control plane
+    # answers without cancel_requested; require it once every one sends it.
+    cancel_requested: bool = Field(False, description=_UPLOAD_CANCEL_REQUESTED)

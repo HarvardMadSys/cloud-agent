@@ -411,7 +411,7 @@ open record keeps blocking re-approval.
 |---|---|
 | New requests, claims, goal rounds, waiting messages, residency establishment and heartbeats | Refused from the commit |
 | Open owner event, change and terminal streams | Re-checked every 30 s (`LOCAL_STREAM_RECHECK_S`), between frames |
-| A running turn | Asked to stop by the first pass; it stops at its host's next heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
+| A running turn | Asked to stop by the first pass; it stops at its host's next event upload (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
 | Resident member processes | Closed by a pass, or at the host's next residency heartbeat, which no longer extends them |
 | Group terminals and environment actions | Killed by a pass; retried at each check until the host acknowledges |
 

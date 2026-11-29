@@ -434,3 +434,37 @@ async def test_cancel_running_job_is_delivered_via_heartbeat(api):
     )
     assert finish.status_code == 200
     assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+
+
+async def test_cancel_running_job_is_delivered_with_the_next_event_upload(api):
+    """Both upload routes answer the owner's Stop over the real store, as the heartbeat does."""
+    client, _store, _pool = api
+
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    single = f"/v1/agent/worker/jobs/{job_id}/events"
+    batch = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+
+    def message(seq: int) -> dict[str, Any]:
+        return {"event_type": "message", "payload": {"text": f"part {seq}"}, "event_seq": seq}
+
+    answers = [
+        await client.post(single, json=message(1), headers=auth),
+        await client.post(batch, json={"events": [message(2)]}, headers=auth),
+    ]
+    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    assert cancel.json()["state"] == "running"
+    answers += [
+        await client.post(single, json=message(3), headers=auth),
+        await client.post(batch, json={"events": [message(4)]}, headers=auth),
+    ]
+
+    assert [answer.status_code for answer in answers] == [201] * 4
+    assert [answer.json()["cancel_requested"] for answer in answers] == [False, False, True, True]
+    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    assert [event["seq"] for event in events] == [1, 2, 3, 4]

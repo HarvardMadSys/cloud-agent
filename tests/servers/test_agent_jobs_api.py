@@ -58,6 +58,7 @@ from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.storage.repositories.conversation_commands import _goal_round_metadata
@@ -2026,22 +2027,21 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         attempt_id: int,
         lease_generation: int,
         events: list[tuple[str, dict[str, Any] | None, int | None]],
-    ) -> list[int] | None:
+    ) -> AppendedEvents | None:
         # Mirror the store: one fence for the batch, each event as a single append stores it.
         if not self._fenced(attempt_id, lease_generation):
             return None
+        fence = {"attempt_id": attempt_id, "lease_generation": lease_generation}
         stored = []
         for event_type, payload, event_seq in events:
             event_id = await self.append_event(
-                attempt_id=attempt_id,
-                lease_generation=lease_generation,
-                event_type=event_type,
-                payload=payload,
-                event_seq=event_seq,
+                **fence, event_type=event_type, payload=payload, event_seq=event_seq
             )
             assert event_id is not None
             stored.append(event_id)
-        return stored
+        # And the job's Stop flag, which the store reads in the same transaction.
+        job = self.jobs[next(event["job_id"] for event in self.events if event["id"] == stored[0])]
+        return AppendedEvents(stored, cancel_requested=job["cancel_requested"])
 
     async def transition(
         self,

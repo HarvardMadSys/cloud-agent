@@ -26707,8 +26707,14 @@
         "type": "object"
       },
       "WorkerEventBatchResponse": {
-        "description": "The id of each event in the batch, in the order it was sent.",
+        "description": "The id of each event in the batch, in the order it was sent, and whether to stop.",
         "properties": {
+          "cancel_requested": {
+            "default": false,
+            "description": "Whether the job's owner has asked it to stop, as the append's own transaction read it. The runner acts on it as on a heartbeat's answer, so a Stop reaches a turn with its next upload instead of its next renewal. An answer without it, from a control plane before this field, means false.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
           "event_ids": {
             "items": {
               "type": "integer"
@@ -26765,8 +26771,14 @@
         "type": "object"
       },
       "WorkerEventResponse": {
-        "description": "Accepted event id (the SSE cursor value).",
+        "description": "Accepted event id (the SSE cursor value), and whether to stop.",
         "properties": {
+          "cancel_requested": {
+            "default": false,
+            "description": "Whether the job's owner has asked it to stop, as the append's own transaction read it. The runner acts on it as on a heartbeat's answer, so a Stop reaches a turn with its next upload instead of its next renewal. An answer without it, from a control plane before this field, means false.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
           "event_id": {
             "title": "Event Id",
             "type": "integer"
@@ -39177,7 +39189,7 @@
     },
     "/v1/agent/jobs/{job_id}/cancel": {
       "post": {
-        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition when it next heartbeats. Messages\nthe owner has waiting are paused by the same commit — Stop does not start\nthe next one — and stay until the owner continues. Stop answers whether or\nnot the GitHub App can be loaded right now (issue #47), and whether or not\nthe workspace's host can be reached.",
+        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition once its next event upload or\nheartbeat tells it. Messages the owner has waiting are paused by the same\ncommit — Stop does not start the next one — and stay until the owner\ncontinues. Stop answers whether or not the GitHub App can be loaded right\nnow (issue #47), and whether or not the workspace's host can be reached.",
         "operationId": "cancel_agent_job_v1_agent_jobs__job_id__cancel_post",
         "parameters": [
           {
@@ -48993,7 +49005,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/events": {
       "post": {
-        "description": "Append one normalized event to the job's append-only log.",
+        "description": "Append one normalized event to the job's append-only log.\n\nStored as a batch of one, so its answer says whether the job has been\nasked to stop, as the batch's does.",
         "operationId": "worker_append_event_v1_agent_worker_jobs__job_id__events_post",
         "parameters": [
           {
