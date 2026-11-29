@@ -65,6 +65,7 @@ from cloud_agent.application.model_connection_stream import (
     event_items,
     sse_events,
 )
+from cloud_agent.application.model_sign_in_secret import add_secret
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.net_policy import (
@@ -266,6 +267,10 @@ def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
         trust_env=False,
         timeout=httpx.Timeout(_READ_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S),
         headers=IDENTITY_ENCODING_HEADERS,
+        # A request to the sign-in provider carries the deployment's secret,
+        # as a turn's does through the model relay: a model the provider keeps
+        # for this deployment must verify and list here as it will run there.
+        event_hooks={"request": [add_secret]},
     )
 
 
