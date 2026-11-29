@@ -81,7 +81,7 @@ Saved settings live in the Agent database and stay in force across restarts.
 A row marked *Initial import* is such a setting: its environment value is
 imported once, and later `.env` changes are ignored.
 
-Run `alembic upgrade head` (through `0120_operator_model_budgets`) before
+Run `alembic upgrade head` (through `0121_admin_sandbox_marker_guard`) before
 starting this release; the [upgrade notes](docs/developer/upgrade-notes.md)
 say what each recent migration changes. The main listener then imports the
 settings from its environment. On an upgrade it imports only fields a new

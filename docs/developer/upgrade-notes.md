@@ -9,10 +9,10 @@ database and can skip this page. The deployment order and rollback are in
 ## Before starting this release
 
 Before starting this release, run `alembic upgrade head` through
-`0120_operator_model_budgets`. The supported deployment scripts migrate before
-replacing the API. Every migration here is additive and safe under the running
-previous release unless it says otherwise; the few that need stopped writers
-are in
+`0121_admin_sandbox_marker_guard`. The supported deployment scripts migrate
+before replacing the API. Every migration here is additive and safe under the
+running previous release unless it says otherwise; the few that need stopped
+writers are in
 [applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible).
 After migrating, start the main control-plane listener with its complete
 existing environment, so it imports newly registered settings once
@@ -432,6 +432,7 @@ Newest first.
 
 | Migration | What it changes |
 |---|---|
+| `0121_admin_sandbox_marker_guard` | Replaces 0097's `agent_mark_admin_sandbox_change` so a transaction that writes a sandbox group several times marks it changed once: the marker's upsert now skips a marker that already names the writing transaction. A host heartbeat writes a running group's terminal count and resource reading in one transaction, and rewrote its marker for each write. What the admin inventory reads is unchanged. Only the function changes, and the previous release runs beside it. A downgrade restores the 0097 function. |
 | `0120_operator_model_budgets` | Prices provided models by cost instead of counting requests. Adds `user_daily_budget_microusd` to `agent_operator_model_connections`; four prices and `named_only` to `agent_operator_model_limits`; the tables `agent_operator_user_budgets` (an account's own daily budget) and `agent_operator_model_user_access` (an account's own answer on a model); and to `agent_operator_model_usage` the cost, tokens and estimated-request count of what it counts. Only additions: `user_daily_requests` and `agent_operator_model_user_limits` stay, unread. A request limit of `0` becomes a model for named accounts only, and an account's own limit becomes its answer (`0` withheld, otherwise offered); no budget or price is derived from a request count. The previous release keeps enforcing its request limits, and a model first priced by this release gets a limit of `0`, which that release reads as offered to nobody. A downgrade drops the additions ([A deployment can provide models](#a-deployment-can-provide-models)). |
 | `0119_drop_account_provisioning` | Drops `agent_account_provisioning` and `agent_account_provisioning_activation`, with their rows, and removes the four `accounts.inference_provisioning_*` stored settings, including the dispatch token, moving the settings revision on by one if it removed any. The previous release runs beside it with provisioning off. A downgrade recreates the tables empty and does not restore the settings ([Inference provisioning is withdrawn](#inference-provisioning-is-withdrawn)). |
 | `0118_operator_model_connections` | Adds the tables for provided models: `agent_operator_model_connections` (endpoint, encrypted key, models and their verification), `agent_operator_model_limits` (each model's default daily request allowance and concurrency cap), `agent_operator_model_user_limits` (an account's own allowance), `agent_operator_model_usage` (requests the relay accepted per account, model and UTC day) and `agent_operator_connection_residencies` (the revision a member's process started on). A turn names a provided connection in the existing `model_connection_id` columns. The previous release runs beside it. A downgrade refuses while a provided connection exists or a turn or waiting message names one. |

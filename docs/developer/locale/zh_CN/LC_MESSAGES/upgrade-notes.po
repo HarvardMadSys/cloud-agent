@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:22+0000\n"
+"POT-Creation-Date: 2026-11-29 16:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/upgrade-notes.md:1
 msgid "Upgrade notes"
@@ -37,17 +37,18 @@ msgstr "启动本次发布之前"
 #: ../developer/upgrade-notes.md:11
 msgid ""
 "Before starting this release, run `alembic upgrade head` through "
-"`0120_operator_model_budgets`. The supported deployment scripts migrate "
-"before replacing the API. Every migration here is additive and safe under"
-" the running previous release unless it says otherwise; the few that need"
-" stopped writers are in [applying migrations that are not backwards-"
-"compatible](operations.md#applying-migrations-that-are-not-backwards-"
-"compatible). After migrating, start the main control-plane listener with "
-"its complete existing environment, so it imports newly registered "
-"settings once ([Admin Settings](operations.md#admin-settings))."
+"`0121_admin_sandbox_marker_guard`. The supported deployment scripts "
+"migrate before replacing the API. Every migration here is additive and "
+"safe under the running previous release unless it says otherwise; the few"
+" that need stopped writers are in [applying migrations that are not "
+"backwards-compatible](operations.md#applying-migrations-that-are-not-"
+"backwards-compatible). After migrating, start the main control-plane "
+"listener with its complete existing environment, so it imports newly "
+"registered settings once ([Admin Settings](operations.md#admin-"
+"settings))."
 msgstr ""
 "启动本版本之前，运行 `alembic upgrade head`，直到 "
-"`0120_operator_model_budgets`。受支持的部署脚本会在替换 API "
+"`0121_admin_sandbox_marker_guard`。受支持的部署脚本会在替换 API "
 "之前执行迁移。除非另有说明，本页列出的每个迁移都只做增量修改，在上一版本运行期间执行是安全的；少数需要停止写入的迁移见[应用不向后兼容的迁移](operations.md"
 "#applying-migrations-that-are-not-backwards-"
 "compatible)。迁移完成后，用完整的现有环境启动控制平面的主监听器，让它把新注册的设置导入一次（[Admin "
@@ -902,6 +903,26 @@ msgid "What it changes"
 msgstr "改了什么"
 
 #: ../developer/upgrade-notes.md
+msgid "`0121_admin_sandbox_marker_guard`"
+msgstr "`0121_admin_sandbox_marker_guard`"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Replaces 0097's `agent_mark_admin_sandbox_change` so a transaction that "
+"writes a sandbox group several times marks it changed once: the marker's "
+"upsert now skips a marker that already names the writing transaction. A "
+"host heartbeat writes a running group's terminal count and resource "
+"reading in one transaction, and rewrote its marker for each write. What "
+"the admin inventory reads is unchanged. Only the function changes, and "
+"the previous release runs beside it. A downgrade restores the 0097 "
+"function."
+msgstr ""
+"替换 0097 的 `agent_mark_admin_sandbox_change`：一个事务多次写同一个沙箱组时，只把它标记为已变更一次。"
+"标记的 upsert 现在会跳过已经记着本事务的标记。主机心跳在同一个事务里写运行中沙箱组的终端数和资源读数，"
+"以前每写一次就重写一次标记。管理端资源清单读到的内容不变。只有这个函数改变，上一版本可以同时运行。"
+"降级会恢复 0097 的函数。"
+
+#: ../developer/upgrade-notes.md
 msgid "`0120_operator_model_budgets`"
 msgstr ""
 
@@ -1749,7 +1770,7 @@ msgid ""
 "jobs stay immediately eligible."
 msgstr "添加 `agent_jobs.claim_retry_at`，认领查询需要它。排队中的任务仍可立即被认领。"
 
-#: ../developer/upgrade-notes.md:494
+#: ../developer/upgrade-notes.md:495
 msgid ""
 "Older revisions that need a maintenance window are listed in [applying "
 "migrations that are not backwards-compatible](operations.md#applying-"
@@ -1761,11 +1782,11 @@ msgstr ""
 "backwards-compatible)中。独立账号版本之前的数据库，无论处于哪条迁移链，都不会被升级；见[切换说明"
 "](#independent-accounts-cutover)。"
 
-#: ../developer/upgrade-notes.md:499
+#: ../developer/upgrade-notes.md:500
 msgid "When you add a migration"
 msgstr "新增迁移时"
 
-#: ../developer/upgrade-notes.md:501
+#: ../developer/upgrade-notes.md:502
 msgid ""
 "Add a row to the table above in the same pull request, saying what an "
 "operator upgrading a live deployment needs to know: which existing rows "
