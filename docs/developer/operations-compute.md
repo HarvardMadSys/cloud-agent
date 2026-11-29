@@ -278,11 +278,7 @@ CloudLab VMs use the manifest's SSH port, and by default the control plane
 connects without verifying the VM's host key. That allows automatic setup but
 leaves the connection open to impersonation of the node. Select **SSH host-key
 checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned. The previous release cannot
-use this setting: after a rollback, observation, lease and provider operations
-still work, but bootstrap, inventory or retirement that needs SSH waits until
-this release is back. Redeploy forward rather than replacing the marker with
-unverified keys.
+is available and the host identity must be pinned.
 
 ### CloudLab nodes that register their own host keys
 

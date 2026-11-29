@@ -63,7 +63,7 @@
     "deploy/sandbox/tool-mark.c": 1,
     "deploy/sandbox/tool-mark.h": 4,
     "docs/developer/deployment-reliability.md": 1,
-    "docs/developer/operations.md": 21,
+    "docs/developer/operations.md": 13,
     "tests/external/test_agent_mcp_end_to_end.py": 2,
     "tests/external/test_checkpoint_restore_roundtrip.py": 1,
     "tests/external/test_host_move_out_two_nodes.py": 1,

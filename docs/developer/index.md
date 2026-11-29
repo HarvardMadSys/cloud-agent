@@ -26,7 +26,7 @@ under the MIT license; bugs and questions go to its
 | Send a change | [Contributing](contributing.md) |
 | Translate a page, or update a translation after an English edit | [Translating the docs](translations.md) |
 | Configure credentials, enroll hosts, qualify Kata, deploy, and migrate | [Operations runbook](operations.md) |
-| Upgrade an existing deployment and see what each migration changes | [Upgrade notes](upgrade-notes.md) |
+| Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
 | Look up a configuration name, default, or owning component | [Configuration reference](configuration.md) |
 | Build release artifacts and deploy them in the required order | [Releases](releases.md) |
 | Understand the sandbox trust model before deploying | [Security](security.md) |

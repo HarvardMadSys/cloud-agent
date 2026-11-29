@@ -177,13 +177,9 @@ reviewed lock update. Keep old addresses until the rollback window closes.
 
 ## Deployment protocol
 
-The protocol is `shared-live-exact-sha-v4` (`deploy/DEPLOY_PROTOCOL`). v4
-introduced the
-[single sandbox network](../../docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md),
-removed the Squid `egress` artifact, and requires
-`AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER` on every
-runner host. A v3 deployer cannot install a v4 release, and rollback does not
-cross the boundary. Runtime labels keep the `org.freeinference.runtime.*`
+The protocol is `shared-live-exact-sha-v4` (`deploy/DEPLOY_PROTOCOL`). It
+requires `AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER` on
+every runner host. Runtime labels keep the `org.freeinference.runtime.*`
 namespace; renaming them needs a separate dual-read migration.
 
 ## Deploying a recipe

@@ -41,8 +41,8 @@ one the deployment provides.
   scripts, and actions once, test them, and reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers; sandboxes
   reach them through a scoped relay, with approvals for held tool calls.
-- **Workspace tools.** Browse and open files, run a terminal, rewrite a draft
-  prompt, receive desktop notifications, and keep personal and project memory.
+- **Workspace tools.** Browse and open files, run a terminal, receive desktop
+  notifications, and keep personal and project memory.
 - **Administration.** Manage settings, integrations, sandboxes, hosts, and
   optional server provisioning from an admin dashboard.
 - **Isolation.** Each sandbox group runs under Kata Containers with its own

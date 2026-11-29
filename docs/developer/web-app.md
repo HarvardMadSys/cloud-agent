@@ -68,6 +68,32 @@ Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agent
 [`catalog.py`](../../apps/backend/cloud_agent/api/catalog.py) and
 [`conversation_queries.py`](../../apps/backend/cloud_agent/storage/repositories/conversation_queries.py).
 
+### Conversation history API
+
+`GET /v1/agent/jobs/{job_id}/thread` answers with `history_version: 2`. The
+message and job arrays keep their chronological order but are a bounded page:
+at most 50 turn and message entries by default, `limit` up to 100, and at most
+512 KiB serialized. Small histories stay complete. `current_job_id` names the
+newest turn whatever the page, and `anchor=true` starts the page at the
+selected job.
+
+Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
+pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as
+`after` until it is null. This rereads the two mutable tail turns, so an
+in-flight write cannot hide behind a newly allocated ID. Merge messages by ID
+and jobs by ID and revision, keeping turn order with each opening prompt
+before its replies and mid-turn messages. Every request checks the cursor
+against the owner's undeleted conversation.
+
+A message longer than 4,096 Unicode characters carries `content_truncated` and
+`next_offset`. Read the rest through
+`GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
+16,384 characters per request, with offsets in Unicode characters rather than
+UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
+fields need the single-job detail read. A false `pending_messages_complete`
+means read the queue from `GET /v1/agent/threads/{thread_id}/messages`; an
+omitted queue snapshot is not an empty queue.
+
 ## Conversation view
 
 ### The turn rail
