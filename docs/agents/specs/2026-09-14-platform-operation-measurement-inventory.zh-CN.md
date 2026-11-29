@@ -18,7 +18,7 @@
 
 默认关闭。关闭时走原业务路径，不初始化 profiler、分配 measurement ID、取计时值、构造 span、序列化或上报 profiling 数据。开启后只对被选中的目标和操作计时。
 
-控制来源是 Admin → Measurements（默认，没有活动实验即不采集，见[Measurement 默认可控制](2026-09-22-measurement-admin-default.zh-CN.md)），或部署时的静态实验（`AGENT_OPERATION_PROFILING_ENABLED` 与 `AGENT_OPERATION_PROFILING_RUN`，细节见 [ENVIRONMENT.md](../../../ENVIRONMENT.md)）。静态实验的 run descriptor 要有明确的范围、绝对截止时间和上限，不合法时 profiling 不生效，只记一条 warning。示意：
+控制来源是 Admin → Measurements（默认，没有活动实验即不采集），或部署时的静态实验（`AGENT_OPERATION_PROFILING_ENABLED` 与 `AGENT_OPERATION_PROFILING_RUN`）；两种控制方式的选择和配置见 [ENVIRONMENT.md](../../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)。静态实验的 run descriptor 要有明确的范围、绝对截止时间和上限，不合法时 profiling 不生效，只记一条 warning。示意：
 
 ```yaml
 run_id: workspace-interaction-baseline-01
