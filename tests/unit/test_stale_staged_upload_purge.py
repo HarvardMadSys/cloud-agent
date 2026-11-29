@@ -48,12 +48,6 @@ class _Store(AllCapabilities):
         self.events.append("reap_expired")
         return []
 
-    async def reap_stalled_sandbox_snapshot_captures(self) -> list[object]:
-        return []
-
-    async def reap_stalled_snapshot_publishes(self) -> list[object]:
-        return []
-
     async def reap_stalled_session_forks(self) -> list[object]:
         return []
 
@@ -66,17 +60,6 @@ class _Store(AllCapabilities):
     async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
         self.events.append("settle_queues")
         return []
-
-    async def take_revocable_grants(self) -> list[object]:
-        self.events.append("revoke_grants")
-        return []
-
-
-class _Grants:
-    """A grant client with nothing to revoke; its presence turns revocation on."""
-
-    async def revoke(self, _grant_id: str) -> bool:
-        return True
 
 
 async def _one_pass(store: _Store, monkeypatch: pytest.MonkeyPatch) -> None:

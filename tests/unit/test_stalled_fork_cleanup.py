@@ -55,8 +55,6 @@ async def test_one_failing_fork_cleanup_does_not_strand_the_ones_after_it(monkey
     inner = SimpleNamespace(
         # The recovery passes that run before the Fork reaper find nothing.
         reap_expired=AsyncMock(return_value=[]),
-        reap_stalled_sandbox_snapshot_captures=AsyncMock(return_value=[]),
-        reap_stalled_snapshot_publishes=AsyncMock(return_value=[]),
         reap_stalled_session_forks=AsyncMock(side_effect=lambda: next(batches, [])),
         finalize_session_fork=AsyncMock(side_effect=RuntimeError("finalize failed")),
     )

@@ -687,25 +687,3 @@ async def test_credentials_at_the_floor_are_not_reported(monkeypatch, caplog):
         await settings.initialize_settings(Repository())
     assert settings.weak_credentials() == []
     assert "agent_weak_credential" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://localhost:8080",
-        "http://gateway.localhost",
-        "http://127.0.0.1:8080/v1/identity/jwks",
-        "http://[::1]:8080",
-        "http://local-gateway:8080",
-    ],
-)
-def _bound_gateway() -> dict[str, Any]:
-    return {
-        **settings.initial_settings(),
-        **settings.encode_changes(
-            {
-                "gateway_base_url": "https://gateway.example",
-                "sandbox_manager_token": "test-dispatch-token-for-this-gateway",
-            }
-        ),
-    }
