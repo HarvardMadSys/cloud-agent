@@ -41,8 +41,14 @@ one the deployment provides.
   scripts, and actions once, test them, and reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers; sandboxes
   reach them through a scoped relay, with approvals for held tool calls.
-- **Workspace tools.** Browse and open files, run a terminal, rewrite a draft
-  prompt, receive desktop notifications, and keep personal and project memory.
+- **Automatic memory management.** Agents save lasting rules as you work, and
+  every later task follows them. Cloud Agent deduplicates, scopes, and retires
+  them itself. See [Memory and prompts](#memory-and-prompts).
+- **Automatic prompt optimization.** Each task's prompt is completed with the
+  memories that apply to it before the agent starts, and the homepage points
+  out what your recent requests left unsaid.
+- **Workspace tools.** Browse and open files, run a terminal, and receive
+  desktop notifications.
 - **Administration.** Manage settings, integrations, sandboxes, hosts, and
   optional server provisioning from an admin dashboard.
 - **Isolation.** Each sandbox group runs under Kata Containers with its own
@@ -139,6 +145,53 @@ relay accepts. It never holds a platform credential or a GitHub token. Read
 [SECURITY.md](SECURITY.md) and the
 [sandbox network runbook](docs/developer/operations.md#the-sandbox-network)
 before deploying for untrusted users.
+
+## Memory and prompts
+
+You should not have to repeat yourself to an agent, or maintain a rules file by
+hand. Cloud Agent manages memory and completes each prompt on its own; you can
+inspect and override all of it under **Settings > Memory**.
+
+### Automatic memory management
+
+A memory is one lasting rule, such as "Reply in Chinese" or "Run `make check`
+before every commit".
+
+- **Saved as you work.** When you ask an agent to remember something, correct
+  how it works, or state a stable preference, it saves a memory through the
+  platform's `memory_save`, `memory_update`, and `memory_delete` tools. All
+  five CLIs get these tools on every task, with no setup.
+- **Scoped.** Project memory applies to one repository and takes precedence;
+  user memory applies to every project. An agent saves to the task's
+  repository unless you say the rule applies everywhere.
+- **Kept current.** An agent updates a saved memory instead of adding a
+  near-duplicate, and replaces or deletes one that proves wrong. Instructions
+  for the current task only, credentials, and facts the code already shows are
+  not saved.
+- **Bounded.** A scope holds 30 memories of at most 240 characters. When it is
+  full, the least recently used memory that an agent saved is archived.
+  Memories you wrote or edited are never archived for you.
+- **Reversible.** Replaced, deleted, and retired memories stay in an archive
+  for 90 days, and you can restore them. You can also add, edit, or delete any
+  memory, clear a scope, or turn a scope off.
+
+### Automatic prompt optimization
+
+You write a short request; the agent receives a complete one.
+
+- **Memories are added for you.** When a task starts, the control plane puts
+  the repository's and your active memories ahead of your request, repository
+  memories and the most recently edited first, up to 12,000 characters. Your
+  request always takes precedence over a memory.
+- **The homepage suggests what to add.** It reads your latest 50 requests and
+  shows up to three suggestions: change requests without a success check,
+  failure reports without reproduction steps, and reviews without a stated
+  scope. This uses keyword rules, not a model call, and nothing is stored.
+
+Cloud Agent does not rewrite the text of your request: the agent receives it
+as you wrote it, after your memories.
+[The owner web app](docs/developer/web-app.md#memory-avatars-and-home-suggestions)
+documents the limits and the memory API.
 
 ## Documentation
 
