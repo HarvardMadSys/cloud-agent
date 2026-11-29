@@ -443,12 +443,16 @@ class ComputeAcquisition:
                 ttl_seconds=remaining + _REGISTRATION_TTL_SECONDS,
                 **self.reconciler._fence(operation),
             )
+        # Not external_pending: the create was confirmed and the resource is
+        # identified, and nothing is in flight until the start. A retirement
+        # may take over meanwhile (its release deletes the resource and its
+        # reservation); with the flag set it would wait days for the start.
         await self.reconciler._finish(
             operation,
             "waiting",
             "waiting_for_resource",
             f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC.",
-            result={"external_pending": True, "scheduled_start_at": start.isoformat()},
+            result={"external_pending": False, "scheduled_start_at": start.isoformat()},
             retry=int(min(max(remaining, 30.0), 900.0)),
         )
 
