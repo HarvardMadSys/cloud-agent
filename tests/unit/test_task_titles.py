@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_agent.task_titles import fallback_title
+from cloud_agent.task_titles import fallback_title, is_warmup_title
 
 
 @pytest.mark.parametrize(
@@ -20,3 +20,16 @@ from cloud_agent.task_titles import fallback_title
 )
 def test_fallback_is_short_and_keeps_first_meaningful_line(prompt, expected):
     assert fallback_title(prompt) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("⏳ The model is starting up — this takes about 14 minutes. Please wait…", True),
+        ('"⏳ The model is starting up', True),
+        ("Investigate model startup", False),
+        (None, False),
+    ],
+)
+def test_a_warmup_banner_is_recognized_and_a_real_title_is_not(value, expected):
+    assert is_warmup_title(value) is expected

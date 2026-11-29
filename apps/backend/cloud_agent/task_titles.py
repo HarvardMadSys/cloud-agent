@@ -7,6 +7,7 @@ owner may rename it. No model is asked for a title.
 from __future__ import annotations
 
 import unicodedata
+from typing import Any
 
 from cloud_agent.settings import integer_setting
 
@@ -31,3 +32,10 @@ def fallback_title(prompt: str) -> str:
         if any(char.isalnum() for char in cleaned):
             return _shorten_title(cleaned)
     return "New task"
+
+
+def is_warmup_title(value: Any) -> bool:
+    """Recognize the proxy's completion-shaped status, including old truncations."""
+    return isinstance(value, str) and value.strip().strip("\"'“”\u2018\u2019` ").startswith(
+        "⏳ The model is starting up"
+    )
