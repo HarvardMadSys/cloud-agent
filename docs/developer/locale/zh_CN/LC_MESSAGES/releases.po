@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 23:10+0000\n"
+"POT-Creation-Date: 2026-11-29 23:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -539,7 +539,7 @@ msgid ""
 "configuration, Compose project name, host enrollment root and Docker data"
 " root. Generated Compose files stay under `DEPLOY_ROOT`, so relative "
 "mounts keep their data paths. `AGENT_WEB_VARIANT` may be omitted or "
-"`root`; an `AGENT_WEB_BASE_PATH` with a value is refused."
+"`root`."
 msgstr ""
 "各版本之间保持 `DEPLOY_ROOT` 不变：其中可选的 `.env`、`.deployed-sha` 和 `.shared-live-"
 "ready` 描述这个部署，而每个配方可以解压到任何地方。新的控制平面不需要 `.env`；它的第一个 `prepare` 阶段会启动 "
@@ -548,10 +548,9 @@ msgstr ""
 "由服务器设置写入；自己管理主机的下游部署器写入相同的变量（[主机配置](../../docs/developer/operations.md"
 "#host-configuration-reference)）。已有安装保留其配置、Compose 项目名、主机注册根目录和 Docker "
 "数据根目录。生成的 Compose 文件留在 `DEPLOY_ROOT` "
-"下，因此相对挂载保持原来的数据路径。`AGENT_WEB_VARIANT` 可以省略或设为 `root`；设置了值的 "
-"`AGENT_WEB_BASE_PATH` 会被拒绝。"
+"下，因此相对挂载保持原来的数据路径。`AGENT_WEB_VARIANT` 可以省略或设为 `root`。"
 
-#: ../../deploy/release/README.md:211
+#: ../../deploy/release/README.md:210
 msgid ""
 "Set the artifact environment on the control-plane machine, and the same "
 "on the execution host with its own root (`DEPLOY_ROOT=/srv/cloud-agent-"
@@ -562,7 +561,7 @@ msgstr ""
 "agent-host`）。请使用绝对路径：`deploy.sh` 会先切换到 `DEPLOY_ROOT`，再读取 "
 "`AGENT_RELEASE_MANIFEST`。"
 
-#: ../../deploy/release/README.md:223
+#: ../../deploy/release/README.md:222
 msgid ""
 "The manifest supplies the commit and image references, so remove old "
 "image and commit overrides; a conflicting effective Compose value is "
@@ -572,42 +571,42 @@ msgstr ""
 "清单提供提交和镜像引用，所以请删掉旧的镜像和提交覆盖项；有冲突的 Compose 实际取值会在拉取任何内容之前被拒绝。默认的 `source` "
 "模式仍从仓库副本部署。"
 
-#: ../../deploy/release/README.md:227
+#: ../../deploy/release/README.md:226
 msgid "Rolling out both machines"
 msgstr "依次部署两台机器"
 
-#: ../../deploy/release/README.md:229
+#: ../../deploy/release/README.md:228
 msgid ""
 "Run the phases in this order, with the environment above set on each "
 "machine:"
 msgstr "在每台机器上设置好上面的环境变量后，按以下顺序运行各阶段："
 
-#: ../../deploy/release/README.md:231
+#: ../../deploy/release/README.md:230
 msgid ""
 "Prepare both sides. They may run in parallel and replace no serving "
 "service."
 msgstr "准备两边。它们可以并行运行，不会替换任何正在服务的组件。"
 
-#: ../../deploy/release/README.md:241
+#: ../../deploy/release/README.md:240
 msgid ""
 "Prepare the database on the control-plane machine. This migrates and "
 "checks the identity namespace; on a cold machine it also starts the API "
 "and MCP listener that the host readiness probes need."
 msgstr "在控制平面机器上准备数据库。这一步执行迁移并检查身份命名空间；在冷启动的机器上，它还会启动主机就绪探测需要的 API 和 MCP 监听器。"
 
-#: ../../deploy/release/README.md:249
+#: ../../deploy/release/README.md:248
 msgid ""
 "Activate the execution host. It drains and replaces runners, checks the "
 "replacement, records the deployment and publishes its generation."
 msgstr "激活执行主机。它排空并替换 runner，检查替换结果，记录部署并发布其 generation。"
 
-#: ../../deploy/release/README.md:256
+#: ../../deploy/release/README.md:255
 msgid ""
 "Activate the control plane. The readiness fence must pass before public "
 "services switch."
 msgstr "激活控制平面：必须先通过就绪栅栏，对外的服务才会切换过去。"
 
-#: ../../deploy/release/README.md:263
+#: ../../deploy/release/README.md:262
 msgid ""
 "Without `--phase`, a script runs all its phases, which cannot express "
 "this cross-machine order. Phases can be retried: database preparation "
@@ -620,7 +619,7 @@ msgstr ""
 "不带 `--phase` "
 "时，脚本会运行它的所有阶段，这样无法表达跨机器的顺序。各阶段可以重试：数据库准备会记住它启动过的监听器，激活会重新启动上次失败尝试停掉的监听器，让它们能接收栅栏需要的心跳。如果另一台机器失败而你放弃了这次部署，请删除仅为这次冷部署启动的监听器；正在服务的监听器不受影响："
 
-#: ../../deploy/release/README.md:274
+#: ../../deploy/release/README.md:273
 msgid ""
 "Image pulls and host Kata checks run before runners drain. A failed "
 "readiness check keeps the replacement control-plane stack from "
@@ -632,23 +631,23 @@ msgstr ""
 "镜像拉取和主机 Kata 检查在排空 runner 之前进行。就绪检查失败时，替换用的控制平面不会被激活。脚本测试会运行解压出的配方，记录 "
 "Docker 调用并注入故障；它们不能证明某台具体主机、实际运行的 Kata 或镜像仓库中的发布是否可用，所以切换环境时要核实这些。"
 
-#: ../../deploy/release/README.md:280
+#: ../../deploy/release/README.md:279
 msgid "What a downstream deployment still owns"
 msgstr "下游部署仍要自己负责的事"
 
-#: ../../deploy/release/README.md:282
+#: ../../deploy/release/README.md:281
 msgid ""
 "This repository publishes artifacts and deploys nothing. A consuming "
 "distribution must:"
 msgstr "本仓库只发布产物，不部署任何东西。使用它的发行版必须："
 
-#: ../../deploy/release/README.md:285
+#: ../../deploy/release/README.md:284
 msgid ""
 "pin the exact manifest bytes in a reviewed lock and verify the schema, "
 "recipe hash, registry digests, image labels and platforms;"
 msgstr "在经过审查的锁文件中固定清单的原始字节，并核实 schema、配方哈希、镜像仓库 digest、镜像标签和平台；"
 
-#: ../../deploy/release/README.md:287
+#: ../../deploy/release/README.md:286
 msgid ""
 "check protocol compatibility and the manifest's `verified_upgrade_from` "
 "and `verified_rollback_to` records, where an empty list means the path "
@@ -657,17 +656,17 @@ msgstr ""
 "检查协议兼容性以及清单中的 `verified_upgrade_from` 和 `verified_rollback_to` "
 "记录，空列表表示该路径未经验证；"
 
-#: ../../deploy/release/README.md:290
+#: ../../deploy/release/README.md:289
 msgid "run preparation, Kata checks and environment acceptance on its own hosts;"
 msgstr "在自己的主机上运行准备、Kata 检查和环境验收；"
 
-#: ../../deploy/release/README.md:291
+#: ../../deploy/release/README.md:290
 msgid ""
 "keep environment configuration, deployment records and recovery material "
 "outside this repository."
 msgstr "把环境配置、部署记录和恢复材料保存在本仓库之外。"
 
-#: ../../deploy/release/README.md:294
+#: ../../deploy/release/README.md:293
 msgid ""
 "Keep previous verified manifests, recipes, hashes and digest-addressed "
 "images apart from the deployment roots. An artifact-mode host rollout "

@@ -204,8 +204,7 @@ manages hosts itself writes the same variables
 An existing installation keeps its configuration, Compose project name, host
 enrollment root and Docker data root. Generated Compose files stay under
 `DEPLOY_ROOT`, so relative mounts keep their data paths.
-`AGENT_WEB_VARIANT` may be omitted or `root`; an `AGENT_WEB_BASE_PATH` with a
-value is refused.
+`AGENT_WEB_VARIANT` may be omitted or `root`.
 
 Set the artifact environment on the control-plane machine, and the same on the
 execution host with its own root (`DEPLOY_ROOT=/srv/cloud-agent-host`). Use

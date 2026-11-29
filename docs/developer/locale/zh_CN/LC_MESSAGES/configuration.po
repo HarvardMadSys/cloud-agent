@@ -3797,14 +3797,11 @@ msgstr ""
 msgid ""
 "The web app is served at the root of its own hostname and calls the "
 "control plane at `/api` on the same origin, which the edge routes. Path-"
-"prefix mounting is not supported: `deploy.sh` and the release deployer "
-"refuse a leftover `AGENT_WEB_BASE_PATH`. The build rejects a relative API"
-" value other than `/api`; an absolute URL is accepted for cross-origin "
-"routing."
+"prefix mounting is not supported. The build rejects a relative API value "
+"other than `/api`; an absolute URL is accepted for cross-origin routing."
 msgstr ""
-"Web 应用部署在自己主机名的根路径下，通过同源的 `/api` 调用控制平面，由边缘代理负责路由。不支持挂载在路径前缀下：`deploy.sh`"
-" 和发布部署程序会拒绝遗留的 `AGENT_WEB_BASE_PATH`。构建会拒绝 `/api` 以外的相对 API 地址；跨源路由可以使用绝对"
-" URL。"
+"Web 应用部署在自己主机名的根路径下，通过同源的 `/api` "
+"调用控制平面，由边缘代理负责路由。不支持挂载在路径前缀下。构建会拒绝 `/api` 以外的相对 API 地址；跨源路由可以使用绝对 URL。"
 
 #: ../developer/configuration.md:1
 msgid "Compose build argument"
@@ -3851,11 +3848,11 @@ msgstr ""
 msgid "Optional build identity."
 msgstr "可选的构建版本信息。"
 
-#: ../../ENVIRONMENT.md:740
+#: ../../ENVIRONMENT.md:739
 msgid "Runtime: the deployment's identity"
 msgstr "运行时决定：部署的身份信息"
 
-#: ../../ENVIRONMENT.md:742
+#: ../../ENVIRONMENT.md:741
 msgid ""
 "The main control plane imports the first six variables below into Admin →"
 " Settings when it first initializes its settings: set them before the "
@@ -3940,7 +3937,7 @@ msgstr ""
 "页脚显示的部署时间，带时区的 ISO 时间戳。控制平面部署脚本在健康检查通过后把激活时间以 UTC 设置，并记录在 `.deployed-at` "
 "中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 `Not available`。"
 
-#: ../../ENVIRONMENT.md:759
+#: ../../ENVIRONMENT.md:758
 msgid ""
 "The web service also receives `AGENT_DEPLOYMENT_SHA` for the footer, "
 "which shows the first seven characters with the full commit in a tooltip."
@@ -3950,11 +3947,11 @@ msgstr ""
 "Web 服务还会收到 `AGENT_DEPLOYMENT_SHA`，用于页脚：显示 commit 的前七个字符，完整的 commit "
 "在提示框中。已保存的 URL 和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
 
-#: ../../ENVIRONMENT.md:764
+#: ../../ENVIRONMENT.md:763
 msgid "Site content files"
 msgstr "站点内容文件"
 
-#: ../../ENVIRONMENT.md:766
+#: ../../ENVIRONMENT.md:765
 msgid ""
 "A deployment's Terms of Service, Team page and source link are files in "
 "the deployment's own repository, not environment variables or Admin "
@@ -4003,7 +4000,7 @@ msgstr ""
 msgid "`source_url`, the GitHub link in the footer, and `members`, the Team page."
 msgstr "`source_url` 是页脚的 GitHub 链接，`members` 是 Team 页的成员。"
 
-#: ../../ENVIRONMENT.md:779
+#: ../../ENVIRONMENT.md:778
 msgid ""
 "Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and "
 "`AGENT_LOCAL_TERMS_TEXT` settings, which Admin then shows read-only. "
@@ -4012,7 +4009,7 @@ msgstr ""
 "只要有任何一个条款文件，`AGENT_LOCAL_TERMS_URL` 和 `AGENT_LOCAL_TERMS_TEXT` "
 "这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，页脚不显示 Team 和 GitHub 链接。"
 
-#: ../../ENVIRONMENT.md:794
+#: ../../ENVIRONMENT.md:793
 msgid ""
 "A label is either text or a mapping of `en` and `zh-CN` to text. URLs "
 "must be absolute http(s). An unknown key, an invalid value or a file over"
@@ -4022,15 +4019,15 @@ msgstr ""
 "标签可以是一段文本，也可以是 `en`、`zh-CN` 到文本的映射。URL 必须是绝对的 http(s) 地址。遇到未知的键、无效的值或超过 "
 "256 KiB 的文件，会记一条 `site_content_ignored` 日志，并把这个文件当作不存在，所以部署前要先检查这些文件。"
 
-#: ../../ENVIRONMENT.md:799
+#: ../../ENVIRONMENT.md:798
 msgid "Infrastructure (not environment variables)"
 msgstr "基础设施（不是环境变量）"
 
-#: ../../ENVIRONMENT.md:801
+#: ../../ENVIRONMENT.md:800
 msgid "Decide these per deployment; record the answers in the private overlay."
 msgstr "这些需要每个部署自行决定；把结论记录在私有 overlay 中。"
 
-#: ../../ENVIRONMENT.md:803
+#: ../../ENVIRONMENT.md:802
 msgid ""
 "**Domains**: one host for the web app and the control-plane API, the API "
 "under `/api`, for example `agents.example.org` and a staging sibling. The"
@@ -4039,7 +4036,7 @@ msgstr ""
 "**域名**：Web 应用和控制平面 API 共用一个主机名，API 在 `/api` 下，例如 `agents.example.org` "
 "和对应的预发布域名。这些名称填进 `AGENT_WEB_BASE_URL` 和 `AGENT_PUBLIC_API_URL`。"
 
-#: ../../ENVIRONMENT.md:806
+#: ../../ENVIRONMENT.md:805
 msgid ""
 "**What a sandbox reaches**: its MCP relay, the resolver in "
 "`AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during "
@@ -4054,27 +4051,27 @@ msgstr ""
 "监听进程。沙箱在运行轮次期间持有所有者的服务商密钥；这种暴露是[已接受的](docs/agents/specs/2026-09-23-agent-"
 "public-egress-design.zh-CN.md)，范围仅限所有者自己的密钥和额度。"
 
-#: ../../ENVIRONMENT.md:813
+#: ../../ENVIRONMENT.md:812
 msgid "**Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from."
 msgstr "**沙箱镜像 registry**：主机从哪里拉取 `AGENT_SANDBOX_IMAGE`。"
 
-#: ../../ENVIRONMENT.md:815
+#: ../../ENVIRONMENT.md:814
 msgid "Adding a variable"
 msgstr "新增变量时"
 
-#: ../../ENVIRONMENT.md:817
+#: ../../ENVIRONMENT.md:816
 msgid "Add a row here, in the right section, marked NEW."
 msgstr "在本页合适的小节中添加一行，并标记 NEW。"
 
-#: ../../ENVIRONMENT.md:818
+#: ../../ENVIRONMENT.md:817
 msgid "Say who provisions it and whether it differs per environment."
 msgstr "说明由谁提供，以及不同环境的取值是否不同。"
 
-#: ../../ENVIRONMENT.md:819
+#: ../../ENVIRONMENT.md:818
 msgid "For a secret, say where it is stored, never the value."
 msgstr "如果是 secret，写明它存放在哪里，绝不写值本身。"
 
-#: ../../ENVIRONMENT.md:820
+#: ../../ENVIRONMENT.md:819
 msgid ""
 "Classify it in `tests/support/env_inventory.py`. "
 "`tests/unit/test_environment_inventory.py` and "

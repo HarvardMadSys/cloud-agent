@@ -684,12 +684,6 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "retired",
-        "Mounting the web app under a path prefix was removed. Named only so deploy.sh and "
-        "the release deployer refuse a deployment that still sets it.",
-        names=("AGENT_WEB_BASE_PATH",),
-    ),
-    Family(
-        "retired",
         "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
         "startup can refuse them (accounts.config.refuse_retired_configuration, the "
         "host's retired_configuration and deploy.sh): a deployment that still sets one "

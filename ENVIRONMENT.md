@@ -726,9 +726,8 @@ otherwise. Changing one means a rebuild.
 
 The web app is served at the root of its own hostname and calls the control
 plane at `/api` on the same origin, which the edge routes. Path-prefix mounting
-is not supported: `deploy.sh` and the release deployer refuse a leftover
-`AGENT_WEB_BASE_PATH`. The build rejects a relative API value other than `/api`;
-an absolute URL is accepted for cross-origin routing.
+is not supported. The build rejects a relative API value other than `/api`; an
+absolute URL is accepted for cross-origin routing.
 
 | Variable | Compose build argument | Notes |
 |---|---|---|
