@@ -131,9 +131,8 @@ host and local deploy scripts map the old token name. The `sandbox-manager`
 service keeps `workspace-broker` as a network alias, and the old
 `cloud_agent_host.workspace_broker` entry point no longer exists. The rename
 needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` column and the field in which previous-release hosts report
-their address (new API fields use `sandbox_manager_url`), the telemetry producer
-ID, and the paths `/var/lib/freeinference-broker` (in retained sandboxes) and
+the `broker_url` column, the telemetry producer ID, and the paths
+`/var/lib/freeinference-broker` (in retained sandboxes) and
 `/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
 fences and pending deletion receipts.
 
@@ -290,7 +289,7 @@ secrets are encrypted and never shown again. See
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | NEW. Sign-in windows: per account per address (5, also a recognized browser's own window), per account from every address (50, counting only attempts the per-address windows let through) and per address (20 an hour). |
 | `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | NEW. Sign-ups per client address, 5 an hour and 10 a day. |
 | `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | NEW. Sign-ups whose client address is unknown share one budget, 5 an hour and 10 a day. With the first set to `true` they are refused (503) instead. |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | NEW. `smtp` (default), `tencent_ses`, or a registered transport. No fallback between them. |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | NEW. `smtp` (default) or `tencent_ses`. No fallback between them. |
 | `AGENT_TENCENT_SES_REGION` / `AGENT_TENCENT_SES_FROM_EMAIL` / `AGENT_TENCENT_SES_FROM_NAME` | NEW. Tencent SES region (`ap-guangzhou` or `ap-hongkong`), approved sender address and display name, with the `AGENT_TENCENT_CLOUD_*` credentials. |
 | `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` / `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` / `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` / `AGENT_TENCENT_SES_TEMPLATE_REJECTION` / `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` / `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | NEW. Approved SES template ids (0: none). Verification and password reset are required; any other mail without its own template goes through the notice template. |
 | `AGENT_SMTP_HOST` / `AGENT_SMTP_PORT` | Mail relay for verification, password-reset and address-change links and the account notices. Port defaults to 587, or 465 with `AGENT_SMTP_SECURITY=tls`. Without a host and sender, email sign-up is closed while verification is required, and recovery answers 503. |
@@ -548,7 +547,6 @@ Compose: they name the stack rather than configure it.
 | `AGENT_HOST_CREDENTIAL_FILE` | Where the host credential persists, written mode 0600. The code default is `/var/lib/hybridinference/agent-host-credential`, but host Compose sets `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host it lives under `AGENT_HOST_STATE_ROOT`**; name that path when rebuilding or re-enrolling. `AGENT_HOST_CREDENTIAL` in the environment wins over the file. |
 | `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete, which also protects the previous API during a parallel rollout. |
 | `AGENT_HOST_SLOTS` | How many turns this host runs at once until an admin sets a number on the Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`); default 3, accepted 2 to 128 (a fork runs beside its parent). The runner claims only while under the limit and starts one process per turn. A new number arrives on the heartbeat answer and applies without restarting anything; running turns are never interrupted. Lowering applies at once, raising once the host confirms. |
-| `AGENT_RUNNER_REPLICAS` | *Removed*, not read. Concurrency is `AGENT_HOST_SLOTS` and the admin page; `sandbox_host.sh` warns while it is set. |
 | `AGENT_RUNNER_VERSION` | Free-text version for the pool listing; never a compatibility gate. |
 | `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |
 | `AGENT_HOST_STORAGE_PROBE` | How the Servers page's Storage column measures the filesystem under the sandbox writable layers. `overlay_root` (default) reads the runner's own root filesystem, which under OverlayFS describes that disk; `off` stops measuring and reaches running replicas only after `up`. The host script refuses any other value. A figure is published only after `sandbox_host.sh` has attested the topology in `.storage-probe/verdict.json`, comparing the container's numbers with `df` of the mount root holding the upper directory. A failed check never blocks a deployment: the runner reports `unverified`. |

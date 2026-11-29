@@ -1,4 +1,4 @@
-"""Execute isolated environment tests without an Agent CLI or inference grant."""
+"""Execute isolated environment tests without an Agent CLI or model credential."""
 
 from __future__ import annotations
 

@@ -92,8 +92,8 @@ Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `/etc/fstab` lines and systemd drop-ins
 ([Retained Docker storage on a host](operations.md#retained-docker-storage-on-a-host)).
 The path is saved with the allocation and reused on retries and replacement
-nodes, which need the same mount. Preflight checks the disk without changing the
-host, and deployment checks it again. Setup stops before changing anything when:
+nodes, which need the same mount. Deployment checks the disk before it installs
+anything, and setup stops before changing anything when:
 
 - the mount is missing, read-only or a symlink;
 - a nonempty Docker or containerd store exists outside the selected mount, or a

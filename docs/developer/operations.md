@@ -324,10 +324,11 @@ Credential boundaries:
   `GH_TOKEN` is its residency's placeholder, which only the GitHub relay accepts.
 - **Model and MCP credentials are narrow.** The CLI runs on the owner's provider
   key, handed over only in that owner's claim and residency, or, on a provided
-  model, holds only a placeholder that the model relay accepts. A separate
-  attempt-fenced `mcp` token reaches only the MCP relay and the servers the
-  conversation's bindings authorize. Neither can write the event log or end the
-  job; only the runner's token can.
+  model, holds only a placeholder that the model relay accepts. Its residency's
+  MCP credential reaches only the MCP relay, which accepts it only while the
+  residency serves a running turn, and only the servers the conversation's
+  bindings authorize. Neither can write the event log or end the job; only the
+  runner's token can.
 - **There is no per-job spend cap and no local quota.** The provider keeps the
   key's quota and bill.
 
@@ -697,8 +698,8 @@ tool surface. Sandboxes reach `/v1/agent/mcp` on it over the MCP tunnel on their
 group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
-`/api/*` to port 8000, where no tool route is mounted, so a leaked `mcp` token
-cannot be replayed there. Connection management, OAuth callbacks and approvals
+`/api/*` to port 8000, where no tool route is mounted, so a leaked MCP
+credential cannot be replayed there. Connection management, OAuth callbacks and approvals
 also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
@@ -1272,12 +1273,6 @@ sharding.
 | `AGENT_GITLAB_OAUTH_REDIRECT_URI` | none | Exact registered callback, normally `<frontend>/agents/connected?provider=gitlab`; HTTPS except for localhost |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
-
-Nothing reads `AGENT_EGRESS_SETUP_TIER`, `AGENT_EGRESS_AGENT_TIER`,
-`AGENT_EGRESS_ALLOWLIST`, `AGENT_EGRESS_NETWORK_*`, `AGENT_EGRESS_PROXY_*`,
-`AGENT_EGRESS_STOP_GRACE`, `AGENT_SANDBOX_NETWORK`,
-`AGENT_SANDBOX_ALLOW_OPEN_NETWORK` or `AGENT_RUNNER_REPLICAS`; delete them from
-`.env`.
 
 Start either OAuth flow only from the signed-in `/agents/integrations` page. The
 OAuth state is bound to that user and provider, expires after ten minutes and
@@ -2813,7 +2808,7 @@ runtime adapter), run at least:
 ```bash
 uv run pytest tests/unit/test_mcp_connection_config.py \
   tests/unit/test_mcp_protocol_and_authorization.py \
-  tests/servers/test_mcp_relay.py tests/servers/test_agent_jobs_api.py \
+  tests/servers/test_mcp_relay_host.py tests/servers/test_agent_jobs_api.py \
   tests/unit/test_agent_runtimes.py
 ```
 

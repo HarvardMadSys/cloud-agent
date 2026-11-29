@@ -447,10 +447,10 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out rather than looped: `tests/unit/deploy/test_artifact_mode_invariants.py`
-  # and `test_control_plane_deploy.py` pin these two probes by their exact text,
-  # and a fence in this script is worth more as a line somebody can grep for than
-  # as two iterations of a loop.
+  # Spelled out rather than looped: `tests/unit/test_control_plane_deploy.py`
+  # matches these two probes by their exact text in its fake `docker`, and a
+  # fence in this script is worth more as a line somebody can grep for than as
+  # two iterations of a loop.
   local missing=()
   RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
   RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"

@@ -308,7 +308,7 @@ def generate_user_avatar(user_id: str, *, focus_areas: Sequence[str] = ()) -> Us
     of activity. Work changes only the habitat palette and fixed ranked badges.
     Unknown or repeated labels are ignored; no account data enters the SVG.
     Every silhouette, highlight, and motif is drawn locally without image assets,
-    network access, inference grants, or persisted state.
+    network access, model calls, or persisted state.
     """
     seed = hashlib.sha256(b"cloud-agent-avatar-v2\0" + user_id.encode("utf-8")).digest()
     species = _SPECIES[seed[0] % len(_SPECIES)]
