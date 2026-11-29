@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 20:10+0000\n"
+"POT-Creation-Date: 2026-11-29 17:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -552,10 +552,74 @@ msgstr ""
 "[`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts)。"
 
 #: ../developer/web-app.md:227
+msgid "Prompt rewrite"
+msgstr "改写提示词"
+
+#: ../developer/web-app.md:229
+msgid ""
+"**Rewrite prompt** in the composer sends the draft to the model the "
+"composer has selected and replaces the draft with a fuller prompt for the"
+" owner to review. With **Ask clarification questions first**, the model "
+"returns two to four questions, and the rewrite uses the answers. Nothing "
+"is sent to an agent: no job or message is created, and the draft is not "
+"stored or logged. In a conversation, the control is behind the composer's"
+" options button."
+msgstr ""
+"输入框里的**改写提示词**把草稿发给输入框当前选中的模型，再用一份更完整的提示词替换草稿，由所有者检查后再发送。勾选**先询问几个澄清问题**时，模型先返回两到四个问题，改写会用上这些回答。整个过程不会向 agent 发送任何内容：不创建任务，也不创建消息，草稿不存储，也不写入日志。在对话里，这个控件收在输入框的选项按钮后面。"
+
+#: ../developer/web-app.md:236
+msgid ""
+"The control plane makes the call, on the selected model's connection and "
+"no other, with the rules a connection verification follows: the model "
+"must be listed and verified, the Base URL is guarded, no redirect is "
+"followed, and only the category of a failure is answered "
+"([design](../agents/specs/2026-11-29-prompt-rewrite-on-model-"
+"connections.md)). A rewrite on the owner's own connection is billed by "
+"the owner's provider. One on a provided model is added to the owner's use"
+" of that model. Each owner may start 30 rewrites an hour and run one at a"
+" time, counted per control-plane process."
+msgstr ""
+"这次调用由控制平面发出，只发往所选模型所在的连接，遵守验证连接时的规则：模型必须已列出并通过验证，Base URL 要经过检查，不跟随重定向，失败时只回答失败的类别（[设计](../agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md)）。在所有者自己的连接上改写，由所有者的提供方计费。在部署提供的模型上改写，用量计入所有者对该模型的用量。每位所有者每小时最多发起 30 次改写，同一时间只能运行一次，按控制平面进程分别计数。"
+
+#: ../developer/web-app.md:246
+#, python-brace-format
+msgid ""
+"`POST /v1/agent/prompts/rewrite` takes `{prompt, model, "
+"model_connection_id, clarify, answers}` and answers `{kind: "
+"\"questions\", questions}` or `{kind: \"prompt\", prompt}`. The draft is "
+"at most 32,000 characters, with at most four answers."
+msgstr ""
+"`POST /v1/agent/prompts/rewrite` 接收 `{prompt, model, model_connection_id, clarify, answers}`，返回 `{kind: \"questions\", questions}` 或 `{kind: \"prompt\", prompt}`。草稿最长 32,000 个字符，回答最多四条。"
+
+#: ../developer/web-app.md:251
+msgid ""
+"Refusals: `model_not_available` (409: the model is not listed, verified "
+"or enabled on that connection), `rewrite_in_progress` (409), "
+"`rewrite_limit` (429), `rewrite_rate_limited` (429, the provider's own "
+"limit), `rewrite_provider_failed` (502, the owner's provider), "
+"`invalid_rewrite` (502, the model's answer was not a rewrite), "
+"`model_starting` and `rewrite_unavailable` (503), and "
+"`invalid_rewrite_request` (422, naming the fields). No response echoes "
+"the draft."
+msgstr ""
+"拒绝原因：`model_not_available`（409：模型在该连接上未列出、未通过验证或未启用）、`rewrite_in_progress`（409）、`rewrite_limit`（429）、`rewrite_rate_limited`（429，提供方自己的限制）、`rewrite_provider_failed`（502，所有者的提供方）、`invalid_rewrite`（502，模型的回答不是一份改写）、`model_starting` 和 `rewrite_unavailable`（503），以及 `invalid_rewrite_request`（422，会指出是哪些字段）。任何响应都不会回显草稿。"
+
+#: ../developer/web-app.md:259
+msgid ""
+"Sources: "
+"[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),"
+" "
+"[`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)"
+" and "
+"[`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)."
+msgstr ""
+"源码：[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx)、[`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts) 和 [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)。"
+
+#: ../developer/web-app.md:263
 msgid "Tool approvals"
 msgstr "工具审批"
 
-#: ../developer/web-app.md:229
+#: ../developer/web-app.md:265
 msgid ""
 "The **Approvals** inbox lists pending MCP calls across the owner's "
 "conversations. **Approve** releases that one held request under its "
@@ -568,7 +632,7 @@ msgstr ""
 "栅栏下放行这一个被挂起的请求，**Deny** "
 "拒绝它；两者都不会改变对话的权限规则。过期的调用会离开队列；与过期或另一个标签页竞争失败的决定不能让它复活。"
 
-#: ../developer/web-app.md:235
+#: ../developer/web-app.md:271
 msgid ""
 "**Always allow**, in a conversation's tools panel, records the approval "
 "and the permission in one server-side transaction. The rule is saved once"
@@ -581,7 +645,7 @@ msgstr ""
 "对话工具面板中的 **Always allow** "
 "会在一个服务端事务中同时记录这次批准和以后的权限。等该连接上没有调用在等待批准或分发时，规则才会保存，而且只覆盖该对话中的这一项能力。保存前，服务器会再次检查所有者、连接和策略的版本以及能力指纹，任何一项有变化就丢弃这次请求，因此已撤销的权限绝不会被恢复。"
 
-#: ../developer/web-app.md:243
+#: ../developer/web-app.md:279
 msgid ""
 "A held call waits up to ten minutes. Claude Code's per-server request and"
 " idle timeouts match its 26-minute tool timeout, so its network timers "
@@ -595,7 +659,7 @@ msgstr ""
 " Approvals 中仍显示为待处理的调用。接受 SSE 的客户端在等待期间收到保活消息，最后收到唯一的 JSON-RPC "
 "结果。断开连接会取消等待并使批准过期，过期的批准永远不会被分发。分发之后出错时，结果可能未知。"
 
-#: ../developer/web-app.md:250
+#: ../developer/web-app.md:286
 msgid ""
 "`GET /v1/agent/mcp/invocations?pending_only=true` reads the owner's "
 "pending inbox; `job_id` or `thread_id` narrows it, and a history read "
@@ -609,11 +673,11 @@ msgstr ""
 "true 时，把 `next_before_id` 作为 `before_id` 翻页。读取从不改变调用记录，也不授予权限。中继一侧见 [MCP "
 "servers](operations.md#authorization-and-routing)。"
 
-#: ../developer/web-app.md:257
+#: ../developer/web-app.md:293
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-app.md:259
+#: ../developer/web-app.md:295
 msgid ""
 "Memory holds the lasting rules agents follow for an owner "
 "([design](../agents/specs/2026-10-13-memory-redesign.zh-CN.md)). Avatars "
@@ -624,11 +688,11 @@ msgstr ""
 "记忆保存 agent 为某个所有者长期遵守的规则（[设计](../agents/specs/2026-10-13-memory-redesign"
 ".zh-CN.md)）。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 agent，也不受记忆设置影响。"
 
-#: ../developer/web-app.md:264
+#: ../developer/web-app.md:300
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-app.md:266
+#: ../developer/web-app.md:302
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -643,7 +707,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-app.md:273
+#: ../developer/web-app.md:309
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -739,7 +803,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:292
+#: ../developer/web-app.md:328
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -749,11 +813,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:296
+#: ../developer/web-app.md:332
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:298
+#: ../developer/web-app.md:334
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -773,11 +837,11 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:309
+#: ../developer/web-app.md:345
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:311
+#: ../developer/web-app.md:347
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -795,11 +859,11 @@ msgstr ""
 " 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md#temporary-"
 "workspaces)）。"
 
-#: ../developer/web-app.md:321
+#: ../developer/web-app.md:357
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:323
+#: ../developer/web-app.md:359
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -808,7 +872,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:325
+#: ../developer/web-app.md:361
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -820,7 +884,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:330
+#: ../developer/web-app.md:366
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -830,7 +894,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:334
+#: ../developer/web-app.md:370
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -840,7 +904,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:338
+#: ../developer/web-app.md:374
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

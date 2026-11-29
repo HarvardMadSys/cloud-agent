@@ -27,7 +27,9 @@ import { useT } from '@/components/providers';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useComposerDraft } from './useComposerDraft';
 import { Picker } from './Picker';
+import { PromptRewrite } from './PromptRewrite';
 import { RepositoryPicker } from './RepositoryPicker';
+import { RunButton } from './RunButton';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
@@ -186,6 +188,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [submitting, setSubmitting] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t);
@@ -380,7 +383,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Connected, and GitHub has given the App no repository yet: a step still to
   // take, not a connection to make again.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
-  const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
+  const busy =
+    submitting || goalCommand.busy || rewriting || Boolean(repo && environmentStatus === 'loading');
   const missingRepository = config?.github_connected === true && !repo;
   const canRun =
     canRunInRepository(config, repo, configRefreshing) &&
@@ -731,6 +735,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
+        <PromptRewrite
+          {...composerModel.rewrite}
+          value={task}
+          disabled={locked || submitting}
+          onApply={setTask}
+          onActiveChange={setRewriting}
+        />
         <EnvironmentPicker
           key={repo}
           repo={temporary ? '' : repo}
@@ -826,31 +837,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               dropped={effortChoice.dropped}
               onChange={effortChoice.choose}
             />
-            <button
-              type="button"
+            <RunButton
               disabled={!canRun}
-              onClick={() => void run()}
-              title={
-                missingRepository
-                  ? t('composer.chooseRepository')
-                  : missingModel
-                    ? t('composer.chooseModel')
-                    : t('composer.runTitle')
-              }
-              className="ui-button ui-button-primary ml-auto shrink-0 rounded-lg px-3.5 text-[13px]"
-            >
-              {submitting || goalCommand.busy ? t('composer.starting') : t('composer.run')}
-              <svg
-                aria-hidden="true"
-                className="h-3.5 w-3.5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m0 0-6-6m6 6-6 6" />
-              </svg>
-            </button>
+              starting={submitting || goalCommand.busy}
+              missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
+              onRun={() => void run()}
+            />
           </div>
         </div>
       </div>
