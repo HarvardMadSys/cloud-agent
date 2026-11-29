@@ -1158,3 +1158,59 @@ async def test_a_removed_hosts_uncovered_group_still_keeps_it_from_being_forgott
 
     assert await store.host_pool.forget_runner_host(host="runner-a") == "retained_groups_present"
     assert await store.host_pool.get_host(host="runner-a") is not None
+
+
+async def test_expired_attempt_cannot_settle_or_finish_after_its_final_frame(pool, store: Storage):
+    """A delayed hint 409 cannot allow the worker to commit a stale outcome."""
+    await _enable_archives(store)
+    await _host(store, "runner-a", _ARCHIVE_HOST)
+    job = await _create_job(store)
+    claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
+    assert claim is not None
+    sandbox = await _reserve(store, job, claim, "runner-a")
+    residency = await store.residency.establish_residency(
+        thread_id=job["thread_id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        host="runner-a",
+        sandbox_id=sandbox["sandbox_id"],
+        runtime_id="claude-code",
+        runtime_version=sandbox["runtime_version"],
+        ttl_seconds=1800,
+    )
+    assert residency is not None
+    fence = _fence(job, claim, sandbox)
+    assert await store.sandbox.mark_thread_sandbox_running(
+        **fence, container_id="container-aa", context_status="new"
+    )
+    assert await store.sandbox.admit_thread_sandbox_turn(
+        **fence, residency_generation=residency["generation"], job_id=job["id"]
+    )
+    # The stream has returned; the background hint's 409 has not yet arrived.
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+            claim["attempt_id"],
+        )
+    assert (
+        await store.sandbox.settle_thread_sandbox(
+            **fence,
+            residency_generation=residency["generation"],
+            job_id=job["id"],
+            context_status="live",
+            native_session_id="native-stale",
+            idle_timeout_seconds=15,
+            base_sha=job["base_sha"],
+        )
+        is None
+    )
+    assert not await store.attempt_commands.transition(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        from_states=("running",),
+        to_state="succeeded",
+    )
+    current = await store.conversation_queries.get_job(job["id"])
+    assert current["state"] == "running"
+    assert current["native_turn_no"] is None

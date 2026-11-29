@@ -137,7 +137,7 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
     interrupt_deadline: float | None = None
     agent_error: str | None = None
     sandbox_error: str | None = None
-    hint_relay = question_change_signals.QuestionHintRelay(control, getattr(job, "job_id", None))
+    hint_relay: question_change_signals.QuestionHintRelay | None = None
 
     def outcome(exit_code: int) -> tuple[int, str, list[str], dict[str, Any] | None, str | None]:
         # Events the control plane could not record fail the turn before its outcome counts.
@@ -151,6 +151,9 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
         return exit_code, tail.text(), tool_errors, result_frame, reported
 
     try:
+        hint_relay = question_change_signals.QuestionHintRelay(
+            control, getattr(job, "job_id", None)
+        )
         # The sandbox manager admits and dispatches the prompt before opening this
         # response stream. Resident follow-ups need not emit a native init
         # event, so store this shared boundary before waiting for CLI output.
@@ -257,7 +260,8 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
             control.append_event(NormalizedEvent("error", summary))
         return outcome(exit_code)
     finally:
-        hint_relay.close()
+        if hint_relay is not None:
+            hint_relay.close()
         if frames is not None:
             frames.close()
         stream.close()

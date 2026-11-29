@@ -340,3 +340,73 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
     assert (
         clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < local_settings.DEFAULT_LEASE_TTL_S
     )
+
+
+def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
+    """The authoritative settlement fence, not a loop check, handles a late 409."""
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    relays = []
+    relay_type = question_change_signals.QuestionHintRelay
+
+    class DelayedControl(_Control):
+        def report_question_change(self, _job_id):
+            entered.set()
+            try:
+                assert release.wait(3)
+                raise LeaseLost("fenced after final frame")
+            finally:
+                finished.set()
+
+    def make_relay(control, job_id):
+        relay = relay_type(control, job_id)
+        relays.append(relay)
+        return relay
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", make_relay)
+    supervisor = _Supervisor(
+        [
+            {"kind": "question_changed"},
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+    try:
+        outcome = turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=DelayedControl(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+        assert entered.wait(1)
+        assert outcome[0] == 0
+        assert supervisor.stream.closed
+        assert not relays[0].lease_lost
+    finally:
+        release.set()
+    assert finished.wait(2)
+    for _ in range(200):
+        if relays[0].lease_lost:
+            break
+        threading.Event().wait(0.01)
+    assert relays[0].lease_lost
+
+
+def test_relay_construction_failure_closes_stream(monkeypatch):
+    def fail(_control, _job_id):
+        raise RuntimeError("relay setup failed")
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", fail)
+    supervisor = _Supervisor()
+    with pytest.raises(RuntimeError, match="relay setup failed"):
+        turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=_Control(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+    assert supervisor.stream.closed
