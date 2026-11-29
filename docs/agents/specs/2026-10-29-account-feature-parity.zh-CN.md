@@ -1,6 +1,6 @@
 # 本地账号的功能范围（与 HybridInference 账号对齐）
 
-状态：已实现。取代更早的本地登录身份设计里的分期和排除决定；那些设计中的访问视图和限流分桶仍然有效。Gateway 模式已移除（[决定](2026-10-30-independent-accounts-only.md)）。账号流程见[账号与 waiting list 设计](2026-10-27-independent-accounts-and-waitlist-design.zh-CN.md)。
+状态：已实现。取代更早的本地登录身份设计里的分期和排除决定；那些设计中的访问视图和限流分桶仍然有效。Gateway 模式已移除（[决定](2026-10-30-independent-accounts-only.md)）。账号流程见[账号与 waiting list 指南](../../developer/local-accounts.md)。
 
 ## 范围
 

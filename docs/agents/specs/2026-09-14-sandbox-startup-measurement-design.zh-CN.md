@@ -2,7 +2,7 @@
 
 状态：已实现启动测量。该测量由 runner 与 sandbox manager 采集，经 CP 存入 Postgres，在 Admin → Measurements 读取。浏览器终点、CP 排队之外的用户端到端边界、真实四路径线上基线仍未做。
 
-这是按需 profiling，默认关闭：下文的"每次启动"都限于显式开启并被选中的启动。开关、选择、期限和关闭路径成本见[平台操作测量清单 §0](2026-09-14-platform-operation-measurement-inventory.zh-CN.md#0-可选-profiling-开关)，Admin 控制见[Measurement 默认可控制](2026-09-22-measurement-admin-default.zh-CN.md)，环境变量见 [ENVIRONMENT.md](../../../ENVIRONMENT.md)。文件、终端等其他操作共用同一套采集器，见测量清单。
+这是按需 profiling，默认关闭：下文的"每次启动"都限于显式开启并被选中的启动。开关、选择、期限和关闭路径成本见[平台操作测量清单 §0](2026-09-14-platform-operation-measurement-inventory.zh-CN.md#0-可选-profiling-开关)，Admin 控制方式和环境变量见 [ENVIRONMENT.md](../../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)。文件、终端等其他操作共用同一套采集器，见测量清单。
 
 目标：对每次被选中的启动回答三个问题：总共等了多久，时间花在哪里，某个优化是否真的有效。
 

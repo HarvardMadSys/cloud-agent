@@ -47,7 +47,7 @@ one the deployment provides.
   optional server provisioning from an admin dashboard.
 - **Isolation.** Each sandbox group runs under Kata Containers with its own
   guest kernel, non-root members, and a network limited to public HTTP(S), one
-  DNS resolver, and its relays.
+  DNS resolver, its relays, and the SSH servers its owner enabled.
 
 ## Status
 
@@ -114,8 +114,9 @@ flowchart TD
 
 The web app, control plane, and hosts are deployed separately. A host enrolls
 once, then claims work and reports its capacity through heartbeats. A **job**
-records a user task; an **attempt** is one execution of it on one host, under a
-lease that fences out stale writes.
+is one turn of a chat: a user message and the agent's work on it. An
+**attempt** is one execution of a job on one host, under a lease that fences
+out stale writes.
 
 A new chat creates a retained container with one member. Its writable layer
 holds the workspace and the CLI's native state, so follow-ups reach the live CLI

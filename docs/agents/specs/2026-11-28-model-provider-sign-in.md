@@ -2,7 +2,7 @@
 
 - **Date**: 2026-11-28.
 - **Status**: implemented, in the same pull request.
-- **Builds on**: option 5, "Connect *Provider*", in [operator-provided model connections](2026-11-09-operator-provided-model-connections.md). That document listed it as a later improvement to bring-your-own-key.
+- **Builds on**: option 5, "Connect *Provider*", in the operator-provided model connections record of 2026-11-09, which listed it as a later improvement to bring-your-own-key. That record has since been deleted (git history keeps it); [Provided models](../../developer/operations.md#provided-models) describes what shipped.
 
 ## Decision
 
@@ -12,7 +12,7 @@ The deployment names one provider, and the owner signs up or signs in **at the p
 
 The owner's own key and the owner's own bill are kept exactly as before. Nothing about the account system, admission, turns or the sandbox changes.
 
-**Not chosen: creating the provider account server to server.** Cloud Agent would assert the owner's verified email to the provider with a provisioning credential, and the provider would create or match an account. That is an identity mapping between the two account systems, which the [account import](2026-11-05-freeinference-account-import.zh-CN.md) §7 declined. It is also a credential this service would hold. And matching an existing account by email lets whoever controls a Cloud Agent email take a key on the provider account with that email. With PKCE, the provider's own sign-in proves who the owner is there, and the provider's consent page asks them.
+**Not chosen: creating the provider account server to server.** Cloud Agent would assert the owner's verified email to the provider with a provisioning credential, and the provider would create or match an account. That is an identity mapping between the two account systems, which the [account import](../../developer/local-accounts.md#importing-accounts-from-freeinference) deliberately does not make. It is also a credential this service would hold. And matching an existing account by email lets whoever controls a Cloud Agent email take a key on the provider account with that email. With PKCE, the provider's own sign-in proves who the owner is there, and the provider's consent page asks them.
 
 ## The contract
 
