@@ -439,10 +439,14 @@ def _wire_body(dialect: _Dialect, body: dict[str, Any], model: str) -> Prepared:
 
 
 async def _read_events(
-    response: httpx.Response, turn: StreamedTurn, dialect: _Dialect, converter: ClientStream | None
+    response: httpx.Response,
+    turn: StreamedTurn,
+    dialect: _Dialect,
+    converter: ClientStream | None,
+    observe: Callable[[bytes], None] | None = None,
 ) -> None:
     """Every event of the answer into ``turn``, converted first on a translated plan."""
-    async for payload in sse_events(response):
+    async for payload in sse_events(response, observe=observe):
         turn.events += 1
         if converter is None:
             if payload is not None:
@@ -466,6 +470,7 @@ async def _stream(
     dialect: _Dialect,
     *,
     model: str = "",
+    observe: Callable[[bytes], None] | None = None,
 ) -> StreamedTurn:
     """One streamed answer, refused unless it ended successfully."""
     turn = dialect.new_turn()
@@ -481,7 +486,7 @@ async def _stream(
             category = _status_category(response.status_code)
             if category is not None:
                 raise CheckStop(category, http_status=response.status_code)
-            await _read_events(response, turn, dialect, converter)
+            await _read_events(response, turn, dialect, converter, observe)
     except httpx.ConnectError as exc:
         tls = "CERTIFICATE" in str(exc).upper() or "SSL" in str(exc).upper()
         raise CheckStop("tls" if tls else "unreachable") from None
@@ -631,6 +636,34 @@ async def _run(
         if final.calls or nonce not in final.text:
             raise CheckStop("no_final_answer")
         result.final_answer = True
+
+
+async def streamed_answer(
+    *,
+    base_url: str,
+    api_key: str,
+    protocol: str,
+    body: dict[str, Any],
+    observe: Callable[[bytes], None] | None = None,
+    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> StreamedTurn:
+    """One streamed answer to ``body`` on a native ``protocol``, dialed as a check is.
+
+    For a caller that asks a connection's model something other than the
+    check's own question (``application.prompt_rewrite``). The same rules hold:
+    the Base URL is guarded and the dial pinned to the checked addresses, no
+    redirect is followed, the answer is bounded, and nothing the upstream sent
+    is raised or logged, only a :class:`CheckStop` category. ``observe`` is
+    shown the bytes of a served answer as they arrive. The caller bounds the
+    time.
+    """
+    if protocol not in _DIALECTS:
+        raise ValueError("unknown protocol")
+    dialect = _DIALECTS[protocol]
+    await guard_base_url(base_url, resolve=resolve)
+    async with _client(transport) as client:
+        return await _stream(client, dialect.url(base_url), api_key, body, dialect, observe=observe)
 
 
 async def check_connection(
@@ -867,6 +900,7 @@ __all__ = [
     "discover_listing",
     "discover_models",
     "guard_base_url",
+    "streamed_answer",
     "verify_model",
     "verify_models",
 ]

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect
 import json
 import socket
 import sys
@@ -152,6 +153,15 @@ def _group() -> dict[str, Any]:
     }
 
 
+def _lease_generation(method: Any) -> dict[str, Any]:
+    """The ``lease_generation`` argument, for a client that still takes one."""
+    # COMPAT(remove-after=2026-12-31): no published release's
+    # SandboxManagerClient takes lease_generation with terminal suspend and
+    # resume; goes with the matching ACCEPTED_DROPS in check_mixed_protocol.py.
+    parameters = inspect.signature(method).parameters
+    return {"lease_generation": 1} if "lease_generation" in parameters else {}
+
+
 async def call(url: str) -> None:
     client_type = _first(
         "cloud_agent.sandbox_manager.sandbox_manager_client:SandboxManagerClient",
@@ -173,11 +183,15 @@ async def call(url: str) -> None:
         ("sync_ssh_access", lambda: client.sync_ssh_access(_THREAD, access)),
         (
             "suspend_terminals",
-            lambda: client.suspend_terminals(_THREAD, lease_generation=1, job_id=_JOB),
+            lambda: client.suspend_terminals(
+                _THREAD, job_id=_JOB, **_lease_generation(client.suspend_terminals)
+            ),
         ),
         (
             "resume_terminals",
-            lambda: client.resume_terminals(_THREAD, lease_generation=1, job_id=_JOB),
+            lambda: client.resume_terminals(
+                _THREAD, job_id=_JOB, **_lease_generation(client.resume_terminals)
+            ),
         ),
         ("resume_settled_terminals", lambda: client.resume_settled_terminals(_THREAD, job_id=_JOB)),
     ]

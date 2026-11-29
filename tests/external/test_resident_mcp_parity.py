@@ -35,6 +35,7 @@ from tests.external.test_agent_mcp_end_to_end import (
     _free_port,
     _handler,
     _Recorder,
+    _rotate_residency,
     _seed,
 )
 from tests.support.claude_cli import sse
@@ -44,7 +45,7 @@ from tests.support.one_shot import one_shot_argv, one_shot_env
 from cloud_agent.mcp.protocol import presented_name
 from cloud_agent.settings import initialize_settings
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token, parse_worker_token
+from cloud_agent.tokens import parse_residency_mcp_token
 from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.sandbox import _PopenProcess
@@ -612,8 +613,12 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             policy=policy,
             tool_name=tool_name,
         )
-        claims = parse_worker_token(token)
         store = Storage(pool)
+        # The turn the seeded residency is serving, as the relay resolves it.
+        claims = await store.credential_queries.resolve_residency_attempt(
+            **parse_residency_mcp_token(token)
+        )
+        assert claims is not None
 
         async def approve_pending() -> None:
             while True:
@@ -645,17 +650,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         async def rotate_token() -> str:
             nonlocal current_token
             old_token = current_token
-            async with pool.acquire() as conn:
-                generation = await conn.fetchval(
-                    "UPDATE agent_attempts SET lease_generation = lease_generation + 1 WHERE id = $1 RETURNING lease_generation",
-                    claims["attempt_id"],
-                )
-            current_token = mint_worker_token(
-                job_id=claims["job_id"],
-                attempt_id=claims["attempt_id"],
-                lease_generation=generation,
-                scope=SCOPE_MCP,
-            )
+            # Each relaunched process gets a residency of its own, whose
+            # credential replaces the last process's: that one buys nothing.
+            current_token = await _rotate_residency(pool, old_token)
             async with httpx.AsyncClient() as client:
                 refused = await client.post(
                     f"http://127.0.0.1:{relay_port}/v1/agent/mcp",

@@ -258,6 +258,7 @@ export const en = {
   'approvals.openConversation': 'Open conversation',
   'approvals.loadMore': 'Load more approvals',
   'rewrite.button': 'Rewrite prompt',
+  'rewrite.hint': 'Rewrites this draft with the selected model. Nothing is sent to the agent.',
   'rewrite.clarify': 'Ask clarification questions first',
   'rewrite.questionsTitle': 'Add a few details',
   'rewrite.questionsHint': 'Answer these questions to create a more complete prompt.',

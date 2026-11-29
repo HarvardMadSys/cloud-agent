@@ -31,7 +31,7 @@ concurrency:
 jobs:
   sync:
     name: Fast-forward main to dev
-    # Self-hosted, like the rest of this repository's CI: GitHub-hosted jobs are
+    # Self-hosted, like most of this repository's CI: GitHub-hosted jobs are
     # refused outright when the account's Actions billing lapses or hits its
     # spending limit, and a sync that silently stops running leaves `main`
     # arbitrarily far behind without ever going red. The gateway lost 29 commits
