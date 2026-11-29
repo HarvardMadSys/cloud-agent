@@ -184,6 +184,8 @@ export const accountAdminEn = {
   'adminAccounts.mail.preview': 'Preview',
   'adminAccounts.mail.test': 'Send me a test',
   'adminAccounts.mail.testSent': 'A test was sent to your own verified address.',
+  'adminAccounts.mail.unavailable':
+    'This deployment cannot send email, so messages cannot be sent, scheduled or tested. Set up account email under Admin → Settings → Accounts.',
   'adminAccounts.mail.send': 'Send',
   'adminAccounts.mail.schedule': 'Schedule',
   'adminAccounts.mail.stale':
@@ -385,6 +387,8 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.preview': '预览',
   'adminAccounts.mail.test': '给我发一封测试邮件',
   'adminAccounts.mail.testSent': '测试邮件已发送到你自己的已验证邮箱。',
+  'adminAccounts.mail.unavailable':
+    '此部署无法发送邮件，因此不能发送、预约或测试消息。请在 Admin → Settings → Accounts 中配置账号邮件。',
   'adminAccounts.mail.send': '发送',
   'adminAccounts.mail.schedule': '定时发送',
   'adminAccounts.mail.stale': '预览之后邮件内容或收件范围已改变。发送前请重新预览。',

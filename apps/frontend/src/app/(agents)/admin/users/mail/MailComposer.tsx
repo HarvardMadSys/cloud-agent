@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
+import { useAuthOptions } from '@/components/features/auth/useAuthOptions';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { WaitlistStatus } from '@/lib/api/accounts';
 import {
@@ -199,6 +200,7 @@ function ComposerActions({
   busy,
   ready,
   sendable,
+  canMail,
   scheduled,
   onPreview,
   onTest,
@@ -207,6 +209,8 @@ function ComposerActions({
   busy: boolean;
   ready: boolean;
   sendable: boolean;
+  /** False while the deployment has no mail transport: every send answers 503. */
+  canMail: boolean;
   scheduled: boolean;
   onPreview: () => void;
   onTest: () => void;
@@ -222,10 +226,18 @@ function ComposerActions({
       >
         {t('adminAccounts.mail.preview')}
       </button>
-      <button className="ui-button ui-button-secondary" disabled={busy || !ready} onClick={onTest}>
+      <button
+        className="ui-button ui-button-secondary"
+        disabled={busy || !ready || !canMail}
+        onClick={onTest}
+      >
         {t('adminAccounts.mail.test')}
       </button>
-      <button className="ui-button ui-button-primary" disabled={busy || !sendable} onClick={onSend}>
+      <button
+        className="ui-button ui-button-primary"
+        disabled={busy || !sendable || !canMail}
+        onClick={onSend}
+      >
         {scheduled ? t('adminAccounts.mail.schedule') : t('adminAccounts.mail.send')}
       </button>
     </div>
@@ -243,6 +255,10 @@ const EMPTY: MailMessage = {
 
 export function MailComposer({ onSent }: { onSent: () => void }) {
   const t = useT();
+  // Without a mail transport, sending, scheduling and the test each answered
+  // 503 only after the message was written, previewed and confirmed. Unread
+  // options leave the composer as it was; the server refuses either way.
+  const canMail = useAuthOptions()?.email_delivery !== false;
   const [message, setMessage] = useState<MailMessage>(EMPTY);
   const [when, setWhen] = useState('');
   // A preview, and the exact message and audience it showed.
@@ -271,6 +287,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-base font-semibold">{t('adminAccounts.mail.new')}</h2>
+      {!canMail && <AccountNotice>{t('adminAccounts.mail.unavailable')}</AccountNotice>}
       <MessageFields
         message={message}
         onMessage={(change) => setMessage((previous) => ({ ...previous, ...change }))}
@@ -291,6 +308,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         busy={busy}
         ready={ready}
         sendable={sendable && !confirming}
+        canMail={canMail}
         scheduled={Boolean(when)}
         onPreview={() =>
           void run(async () => {
