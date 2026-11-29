@@ -380,6 +380,18 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "deployment",
+        "The bundled Postgres's sizes that depend on the machine's memory and disk. The "
+        "server reads them when its container starts, before any control-plane process "
+        "or Admin setting exists, and only a deploy restarts it; each has a default safe "
+        "on a small machine.",
+        names=(
+            "AGENT_POSTGRES_SHARED_BUFFERS",
+            "AGENT_POSTGRES_MAX_WAL_SIZE",
+            "AGENT_POSTGRES_SHM_SIZE",
+        ),
+    ),
+    Family(
+        "deployment",
         "The web image's browser API path (substituted at next build; the image sets "
         "/api) and the web server's control-plane address.",
         names=(

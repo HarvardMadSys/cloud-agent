@@ -18,6 +18,55 @@ After migrating, start the main control-plane listener with its complete
 existing environment, so it imports newly registered settings once
 ([Admin Settings](operations.md#admin-settings)).
 
+## The bundled Postgres runs with production settings
+
+The control plane's `postgres` service no longer runs on PostgreSQL's stock
+settings. It sets these on its command line
+([how to change them](../../ENVIRONMENT.md#database)):
+
+| Setting | Before | Now | Change with |
+|---|---|---|---|
+| `shared_buffers` | `128MB` | `512MB` | `AGENT_POSTGRES_SHARED_BUFFERS` |
+| `work_mem` | `4MB` | `16MB` | `ALTER DATABASE` |
+| `max_wal_size` | `1GB` | `4GB` | `AGENT_POSTGRES_MAX_WAL_SIZE` |
+| `checkpoint_timeout` | `5min` | `15min` | |
+| `wal_compression` | `off` | `lz4` | |
+| `random_page_cost` | `4.0` | `1.1` | `ALTER DATABASE` |
+| The container's `/dev/shm` | `64m` | `1g` | `AGENT_POSTGRES_SHM_SIZE` |
+
+Durability is unchanged. The first deploy of this release recreates
+`postgres` once, in the `prepare-database` phase while the previous API is
+still serving, so Postgres is unavailable for the few seconds of the restart;
+the running services reconnect by themselves. Compose now gives Postgres a
+minute to stop instead of ten seconds, so that it can finish its shutdown
+checkpoint. After a crash, Postgres replays the WAL written since the last
+checkpoint before it accepts connections, and with checkpoints a third as
+often that can take longer.
+
+Before deploying:
+
+- Make sure the disk that holds the `agent-postgres` volume has room for 3 GB
+  more WAL: under sustained writes the WAL directory can now grow to 4GB
+  instead of 1GB. On a small disk, set `AGENT_POSTGRES_MAX_WAL_SIZE` lower.
+- Check whether these settings were tuned on this server. Command-line
+  settings override `postgresql.conf` and `ALTER SYSTEM`, so this release
+  replaces any value set there:
+
+  ```bash
+  docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+  SELECT name, setting, unit, sourcefile FROM pg_settings
+  WHERE name IN ('shared_buffers', 'work_mem', 'max_wal_size',
+                 'checkpoint_timeout', 'wal_compression', 'random_page_cost')
+    AND source = 'configuration file';
+  SQL
+  ```
+
+  `shared_buffers` at 128MB and `max_wal_size` at 1GB in `postgresql.conf` are
+  what initdb wrote. Any other row is a value someone chose. Set
+  `shared_buffers` and `max_wal_size` again with their variables, and
+  `work_mem` and `random_page_cost` with `ALTER DATABASE`;
+  `checkpoint_timeout` and `wal_compression` take the values above.
+
 ## One destination for every sandbox archive
 
 **Archive to S3 and delete** now uses the **Sandbox archives** policy under
