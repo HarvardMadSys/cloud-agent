@@ -13,6 +13,7 @@ code; every credential is saved in one write, and none is answered.
 from __future__ import annotations
 
 import json
+import secrets
 from copy import deepcopy
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -34,7 +35,8 @@ from cloud_agent.application import github_app_manifest as flow
 START = "/admin/agent/source-control/github-app/manifest"
 FINISH = "/admin/agent/source-control/github-app/manifest/finish"
 _WEB = "https://agents.example.org"
-_CLIENT_SECRET = "0123456789abcdef0123456789abcdef01234567"
+# Drawn per run, like the key below: nothing secret-shaped is committed.
+_CLIENT_SECRET = secrets.token_hex(20)
 _PEM = (
     rsa.generate_private_key(public_exponent=65537, key_size=2048)
     .private_bytes(
