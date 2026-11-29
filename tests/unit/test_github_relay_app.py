@@ -78,12 +78,11 @@ async def test_the_listener_forwards_with_its_own_client_and_closes_it(monkeypat
 
 @pytest.mark.asyncio
 async def test_the_relay_holds_every_running_turn_s_clone_open_at_once(monkeypatch):
-    """httpx's default pool opened 100 connections, and kept 20 of those that ended.
+    """httpx's default pool opened 100 connections.
 
     The 101st clone, fetch or push at once waited out the pool timeout and was
-    answered 502, and the requests that came next paid a new connection each.
-    The client reads proxies from the environment, as the shared pool did; this
-    upstream is on loopback.
+    answered 502. The client reads proxies from the environment, as the shared
+    pool did; this upstream is on loopback.
     """
     for name in ("http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
@@ -91,6 +90,6 @@ async def test_the_relay_holds_every_running_turn_s_clone_open_at_once(monkeypat
     async with HeldUpstream() as github, github_relay.relay_client() as client:
         url = f"http://127.0.0.1:{github.port}/owner/repo.git/git-upload-pack"
         assert await github.hold(client, url, 150) == {"served": 150}
-        # The next requests go out on the same connections.
-        assert await github.hold(client, url, 150) == {"served": 150}
-    assert github.connections == 150
+        # Of the 150 whose requests ended it keeps twenty: keeping all of them
+        # made the next 150 take seconds to dispatch (``_UPSTREAM_LIMITS``).
+        assert await github.open_connections(at_most=20) == 20

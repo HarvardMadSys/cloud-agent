@@ -44,17 +44,17 @@ async def test_the_relay_holds_every_running_turn_s_answer_open_at_once():
     """A streamed answer holds its connection, and this one client carries every turn's.
 
     httpx's default pool opened 100 connections: the next answer waited out the
-    pool timeout and was answered 502. Of those that ended it kept 20, so the
-    calls that came next paid a new connection each. The provider here is on
-    loopback, checked and pinned as a Base URL is, and dialled the real way.
+    pool timeout and was answered 502. The provider here is on loopback, checked
+    and pinned as a Base URL is, and dialled the real way.
     """
     check_addresses("provider.test", ["127.0.0.1"], EgressPolicy(allow_private=True))
     async with HeldUpstream() as provider, model_relay.relay_client() as client:
         url = f"http://provider.test:{provider.port}/v1/chat/completions"
         assert await provider.hold(client, url, 150) == {"served": 150}
-        # The next answers go out on the same connections.
-        assert await provider.hold(client, url, 150) == {"served": 150}
-    assert provider.connections == 150
+        # Of the 150 whose answers ended it keeps twenty. Keeping all of them
+        # made the next 150 calls take seconds to dispatch on the event loop
+        # (``_UPSTREAM_LIMITS``), which is how CI found it.
+        assert await provider.open_connections(at_most=20) == 20
 
 
 async def test_the_listener_contains_only_the_relay(monkeypatch):

@@ -139,14 +139,19 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15
 #: streams, and this process forwards every running turn's requests, so this is
 #: how many model calls the deployment makes at once: at httpx's default of
 #: 100, the next call waited up to the pool timeout for one to come free, then
-#: was answered 502. Every connection may be kept between calls, since an
-#: agent's next call comes seconds after its last, once a tool has run. An idle
-#: one is closed after five seconds, httpx's default and no later than uvicorn,
-#: which many endpoints run on, closes it: a connection the provider closed
-#: first would fail the call that reused it. Each is a file descriptor, beside
-#: the caller's own (the ``model-relay`` service's ``ulimits``).
+#: was answered 502. Each is a file descriptor, beside the caller's own (the
+#: ``model-relay`` service's ``ulimits``).
+#:
+#: Of those whose calls ended it keeps httpx's default of twenty, for httpx's
+#: five seconds: no later than uvicorn, which many endpoints run on, closes an
+#: idle one itself. Not more. httpcore 1.0's pool walks every connection it
+#: holds, once for each idle one, whenever a call starts or ends; keeping all
+#: of 150 made the next 150 calls take four seconds to dispatch, and of 300,
+#: thirty, all of it on this process's one event loop. It also closes every
+#: idle connection once it holds more than that many in all, so a larger number
+#: would only ever keep connections while the relay is nearly idle.
 _UPSTREAM_LIMITS = httpx.Limits(
-    max_connections=1000, max_keepalive_connections=1000, keepalive_expiry=5.0
+    max_connections=1000, max_keepalive_connections=20, keepalive_expiry=5.0
 )
 #: The largest request body read and forwarded. A model request carries the
 #: whole conversation, images included; a provider refuses far smaller ones.

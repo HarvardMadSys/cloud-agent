@@ -85,6 +85,21 @@ class HeldUpstream:
             for answer in answers
         )
 
+    async def open_connections(self, *, at_most: int, within: float = 10.0) -> int:
+        """How many connections the client still holds open, once its closes have arrived.
+
+        A client closes each connection it does not keep as the answer on it
+        ends, and this server notices only when it next reads. Waits up to
+        ``within`` for the count to fall to ``at_most``, then a moment longer,
+        so that a client keeping fewer shows that too.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + within
+        while len(self._sessions) > at_most and loop.time() < deadline:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
+        return len(self._sessions)
+
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.connections += 1
         self._sessions.add(writer)
