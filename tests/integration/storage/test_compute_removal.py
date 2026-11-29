@@ -439,6 +439,56 @@ async def test_acquisition_its_release_cancelled_does_not_keep_the_server(db, st
     assert await repo.get_allocation(allocation_id) is None
 
 
+@pytest.mark.parametrize("external_pending", [False, True])
+async def test_a_retirement_takes_over_an_acquisition_waiting_for_its_scheduled_start(
+    store, external_pending
+):
+    """A reserved server waits days for its experiment to start. The experiment
+    exists and is identified, so nothing is in flight: an administrator's
+    retirement runs now instead of after the start. A provider call still
+    being confirmed keeps it waiting, as before."""
+    repo = store.compute_resources
+    allocation_id, acquisition = await pending_allocation(store)
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == acquisition["id"]
+    ref = {"external_id": "scheduled", "config": {}}
+    assert await repo.checkpoint_operation(
+        **fence(claimed),
+        step="resource_identified",
+        result={"resource_ref": ref, "external_id": "scheduled"},
+    )
+    await repo.observe_allocation(
+        allocation_id=allocation_id,
+        observation={"external_id": "scheduled", "observed_state": "pending"},
+        **fence(claimed),
+    )
+    assert await repo.finish_operation(
+        **fence(claimed),
+        state="waiting",
+        step="waiting_for_resource",
+        message="Reserved: the provider starts this server at 2026-11-30 17:00 UTC.",
+        result={
+            "external_pending": external_pending,
+            "scheduled_start_at": "2026-11-30T17:00:00+00:00",
+        },
+        retry_after_seconds=900,
+    )
+    request = str(uuid4())
+    await repo.create_operation(
+        request_id=request,
+        fingerprint=request,
+        kind="retire",
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+    claimed = await repo.claim_operation(worker_id="worker")
+    if external_pending:
+        assert claimed is None
+    else:
+        assert claimed["kind"] == "retire"
+
+
 @pytest.mark.parametrize("state", ["pending", "running", "waiting", "unknown", "failed", "blocked"])
 async def test_operation_keeping_a_server_stays_listed_behind_newer_inspections(db, store, state):
     """The Servers page reaches an operation only through this listing.

@@ -443,8 +443,10 @@ class HostPoolRepository(Protocol):
         switch cannot make the snapshot describe two different placement
         policies, and any newly claimed group while this lock is held belongs
         to one of the placement hosts this snapshot already includes. Each host
-        row also carries ``release_follows_control_plane``: whether it belongs
-        to a managed compute allocation the new control plane rolls forward.
+        row also carries ``release_follows_control_plane``: whether this
+        control plane installed it (a compute allocation with a deployment
+        profile, managed or attached), so that the new control plane rolls it
+        forward.
         """
         ...
 

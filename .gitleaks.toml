@@ -40,6 +40,14 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Fake GitHub App client secret an earlier commit of the manifest-flow test (tests/servers/test_admin_github_app.py) fixed; the test now draws one per run."
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = [
+  '''^0123456789abcdef0123456789abcdef01234567$''',
+]
+
+[[allowlists]]
 description = "Fixed conversation row identifier in sidebar status tests."
 regexTarget = "line"
 regexes = [

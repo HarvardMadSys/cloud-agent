@@ -899,6 +899,56 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested_by", "may_wait"),
+    [
+        ("admin:a", True),
+        ("admin-token", True),
+        ("system:cloudlab-autoscaler", False),
+        ("compute-rotation", False),
+    ],
+)
+async def test_only_an_administrators_provision_may_wait_for_a_reserved_slot(
+    monkeypatch, requested_by, may_wait
+):
+    """Automatic acquisitions want capacity now; an administrator would rather wait."""
+    h = harness(monkeypatch)
+    h.operation["requested_by"] = requested_by
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=REF)
+    h.provider.inspect.return_value = observed(state="pending")
+    await h.reconciler.execute(h.operation)
+    assert h.provider.acquire.await_args.args[0].schedule_when_unavailable is may_wait
+
+
+@pytest.mark.asyncio
+async def test_a_reserved_slot_keeps_the_registration_open_until_the_node_boots(monkeypatch):
+    """The node posts its host keys at first boot, the scheduled start: two days on,
+    the usual two-hour window would long have closed."""
+    h = registering(monkeypatch)
+    start = NOW + timedelta(hours=47)
+    ref = h.provider.acquire.return_value.resource
+    scheduled = observed(state="pending").model_copy(
+        update={"ref": ref, "nodes": (), "scheduled_start_at": start}
+    )
+    h.provider.acquire.return_value = ProviderReceipt(
+        outcome="pending", resource=ref, observation=scheduled
+    )
+    h.repository.reopen_node_registration = AsyncMock(return_value=True)
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_resource")
+    finish = h.repository.finish_operation.await_args.kwargs
+    assert finish["message"] == (
+        f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC."
+    )
+    assert finish["retry_after_seconds"] == 900
+    assert h.operation["result"]["scheduled_start_at"] == start.isoformat()
+    # Nothing is in flight: a retirement need not wait days for the start.
+    assert h.operation["result"]["external_pending"] is False
+    assert h.repository.reopen_node_registration.await_args.kwargs["ttl_seconds"] == 49 * 3600
+    h.bootstrap.deploy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_the_registered_key_is_pinned_before_the_first_ssh_connection(monkeypatch):
     h = registering(monkeypatch)
     rsa_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7"
@@ -1083,6 +1133,40 @@ async def test_a_managed_host_off_the_control_plane_commit_is_queued(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_an_attached_host_this_control_plane_installed_is_queued_too(monkeypatch):
+    """An attached SSH server only observes its machine's lifecycle, but its Host
+    was installed from a deployment profile: left on an old commit, the exact-SHA
+    claim fence would keep it from ever taking a new chat."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", provider_id="existing_ssh", mode="attach", management_mode="observe"
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    queued = h.repository.create_operation.await_args.kwargs
+    assert queued["kind"] == "upgrade"
+    assert queued["parameters"] == {
+        "allocation_id": h.allocation["id"],
+        "deployment_sha": RELEASE.sha,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", [None, {}])
+async def test_an_observation_only_import_is_never_upgraded(monkeypatch, profile):
+    """Nothing was installed there by this control plane: no deployment profile."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", mode="attach", management_mode="observe", deployment_profile=profile
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    h.repository.create_operation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_no_host_release_is_queued_without_a_control_plane_bundle(monkeypatch):
     h = harness(monkeypatch, identified=True)
     h.allocation["observed_state"] = "ready"
@@ -1132,8 +1216,13 @@ async def test_host_release_waits_for_an_exclusive_machine(monkeypatch, blocker)
 
 
 @pytest.mark.asyncio
-async def test_upgrade_deploys_the_release_then_records_it(monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "management_mode"), [("provision", "manage"), ("attach", "observe")]
+)
+async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, management_mode):
+    """Managed or attached alike: the control plane installed the Host."""
     h = harness(monkeypatch, identified=True)
+    h.allocation.update(mode=mode, management_mode=management_mode)
     release = _arm_upgrade(monkeypatch, h)
     old = shared_deployment_capability(PROFILE.deployment_sha)
     new = shared_deployment_capability(release.sha)
