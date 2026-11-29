@@ -45,9 +45,7 @@ The schema starts at one baseline revision,
 revision is additive. The baseline replaced the first chain of revisions before
 the service took real traffic: that chain carried the gateway's schema and
 compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design;
-[Preserving an old-chain database](docs/developer/operations.md#preserving-an-old-chain-database)
-covers a database on the old chain.
+of the store's invariants. The baseline's docstring records the design.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 

@@ -23,7 +23,7 @@ Start with the task you need:
 | Add a host on another machine | [Tunnels and sandbox manager routing](#running-runners-on-another-machine) |
 | Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
 | Deploy or roll back a release | [Rolling deployment order](#rolling-deployment-order), [deployment reliability](deployment-reliability.md) |
-| Archive an old database or apply a maintenance migration | [Archiving a Gateway-era database](#preserving-an-old-chain-database), [maintenance migrations](#applying-migrations-that-are-not-backwards-compatible) |
+| Apply a maintenance migration | [Maintenance migrations](#applying-migrations-that-are-not-backwards-compatible) |
 | Protect workspaces and monitor disk use | [Sandbox archives](#sandbox-archives), [retained Docker storage](#retained-docker-storage-on-a-host), [storage measurement](#how-full-is-the-sandbox-storage) |
 | Diagnose connectivity | [The sandbox network](#the-sandbox-network), [refusal messages](#when-something-is-refused) |
 | Configure or troubleshoot tools and repository access | [MCP servers](#mcp-servers), [repository entitlements](#who-may-run-a-job-against-which-repository) |
@@ -1455,7 +1455,7 @@ point also needs `native-fork-at-anchor-v1`, and either the host's current image
 is the group's own, or the group's recorded `claude-session-fork` helper
 (`agent_sandboxes.fork_helper_version`) is the reviewed one and the host's image
 still ships the CLI version the container runs. A group with an older or unknown
-helper, such as one copied from a legacy database, needs the exact image.
+helper needs the exact image.
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -2008,30 +2008,6 @@ that invocation started, and web does not start until the exact-SHA fence
 succeeds. Stale `AGENT_RESTARTABLE_*` or `AGENT_SHARED_LIVE_*` values change
 nothing. A later API or web probe failure leaves the new stack running for
 diagnosis but does not write `.deployed-sha`.
-
-### Preserving an old-chain database
-
-A database from before the independent-accounts release, on either the
-pre-2026-09-10 Alembic chain or the current one, is keyed by HybridInference
-Gateway owner IDs. This release does not serve, convert or map such a database:
-the identity-namespace check refuses it before anything is migrated. Keep it
-untouched as the archive and rollback source, with its dump, checksum,
-configuration and root keys, and start the release on a new, empty database
-([cutover](upgrade-notes.md#independent-accounts-cutover)).
-
-To read old history with the current schema,
-`scripts/convert_legacy_database_copy.py` converts a separately restored copy of
-a `0025_retained_followup_gate` database, keeping every original row in
-`legacy_archive`. The converted copy is still Gateway-owned and refused like the
-original, so never point a deployment at it. See
-[the legacy database copy plan](../agents/specs/2026-09-18-legacy-database-copy.md).
-
-### Rebuilding the agent database
-
-A Gateway-era database has nothing to carry forward: its owners, connections and
-MCP grants belong to Gateway user IDs that no account holds. Archive it as
-described above and start fresh. Re-enroll hosts with new enrollment tokens;
-owners register, apply and add their model connections again.
 
 ### Applying migrations that are not backwards-compatible
 

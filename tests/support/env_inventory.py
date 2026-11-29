@@ -738,7 +738,6 @@ FAMILIES: tuple[Family, ...] = (
             "TEST_DB_PORT",
             "TEST_DB_USER",
             "TEST_DB_PASSWORD",
-            "LEGACY_COPY_DATABASE_URL",
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
             "CLOUD_AGENT_E2E_PORT",
