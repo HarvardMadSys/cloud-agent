@@ -243,16 +243,16 @@ async def test_owner_directory_is_built_over_the_store_when_the_lifespan_did_not
     request = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=object())))
     )
-    owners = get_owner_directory(request)
+    owners = await get_owner_directory(request)
     assert isinstance(owners, LocalOwnerDirectory)
-    assert get_owner_directory(request) is owners
+    assert await get_owner_directory(request) is owners
 
 
 async def test_owner_directory_without_a_store_refuses():
     from cloud_agent.api.deps import get_owner_directory, require_agent_access
 
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    owners = get_owner_directory(request)
+    owners = await get_owner_directory(request)
     with pytest.raises(HTTPException) as refused:
         await require_agent_access(owners, "anyone")
     assert refused.value.status_code == 503
