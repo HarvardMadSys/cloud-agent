@@ -51,6 +51,7 @@ own status line gives. Most are written in Chinese.
 - [Model protocol compatibility](agents/specs/2026-10-28-model-protocol-compatibility.zh-CN.md): implemented; no end-to-end acceptance on real providers or Kata hosts.
 - [Provided models and the model relay](agents/specs/2026-11-12-platform-model-relay.zh-CN.md): implemented.
 - [Signing in at a model provider for a key](agents/specs/2026-11-28-model-provider-sign-in.md): implemented.
+- [A secret for the sign-in provider, kept out of the sandbox](agents/specs/2026-11-29-sign-in-provider-secret.md): implemented.
 
 ### Accounts
 
