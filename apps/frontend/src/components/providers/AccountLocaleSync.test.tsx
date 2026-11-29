@@ -11,8 +11,13 @@ const state = vi.hoisted(() => ({
   setLocale: vi.fn(),
 }));
 vi.mock('./AuthProvider', () => ({ useAuth: () => ({ state: { user: state.user } }) }));
+// Every dictionary is in, so the language asked for is the one on screen.
 vi.mock('./LocaleProvider', () => ({
-  useLocale: () => ({ locale: state.locale, setLocale: state.setLocale }),
+  useLocale: () => ({
+    locale: state.locale,
+    requestedLocale: state.locale,
+    setLocale: state.setLocale,
+  }),
 }));
 vi.mock('@/lib/api/accountSelf', () => ({ saveAccountLocale: vi.fn() }));
 afterEach(() => {
