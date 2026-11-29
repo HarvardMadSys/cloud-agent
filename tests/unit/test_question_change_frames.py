@@ -99,3 +99,32 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
     finally:
         gate.set()
         frames.close()
+
+
+def test_failed_hint_clears_inflight_and_close_discards_pending():
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    class Control:
+        def report_question_change(self, job_id):
+            calls.append(job_id)
+            if len(calls) == 1:
+                raise OSError("temporary network error")
+            entered.set()
+            assert release.wait(2)
+
+    relay = question_change_signals.QuestionHintRelay(Control(), "ajob_1")
+    try:
+        relay.report_question_change("ajob_1")
+        assert _wait_for(lambda: not relay._in_flight)
+        relay.report_question_change("ajob_1")
+        assert entered.wait(2)
+        relay.report_question_change("ajob_1")
+        relay.close()
+        release.set()
+        assert _wait_for(lambda: not relay._in_flight)
+        assert calls == ["ajob_1", "ajob_1"]
+    finally:
+        release.set()
+        relay.close()
