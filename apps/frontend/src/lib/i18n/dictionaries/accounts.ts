@@ -40,6 +40,8 @@ export const accountsEn = {
     'If this email can be registered, a verification link is on its way. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
   'account.mailSent':
     'If this account is eligible, an email is on its way. Check your inbox and spam folder.',
+  'account.mailUnavailable':
+    'This deployment cannot send email, so it cannot send this link. Ask the service administrator for help.',
   'account.resetPassword': 'Reset password',
   'account.verifyEmail': 'Verify email',
   'account.verifyDescription': 'Confirm this email address to finish creating your account.',
@@ -112,6 +114,7 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   'account.signupSent':
     '如果该邮箱可以注册，你将收到验证链接。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
   'account.mailSent': '如果该账号符合条件，我们将发送邮件。请检查收件箱和垃圾邮件。',
+  'account.mailUnavailable': '此部署无法发送邮件，因此无法发送该链接。请联系服务管理员。',
   'account.resetPassword': '重置密码',
   'account.verifyEmail': '验证邮箱',
   'account.verifyDescription': '确认此邮箱地址以完成账号创建。',
