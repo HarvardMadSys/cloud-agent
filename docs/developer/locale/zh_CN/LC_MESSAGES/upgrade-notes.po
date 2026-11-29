@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:22+0000\n"
+"POT-Creation-Date: 2026-11-29 12:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/upgrade-notes.md:1
 msgid "Upgrade notes"
@@ -37,7 +37,7 @@ msgstr "启动本次发布之前"
 #: ../developer/upgrade-notes.md:11
 msgid ""
 "Before starting this release, run `alembic upgrade head` through "
-"`0120_operator_model_budgets`. The supported deployment scripts migrate "
+"`0121_mcp_history_tool_counts`. The supported deployment scripts migrate "
 "before replacing the API. Every migration here is additive and safe under"
 " the running previous release unless it says otherwise; the few that need"
 " stopped writers are in [applying migrations that are not backwards-"
@@ -47,7 +47,7 @@ msgid ""
 "settings once ([Admin Settings](operations.md#admin-settings))."
 msgstr ""
 "启动本版本之前，运行 `alembic upgrade head`，直到 "
-"`0120_operator_model_budgets`。受支持的部署脚本会在替换 API "
+"`0121_mcp_history_tool_counts`。受支持的部署脚本会在替换 API "
 "之前执行迁移。除非另有说明，本页列出的每个迁移都只做增量修改，在上一版本运行期间执行是安全的；少数需要停止写入的迁移见[应用不向后兼容的迁移](operations.md"
 "#applying-migrations-that-are-not-backwards-"
 "compatible)。迁移完成后，用完整的现有环境启动控制平面的主监听器，让它把新注册的设置导入一次（[Admin "
@@ -902,6 +902,28 @@ msgid "What it changes"
 msgstr "改了什么"
 
 #: ../developer/upgrade-notes.md
+msgid "`0121_mcp_history_tool_counts`"
+msgstr "`0121_mcp_history_tool_counts`"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Builds three indexes concurrently: `(job_id, id)` and `(thread_id, id)` "
+"on `agent_mcp_invocations`, so an MCP history page reads only its own "
+"calls instead of the whole table, and `(job_id)` on `agent_job_events` "
+"for `tool_use` events only, so the admin runs list counts a turn's tool "
+"calls without reading its other events; only `tool_use` inserts write to "
+"it. No row changes, and reads and inserts are not blocked; the event "
+"index's build reads the whole event table, so it takes longer on a long "
+"history. An interrupted build is dropped and retried, and offline SQL "
+"builds the indexes plainly. A downgrade drops them concurrently."
+msgstr ""
+"并发建立三个索引。`agent_mcp_invocations` 上建 `(job_id, id)` 和 `(thread_id, id)`，MCP "
+"历史分页只读本页的调用，不再扫描整张表；`agent_job_events` 上建只收录 `tool_use` 事件的 `(job_id)` "
+"索引，管理端运行列表统计一轮的工具调用时不必再读该轮的其他事件，只有写入 `tool_use` "
+"事件时才会写这个索引。不改动任何行，也不阻塞读取和写入；事件索引的构建要读一遍整张事件表，历史越长耗时越久。中断的构建会被删除后重试，离线 "
+"SQL 则直接普通构建这些索引。降级会并发删除它们。"
+
+#: ../developer/upgrade-notes.md
 msgid "`0120_operator_model_budgets`"
 msgstr ""
 
@@ -1749,7 +1771,7 @@ msgid ""
 "jobs stay immediately eligible."
 msgstr "添加 `agent_jobs.claim_retry_at`，认领查询需要它。排队中的任务仍可立即被认领。"
 
-#: ../developer/upgrade-notes.md:494
+#: ../developer/upgrade-notes.md:495
 msgid ""
 "Older revisions that need a maintenance window are listed in [applying "
 "migrations that are not backwards-compatible](operations.md#applying-"
@@ -1761,11 +1783,11 @@ msgstr ""
 "backwards-compatible)中。独立账号版本之前的数据库，无论处于哪条迁移链，都不会被升级；见[切换说明"
 "](#independent-accounts-cutover)。"
 
-#: ../developer/upgrade-notes.md:499
+#: ../developer/upgrade-notes.md:500
 msgid "When you add a migration"
 msgstr "新增迁移时"
 
-#: ../developer/upgrade-notes.md:501
+#: ../developer/upgrade-notes.md:502
 msgid ""
 "Add a row to the table above in the same pull request, saying what an "
 "operator upgrading a live deployment needs to know: which existing rows "

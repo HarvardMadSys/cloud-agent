@@ -226,8 +226,8 @@ msgstr ""
 
 #: ../../ENVIRONMENT.md:85
 msgid ""
-"Run `alembic upgrade head` (through `0120_operator_model_budgets`) before"
-" starting this release; the [upgrade notes](docs/developer/upgrade-"
+"Run `alembic upgrade head` (through `0121_mcp_history_tool_counts`) "
+"before starting this release; the [upgrade notes](docs/developer/upgrade-"
 "notes.md) say what each recent migration changes. The main listener then "
 "imports the settings from its environment. On an upgrade it imports only "
 "fields a new migration added and never overwrites a saved value, even an "
@@ -235,7 +235,7 @@ msgid ""
 "saved values."
 msgstr ""
 "启动这个版本之前，先运行 `alembic upgrade head`（迁移到 "
-"`0120_operator_model_budgets`）；[升级说明](docs/developer/upgrade-"
+"`0121_mcp_history_tool_counts`）；[升级说明](docs/developer/upgrade-"
 "notes.md)列出了最近每个迁移改了什么。随后主监听进程从自己的环境变量导入设置。升级时，它只导入新迁移增加的字段，绝不覆盖已保存的值，空值也不例外。其他监听进程等待这次导入完成，使用同一份已保存的值。"
 
 #: ../../ENVIRONMENT.md:92
