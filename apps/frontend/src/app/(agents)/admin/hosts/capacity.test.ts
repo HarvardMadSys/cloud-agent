@@ -229,7 +229,7 @@ describe('number formatting', () => {
 
 describe('cells', () => {
   it('states the concurrency quota without inventing a ceiling', () => {
-    const plain = { capabilities: ['host-concurrency-v1'], status: 'online' as const };
+    const plain = { status: 'online' as const };
     expect(executionSlotsCell({ ...plain, slots_used: 2, slots_total: 3 })).toMatchObject({
       text: '2 / 3 in use',
       note: '1 free',
@@ -249,7 +249,7 @@ describe('cells', () => {
   });
 
   it('counts against what is enforced, never against what was merely saved', () => {
-    const host = { capabilities: ['kata', 'host-concurrency-v1'], status: 'online' as const };
+    const host = { status: 'online' as const };
     // Saved below what the host reports: the lower number is the denominator
     // at once, before the host has even heard about it.
     expect(
@@ -273,10 +273,8 @@ describe('cells', () => {
     ).toMatchObject({ text: '1 / 3 in use', note: '2 free · applying 3' });
   });
 
-  it('separates a number a host will apply from one it never will', () => {
-    // An offline host cannot confirm anything until it reports in.
+  it('says an offline host cannot apply a saved number until it reports in', () => {
     const offline = executionSlotsCell({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'offline',
       slots_used: 0,
       slots_total: 3,
@@ -284,23 +282,10 @@ describe('cells', () => {
     });
     expect(offline.note).toBe('3 free · 6 not applied');
     expect(offline.title).toContain('offline');
-
-    // A runner that predates remote limits never will, and says so instead of
-    // looking like a host that is merely slow to confirm.
-    const legacy = executionSlotsCell({
-      capabilities: ['kata'],
-      status: 'online',
-      slots_used: 0,
-      slots_total: 3,
-      slots_desired: 6,
-    });
-    expect(legacy.note).toBe('3 free · redeploy to change');
-    expect(legacy.title).toContain('redeployed');
   });
 
   it('says when a host with room is claiming nothing, and why', () => {
     const stuck = executionSlotsCell({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'online',
       slots_used: 0,
       slots_total: 3,
@@ -316,7 +301,6 @@ describe('cells', () => {
 
   it('reports the facts behind the cell separately', () => {
     const facts = concurrencyFacts({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'online',
       slots_used: 5,
       slots_total: 5,

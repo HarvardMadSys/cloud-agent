@@ -7173,7 +7173,7 @@
                 "type": "null"
               }
             ],
-            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host predates database-backed archive settings or has not synchronized yet.",
+            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host has not synchronized yet.",
             "title": "Sandbox Archive Settings Applied Revision"
           },
           "sandbox_image_digest": {
@@ -7260,7 +7260,7 @@
                 "type": "null"
               }
             ],
-            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has never reported — a runner that predates admin settings, or one that has not beaten since it enrolled.",
+            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has not reported them since it enrolled.",
             "title": "Settings Applied"
           },
           "settings_desired": {

@@ -82,6 +82,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
@@ -125,7 +126,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
@@ -375,7 +375,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1528
+            "max": 1521
           }
         ]
       }
@@ -386,7 +386,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1286
+            "max": 1285
           }
         ]
       }

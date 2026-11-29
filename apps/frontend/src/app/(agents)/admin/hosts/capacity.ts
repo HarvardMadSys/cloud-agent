@@ -31,7 +31,6 @@ import type {
   CapacityInventoryStatus,
   CapacityRange,
 } from '@/lib/api/admin';
-import { HOST_CONCURRENCY_CAPABILITY } from '@/lib/api/admin';
 
 import { isReporting } from './format';
 
@@ -159,8 +158,7 @@ type ConcurrencyState =
   | 'default' // nothing saved; the host runs its own
   | 'applied' // saved, and the host reports the same limit
   | 'pending' // saved; the host has not confirmed it yet
-  | 'offline' // saved; nothing will confirm it until the host comes back
-  | 'unsupported'; // saved; this runner changes only by redeployment
+  | 'offline'; // saved; nothing will confirm it until the host comes back
 
 /**
  * What an operator needs to read off one host's concurrency, as facts.
@@ -189,7 +187,7 @@ interface ConcurrencyFacts {
 export function concurrencyFacts(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
   const requested = host.slots_desired ?? null;
@@ -197,17 +195,12 @@ export function concurrencyFacts(
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
   const launchError = (host.launch_error ?? '').trim() || null;
-  const resizable = host.capabilities.includes(HOST_CONCURRENCY_CAPABILITY);
   const offline = host.status === 'offline' || host.status === 'enrolling';
 
   let state: ConcurrencyState = 'default';
   let explanation: string | null = null;
   if (requested !== null) {
-    if (!resizable) {
-      state = 'unsupported';
-      explanation =
-        "This host's runner predates remote limits. It keeps the number it was deployed with until it is redeployed.";
-    } else if (reported === requested) {
+    if (reported === requested) {
       state = 'applied';
     } else if (offline) {
       state = 'offline';
@@ -237,8 +230,9 @@ export function concurrencyFacts(
  * The denominator is what the scheduler enforces, never the number that was
  * merely saved — a page that showed the saved number would claim a change the
  * host has not made. Everything the two can disagree about is said in the
- * note instead: a saved number still being taken up, one a host cannot take
- * up, and turns that were admitted before a limit came down and are finishing.
+ * note instead: a saved number still being taken up, one an offline host
+ * cannot take up yet, and turns that were admitted before a limit came down
+ * and are finishing.
  *
  * A host with nothing reported and nothing saved has an unknown number of free
  * slots, not zero and not every number: it says `Limit not set` and the
@@ -247,7 +241,7 @@ export function concurrencyFacts(
 export function executionSlotsCell(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): CapacityCell {
   const facts = concurrencyFacts(host);
@@ -257,7 +251,6 @@ export function executionSlotsCell(
   const notes = [`${facts.free} free`];
   if (facts.state === 'pending') notes.push(`applying ${facts.requested}`);
   if (facts.state === 'offline') notes.push(`${facts.requested} not applied`);
-  if (facts.state === 'unsupported') notes.push('redeploy to change');
   if (facts.finishing > 0) notes.push(`${facts.finishing} finishing`);
   if (facts.launchError !== null) notes.push('not claiming');
   return {

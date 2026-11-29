@@ -37,7 +37,6 @@
     "apps/frontend/src/app/(agents)/admin/settings/SandboxArchiveSettings.test.tsx": 6,
     "apps/frontend/src/app/(agents)/admin/settings/page.test.tsx": 1,
     "apps/frontend/src/lib/api/adminArchiveSettings.test.ts": 1,
-    "apps/frontend/src/lib/api/adminArchiveSettings.ts": 1,
     "deploy/control-plane/deploy.sh": 2,
     "deploy/host/Dockerfile.agent-runner": 3,
     "deploy/host/docker-compose.sandbox.yml": 1,
