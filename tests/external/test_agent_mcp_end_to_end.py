@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -651,13 +652,16 @@ async def _seed(
             str(job["id"]),
             attempt_id,
         )
+    # Each seed is its own chat: callers seed one database many times, and a
+    # sandbox's id and container name are unique, as a host's would be.
+    suffix = secrets.token_hex(8)
     sandbox = await store.sandbox.reserve_thread_sandbox(
         thread_id=str(job["thread_id"]),
         attempt_id=int(attempt_id),
         lease_generation=_LEASE_GENERATION,
         host=_HOST,
-        sandbox_id="asbx_e2e",
-        container_name="cloud-agent-e2e",
+        sandbox_id=f"asbx_e2e_{suffix}",
+        container_name=f"cloud-agent-e2e-{suffix}",
         runtime_id=runtime,
         runtime_version=None,
         sandbox_image_digest=None,
