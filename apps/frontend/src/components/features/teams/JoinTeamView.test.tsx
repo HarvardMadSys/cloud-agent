@@ -142,6 +142,37 @@ describe('JoinTeamView', () => {
     expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
   });
 
+  it('takes the link when it is then opened in this tab, as the page asks', async () => {
+    window.history.replaceState(null, '', '/teams/join');
+    vi.mocked(claimInvitation).mockResolvedValue(pending);
+    view();
+    expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
+
+    // Only the fragment changes: a same-document navigation, not a new page.
+    window.location.hash = `#token=${TOKEN}`;
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+
+    expect(claimInvitation).toHaveBeenCalledExactlyOnceWith(TOKEN);
+    expect(window.location.href).not.toContain(TOKEN);
+  });
+
+  it('starts over with a new link opened after a refused one', async () => {
+    const fresh = 'F'.repeat(43);
+    vi.mocked(claimInvitation)
+      .mockRejectedValueOnce(new APIError('invitation_unavailable', 'Gone.', 410))
+      .mockResolvedValueOnce(pending);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no longer valid/);
+
+    window.location.hash = `#token=${fresh}`;
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(claimInvitation).toHaveBeenLastCalledWith(fresh);
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeVisible();
+  });
+
   it.each([
     ['approved', 'Welcome to the team'],
     ['declined', 'Request not approved'],

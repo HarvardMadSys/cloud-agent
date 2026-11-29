@@ -41,13 +41,35 @@ export function JoinTeamView() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const fromHash = tokenFromHash(window.location.hash);
-    if (fromHash) stashInvitationToken(fromHash);
-    if (window.location.hash) {
-      // Out of the address bar, history and anything that copies the URL.
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
-    setToken(fromHash ?? readInvitationToken());
+    // Moves a token in the address bar into tab storage; the token, if there was one.
+    const adopt = () => {
+      const fromHash = tokenFromHash(window.location.hash);
+      if (fromHash) stashInvitationToken(fromHash);
+      if (window.location.hash) {
+        // Out of the address bar, history and anything that copies the URL.
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}`,
+        );
+      }
+      return fromHash;
+    };
+    setToken(adopt() ?? readInvitationToken());
+    // Without a link, and after a refused one, the page says to open the full
+    // link in this tab. Doing so changes only the fragment, which does not load
+    // the page again, so the link is read here: it replaces what the page was
+    // answering for.
+    const onHashChange = () => {
+      const fromHash = adopt();
+      if (!fromHash) return;
+      setToken(fromHash);
+      setRequest(null);
+      setError(null);
+      setMembership(null);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const claim = async () => {
