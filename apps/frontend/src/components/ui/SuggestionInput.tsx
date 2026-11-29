@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './Select';
-import { keepInView, useAnchoredPopover } from './anchoredPopover';
+import { keepInView, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
@@ -140,7 +140,7 @@ function SuggestionInputImpl(
     if (!node || !editable) return;
     setListLabel(menuName(node, props['aria-label']));
     // Inside a modal dialog the list stays in its panel, as a Select's menu does.
-    setContainer(node.closest<HTMLElement>('[aria-modal="true"]') ?? document.body);
+    setContainer(popoverContainer(node));
     setFilter(text);
     setActive(start);
     setOpen(true);

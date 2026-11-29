@@ -67,6 +67,7 @@ const FIXED: Record<string, string> = {
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
+  'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.connection.create': 'Added a server connection',
   'agent.compute.connection.update': 'Updated a server connection',
   'agent.compute.profile.create': 'Added a server setup',

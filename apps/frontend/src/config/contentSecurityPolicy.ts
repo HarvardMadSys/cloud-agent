@@ -30,6 +30,9 @@
 //               publisher-chosen URLs (Markdown images are never fetched);
 //   connect-src the control plane: same origin in the shipped topology, plus
 //               its origin when the image is built with an absolute API URL;
+//   form-action `'self'`, plus `https://github.com` on the GitHub App setup
+//               page alone: GitHub's App-manifest flow is a form post to its
+//               App-creation page (`formActionFor`);
 //   frame-ancestors `'none'`: nothing embeds this app, pgAdmin opens in a tab
 //               of its own and the terminal is not a frame.
 
@@ -48,6 +51,21 @@ interface ContentSecurityPolicyOptions {
    * code from strings. Never true in a built image.
    */
   development?: boolean;
+  /** Origins besides this one that the document's forms may post to. */
+  formTargets?: string[];
+}
+
+/** The GitHub App setup page, which posts the App's manifest to GitHub. */
+export const GITHUB_APP_SETUP_PATH = '/admin/settings/github-app';
+
+/**
+ * The extra form targets a document at `pathname` needs. A policy belongs to
+ * the document it arrived with, and moving between pages inside the app keeps
+ * the first one's, so the setup page is reached by a full page load.
+ */
+export function formActionFor(pathname: string): string[] {
+  const path = pathname.replace(/\/+$/, '');
+  return path === GITHUB_APP_SETUP_PATH ? ['https://github.com'] : [];
 }
 
 /** The origin of an absolute API base, or null for a same-origin prefix. */
@@ -66,6 +84,7 @@ export function contentSecurityPolicy({
   themeScriptHash,
   apiBase = agentApiBase,
   development = false,
+  formTargets = [],
 }: ContentSecurityPolicyOptions): string {
   const apiOrigin = crossOriginApi(apiBase);
   const directives: [string, string[]][] = [
@@ -90,7 +109,7 @@ export function contentSecurityPolicy({
     ['frame-src', ["'self'", 'https://challenges.cloudflare.com']],
     ['object-src', ["'none'"]],
     ['base-uri', ["'none'"]],
-    ['form-action', ["'self'"]],
+    ['form-action', ["'self'", ...formTargets]],
     ['frame-ancestors', ["'none'"]],
   ];
   return directives.map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');

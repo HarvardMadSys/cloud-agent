@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
-import { keepInView, useAnchoredPopover } from './anchoredPopover';
+import { keepInView, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import {
   MENU_EMPTY,
@@ -544,7 +544,7 @@ function SelectImpl<T extends string>(
     setListLabel(menuName(node, props['aria-label']));
     // Inside a modal dialog the menu stays in its panel, so the dialog's
     // isolation and focus containment treat it as the dialog's own.
-    setContainer(node.closest<HTMLElement>('[aria-modal="true"]') ?? document.body);
+    setContainer(popoverContainer(node));
     setQuery(seed);
     setActive(startValue(entries, value, initial));
     typed.current = { text: '', at: 0 };

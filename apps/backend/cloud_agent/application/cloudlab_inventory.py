@@ -219,8 +219,12 @@ class CloudLabNodeInventory:
                 raise ValueError("CloudLab site inventory missing")
 
         nodes: list[dict[str, Any]] = []
+        # The default order also holds older fallback types; only the families
+        # that pass the filters above have reviewed specs and appear here.
         for node_type in DEFAULT_CLOUDLAB_NODE_TYPES:
-            spec = _PREFERRED_NODE_SPECS[node_type]
+            spec = _PREFERRED_NODE_SPECS.get(node_type)
+            if spec is None:
+                continue
             typeinfo = inventory[spec.site_urn]["typeinfo"]
             availability = typeinfo.get(node_type)
             if availability is None:

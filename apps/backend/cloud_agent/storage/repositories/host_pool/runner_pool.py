@@ -151,9 +151,12 @@ class RunnerPoolMixin(HostPoolBase):
         policies, and any newly claimed group while this lock is held belongs
         to one of the placement hosts this snapshot already includes.
 
-        ``release_follows_control_plane`` marks a Host of a managed compute
-        allocation. The control plane rolls such a Host forward itself once it
-        runs the new release, so the rollout cannot wait for it first.
+        ``release_follows_control_plane`` marks a Host the control plane rolls
+        forward itself once it runs the new release, so the rollout cannot wait
+        for it first: one of a present compute allocation that it manages, or
+        that it only observes (an attached SSH server) but installed, which
+        its deployment profile naming a commit shows. An observation-only
+        import has no such profile and is waited for like any other Host.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             policy = await conn.fetchrow(
@@ -162,9 +165,12 @@ class RunnerPoolMixin(HostPoolBase):
             rows = await conn.fetch(
                 f"""
                 SELECT {QUALIFIED_HOST_COLUMNS},
-                       COALESCE(a.management_mode = 'manage'
-                                AND a.desired_state = 'present'
-                                AND a.release_committed_at IS NULL, FALSE)
+                       COALESCE(a.desired_state = 'present'
+                                AND a.release_committed_at IS NULL
+                                AND (a.management_mode = 'manage'
+                                     OR COALESCE(a.deployment_profile->>'deployment_sha', '')
+                                        <> ''),
+                                FALSE)
                            AS release_follows_control_plane
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id = h.compute_node_id

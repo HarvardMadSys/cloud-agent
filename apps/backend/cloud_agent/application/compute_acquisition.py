@@ -69,6 +69,17 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _administrator_requested(operation: dict[str, Any]) -> bool:
+    """Whether an administrator asked for this operation, not the control plane itself.
+
+    The admin API records its actor as ``admin-token`` or ``admin:<user>``;
+    automatic work names its own component (``system:cloudlab-autoscaler``,
+    ``compute-rotation``, ``compute-host-release``).
+    """
+    requested_by = str(operation.get("requested_by") or "")
+    return requested_by == "admin-token" or requested_by.startswith("admin:")
+
+
 def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
     """Reject stale provider snapshots before using them to authorize bootstrap."""
     observed_at = observation.observed_at
@@ -149,6 +160,11 @@ class ComputeAcquisition:
                 diagnostics=diagnostics,
             )
         if observation.state != "ready":
+            if observation.scheduled_start_at is not None:
+                await self._wait_for_scheduled_start(
+                    operation, allocation, observation.scheduled_start_at
+                )
+                return
             await self.reconciler._finish(
                 operation,
                 "waiting",
@@ -353,6 +369,33 @@ class ComputeAcquisition:
             result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
         )
 
+    async def _wait_for_scheduled_start(
+        self, operation: dict[str, Any], allocation: dict[str, Any], start: datetime
+    ) -> None:
+        """Wait for a reserved slot, keeping the node's registration open until it boots."""
+        remaining = max((start - _now()).total_seconds(), 0.0)
+        if registers_host_keys(allocation):
+            # The node posts its host keys at first boot, which is the
+            # scheduled start: the one token it was created with must still
+            # be valid then, for the usual window.
+            await self.repository.reopen_node_registration(
+                allocation_id=allocation["id"],
+                ttl_seconds=remaining + _REGISTRATION_TTL_SECONDS,
+                **self.reconciler._fence(operation),
+            )
+        # Not external_pending: the create was confirmed and the resource is
+        # identified, and nothing is in flight until the start. A retirement
+        # may take over meanwhile (its release deletes the resource and its
+        # reservation); with the flag set it would wait days for the start.
+        await self.reconciler._finish(
+            operation,
+            "waiting",
+            "waiting_for_resource",
+            f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC.",
+            result={"external_pending": False, "scheduled_start_at": start.isoformat()},
+            retry=int(min(max(remaining, 30.0), 900.0)),
+        )
+
     async def open_registration(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> NodeRegistration:
@@ -487,6 +530,10 @@ class ComputeAcquisition:
                 request = request.model_copy(
                     update={"registration": await self.open_registration(operation, allocation)}
                 )
+            if request.mode == "provision" and _administrator_requested(operation):
+                # An administrator asked for this server: when nothing is free
+                # now, a reservation for the earliest slot beats a refusal.
+                request = request.model_copy(update={"schedule_when_unavailable": True})
             await self.repository.assert_autoscale_acquire_connections_verified(
                 allocation_id=allocation["id"], **self.reconciler._fence(operation)
             )

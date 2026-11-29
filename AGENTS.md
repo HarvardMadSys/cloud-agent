@@ -127,8 +127,9 @@ Complexity and size limits only ratchet down (#771):
   that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
 - Hosts roll out before the control plane, and each side supports the previous
-  release only. Managed compute hosts are the exception: the new control plane
-  rolls them forward ([Compute resources](docs/developer/operations-compute.md)).
+  release only. Compute hosts the control plane installed (managed servers and
+  attached SSH servers) are the exception: the new control plane rolls them
+  forward ([Compute resources](docs/developer/operations-compute.md)).
 - Mark code kept for an older release with a comment,
   `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
   `tests/unit/test_compat_markers.py` fails after that date: remove the code,
