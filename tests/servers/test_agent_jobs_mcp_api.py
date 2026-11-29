@@ -588,18 +588,16 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     assert "wiki.example.com" not in json.dumps(body)
 
 
-async def test_the_claim_hands_over_the_mcp_credential_too(client: AsyncClient):
-    """**The whole MCP chain, measured across the claim boundary.**
+async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
+    """The member's MCP credential comes with its residency, never with the claim.
 
-    This is where it broke and nothing noticed. `worker_claim` minted an
-    `mcp`-scoped token and computed the relay address, and
-    `WorkerClaimResponse` declared neither — so pydantic dropped both on the
-    way out and every sandbox got an empty MCP credential.
+    The claim used to carry an attempt-scoped ``mcp`` token as well, which no
+    host read once each member's CLI held its residency's credential (#974),
+    and which the relay no longer accepts. The residency route's own hand-over
+    is checked across the HTTP boundary in ``test_agent_jobs_api``.
 
-    The relay's own tests all passed, because they construct a token and call
-    the endpoint directly. They never cross this boundary, which is exactly
-    where the two halves stopped agreeing: a field with a writer, a reader, and
-    a schema in between that knew about neither.
+    The runner's control token is the only worker token in the claim, under
+    whatever name a second one might come back.
     """
     await _create_job(client)
 
@@ -607,13 +605,11 @@ async def test_the_claim_hands_over_the_mcp_credential_too(client: AsyncClient):
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     ).json()
 
-    assert body["mcp_token"], "the sandbox was handed no MCP credential"
-
-    from cloud_agent.tokens import SCOPE_MCP, parse_worker_token
-
-    # Scoped, and not the same credential as the runner's.
-    assert parse_worker_token(body["mcp_token"])["scope"] == SCOPE_MCP
-    assert body["mcp_token"] != body["worker_token"]
+    assert "mcp_token" not in body
+    worker_tokens = [
+        key for key, value in body.items() if isinstance(value, str) and value.startswith("ajt.")
+    ]
+    assert worker_tokens == ["worker_token"]
 
 
 @pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
@@ -657,7 +653,6 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
         web_search.RUNTIME_SERVER_ID,
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert body["mcp_token"]
     assert all(
         secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
     )

@@ -308,15 +308,6 @@ class WorkerClaimResponse(BaseModel):
         ),
     )
     worker_token: str
-    mcp_token: str = Field(
-        "",
-        description=(
-            "Deprecated, and used by no host: each member's CLI reaches this "
-            "service's MCP relay with its residency's `mcp_credential` from the "
-            "sandbox residency route. This attempt-scoped credential is scoped "
-            "`mcp`, so it opens that relay and nothing else."
-        ),
-    )
     clone_token: str | None = Field(
         None,
         description=(
