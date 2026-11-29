@@ -17,6 +17,7 @@ _MIGRATIONS = (
     "0094_thread_message_pages.py",
     "0095_memory_retention.py",
     "0100_memory_archive_pages.py",
+    "0121_hot_lease_renewals.py",
 )
 
 

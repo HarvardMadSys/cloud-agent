@@ -19,6 +19,7 @@ pytestmark = pytest.mark.dbtest
 
 _BEFORE = "0119_drop_account_provisioning"
 _THIS = "0120_operator_model_budgets"
+_NEXT = "0121_hot_lease_renewals"
 _ID = "oconn_" + "7" * 32
 _NEW_TABLES = ("agent_operator_user_budgets", "agent_operator_model_user_access")
 _NEW_COLUMNS = {
@@ -44,7 +45,7 @@ _NEW_COLUMNS = {
 def test_the_revision_extends_the_one_migration_line() -> None:
     script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
     assert script.get_revision(_THIS).down_revision == _BEFORE
-    assert script.get_heads() == [_THIS]
+    assert script.get_revision(_NEXT).down_revision == _THIS
 
 
 async def _added(pool: asyncpg.Pool) -> tuple[set[str], dict[str, set[str]]]:
