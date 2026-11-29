@@ -4,27 +4,21 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 
 /**
- * Secondary prompt controls (rewrite, clarification) behind one toolbar
- * button, so the toolbar keeps to attach, model and send.
- *
- * The panel stays mounted while closed: what it holds — a rewrite in
- * flight, its questions, the clarification choice — must survive a toggle.
- * It also stays open while that work is `active`, so its questions and
- * progress are never hidden.
+ * The standing notes for the next message, behind one toolbar button, so the
+ * toolbar keeps to attach, model and send. The panel stays mounted while
+ * closed, because the message box is described by what it holds.
  */
-export function useComposerOptions(active: boolean) {
+export function useComposerOptions() {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [chosen, setChosen] = useState(false);
+  const [open, setOpen] = useState(false);
   return {
     id,
     trigger,
-    open: chosen || active,
-    forced: active,
-    toggle: () => setChosen((open) => !open),
+    open,
+    toggle: () => setOpen((value) => !value),
     close: () => {
-      if (active) return;
-      setChosen(false);
+      setOpen(false);
       trigger.current?.focus();
     },
   };
@@ -42,11 +36,8 @@ export function ComposerOptionsButton({ options }: { options: ComposerOptions })
       aria-controls={options.id}
       aria-label={t('composer.options')}
       title={t('composer.options')}
-      // Active work keeps the panel open; the button says so rather than
-      // appearing to do nothing.
-      disabled={options.forced}
       onClick={options.toggle}
-      className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+      className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
         options.open
           ? 'bg-surface-hover text-foreground'
           : 'text-muted hover:bg-surface-hover hover:text-foreground'
@@ -80,7 +71,7 @@ export function ComposerOptionsPanel({
       role="group"
       aria-label={t('composer.options')}
       hidden={!options.open}
-      // Nested handlers (a rewrite's own questions) claim Escape first.
+      // A nested control that handles Escape itself claims it first.
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
