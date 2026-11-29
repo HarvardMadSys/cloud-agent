@@ -54,7 +54,13 @@ export function SkillImportDialog({
           throw new Error(
             `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
           );
-        input = { content: await file.text() };
+        const content = await file.text();
+        // A binary file has NUL bytes. The API refuses any body string with
+        // one before the skill route runs, so its answer was a pattern, not
+        // this reason, which is the route's own.
+        if (content.includes('\u0000'))
+          throw new Error('SKILL.md must be UTF-8 text without NUL characters.');
+        input = { content };
       }
       const result = await previewSkillImport(input);
       setPreview(result);
