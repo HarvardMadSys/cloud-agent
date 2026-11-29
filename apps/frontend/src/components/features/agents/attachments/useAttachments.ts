@@ -172,6 +172,13 @@ export function useAttachments(
           reject(t('attach.errorPath'));
           continue;
         }
+        // The server stores no empty file. Sent anyway, it was refused by the
+        // request's validation and the chip showed that error instead of the
+        // reason; a dropped folder's empty __init__.py or .gitkeep hit it.
+        if (file.size === 0) {
+          reject(t('attach.errorEmpty'));
+          continue;
+        }
         if (file.size > limits.max_file_bytes) {
           reject(t('attach.errorFileTooLarge', { limit: formatBytes(limits.max_file_bytes) }));
           continue;

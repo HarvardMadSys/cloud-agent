@@ -960,6 +960,7 @@ export const en = {
   'attach.fileCount': '{count} files',
   'attach.remove': 'Remove {name}',
   'attach.errorPath': 'unusable path',
+  'attach.errorEmpty': 'empty, not attached',
   'attach.errorFileTooLarge': 'over {limit}, not attached',
   'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
   'attach.errorTooMany': 'over {limit} files, not attached',
