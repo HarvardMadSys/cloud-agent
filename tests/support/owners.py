@@ -122,6 +122,11 @@ class FakeOwners:
         self._check(user_id)
         return self.emails.get(user_id, f"{user_id}@example.org")
 
+    async def user_name(self, user_id: str) -> str:
+        """The name of an account that has no email; these all have one."""
+        self._check(user_id)
+        return ""
+
 
 class SessionAccounts:
     """The account-store reads a session lookup makes, in memory.
