@@ -436,18 +436,12 @@ async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(pool,
     member = await _membership(pool, job["thread_id"])
     assert member["residency_model_connection_id"] == connection["id"]
     assert member["residency_model_connection_revision"] == 1
-    scanned = await store.model_connections.scan_key_ciphertexts(
-        sandbox_id=sandbox["sandbox_id"], limit=10
-    )
-    assert scanned == []
+    assert await _scan_ciphertexts(pool, sandbox["sandbox_id"]) == []
 
     # The same revision handed over as a key later (the deployment's secret
     # was cleared) keeps its copy then: nothing stood in its place.
     assert await store.model_connections.bind_residency(scan_key_ciphertext="scan-1", **bind)
-    scanned = await store.model_connections.scan_key_ciphertexts(
-        sandbox_id=sandbox["sandbox_id"], limit=10
-    )
-    assert scanned == ["scan-1"]
+    assert await _scan_ciphertexts(pool, sandbox["sandbox_id"]) == ["scan-1"]
 
     # Bound as the owner's own, so a change to the connection still finds it.
     await store.model_connections.update_model_connection(
@@ -535,15 +529,21 @@ async def _bind(store, row: dict, job: dict, generation: int) -> bool:
     )
 
 
+async def _scan_ciphertexts(pool, sandbox_id: str) -> list[str]:
+    """The scan-only copies of the keys a group was handed, as stored, oldest first."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT key_ciphertext FROM agent_model_connection_scan_keys "
+            "WHERE sandbox_id = $1 ORDER BY id",
+            sandbox_id,
+        )
+    return [str(row["key_ciphertext"]) for row in rows]
+
+
 async def _scan_copies(pool, sandbox_id: str) -> set[str]:
     """The scan-only copies of the keys a group was handed, decrypted."""
     cipher = model_connection_scan_cipher()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT key_ciphertext FROM agent_model_connection_scan_keys WHERE sandbox_id = $1",
-            sandbox_id,
-        )
-    return {cipher.decrypt(str(row["key_ciphertext"])) for row in rows}
+    return {cipher.decrypt(ciphertext) for ciphertext in await _scan_ciphertexts(pool, sandbox_id)}
 
 
 async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(
