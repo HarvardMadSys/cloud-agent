@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   contentSecurityPolicy,
   createNonce,
+  formActionFor,
   themeBootScriptHash,
 } from '@/config/contentSecurityPolicy';
 
@@ -20,6 +21,7 @@ export async function middleware(request: NextRequest) {
     nonce: createNonce(),
     themeScriptHash: await themeBootScriptHash(),
     development: process.env.NODE_ENV === 'development',
+    formTargets: formActionFor(request.nextUrl.pathname),
   });
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);

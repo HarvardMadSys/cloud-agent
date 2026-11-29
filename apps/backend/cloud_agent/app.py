@@ -252,6 +252,7 @@ def create_app() -> FastAPI:
         admin_conversations,
         admin_database,
         admin_database_browser,
+        admin_github_app,
         admin_hosts,
         admin_measurements,
         admin_operator_models,
@@ -350,6 +351,8 @@ def create_app() -> FastAPI:
     app.include_router(admin_runs.router)
     app.include_router(admin_sandboxes.router)
     app.include_router(admin_settings.router)
+    # Creating the GitHub App from the dashboard: it saves source-control settings.
+    app.include_router(admin_github_app.router)
     app.include_router(admin_operator_models.router)
     app.include_router(admin_usage.router)
     app.include_router(admin_measurements.router)

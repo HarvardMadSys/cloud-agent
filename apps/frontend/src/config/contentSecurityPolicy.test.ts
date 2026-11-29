@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contentSecurityPolicy,
   createNonce,
+  formActionFor,
   themeBootScriptHash,
 } from '@/config/contentSecurityPolicy';
 import { themeBootScript } from '@/lib/theme';
@@ -47,6 +48,20 @@ describe('contentSecurityPolicy', () => {
     expect(policy.get('base-uri')).toEqual(["'none'"]);
     expect(policy.get('form-action')).toEqual(["'self'"]);
     expect(policy.get('default-src')).toEqual(["'self'"]);
+  });
+
+  it('lets forms post to GitHub on the GitHub App setup page alone', () => {
+    expect(formActionFor('/admin/settings/github-app')).toEqual(['https://github.com']);
+    expect(formActionFor('/admin/settings/github-app/')).toEqual(['https://github.com']);
+    for (const other of ['/admin/settings', '/admin/settings/github-app/x', '/', '/connected']) {
+      expect(formActionFor(other)).toEqual([]);
+    }
+    const policy = contentSecurityPolicy({
+      ...BASE,
+      apiBase: '/api',
+      formTargets: ['https://github.com'],
+    });
+    expect(directives(policy).get('form-action')).toEqual(["'self'", 'https://github.com']);
   });
 
   it('allows the images the app shows: avatars, previews and registry icons', () => {
@@ -122,6 +137,18 @@ describe('middleware', () => {
     expect(nonceOf(sent)).toBeDefined();
     expect(nonceOf(sent)).not.toBe('chosen');
     expect(directives(sent ?? '').get('script-src')).toContain(`'${await themeBootScriptHash()}'`);
+  });
+
+  it('adds GitHub as a form target only for the setup page', async () => {
+    const setup = await middleware(new NextRequest('http://localhost/admin/settings/github-app'));
+    const settings = await middleware(new NextRequest('http://localhost/admin/settings'));
+
+    expect(
+      directives(setup.headers.get('content-security-policy') ?? '').get('form-action'),
+    ).toEqual(["'self'", 'https://github.com']);
+    expect(
+      directives(settings.headers.get('content-security-policy') ?? '').get('form-action'),
+    ).toEqual(["'self'"]);
   });
 
   it('draws a different nonce for every request', async () => {
