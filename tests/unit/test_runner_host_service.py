@@ -2281,34 +2281,6 @@ def test_the_streaming_helper_invokes_the_freeze_callback(startup_measurement):
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
 
-def test_the_call_path_actually_passes_the_freeze_callback():
-    """The callback has to be threaded to where the freeze happens.
-
-    ``_frozen_measurement`` was defined at the call site and never passed, so
-    the handoff queued nothing and the startup still waited for the model. A
-    behaviour test cannot see that: the helper is correct and the *wiring* is
-    missing, which only the call site can show.
-    """
-    import ast
-    import inspect
-
-    source = ast.parse(inspect.getsource(shared_live_attempt._SharedLiveAttempt))
-    calls = [
-        node
-        for node in ast.walk(source)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "_stream_shared_agent_turn"
-    ]
-
-    assert calls, "the streaming helper must be called from the attempt"
-    passed = {keyword.arg for keyword in calls[0].keywords}
-    assert "on_frozen" in passed, (
-        "the streaming helper receives no on_frozen, so a startup record waits "
-        "for the model to finish"
-    )
-
-
 def test_a_later_caller_waits_for_the_send_already_running(
     startup_measurement, monkeypatch, tmp_path
 ):

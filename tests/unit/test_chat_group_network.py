@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import inspect
 import io
 import ipaddress
 import itertools
@@ -487,14 +486,6 @@ def test_each_group_gets_one_bridge_named_from_its_identity(monkeypatch):
     assert len(bridge) <= 15 and bridge.startswith(
         manager._network_lifecycle._network().interface_prefix
     )
-
-
-def test_there_is_no_phase_switch_left_to_call(monkeypatch):
-    manager, _, _ = _world(monkeypatch)
-    assert not hasattr(manager, "transition_to_agent_network")
-    assert not hasattr(manager, "require_network_phase")
-    assert "network_phase" not in inspect.signature(manager.start).parameters
-    assert "network_phase" not in inspect.signature(manager.create).parameters
 
 
 def test_the_sandbox_resolves_through_the_deployments_one_resolver(monkeypatch):

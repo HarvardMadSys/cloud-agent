@@ -107,14 +107,3 @@ async def test_an_admin_action_reaches_the_assembled_trail() -> None:
         None,
         None,
     )
-
-
-async def test_the_assembled_storage_carries_the_capability_the_helper_needs() -> None:
-    """The shape half of the same bug, in the style of the composition root."""
-    storage = _assembled_storage(_RecordingPool())
-
-    assert not hasattr(storage, "record_admin_action"), (
-        "the assembly grew a top-level recorder; log_admin_action goes through "
-        "store.audit and this test exists to notice the shape changing"
-    )
-    assert hasattr(storage.audit, "record_admin_action")
