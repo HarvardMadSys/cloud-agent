@@ -17,14 +17,13 @@ outlives the turn it was started for and serves the next ones, which are other
 jobs, so a per-attempt token would force a restart at every message. Its
 ``amr.`` credential names the chat's residency, and the fence resolves it on
 every call to the turn that residency is running; with none running it buys
-nothing. From there it is fenced exactly like a turn's own token.
+nothing. From there the attempt it resolved to must still be current, running
+and leased, as for any write of that turn.
 
-**The scope check is positive.** It covers an attempt's ``ajt`` token, which
-the claim still mints. ``parse_worker_token`` reads a token minted before
-scopes existed as ``full`` — the conservative reading for signing, and exactly
-the wrong one here: a check written as "not full" would admit every such
-token to the tool surface. So this requires ``scope == SCOPE_MCP`` and refuses
-everything else, ``full`` included. A runner has no business making tool calls.
+**Nothing else opens the relay.** An ``ajt`` worker token is the runner's
+control credential, and it is refused here whatever its scope: a runner has no
+business making tool calls. The per-attempt ``mcp``-scoped token that claims
+once carried is gone, and one minted before no longer parses.
 
 **The upstream credential never travels.** A server's URL and headers stay in
 this process; the sandbox addresses the relay, and the relay addresses the
@@ -221,7 +220,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 async def _host_session(authorized: Authorized, authorization: str | None) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
-    The member identity is the job and attempt the token names, and the owner
+    The member identity is the job and attempt the fence resolved, and the owner
     lease generation is part of the session key: a takeover produces a new key
     and leaves the superseded session to be reaped, rather than handing the new
     owner the old one's upstream state.
@@ -867,7 +866,7 @@ async def _host_call(
     if held is not None:
         return held
 
-    # The member identity is the job and attempt the token names, and the owner
+    # The member identity is the job and attempt the fence resolved, and the owner
     # lease generation is part of the session key: a takeover produces a new key
     # and leaves the superseded session to be reaped, rather than handing the
     # new owner the old one's upstream state.

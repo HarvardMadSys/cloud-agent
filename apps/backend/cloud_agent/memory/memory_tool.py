@@ -1,9 +1,10 @@
 """The platform memory tools: agents save, replace and archive durable memories.
 
 Like Claude Code's automatic memory, the agent doing the task decides what is
-worth keeping. The relay serves these tools itself; the owner and the task are
-read from the fenced job token, never from the arguments, so a sandbox can only
-write memories for the task it runs and the repository that task belongs to.
+worth keeping. The relay serves these tools itself; the owner and the task come
+from the turn the caller's credential is fenced to, never from the arguments, so
+a sandbox can only write memories for the task it runs and the repository that
+task belongs to.
 """
 
 from __future__ import annotations

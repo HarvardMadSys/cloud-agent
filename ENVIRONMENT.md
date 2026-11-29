@@ -131,9 +131,9 @@ host and local deploy scripts map the old token name. The `sandbox-manager`
 service keeps `workspace-broker` as a network alias, and the old
 `cloud_agent_host.workspace_broker` entry point no longer exists. The rename
 needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` column and the field in which previous-release hosts report
-their address (new API fields use `sandbox_manager_url`), the telemetry producer
-ID, and the paths `/var/lib/freeinference-broker` (in retained sandboxes) and
+the `broker_url` database column (the API takes a host's address only as
+`sandbox_manager_url`), the telemetry producer ID, and the paths
+`/var/lib/freeinference-broker` (in retained sandboxes) and
 `/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
 fences and pending deletion receipts.
 

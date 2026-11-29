@@ -73,7 +73,7 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
         return True
     workspace = str(group["workspace_id"])
     try:
-        await manager.suspend_terminals(workspace, lease_generation=0, job_id=token)
+        await manager.suspend_terminals(workspace, job_id=token)
         listing = await manager.list_terminals(workspace)
         for terminal in listing.get("terminals") or []:
             try:
@@ -81,7 +81,7 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
             except SandboxManagerError as exc:
                 if exc.status_code != 404:
                     raise
-        await manager.resume_terminals(workspace, lease_generation=0, job_id=token)
+        await manager.resume_terminals(workspace, job_id=token)
     except SandboxManagerError as exc:
         # No such workspace any more: its processes went with it.
         return exc.status_code == 404

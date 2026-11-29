@@ -65,8 +65,15 @@ PAIRING_TIMEOUT_S = 240.0
 #: Fields a receiver is known to drop, by receiver, route and field, each with
 #: the marker that removes the sender's side. Nothing else may be dropped.
 ACCEPTED_DROPS = {
-    # COMPAT(remove-after=2026-11-30): sandbox_manager_client.py stops sending
-    # lease_generation with terminal suspend and resume; delete these then.
+    # COMPAT(remove-after=2026-12-31): no published release's control plane
+    # still puts mcp_token in a claim. This checkout's stopped, but the previous
+    # release's still mints it, and no host has read it since #974.
+    ("host", "/v1/agent/worker/claim", "mcp_token"),
+    # COMPAT(remove-after=2026-12-31): no published release's control plane
+    # still sends lease_generation with terminal suspend and resume. This
+    # checkout's stopped, but the previous release's client still sends it and
+    # every sandbox manager drops it. Delete these then, with _lease_generation
+    # in tests/support/mixed_protocol_manager.py.
     ("sandbox manager", "/workspaces/{workspace_id}/terminals/suspend", "lease_generation"),
     ("sandbox manager", "/workspaces/{workspace_id}/terminals/resume", "lease_generation"),
 }

@@ -258,19 +258,15 @@ def _worker_claims(authorization: str | None) -> dict[str, Any]:
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
     if claims.get("scope") != SCOPE_FULL:
-        # Anything that is not the runner's full-scope control token. The one
-        # narrower worker scope is ``mcp``, which the sandbox carries to reach
-        # this service's MCP relay. (The old ``model`` scope no longer parses
-        # at all: #822.)
-        #
-        # This is the structural refusal — and the reason the relay's own
-        # check is written positively rather than as "not full". A sandbox
-        # credential arriving on the worker surface is what an escaped
-        # credential looks like.
+        # Anything that is not the runner's full-scope control token. None
+        # parses today: the old ``model`` scope (#822) and the per-attempt
+        # ``mcp`` scope are gone from the parser. The check stays positive, so
+        # a narrower scope added there later is refused here until this
+        # surface is meant to accept it.
         raise typed_error(
             403,
             "insufficient_scope",
-            "This credential may only be used for MCP relay calls, not for reporting job state.",
+            "This credential may not report job state.",
         )
     return claims
 
@@ -317,11 +313,7 @@ async def _restore_terminal_suspension(
     if sandbox_manager is None:
         return
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=lease_generation,
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError:
         logger.warning(
             "agent_terminal_resume_compensation_failed",
@@ -1134,11 +1126,7 @@ async def worker_suspend_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     return WorkerAckResponse(ok=True)
@@ -1169,11 +1157,7 @@ async def worker_resume_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.resume_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         await _restore_terminal_suspension(
             sandbox_manager,
@@ -1340,11 +1324,7 @@ async def worker_finish(
     )
     if sandbox_manager is not None:
         try:
-            await sandbox_manager.resume_terminals(
-                workspace_id,
-                lease_generation=claims["lease_generation"],
-                job_id=job_id,
-            )
+            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
         except SandboxManagerError as exc:
             await _restore_terminal_suspension(
                 sandbox_manager,

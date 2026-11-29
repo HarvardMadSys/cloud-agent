@@ -324,10 +324,10 @@ Credential boundaries:
   `GH_TOKEN` is its residency's placeholder, which only the GitHub relay accepts.
 - **Model and MCP credentials are narrow.** The CLI runs on the owner's provider
   key, handed over only in that owner's claim and residency, or, on a provided
-  model, holds only a placeholder that the model relay accepts. A separate
-  attempt-fenced `mcp` token reaches only the MCP relay and the servers the
-  conversation's bindings authorize. Neither can write the event log or end the
-  job; only the runner's token can.
+  model, holds only a placeholder that the model relay accepts. Its residency's
+  MCP credential reaches only the MCP relay, and there only the servers the
+  conversation's bindings authorize, while the residency serves a running turn.
+  Neither can write the event log or end the job; only the runner's token can.
 - **There is no per-job spend cap and no local quota.** The provider keeps the
   key's quota and bill.
 
@@ -697,7 +697,7 @@ tool surface. Sandboxes reach `/v1/agent/mcp` on it over the MCP tunnel on their
 group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
-`/api/*` to port 8000, where no tool route is mounted, so a leaked `mcp` token
+`/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
 cannot be replayed there. Connection management, OAuth callbacks and approvals
 also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
