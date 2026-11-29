@@ -183,7 +183,7 @@ export function JobComposer({
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const options = useComposerOptions();
+  const options = useComposerOptions(rewriting);
   const noteId = useId();
   const queued = queuedNote(queue.canSendNow, otherModel, t);
   return (
