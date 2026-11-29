@@ -10134,7 +10134,7 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "Host proof that this process understands the environment contract.",
+        "description": "What the claiming host process can do, and its attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
@@ -15862,15 +15862,8 @@
             "title": "Runtime Registry Url"
           },
           "sandbox_archive_settings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostSandboxArchiveSettings"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The archive policy this host should apply. Null for a host that cannot apply it: an enabled policy with a bucket other than the default goes only to a host advertising sandbox-archive-destination-v1."
+            "$ref": "#/components/schemas/HostSandboxArchiveSettings",
+            "description": "The archive policy this host should apply."
           },
           "sandbox_manager_error": {
             "anyOf": [
@@ -32576,7 +32569,7 @@
     },
     "/admin/agent/runner-hosts/{host}/slots": {
       "put": {
-        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline or\nwhen its runner predates remote sizing and needs a redeploy to change.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
+        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
         "operationId": "set_agent_runner_host_slots_admin_agent_runner_hosts__host__slots_put",
         "parameters": [
           {
@@ -48328,7 +48321,7 @@
     },
     "/v1/agent/worker/environment-runs/claim": {
       "post": {
-        "description": "Hand only an environment-capable enrolled host a test or prebuild lease.",
+        "description": "Hand an enrolled host a test or prebuild lease.",
         "operationId": "claim_environment_test_v1_agent_worker_environment_runs_claim_post",
         "parameters": [
           {

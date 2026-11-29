@@ -122,8 +122,12 @@ class SettingsRoutes:
         return {
             "ok": True,
             "capabilities": [
+                # COMPAT(remove-after=2026-12-31): no supported control plane checks environment-v1
+                # The previous release's control plane requires it here, and
+                # so does its runner before preparing an environment.
                 ENVIRONMENT_CAPABILITY,
                 ENVIRONMENT_INFERENCE_CAPABILITY,
+                # COMPAT(remove-after=2026-12-31): no supported control plane checks ssh-access-v1
                 SSH_ACCESS_CAPABILITY,
                 *(
                     [ENVIRONMENT_SNAPSHOT_CAPABILITY]

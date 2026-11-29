@@ -106,6 +106,8 @@ def claim_and_execute(
         response = client.post(
             "/v1/agent/worker/environment-runs/claim",
             json={
+                # COMPAT(remove-after=2026-12-31): no supported control plane checks environment-v1
+                # The previous one hands a run only to a claim that names it.
                 "capabilities": [ENVIRONMENT_CAPABILITY, ENVIRONMENT_SNAPSHOT_CAPABILITY],
                 "attestation": claim_attestation(backend) if attestation is None else attestation,
             },

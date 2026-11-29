@@ -110,7 +110,6 @@
     "tests/unit/test_github_relay_trust.py": 1,
     "tests/unit/test_guest_observer.py": 2,
     "tests/unit/test_host_pool_api.py": 2,
-    "tests/unit/test_host_pool_api_archive_bucket.py": 3,
     "tests/unit/test_http_agent_live_events.py": 1,
     "tests/unit/test_idle_host_rules.py": 3,
     "tests/unit/test_kata_observer_readiness.py": 9,

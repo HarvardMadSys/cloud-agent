@@ -17,10 +17,7 @@ from tests.unit.test_agent_sandbox_manager import (
     _wait_for,
 )
 
-from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SandboxManagerClient,
-    SandboxManagerError,
-)
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host import environment_tests
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError
@@ -687,27 +684,6 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
     assert len(requests) == (2 if configured else 1)
     assert not any("environment/prepare" in str(request.url) for request in requests)
     assert (b'"environment"' in requests[-1].content) == configured
-
-
-@pytest.mark.asyncio
-async def test_old_broker_receives_no_secret_bearing_payload():
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json={"capabilities": []})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        broker = SandboxManagerClient("http://broker", "credential", client=client)
-        with pytest.raises(SandboxManagerError, match="upgraded"):
-            await broker.create_terminal(
-                "workspace",
-                rows=24,
-                cols=80,
-                environment=BoundEnvironment(binding_id="b", setup_script="install"),
-            )
-    assert len(requests) == 1
-    assert requests[0].url.path == "/health"
 
 
 @pytest.mark.asyncio

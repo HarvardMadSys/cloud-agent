@@ -17,10 +17,7 @@ from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL, UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import member_turn_running
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SANDBOX_CHECKPOINT_CAPABILITY,
-)
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_CHECKPOINT_CAPABILITY
 from cloud_agent_shared.sandbox_restore import (
     PULLABLE_IMAGE_PATTERN,
     SANDBOX_RESTORE_CAPABILITY,
@@ -102,7 +99,7 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
              AND (NOT $4::boolean OR sandbox_runtime = $5)
            ORDER BY host""",
         leaving,
-        json.dumps([SANDBOX_RESTORE_CAPABILITY, SANDBOX_ARCHIVE_CAPABILITY]),
+        json.dumps([SANDBOX_RESTORE_CAPABILITY]),
         archive.revision,
         untrusted,
         KATA_RUNTIME,

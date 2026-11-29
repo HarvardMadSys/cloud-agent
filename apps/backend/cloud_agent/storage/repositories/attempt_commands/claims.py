@@ -55,10 +55,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SET_RESTORE_ATTEMPT_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_FAILED_RELEASE_REASON,
@@ -203,9 +200,7 @@ class ClaimsMixin(AttemptCommandsBase):
             archive_required = archive_policy.enabled
             archive_revision = archive_policy.revision
             if archive_required and (
-                SANDBOX_ARCHIVE_CAPABILITY not in capabilities
-                or host_row["sandbox_archive_settings_applied_revision"] != archive_revision
-                or SANDBOX_ARCHIVE_CAPABILITY not in runner_capabilities
+                host_row["sandbox_archive_settings_applied_revision"] != archive_revision
                 or isinstance(attested_archive_revision, bool)
                 or not isinstance(attested_archive_revision, int)
                 or attested_archive_revision != archive_revision
@@ -409,20 +404,13 @@ class ClaimsMixin(AttemptCommandsBase):
                   AND NOT EXISTS (SELECT 1 FROM agent_environment_runs er
                       WHERE er.host=$1 AND {env_run_blocks_host("er")})
                   AND credential_hash = $2
-                  AND (
-                        $3::boolean
-                        OR (
-                            sandbox_archive_settings_applied_revision = $4
-                            AND capabilities @> $5::jsonb
-                        )
-                  )
+                  AND ($3::boolean OR sandbox_archive_settings_applied_revision = $4)
                 RETURNING slots_used
                 """,
                 host,
                 host_credential_hash,
                 not archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
             )
             if took_slot is None:
                 if handover is not None:
