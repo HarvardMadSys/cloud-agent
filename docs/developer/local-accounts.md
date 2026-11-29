@@ -7,10 +7,8 @@ is no other sign-in and no mode to choose: HybridInference Gateway sign-in,
 admission and inference were removed
 ([cutover](upgrade-notes.md#independent-accounts-cutover)).
 
-Designs:
-[independent accounts and waiting list](../agents/specs/2026-10-27-independent-accounts-and-waitlist-design.zh-CN.md),
-[independent accounts only](../agents/specs/2026-10-30-independent-accounts-only.md)
-and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity.zh-CN.md).
+Decision:
+[independent accounts only](../agents/specs/2026-10-30-independent-accounts-only.md).
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**

@@ -1,8 +1,8 @@
 # 可复用云端环境配置
 
-状态：已实现。后续扩展见 [环境安装快照](2026-10-15-environment-install-snapshots-design.zh-CN.md) 和 [Team 共享工作区](2026-10-15-team-shared-workspace-design.zh-CN.md)（团队环境）。
+状态：已实现。后续扩展见[环境安装快照](../../developer/operations.md#environment-installation-snapshots)和 [Team 共享工作区](2026-10-15-team-shared-workspace-design.zh-CN.md)（团队环境）。
 
-相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[Agent 统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[沙盒安全模型](2026-09-01-agent-sandbox-security-model.zh.md)、[原生会话与共享工作区](2026-08-31-native-session-fork-shared-workspace-design.md)。
+相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[Agent 统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[原生会话与共享工作区](2026-08-31-native-session-fork-shared-workspace-design.md)。
 
 ## 1. 目标
 
@@ -155,7 +155,7 @@ Docker 客户端名单放在 `cloud_agent_shared`，控制面和 host 共用，�
 | --- | --- |
 | `GET/POST /environments`、`GET/PATCH/DELETE /environments/{id}` | 列出（可按 `repo` 过滤）、创建、读取、CAS 保存整份编辑、归档。PATCH 里 Secret 可保持、替换或删除，不能把遮罩串当值 |
 | `GET/PATCH /environment-globals` | 个人全局变量 |
-| `PUT/DELETE /environment-default?repo=` | CAS 设置或清除仓库默认 |
+| `PUT /environment-default?repo=` | CAS 设置仓库默认，不带环境即清除 |
 | `POST /environments/{id}/copy` | 复制到本人指定的仓库和名称，不复制测试状态 |
 | `GET /environments/{id}/versions`、`POST .../restore` | 历史（不含 Secret 值的 diff）与恢复；全局变量在 `environment-globals/versions` 和 `.../restore`，恢复须通过所有活跃环境的合并校验 |
 | `POST /environment-import/preview`、`POST /environment-import` | `.env` 预览（只返回变量名与结果）和原子导入（服务端重新解析，不信任前端的 `secret_allowed` 提示；`ordinary_names` 只能引用同次导入的变量） |

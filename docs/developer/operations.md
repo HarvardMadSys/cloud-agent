@@ -853,8 +853,7 @@ The sandbox image ships headless Chromium and `cloud-agent-browser`, a root-owne
 launcher that runs one browser per sandbox. `cloud-agent-browser start` returns a
 CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 `--cdp-endpoint`), Puppeteer (`browserWSEndpoint`) or Chrome DevTools MCP
-(`--wsEndpoint`). See the
-[design](../agents/specs/2026-11-02-computer-use-base-capability.md).
+(`--wsEndpoint`).
 
 - **Shared by the sandbox.** A chat and its Forks share one browser, tabs and
   sign-ins included. It runs as `agent-browser` (uid 10002), so a member's
@@ -894,8 +893,7 @@ none until it is recreated.
 
 An MCP connection can run in each chat's sandbox (location `sandbox`), where it
 reaches the task's `localhost`, files and the sandbox browser; the Playwright and
-Chrome DevTools presets drive that browser. See the
-[design](../agents/specs/2026-11-02-computer-use-base-capability.md#in-sandbox-mcp-servers-phase-2).
+Chrome DevTools presets drive that browser.
 
 - **What may run.** One exactly pinned package started by `npx` or `uvx`, with no
   mount or working directory. An import pins a bare name, or a tag such as
@@ -930,7 +928,7 @@ Chrome DevTools presets drive that browser. See the
 
 The host records what goes wrong in each retained sandbox as **incidents** in the
 sandbox's event list, and the sandbox list shows the newest one within a day under
-the sandbox's name. See the [design](../agents/specs/2026-11-04-sandbox-incidents.md).
+the sandbox's name.
 
 - **Kinds.** `out_of_memory` (the OOM killer killed a process),
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
@@ -1254,7 +1252,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network ([design](../agents/specs/2026-10-15-agent-cli-updates-design.zh-CN.md)) |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -1752,8 +1750,7 @@ remove its old containers with the admin **Discard** action.
 
 A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
-stored like a checkpoint
-([design](../agents/specs/2026-10-15-environment-install-snapshots-design.zh-CN.md)).
+stored like a checkpoint.
 
 - **Requirements.** Archives and **Save restorable checkpoints** must be on, and
   prebuilds go only to hosts that advertise `environment-snapshot-v1`.

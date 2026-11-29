@@ -157,7 +157,6 @@ several turns:
 10. Repeat the keyboard checks in both languages and themes, and with reduced
     motion.
 
-Design: [turn navigation](../agents/specs/2026-09-11-conversation-turn-navigation-design.zh.md).
 Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
 [`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),
 [`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)
@@ -211,8 +210,7 @@ grants a permission. The relay side is in
 
 ## Memory, avatars and home suggestions
 
-Memory holds the lasting rules agents follow for an owner
-([design](../agents/specs/2026-10-13-memory-redesign.zh-CN.md)). Avatars and
+Memory holds the lasting rules agents follow for an owner. Avatars and
 home suggestions are worked out from recent requests on each read; they are
 not stored, not given to agents, and not affected by memory settings.
 

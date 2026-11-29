@@ -2,9 +2,8 @@
 
 Use Admin → Servers to deploy existing SSH machines or CloudLab allocations,
 manage their leases, and choose where new sandboxes run. Operations and renewal
-run in the control plane, so closing the browser does not stop them. The
-[compute lifecycle design](../agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md)
-records the protocol; [ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
+run in the control plane, so closing the browser does not stop them.
+[ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
 lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox

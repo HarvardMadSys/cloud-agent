@@ -163,7 +163,7 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
     && rm -rf /var/lib/apt/lists/*
 
 # A headless browser, so an agent can open, operate and screenshot the pages
-# its own task serves (docs/agents/specs/2026-11-02-computer-use-base-capability.md).
+# its own task serves ("Sandbox browser" in docs/developer/operations.md).
 # Debian's build rather than a pinned upstream download: it exists for amd64
 # and arm64, takes Debian's security updates with every rebuild, and its
 # dependencies are exactly the shared libraries a browser a tool downloads for

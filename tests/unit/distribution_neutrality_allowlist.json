@@ -140,7 +140,7 @@
   },
   "historical-record": {
     "docs/agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md": 1,
-    "docs/agents/specs/2026-11-28-model-provider-sign-in.md": 2
+    "docs/agents/specs/2026-11-28-model-provider-sign-in.md": 1
   },
   "provider-example": {
     "apps/frontend/src/components/features/landing/LandingSections.tsx": 1,
