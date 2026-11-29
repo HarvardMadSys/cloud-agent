@@ -437,8 +437,8 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         # timeout of its own.
         #
         # It keeps no cookies. A cookie one answer set would go out with every
-        # later request to that host, and these requests carry repositories'
-        # tokens; the per-call clients they replaced kept none.
+        # later request to that host, and these requests carry the deployment's
+        # credentials; the per-call clients they replaced kept none.
         #
         # Idle connections expire at httpx's five seconds: no upstream here
         # documents a longer idle timeout.
