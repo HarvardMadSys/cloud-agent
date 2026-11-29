@@ -942,6 +942,8 @@ async def test_a_reserved_slot_keeps_the_registration_open_until_the_node_boots(
     )
     assert finish["retry_after_seconds"] == 900
     assert h.operation["result"]["scheduled_start_at"] == start.isoformat()
+    # Nothing is in flight: a retirement need not wait days for the start.
+    assert h.operation["result"]["external_pending"] is False
     assert h.repository.reopen_node_registration.await_args.kwargs["ttl_seconds"] == 49 * 3600
     h.bootstrap.deploy.assert_not_awaited()
 

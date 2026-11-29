@@ -112,8 +112,8 @@ week ahead, and creates its experiment scheduled for that slot. CloudLab starts
 the experiment then; until it does, the server shows **Reserved: the provider
 starts this server at …**, and the node's host-key registration stays open
 until it boots. Autoscaling and replacement nodes do not wait: they name the
-earliest slot and retry. Removing the server deletes its experiment and the
-reservation.
+earliest slot and retry. Releasing the server deletes its experiment and the
+reservation, also before the start: a release does not wait for it.
 
 ### Sandbox storage path
 
