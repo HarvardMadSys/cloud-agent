@@ -219,8 +219,9 @@ services:
       AGENT_OPERATION_PROFILING_ENABLED: ${AGENT_OPERATION_PROFILING_ENABLED:-false}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
-      # `admin` lets the Admin page's Start and Stop reach this producer
-      # without a redeploy. Unset keeps the legacy semantics. The sandbox manager needs
+      # `admin` lets the Admin page's Turn on and Turn off reach this producer
+      # without a redeploy. Unset means `admin`, unless ENABLED=true keeps a
+      # static experiment in `environment` mode. The sandbox manager needs
       # it as well as the runner: it is a separate container, and it will not
       # honour a selection the runner hands it unless its own mode says a
       # control plane may decide what to collect.
@@ -314,8 +315,9 @@ services:
       AGENT_OPERATION_PROFILING_ENABLED: ${AGENT_OPERATION_PROFILING_ENABLED:-false}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
-      # `admin` lets the Admin page's Start and Stop reach this producer
-      # without a redeploy. Unset keeps the legacy semantics.
+      # `admin` lets the Admin page's Turn on and Turn off reach this producer
+      # without a redeploy. Unset means `admin`, unless ENABLED=true keeps a
+      # static experiment in `environment` mode.
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
       # The control plane the runner claims against — its own tunnel, not the
       # MCP one. They were the same relay until MCP moved to the control

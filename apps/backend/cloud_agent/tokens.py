@@ -108,31 +108,22 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-# Three scopes, because the runner and the sandbox need different powers — and
-# the sandbox's two powers come from two different services.
+# One worker scope. ``full`` is held by the runner (a trusted process outside
+# the sandbox): it reports events, renews the lease and drives terminal
+# transitions. A sandbox carries no worker token at all: it reaches tools with
+# its residency's MCP credential (``mint_residency_mcp_token``) and never with
+# this one.
 #
-# ``full`` is held by the runner (a trusted process outside the sandbox): it
-# reports events, renews the lease and drives terminal
-# transitions.
-#
-# ``mcp`` is what a sandbox carries to reach tools, and it is minted and
-# verified **here** — this service owns the MCP registry, its upstream
-# credentials and the attempt fence, so it is the only place that can decide a
-# tool call. Model calls are a different credential entirely: the gateway's
-# ``agr`` grant, which this service never mints and the relay never accepts.
-# The two are deliberately not interchangeable, so a leaked MCP token buys no
-# inference and a leaked grant buys no tools.
-#
+# Two narrower scopes are gone, and a token carrying either no longer parses.
 # ``model`` was the sandbox's *previous* inference credential, kept only while
-# jobs started before the cutover were still running (issue #822). The H4
-# removal of the gateway's legacy MCP route (2026-08-09) ended the last use:
-# production mints only ``full`` and ``mcp`` (api/worker.py), model calls ride
-# the gateway's ``agr`` grant, and an old ``model`` token no longer parses.
+# jobs started before the cutover were still running (issue #822); the H4
+# removal of the gateway's legacy MCP route (2026-08-09) ended its last use.
+# ``mcp`` was a per-attempt tool credential every claim carried, which no host
+# read once each member's CLI held its residency's credential instead (#974).
 SCOPE_FULL = "full"
-SCOPE_MCP = "mcp"
-_VALID_SCOPES = (SCOPE_FULL, SCOPE_MCP)
+_VALID_SCOPES = (SCOPE_FULL,)
 
-# ``host`` is the third scope, and it is deliberately *not* in the tuple above.
+# ``host`` is a scope too, and it is deliberately *not* in the tuple above.
 #
 # A worker token names an attempt; a host token names a machine, and lives for
 # as long as that machine is enrolled. Putting them in one namespace would mean
@@ -143,7 +134,7 @@ _VALID_SCOPES = (SCOPE_FULL, SCOPE_MCP)
 SCOPE_HOST = "host"
 
 # ``mcp_residency`` is the MCP credential of a chat's resident process, which
-# outlives the turn it started for. A per-attempt ``mcp`` token cannot serve
+# outlives the turn it started for. A per-attempt token cannot serve
 # it: the next turn is a different job, so the process would have to restart
 # for every message just to receive a fresh token. This one names the
 # residency instead — the thread and the residency generation — and the relay

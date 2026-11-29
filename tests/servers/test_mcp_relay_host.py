@@ -41,7 +41,7 @@ from cloud_agent.mcp.protocol import Handshake
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.memory import memory_tool
 from cloud_agent.ports.web_search import WebSearchAdmission
-from cloud_agent.tokens import SCOPE_MCP, mint_residency_mcp_token, mint_worker_token
+from cloud_agent.tokens import mint_residency_mcp_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -382,13 +382,17 @@ def store() -> FakeStore:
     return FakeStore()
 
 
-def _token(scope: str = SCOPE_MCP) -> str:
-    """An attempt-fenced worker token for the test job."""
-    return mint_worker_token(job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_LEASE, scope=scope)
+def _token() -> str:
+    """The test chat's residency MCP credential, which a member's CLI holds.
+
+    The store resolves it to the test job's attempt, the turn its residency is
+    serving: the only credential the relay accepts.
+    """
+    return mint_residency_mcp_token(thread_id=_THREAD, residency_generation=_RESIDENCY)
 
 
-def _auth(scope: str = SCOPE_MCP) -> dict[str, str]:
-    return {"Authorization": f"Bearer {_token(scope)}"}
+def _auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {_token()}"}
 
 
 def _residency_auth(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> dict[str, str]:
@@ -640,7 +644,7 @@ class TestRoutingACall:
         assert host.called[-1]["name"] == "search"
         assert host.called[-1]["arguments"] == {"q": "nsi"}
         assert host.opened[-1]["connection"].connection_id == "8"
-        # The connection's own credential, not the sandbox's job token.
+        # The connection's own credential, not the sandbox's MCP credential.
         assert host.opened[-1]["secret"] == "Docs-secret"
 
     @pytest.mark.parametrize(
@@ -784,6 +788,8 @@ class TestRoutingACall:
                 "status": "approved",
                 "arguments_digest": "",
                 "capability_name": "get_issue",
+                # Approved for the residency the credential names.
+                "residency_generation": _RESIDENCY,
             }
         )
         store.bindings = [
@@ -929,7 +935,7 @@ class TestTheBarePrefix:
         )
         assert by_alias.status_code == 404
 
-    async def test_the_merged_endpoint_requires_an_mcp_scoped_token(
+    async def test_the_merged_endpoint_requires_the_mcp_credential(
         self, client: AsyncClient
     ) -> None:
         """A second door is still the same door."""
@@ -1445,6 +1451,7 @@ class TestBuiltInWebSearch:
                 "job_id": _JOB,
                 "attempt_id": _ATTEMPT,
                 "lease_generation": _LEASE,
+                "residency_generation": _RESIDENCY,
             }
         ]
         assert store.search_released == ["search-call-1"]

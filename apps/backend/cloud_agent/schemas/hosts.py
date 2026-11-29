@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, StrictInt, ValidationError, model_validator
+from pydantic import BaseModel, Field, StrictInt, ValidationError, model_validator
 
 from cloud_agent.domain.host_pool import ENROLL_TOKEN_TTL_S
 from cloud_agent.schemas._host_reports import (
@@ -127,9 +127,6 @@ class HostRegisterRequest(BaseModel):
     )
     sandbox_manager_url: str = Field(
         ...,
-        # COMPAT(remove-after=2026-11-30): every host sends sandbox_manager_url;
-        # hosts since #974 do.
-        validation_alias=AliasChoices("sandbox_manager_url", "broker_url"),
         max_length=2048,
         description=(
             "Where this host's sandbox manager listens, as the control plane "
@@ -291,13 +288,7 @@ class HostHeartbeatRequest(BaseModel):
         ),
     )
     runner_version: str | None = Field(None, max_length=128)
-    sandbox_manager_url: str | None = Field(
-        None,
-        max_length=2048,
-        # COMPAT(remove-after=2026-11-30): every host sends sandbox_manager_url;
-        # hosts since #974 do.
-        validation_alias=AliasChoices("sandbox_manager_url", "broker_url"),
-    )
+    sandbox_manager_url: str | None = Field(None, max_length=2048)
     capabilities: list[_HostCapability] | None = Field(None, max_length=64)
     sandbox_runtime: str | None = Field(
         None,

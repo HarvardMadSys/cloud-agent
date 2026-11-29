@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.worker import router
 from cloud_agent.attachments.models import AttachmentLeaseLost
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -48,6 +48,23 @@ def authorization(**overrides):
         **{"job_id": "job-current", "attempt_id": 23, "lease_generation": 7, **overrides}
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+def retired_mcp_authorization():
+    """A correctly signed token of the per-attempt ``mcp`` scope claims used to carry."""
+    import hashlib
+    import hmac
+    import json
+
+    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
+
+    payload = json.dumps(
+        {"j": "job-current", "a": 23, "g": 7, "s": "mcp"}, separators=(",", ":"), sort_keys=True
+    ).encode()
+    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
+    return {
+        "Authorization": f"Bearer {_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
+    }
 
 
 async def test_current_worker_restores_manifest_and_bytes(client, attachments):
@@ -104,15 +121,21 @@ async def test_empty_manifest_and_missing_upload_keep_distinct_results(client):
 
 @pytest.mark.parametrize("suffix", ["", "/11"])
 @pytest.mark.parametrize(
-    ("claims", "status"),
-    [({"job_id": "job-other"}, 409), ({"scope": SCOPE_MCP}, 403)],
+    ("headers", "status"),
+    [
+        (lambda: authorization(job_id="job-other"), 409),
+        # The sandbox's old ``mcp`` scope got a 403 here. It no longer parses,
+        # so a correctly signed token of it is refused before any scope check.
+        (retired_mcp_authorization, 401),
+    ],
+    ids=["another-job", "retired-mcp-scope"],
 )
 async def test_another_job_or_sandbox_scope_never_reaches_uploads(
-    client, attachments, suffix, claims, status
+    client, attachments, suffix, headers, status
 ):
-    """Signed capabilities retain their job and runner-only scope restrictions."""
+    """Signed capabilities retain their job restriction, and no sandbox scope gets in."""
     response = await client.get(
-        f"/v1/agent/worker/jobs/job-current/attachments{suffix}", headers=authorization(**claims)
+        f"/v1/agent/worker/jobs/job-current/attachments{suffix}", headers=headers()
     )
     assert response.status_code == status
     attachments.list_worker_attachments.assert_not_awaited()

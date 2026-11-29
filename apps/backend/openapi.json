@@ -19794,6 +19794,125 @@
         "title": "ProfileResponse",
         "type": "object"
       },
+      "PromptRewriteAnswer": {
+        "additionalProperties": false,
+        "description": "One clarification question and the owner's answer to it.",
+        "properties": {
+          "answer": {
+            "maxLength": 5000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "PromptRewriteAnswer",
+        "type": "object"
+      },
+      "PromptRewritePrompt": {
+        "additionalProperties": false,
+        "description": "The rewritten prompt, for its owner to review before sending.",
+        "properties": {
+          "kind": {
+            "const": "prompt",
+            "default": "prompt",
+            "title": "Kind",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptRewritePrompt",
+        "type": "object"
+      },
+      "PromptRewriteQuestions": {
+        "additionalProperties": false,
+        "description": "Questions to answer before asking for the rewrite.",
+        "properties": {
+          "kind": {
+            "const": "questions",
+            "default": "questions",
+            "title": "Kind",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "title": "PromptRewriteQuestions",
+        "type": "object"
+      },
+      "PromptRewriteRequest": {
+        "additionalProperties": false,
+        "description": "A draft, the model to rewrite it with, and the answers to its questions.\n\nIt names no job, repository or conversation: a rewrite reads the draft\nalone.",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/PromptRewriteAnswer"
+            },
+            "maxItems": 4,
+            "title": "Answers",
+            "type": "array"
+          },
+          "clarify": {
+            "default": false,
+            "description": "Answer clarification questions first, unless `answers` are sent.",
+            "title": "Clarify",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "model_connection_id": {
+            "description": "The connection `model` is called on: one of the owner's own, or one the deployment provides.",
+            "pattern": "^[mo]conn_[0-9a-f]{32}$",
+            "title": "Model Connection Id",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "model",
+          "model_connection_id"
+        ],
+        "title": "PromptRewriteRequest",
+        "type": "object"
+      },
       "ProtocolResultView": {
         "description": "What one native API's check found for a model: a diagnostic.",
         "properties": {
@@ -26435,12 +26554,6 @@
             },
             "title": "Mcp Bindings",
             "type": "array"
-          },
-          "mcp_token": {
-            "default": "",
-            "description": "Deprecated, and used by no host: each member's CLI reaches this service's MCP relay with its residency's `mcp_credential` from the sandbox residency route. This attempt-scoped credential is scoped `mcp`, so it opens that relay and nothing else.",
-            "title": "Mcp Token",
-            "type": "string"
           },
           "metadata": {
             "anyOf": [
@@ -44384,6 +44497,93 @@
           }
         },
         "summary": "List Agent Projects"
+      }
+    },
+    "/v1/agent/prompts/rewrite": {
+      "post": {
+        "description": "Ask clarification questions about a draft, or rewrite it, with the selected model.",
+        "operationId": "rewrite_agent_prompt_v1_agent_prompts_rewrite_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRewriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "prompt": "#/components/schemas/PromptRewritePrompt",
+                      "questions": "#/components/schemas/PromptRewriteQuestions"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRewriteQuestions"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PromptRewritePrompt"
+                    }
+                  ],
+                  "title": "Response Rewrite Agent Prompt V1 Agent Prompts Rewrite Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The model cannot be used, or a rewrite is already running."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner's hourly rewrites, or the provider's limit, were reached."
+          },
+          "502": {
+            "description": "The provider failed, or the model's answer was not a rewrite."
+          },
+          "503": {
+            "description": "Rewriting is unavailable."
+          }
+        },
+        "summary": "Rewrite Agent Prompt",
+        "tags": [
+          "prompts"
+        ]
       }
     },
     "/v1/agent/repositories": {

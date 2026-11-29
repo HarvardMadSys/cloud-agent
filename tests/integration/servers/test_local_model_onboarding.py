@@ -236,10 +236,14 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     # The Gateway's features are gone, not answered for it.
     pin = await client.get("/v1/agent/model-preference")
     assert pin.status_code == 404
+    # The rewrite came back on model connections: the Gateway's request, which
+    # names no connection, is refused before any model is called.
     rewrite = await client.post(
         "/v1/agent/prompts/rewrite", json={"prompt": "fix it", "model": _MODEL}
     )
-    assert rewrite.status_code == 404
+    assert rewrite.status_code == 422
+    assert rewrite.json()["detail"]["error"]["fields"] == ["model_connection_id"]
+    assert env.provider.requests == []
 
     created = await client.post(
         "/v1/agent/model-connections",
