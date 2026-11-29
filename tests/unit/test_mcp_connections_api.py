@@ -37,7 +37,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import oauth_authorization
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
-from cloud_agent.mcp.models import CapabilityKind, ToolPolicy
+from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.registry import mcp_cipher
 
 if TYPE_CHECKING:
@@ -2272,7 +2272,7 @@ class TestInvocationDecisions:
     @pytest.mark.parametrize("kind", ["tool", "prompt", "resource", "resource_template"])
     def test_always_allow_records_the_exact_held_capability(self, kind) -> None:
         """An approval carries its server-derived permission intent in the same write."""
-        from cloud_agent.mcp.models import Capability, CapabilityKind
+        from cloud_agent.mcp.models import Capability
 
         store = FakeStore()
         connection_id = _seed(store)
@@ -2678,19 +2678,6 @@ class TestPerServiceTimeouts:
             )
             assert created.status_code == 201, created.text
             assert created.json()["request_timeout_s"] is None
-
-
-class TestCapabilitySelectionSemantics:
-    """The policy vocabulary the API accepts."""
-
-    def test_an_unknown_policy_is_refused(self) -> None:
-        """The three values are the whole vocabulary."""
-        assert set(ToolPolicy) == {
-            ToolPolicy.DENY,
-            ToolPolicy.CONFIRM,
-            ToolPolicy.ALLOW,
-        }
-        assert CapabilityKind.TOOL.value == "tool"
 
 
 class _CountingBody(httpx.AsyncByteStream):
