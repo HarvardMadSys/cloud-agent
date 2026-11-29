@@ -258,6 +258,32 @@ async def test_owner_directory_without_a_store_refuses():
     assert refused.value.status_code == 503
     with pytest.raises(OwnerDirectoryError):
         await owners.user_email("anyone")
+    with pytest.raises(OwnerDirectoryError):
+        await owners.user_name("anyone")
+
+
+async def test_owner_directory_names_an_account_by_its_chosen_or_login_name_never_its_phone():
+    def account(**fields):
+        return SimpleNamespace(
+            **{"user_name": None, "login_name": None, "phone": "+15550100", **fields}
+        )
+
+    records = {
+        "chosen": account(user_name="Ops Lead", login_name="ops"),
+        "login": account(login_name="ops"),
+        "phone-only": account(),
+    }
+
+    class _Accounts:
+        async def get_account(self, user_id):
+            return records.get(user_id)
+
+    owners = LocalOwnerDirectory(_Accounts())
+    assert await owners.user_name("chosen") == "Ops Lead"
+    assert await owners.user_name("login") == "ops"
+    assert await owners.user_name("phone-only") == ""
+    with pytest.raises(OwnerDirectoryError):
+        await owners.user_name("missing")
 
 
 _REPO = Path(__file__).resolve().parents[2]

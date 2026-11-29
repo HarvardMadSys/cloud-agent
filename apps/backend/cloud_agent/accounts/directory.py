@@ -99,6 +99,16 @@ class LocalOwnerDirectory:
             raise OwnerDirectoryError("account not found", status_code=404)
         return str(record.email or "")
 
+    async def user_name(self, user_id: str) -> str:
+        """The name the account chose or signs in with, for one that has no email.
+
+        Never its phone number: a roster shows this to teammates.
+        """
+        record = await self._account(user_id)
+        if record is None:
+            raise OwnerDirectoryError("account not found", status_code=404)
+        return str(record.user_name or record.login_name or "")
+
 
 __all__ = [
     "MODEL_CONNECTION_REQUIRED",
