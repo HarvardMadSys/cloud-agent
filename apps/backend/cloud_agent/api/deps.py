@@ -102,6 +102,9 @@ class _NoDirectory:
     async def user_email(self, user_id: str) -> str:
         raise LocalDirectoryUnavailable("no account store is configured")
 
+    async def user_name(self, user_id: str) -> str:
+        raise LocalDirectoryUnavailable("no account store is configured")
+
 
 def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
     """Dependency to obtain the account directory every owner check reads.

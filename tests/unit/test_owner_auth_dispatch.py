@@ -65,6 +65,10 @@ async def client():
 def _worker_token() -> str:
     from cloud_agent.tokens import mint_worker_token
 
+    # A worker capability token — what an escape would put on an owner route.
+    # It was a ``SCOPE_MODEL`` token before the cutover retired that scope, and
+    # an ``mcp`` one until claims stopped carrying it; the runner's ``full``
+    # token is the only kind left, and the refusal reads its prefix alone.
     return mint_worker_token(job_id="ajob_0001", attempt_id=1, lease_generation=1)
 
 

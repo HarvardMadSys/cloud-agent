@@ -25,7 +25,7 @@
         "max-lines": [
           "error",
           {
-            "max": 868
+            "max": 876
           }
         ]
       }
@@ -247,8 +247,7 @@
     {
       "files": [
         "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
-        "src/components/features/agents/goal/GoalBar.tsx",
-        "src/components/features/agents/job-detail/JobComposer.tsx"
+        "src/components/features/agents/goal/GoalBar.tsx"
       ],
       "rules": {
         "complexity": ["error", 41]
@@ -259,6 +258,7 @@
         "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
         "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
+        "src/components/features/agents/job-detail/JobComposer.tsx",
         "src/components/features/agents/conversation/useSideChatSession.ts"
       ],
       "rules": {
@@ -319,7 +319,7 @@
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 76]
+        "complexity": ["error", 77]
       }
     },
     {
@@ -452,7 +452,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1032
+            "max": 1024
           }
         ]
       }
@@ -529,7 +529,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1298
+            "max": 1310
           }
         ]
       }
@@ -540,7 +540,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1208
+            "max": 1220
           }
         ]
       }

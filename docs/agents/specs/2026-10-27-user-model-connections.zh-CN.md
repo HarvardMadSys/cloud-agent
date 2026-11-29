@@ -1,6 +1,6 @@
 # 用户自带模型连接（BYOK）
 
-状态：已实现。推理强度见[上游声明的推理强度](2026-11-05-upstream-reasoning-effort.md)。部署开关 `AGENT_MODEL_CONNECTIONS_ENABLED` 默认开启，运维可以为维护把它关掉（值为 `0`、`false` 或 `no`）。关闭时没有新 turn 能启动，因为连接是唯一的推理来源。
+状态：已实现。推理强度见[账号指南的推理强度一节](../../developer/local-accounts.md#reasoning-levels)。部署开关 `AGENT_MODEL_CONNECTIONS_ENABLED` 默认开启，运维可以为维护把它关掉（值为 `0`、`false` 或 `no`）。关闭时没有新 turn 能启动，因为连接是唯一的推理来源。
 
 ## 1. 决定
 

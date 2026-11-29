@@ -17,6 +17,7 @@ from tests.servers.test_mcp_relay_host import (
     _RESIDENCY,
     FakeStore,
     _auth,
+    _residency_auth,
     _result,
     _rpc,
     _secrets as _secrets,
@@ -78,7 +79,8 @@ async def test_a_save_acts_for_the_task_the_token_names(
         headers=_auth(),
     )
     result = _result(response)
-    # The attempt goes along, so the write re-checks it in its own transaction.
+    # The attempt and residency go along, so the write re-checks both in its own
+    # transaction.
     task = MemoryTask(
         user_id=_OWNER,
         job_id=_JOB,
@@ -108,10 +110,10 @@ async def test_a_resident_process_saves_for_the_turn_running_now(
 ) -> None:
     """One process credential, two turns: each write is fenced to its own turn."""
     save = _rpc("tools/call", name=memory_tool.SAVE, arguments={"content": "Use pnpm."})
-    await api.post(_HOST_URL, json=save, headers=_auth())
+    await api.post(_HOST_URL, json=save, headers=_residency_auth())
     memory_store.live_turns.add(("ajob_next", 9, 1))
     memory_store.residency_turn = ("ajob_next", 9, 1)
-    await api.post(_HOST_URL, json=save, headers=_auth())
+    await api.post(_HOST_URL, json=save, headers=_residency_auth())
     assert [entry[0] for entry in memory_store.saved] == [
         MemoryTask(
             user_id=_OWNER,
@@ -137,7 +139,7 @@ async def test_a_resident_process_cannot_write_between_turns(
     response = await api.post(
         _HOST_URL,
         json=_rpc("tools/call", name=memory_tool.SAVE, arguments={"content": "Use pnpm."}),
-        headers=_auth(),
+        headers=_residency_auth(),
     )
     assert response.status_code == 401
     assert memory_store.saved == []

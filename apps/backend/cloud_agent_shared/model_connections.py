@@ -55,6 +55,12 @@ HOST_MODEL_CONNECTION_CAPABILITIES = (MODEL_CONNECTION_CAPABILITY, MODEL_PROTOCO
 #: provides, whose key never leaves the control plane. A host without it gets
 #: such a claim back.
 MODEL_RELAY_CAPABILITY = "model-relay-v1"
+#: A host advertises this when it can also launch a member on an *owner's*
+#: connection through the model relay: one the control plane keeps the key of
+#: because requests to its provider must carry a secret the sandbox may not
+#: hold (``application.model_sign_in_secret``). A host of the release before
+#: refuses a relayed owner connection outright, so it gets such a claim back.
+MODEL_RELAY_OWNER_CAPABILITY = "model-relay-owner-v1"
 #: Where a host's sandboxes reach the model relay; its presence is what makes
 #: the host advertise :data:`MODEL_RELAY_CAPABILITY`.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
@@ -237,10 +243,13 @@ class ModelConnectionAccess(BaseModel):
     #: carries nothing here, and the member's CLI holds its residency's model
     #: relay placeholder instead, which only that relay accepts.
     api_key: Annotated[str, MASKED] = Field("", repr=False, exclude_if=lambda value: not value)
-    #: The deployment provides this connection and keeps its key: the member
-    #: reaches ``base_url``'s path on the host's model relay, never the
-    #: provider. Left out when false, so an owner connection's claim is what
-    #: it was before relayed connections existed.
+    #: The control plane keeps this connection's key: the member reaches
+    #: ``base_url``'s path on the host's model relay, never the provider.
+    #: Always so for a connection the deployment provides. So too for an
+    #: owner's connection to a provider whose requests must carry a secret of
+    #: the deployment's, which the relay adds. Left out when false, so any
+    #: other owner connection's claim is what it was before relayed
+    #: connections existed.
     relayed: bool = Field(False, exclude_if=lambda value: not value)
     #: What the member's CLI speaks, when the plan translates; empty is direct,
     #: and then left out, so a direct claim is what it was before translation.
@@ -284,12 +293,13 @@ class ModelConnectionAccess(BaseModel):
 
     @model_validator(mode="after")
     def _source_kind(self) -> ModelConnectionAccess:
-        # An owner connection always carries its key and is never relayed; a
-        # provided one is always relayed, with or without a placeholder.
-        if self.relayed != (OPERATOR_CONNECTION_ID.fullmatch(self.connection_id) is not None):
-            raise ValueError("a provided connection, and only one, is relayed")
+        # A provided connection is always relayed, with or without a
+        # placeholder. An owner's is relayed when the control plane says so,
+        # and otherwise always carries its key.
+        if not self.relayed and OPERATOR_CONNECTION_ID.fullmatch(self.connection_id) is not None:
+            raise ValueError("a provided connection is always relayed")
         if not self.relayed and not self.api_key:
-            raise ValueError("an owner's model connection carries its key")
+            raise ValueError("an owner's model connection carries its key unless it is relayed")
         return self
 
     @model_validator(mode="after")
@@ -357,6 +367,7 @@ __all__ = [
     "MODEL_ID",
     "MODEL_PROTOCOL_COMPAT_CAPABILITY",
     "MODEL_RELAY_CAPABILITY",
+    "MODEL_RELAY_OWNER_CAPABILITY",
     "MODEL_RELAY_URL_ENV",
     "OPERATOR_CONNECTION_ID",
     "PROTOCOLS",

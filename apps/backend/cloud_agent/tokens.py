@@ -92,10 +92,18 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-# ``full`` is the one worker scope. The runner (a trusted process outside the
-# sandbox) holds it to report events, renew the lease and drive terminal
-# transitions; it never enters the sandbox, whose credentials are the residency
-# ones below. A signed worker token naming any other scope does not parse.
+# One worker scope. ``full`` is held by the runner (a trusted process outside
+# the sandbox): it reports events, renews the lease and drives terminal
+# transitions. A sandbox carries no worker token at all: it reaches tools with
+# its residency's MCP credential (``mint_residency_mcp_token``) and never with
+# this one.
+#
+# Two narrower scopes are gone, and a token carrying either no longer parses.
+# ``model`` was the sandbox's *previous* inference credential, kept only while
+# jobs started before the cutover were still running (issue #822); the H4
+# removal of the gateway's legacy MCP route (2026-08-09) ended its last use.
+# ``mcp`` was a per-attempt tool credential every claim carried, which no host
+# read once each member's CLI held its residency's credential instead (#974).
 SCOPE_FULL = "full"
 _VALID_SCOPES = (SCOPE_FULL,)
 
@@ -110,7 +118,7 @@ _VALID_SCOPES = (SCOPE_FULL,)
 SCOPE_HOST = "host"
 
 # ``mcp_residency`` is the MCP credential of a chat's resident process, which
-# outlives the turn it started for. A per-attempt ``mcp`` token cannot serve
+# outlives the turn it started for. A per-attempt token cannot serve
 # it: the next turn is a different job, so the process would have to restart
 # for every message just to receive a fresh token. This one names the
 # residency instead — the thread and the residency generation — and the relay

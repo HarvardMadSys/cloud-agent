@@ -296,6 +296,12 @@ from cloud_agent.schemas.operator_models import (
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
 )
+from cloud_agent.schemas.prompt_rewrite import (
+    PromptRewriteAnswer,
+    PromptRewritePrompt,
+    PromptRewriteQuestions,
+    PromptRewriteRequest,
+)
 from cloud_agent.schemas.resources import (
     MAX_TRAJECTORY_TIMING_ATTEMPTS,
     MAX_TRAJECTORY_TIMING_JOBS,
@@ -656,6 +662,10 @@ __all__ = [
     "PhoneVerifyRequest",
     "ProcessObservation",
     "ProfileView",
+    "PromptRewriteAnswer",
+    "PromptRewritePrompt",
+    "PromptRewriteQuestions",
+    "PromptRewriteRequest",
     "ProvidedModelSource",
     "PurgedResponse",
     "QueuePausedReason",

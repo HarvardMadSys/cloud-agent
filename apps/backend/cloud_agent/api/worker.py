@@ -97,6 +97,7 @@ from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
+    SCOPE_FULL,
     InvalidAgentToken,
     InvalidHostToken,
     mint_residency_mcp_token,
@@ -253,10 +254,21 @@ def _worker_claims(authorization: str | None) -> dict[str, Any]:
     if not token:
         raise typed_error(401, "unauthorized", "Missing worker token.")
     try:
-        # Only the runner's full-scope control token parses as a worker token.
-        return parse_worker_token(token)
+        claims = parse_worker_token(token)
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
+    if claims.get("scope") != SCOPE_FULL:
+        # Anything that is not the runner's full-scope control token. None
+        # parses today: the old ``model`` scope (#822) and the per-attempt
+        # ``mcp`` scope are gone from the parser. The check stays positive, so
+        # a narrower scope added there later is refused here until this
+        # surface is meant to accept it.
+        raise typed_error(
+            403,
+            "insufficient_scope",
+            "This credential may not report job state.",
+        )
+    return claims
 
 
 def _lease_lost() -> HTTPException:
@@ -291,7 +303,11 @@ def _match_job(claims: dict[str, Any], job_id: str) -> None:
 
 
 async def _restore_terminal_suspension(
-    sandbox_manager: SandboxManagerClient | None, *, workspace_id: str, job_id: str
+    sandbox_manager: SandboxManagerClient | None,
+    *,
+    workspace_id: str,
+    job_id: str,
+    lease_generation: int,
 ) -> None:
     """Best-effort compensation after a worker fails to finalize a resume."""
     if sandbox_manager is None:
@@ -306,6 +322,7 @@ async def _restore_terminal_suspension(
                 "event": "agent_terminal_resume_compensation_failed",
                 "workspace_id": workspace_id,
                 "job_id": job_id,
+                "lease_generation": lease_generation,
             },
         )
 
@@ -1143,7 +1160,10 @@ async def worker_resume_terminals(
         await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         await _restore_terminal_suspension(
-            sandbox_manager, workspace_id=workspace_id, job_id=job_id
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=claims["lease_generation"],
         )
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     try:
@@ -1155,12 +1175,18 @@ async def worker_resume_terminals(
         )
     except Exception:
         await _restore_terminal_suspension(
-            sandbox_manager, workspace_id=workspace_id, job_id=job_id
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=claims["lease_generation"],
         )
         raise
     if event_id is None:
         await _restore_terminal_suspension(
-            sandbox_manager, workspace_id=workspace_id, job_id=job_id
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=claims["lease_generation"],
         )
         raise _lease_lost()
     return WorkerAckResponse(ok=True)
@@ -1301,7 +1327,10 @@ async def worker_finish(
             await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
         except SandboxManagerError as exc:
             await _restore_terminal_suspension(
-                sandbox_manager, workspace_id=workspace_id, job_id=job_id
+                sandbox_manager,
+                workspace_id=workspace_id,
+                job_id=job_id,
+                lease_generation=claims["lease_generation"],
             )
             raise typed_error(503, "workspace_unavailable", exc.message) from exc
     # Read the turn's self-report before its outcome is committed, so both land
@@ -1321,12 +1350,18 @@ async def worker_finish(
         )
     except Exception:
         await _restore_terminal_suspension(
-            sandbox_manager, workspace_id=workspace_id, job_id=job_id
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=claims["lease_generation"],
         )
         raise
     if not ok:
         await _restore_terminal_suspension(
-            sandbox_manager, workspace_id=workspace_id, job_id=job_id
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=claims["lease_generation"],
         )
         raise _lease_lost()
     # The owner's waiting messages go before anything the goal would add, so

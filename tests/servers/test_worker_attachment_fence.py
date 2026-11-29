@@ -50,6 +50,23 @@ def authorization(**overrides):
     return {"Authorization": f"Bearer {token}"}
 
 
+def retired_mcp_authorization():
+    """A correctly signed token of the per-attempt ``mcp`` scope claims used to carry."""
+    import hashlib
+    import hmac
+    import json
+
+    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
+
+    payload = json.dumps(
+        {"j": "job-current", "a": 23, "g": 7, "s": "mcp"}, separators=(",", ":"), sort_keys=True
+    ).encode()
+    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
+    return {
+        "Authorization": f"Bearer {_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
+    }
+
+
 async def test_current_worker_restores_manifest_and_bytes(client, attachments):
     """A valid current runner still restores every upload in its conversation."""
     attachments.list_worker_attachments.return_value = [
@@ -103,13 +120,24 @@ async def test_empty_manifest_and_missing_upload_keep_distinct_results(client):
 
 
 @pytest.mark.parametrize("suffix", ["", "/11"])
-async def test_another_job_never_reaches_uploads(client, attachments, suffix):
-    """Signed capabilities retain their job restriction."""
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        (lambda: authorization(job_id="job-other"), 409),
+        # The sandbox's old ``mcp`` scope got a 403 here. It no longer parses,
+        # so a correctly signed token of it is refused before any scope check.
+        (retired_mcp_authorization, 401),
+    ],
+    ids=["another-job", "retired-mcp-scope"],
+)
+async def test_another_job_or_sandbox_scope_never_reaches_uploads(
+    client, attachments, suffix, headers, status
+):
+    """Signed capabilities retain their job restriction, and no sandbox scope gets in."""
     response = await client.get(
-        f"/v1/agent/worker/jobs/job-current/attachments{suffix}",
-        headers=authorization(job_id="job-other"),
+        f"/v1/agent/worker/jobs/job-current/attachments{suffix}", headers=headers()
     )
-    assert response.status_code == 409
+    assert response.status_code == status
     attachments.list_worker_attachments.assert_not_awaited()
     attachments.read_worker_attachment.assert_not_awaited()
 

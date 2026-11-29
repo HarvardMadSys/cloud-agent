@@ -241,3 +241,16 @@ export function modelOverride(
     ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
   };
 }
+
+/**
+ * What the prompt rewriter is given: the model the composer shows and the
+ * connection it is on. Hidden while connections are switched off, when no
+ * model can be called.
+ */
+export function rewriteSource(config: AgentConfigApi | null, choice: ModelChoice) {
+  return {
+    model: choice.model,
+    connectionId: choice.connectionId,
+    hidden: config?.model_connections_enabled === false,
+  };
+}

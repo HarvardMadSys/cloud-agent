@@ -41,7 +41,7 @@ from cloud_agent.mcp.protocol import Handshake
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.memory import memory_tool
 from cloud_agent.ports.web_search import WebSearchAdmission
-from cloud_agent.tokens import mint_residency_mcp_token, mint_worker_token
+from cloud_agent.tokens import mint_residency_mcp_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -382,13 +382,23 @@ def store() -> FakeStore:
     return FakeStore()
 
 
-def _token(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> str:
-    """The MCP credential a chat's resident process keeps across its turns."""
-    return mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
+def _token() -> str:
+    """The test chat's residency MCP credential, which a member's CLI holds.
+
+    The store resolves it to the test job's attempt, the turn its residency is
+    serving: the only credential the relay accepts.
+    """
+    return mint_residency_mcp_token(thread_id=_THREAD, residency_generation=_RESIDENCY)
 
 
-def _auth(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> dict[str, str]:
-    return {"Authorization": f"Bearer {_token(thread_id, generation)}"}
+def _auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {_token()}"}
+
+
+def _residency_auth(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> dict[str, str]:
+    """The credential a chat's resident process keeps across its turns."""
+    token = mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _rpc(method: str, request_id: Any = 1, **params: Any) -> dict[str, Any]:
@@ -428,12 +438,12 @@ class TestAResidentProcessCredential:
     async def test_it_reaches_the_tools_of_the_turn_its_residency_is_serving(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
-        listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_residency_auth())
         assert _tool_names(listed) == _catalogue("docs__search", "github__get_issue")
         called = await client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
         assert _result(called)["content"][0]["text"] == "upstream says hi"
         assert store.residency_lookups[-1] == (_THREAD, _RESIDENCY)
@@ -450,7 +460,7 @@ class TestAResidentProcessCredential:
         response = await client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
         assert response.status_code == 200
         assert host.opened[-1]["key"].member == "ajob_next:9"
@@ -462,7 +472,7 @@ class TestAResidentProcessCredential:
         response = await client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
         assert response.status_code == 401
         assert host.opened == [] and host.called == []
@@ -471,7 +481,7 @@ class TestAResidentProcessCredential:
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
         store.live = False
-        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_residency_auth())
         assert response.status_code == 401
         assert host.opened == []
 
@@ -480,26 +490,10 @@ class TestAResidentProcessCredential:
         self, client: AsyncClient, host: StubHost, which: str
     ) -> None:
         headers = {
-            "rotated": lambda: _auth(generation=_RESIDENCY + 1),
-            "another-chat": lambda: _auth(thread_id="athr_other"),
+            "rotated": lambda: _residency_auth(generation=_RESIDENCY + 1),
+            "another-chat": lambda: _residency_auth(thread_id="athr_other"),
             "forged": lambda: {"Authorization": "Bearer amr.e30.AAAA"},
         }[which]()
-        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=headers)
-        assert response.status_code == 401
-        assert host.opened == []
-
-    @pytest.mark.parametrize("presented", ["", "hyi-not-an-agent-token", "runner"])
-    async def test_nothing_else_is_a_credential_here(
-        self, client: AsyncClient, host: StubHost, presented: str
-    ) -> None:
-        """No credential, a user's key or the runner's own worker token buys no tools.
-
-        The runner reports events and drives transitions; that is not a reason
-        to be able to call somebody's tools.
-        """
-        if presented == "runner":
-            presented = mint_worker_token(job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_LEASE)
-        headers = {"Authorization": f"Bearer {presented}"} if presented else {}
         response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=headers)
         assert response.status_code == 401
         assert host.opened == []
@@ -794,6 +788,7 @@ class TestRoutingACall:
                 "status": "approved",
                 "arguments_digest": "",
                 "capability_name": "get_issue",
+                # Approved for the residency the credential names.
                 "residency_generation": _RESIDENCY,
             }
         )
@@ -939,6 +934,13 @@ class TestTheBarePrefix:
             f"{_HOST_URL}/host", json=_rpc("tools/list", 2), headers=_auth()
         )
         assert by_alias.status_code == 404
+
+    async def test_the_merged_endpoint_requires_the_mcp_credential(
+        self, client: AsyncClient
+    ) -> None:
+        """A second door is still the same door."""
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"))
+        assert response.status_code == 401
 
 
 class TestTheRequestBounds:

@@ -9,6 +9,7 @@ no model connection is refused rather than run anywhere else.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,7 +56,6 @@ class _UntouchablePool:
         "cloud_agent.visible_models",
         "cloud_agent.model_ttft",
         "cloud_agent.prompt_rewrite",
-        "cloud_agent.api.prompt_rewrite",
         "cloud_agent.api.model_preferences",
         "cloud_agent.api.admin_llm_requests",
         "cloud_agent.api.admin_steps",
@@ -81,7 +81,6 @@ async def test_the_app_serves_no_gateway_route():
         "/v1/session/login",
         "/v1/session/callback",
         "/v1/agent/model-preference",
-        "/v1/agent/prompts/rewrite",
         "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
         "/v1/agent/jobs/{job_id}/usage/refresh",
         "/v1/agent/jobs/{job_id}/thread/model-ttft",
@@ -93,6 +92,22 @@ async def test_the_app_serves_no_gateway_route():
         if "oncall" in path or "llm-request" in path or path.endswith("/model-ttft")
     ]
     assert not [path for path in paths if path.startswith("/admin/agent/steps")]
+
+
+async def test_the_prompt_rewrite_that_came_back_runs_on_a_model_connection():
+    """The Gateway-grant rewrite stays removed; this one calls the owner's chosen connection.
+
+    See ``docs/agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md``.
+    """
+    from cloud_agent.api import prompt_rewrite as api
+    from cloud_agent.application import prompt_rewrite as service
+
+    source = (inspect.getsource(api) + inspect.getsource(service)).lower()
+    assert "gateway" not in source and "grant" not in source
+    assert "/v1/agent/prompts/rewrite" in {
+        route.path
+        for route in api.router.routes  # type: ignore[attr-defined]
+    }
 
 
 @pytest.mark.parametrize("variable", config.RETIRED_GATEWAY_VARIABLES)
@@ -249,6 +264,32 @@ async def test_owner_directory_without_a_store_refuses():
     assert refused.value.status_code == 503
     with pytest.raises(OwnerDirectoryError):
         await owners.user_email("anyone")
+    with pytest.raises(OwnerDirectoryError):
+        await owners.user_name("anyone")
+
+
+async def test_owner_directory_names_an_account_by_its_chosen_or_login_name_never_its_phone():
+    def account(**fields):
+        return SimpleNamespace(
+            **{"user_name": None, "login_name": None, "phone": "+15550100", **fields}
+        )
+
+    records = {
+        "chosen": account(user_name="Ops Lead", login_name="ops"),
+        "login": account(login_name="ops"),
+        "phone-only": account(),
+    }
+
+    class _Accounts:
+        async def get_account(self, user_id):
+            return records.get(user_id)
+
+    owners = LocalOwnerDirectory(_Accounts())
+    assert await owners.user_name("chosen") == "Ops Lead"
+    assert await owners.user_name("login") == "ops"
+    assert await owners.user_name("phone-only") == ""
+    with pytest.raises(OwnerDirectoryError):
+        await owners.user_name("missing")
 
 
 _REPO = Path(__file__).resolve().parents[2]

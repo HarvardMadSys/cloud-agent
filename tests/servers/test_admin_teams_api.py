@@ -96,13 +96,20 @@ class FakeTeams:
 class FakeOwners:
     def __init__(self) -> None:
         self.unreadable: set[str] = set()
+        #: Accounts that sign in with a username and have no email.
+        self.login_names: dict[str, str] = {}
         self.asked: list[str] = []
 
     async def user_email(self, user_id: str) -> str:
         self.asked.append(user_id)
         if user_id in self.unreadable:
             raise OwnerDirectoryError("unavailable")
+        if user_id in self.login_names:
+            return ""
         return f"{user_id}@example.com"
+
+    async def user_name(self, user_id: str) -> str:
+        return self.login_names[user_id]
 
 
 @pytest.fixture
@@ -170,12 +177,14 @@ async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -
 async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> None:
     client, teams, gateway = api
     gateway.unreadable = {"carol"}
+    gateway.login_names = {"erin": "erin-login"}
     teams.detail = AdminTeamDetail(
         team=team(),
         members=[
             AdminMemberRecord("alice", "Alice", "", "owner", "active", NOW, None),
             AdminMemberRecord("bob", "", "", "admin", "active", NOW, None),
             AdminMemberRecord("carol", "", "", "member", "removed", NOW, NOW),
+            AdminMemberRecord("erin", "", "", "member", "active", NOW, None),
         ],
         join_requests=[ApplicantRecord("atjr_1", "dave", "Dave", "", "pending", NOW, NOW)],
         invitations={"open": 1, "expired": 2, "claimed": 3, "revoked": 0},
@@ -193,6 +202,8 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
         ("alice", "Alice", "alice@example.com", "owner", "active"),
         ("bob", "bob@example.com", "bob@example.com", "admin", "active"),
         ("carol", "", None, "member", "removed"),
+        # No email: named by the name the account signs in with, not its id.
+        ("erin", "erin-login", "", "member", "active"),
     ]
     assert body["members"][2]["departed_at"] is not None
     assert [(r["id"], r["display_name"]) for r in body["join_requests"]] == [("atjr_1", "Dave")]

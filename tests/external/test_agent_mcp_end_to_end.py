@@ -40,7 +40,6 @@ import json
 import os
 import pathlib
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -57,7 +56,7 @@ from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.memory import memory_tool
 from cloud_agent.settings import initialize_settings
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import mint_residency_mcp_token
+from cloud_agent.tokens import mint_residency_mcp_token, parse_residency_mcp_token
 from cloud_agent_shared.runtime_catalog import PI
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -65,14 +64,13 @@ pytestmark = [pytest.mark.external, pytest.mark.asyncio]
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _OWNER = "e2e-owner"
+#: The enrolled host the seeded attempt and its chat's sandbox run on.
+_HOST = "e2e-host"
 _ALIAS = "github"
 _TOOL = "get_issue"
 _TOOL_TEXT = "issue 7: a bug"
 _RESOURCE_TEXT = "embedded issue context"
 _UPSTREAM_SECRET = "upstream-secret-token"
-#: The enrolled host the seeded turn runs on, and its attempt's lease generation.
-_HOST = "e2e-host"
-_LEASE_GENERATION = 3
 _MCP_TOKEN_SECRET = "e2e-signing-secret-32-bytes-long"
 _ENCRYPTION_KEY = "e2e-encryption-key-at-least-32-bytes"
 #: The relay starts as a deployment does: it refuses to without an account
@@ -540,7 +538,7 @@ async def _seed(
     policy: str = "allow",
     tool_name: str = _TOOL,
 ) -> str:
-    """One connection, one bound session, one live attempt, its residency's MCP credential."""
+    """One connection, one bound session, one live attempt, and its residency's MCP credential."""
     store = Storage(pool)
     async with pool.acquire() as conn:
         await conn.execute(
@@ -624,14 +622,13 @@ async def _seed(
     )
     async with pool.acquire() as conn:
         # A running attempt belongs to an enrolled host: the relay fence asks
-        # that the machine running the turn still has a credential, and its
-        # residency needs a shared sandbox on a host that runs them.
+        # that the machine holding the worker token still has a credential.
+        # The chat's sandbox group needs one that runs shared sandboxes.
         await conn.execute(
             "INSERT INTO agent_runner_hosts (host, status, credential_hash, capabilities) "
-            "VALUES ($1, 'online', 'e2e-credential-hash', $2::jsonb) ON CONFLICT (host) DO UPDATE "
-            "SET status = 'online', credential_hash = EXCLUDED.credential_hash, "
-            "capabilities = EXCLUDED.capabilities",
-            _HOST,
+            "VALUES ('e2e-host', 'online', 'e2e-credential-hash', $1::jsonb) "
+            "ON CONFLICT (host) DO UPDATE SET status = 'online', "
+            "credential_hash = EXCLUDED.credential_hash, capabilities = EXCLUDED.capabilities",
             json.dumps([SHARED_SANDBOX_CAPABILITY]),
         )
         attempt_id = await conn.fetchval(
@@ -639,56 +636,74 @@ async def _seed(
             INSERT INTO agent_attempts
                 (job_id, thread_id, attempt_no, lease_owner, lease_generation,
                  lease_expires_at, status, host_id)
-            VALUES ($1, $2, 1, 'e2e-worker', $3, NOW() + INTERVAL '1 hour', 'running', $4)
+            VALUES ($1, $2, 1, 'e2e-worker', 3, NOW() + INTERVAL '1 hour', 'running', 'e2e-host')
             RETURNING id
             """,
             str(job["id"]),
             str(job["thread_id"]),
-            _LEASE_GENERATION,
-            _HOST,
         )
         await conn.execute(
             "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2 WHERE id = $1",
             str(job["id"]),
             attempt_id,
         )
-    # Each seed is its own chat: callers seed one database many times, and a
-    # sandbox's id and container name are unique, as a host's would be.
-    suffix = secrets.token_hex(8)
+    # A member's CLI reaches the relay with its residency's credential, the
+    # only one the relay accepts: the attempt reserves the chat's sandbox and
+    # earns its residency, as the runner's residency route has it do. One
+    # group per seed, since a database serves one test after another.
+    group = "asbx_" + str(job["id"]).removeprefix("ajob_")
     sandbox = await store.sandbox.reserve_thread_sandbox(
         thread_id=str(job["thread_id"]),
         attempt_id=int(attempt_id),
-        lease_generation=_LEASE_GENERATION,
+        lease_generation=3,
         host=_HOST,
-        sandbox_id=f"asbx_e2e_{suffix}",
-        container_name=f"cloud-agent-e2e-{suffix}",
+        sandbox_id=group,
+        container_name=f"cloud-agent-{group}",
         runtime_id=runtime,
         runtime_version=None,
         sandbox_image_digest=None,
         execution_profile=str(job["execution_profile"]),
     )
-    assert sandbox is not None, "the seeded attempt reserved no sandbox"
-    return await establish_residency(
-        store, thread_id=str(job["thread_id"]), attempt_id=int(attempt_id), runtime=runtime
-    )
-
-
-async def establish_residency(
-    store: Storage, *, thread_id: str, attempt_id: int, runtime: str
-) -> str:
-    """Take the chat's next residency, as a resident process launch does; its MCP credential."""
+    assert sandbox is not None, "the seeded attempt could not reserve its chat's sandbox"
     residency = await store.residency.establish_residency(
-        thread_id=thread_id,
-        attempt_id=attempt_id,
-        lease_generation=_LEASE_GENERATION,
+        thread_id=str(job["thread_id"]),
+        attempt_id=int(attempt_id),
+        lease_generation=3,
         host=_HOST,
+        sandbox_id=str(sandbox["sandbox_id"]),
         runtime_id=runtime,
         runtime_version=None,
         ttl_seconds=3600,
     )
     assert residency is not None, "the seeded attempt earned no residency"
     return mint_residency_mcp_token(
-        thread_id=thread_id, residency_generation=int(residency["generation"])
+        thread_id=str(job["thread_id"]), residency_generation=int(residency["generation"])
+    )
+
+
+async def _rotate_residency(pool: Any, credential: str) -> str:
+    """Rotate the seeded chat's residency, as a relaunched process's; return the new credential.
+
+    The rotation is the host's when it starts a process again: the residency's
+    generation moves on, so the replaced process's credential buys nothing.
+    """
+    store = Storage(pool)
+    residency = parse_residency_mcp_token(credential)
+    attempt = await store.credential_queries.resolve_residency_attempt(**residency)
+    assert attempt is not None, "the seeded residency is serving no attempt"
+    rotated = await store.residency.establish_residency(
+        thread_id=residency["thread_id"],
+        attempt_id=int(attempt["attempt_id"]),
+        lease_generation=int(attempt["lease_generation"]),
+        host=_HOST,
+        runtime_id="",
+        runtime_version=None,
+        ttl_seconds=3600,
+    )
+    assert rotated is not None, "the seeded attempt could not rotate its residency"
+    assert int(rotated["generation"]) > residency["residency_generation"]
+    return mint_residency_mcp_token(
+        thread_id=residency["thread_id"], residency_generation=int(rotated["generation"])
     )
 
 

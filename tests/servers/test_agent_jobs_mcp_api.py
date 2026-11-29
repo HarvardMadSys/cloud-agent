@@ -552,6 +552,30 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     assert "wiki.example.com" not in json.dumps(body)
 
 
+async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
+    """The member's MCP credential comes with its residency, never with the claim.
+
+    The claim used to carry an attempt-scoped ``mcp`` token as well, which no
+    host read once each member's CLI held its residency's credential (#974),
+    and which the relay no longer accepts. The residency route's own hand-over
+    is checked across the HTTP boundary in ``test_agent_jobs_api``.
+
+    The runner's control token is the only worker token in the claim, under
+    whatever name a second one might come back.
+    """
+    await _create_job(client)
+
+    body = (
+        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    ).json()
+
+    assert "mcp_token" not in body
+    worker_tokens = [
+        key for key, value in body.items() if isinstance(value, str) and value.startswith("ajt.")
+    ]
+    assert worker_tokens == ["worker_token"]
+
+
 @pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
 @pytest.mark.parametrize(
     ("selection", "serper_key", "brave_key", "parallel_key"),

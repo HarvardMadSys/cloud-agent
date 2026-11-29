@@ -13,6 +13,7 @@ vi.mock('@/lib/api/accounts', () => ({
   signupAccount: vi.fn(),
   loginAccount: vi.fn(),
   getAuthConfig: vi.fn(),
+  getAuthOptions: vi.fn(),
   verifyAccountEmail: vi.fn(),
   resetPassword: vi.fn(),
   forgotPassword: vi.fn(),
@@ -89,6 +90,18 @@ describe('independent account forms', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Send email' }).closest('form')!);
     expect(await screen.findByRole('status')).toHaveTextContent('If this account is eligible');
   });
+  it.each(['reset', 'verify'] as const)(
+    'says mail is unavailable instead of offering a %s form that can only fail',
+    async (purpose) => {
+      vi.mocked(api.getAuthOptions).mockResolvedValue({
+        email_delivery: false,
+      } as api.AuthOptions);
+      render(<EmailRequestForm purpose={purpose} />);
+      expect(await screen.findByRole('status')).toHaveTextContent('cannot send email');
+      expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull();
+      expect(screen.getByRole('link', { name: 'Back to sign in' })).toBeInTheDocument();
+    },
+  );
   it('offers verification only for a typed unverified response', async () => {
     vi.mocked(api.loginAccount).mockRejectedValue(
       new APIError('email_not_verified', 'Verify your email.', 403),

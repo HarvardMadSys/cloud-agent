@@ -323,9 +323,18 @@ async def test_terminal_coordination_identifies_the_turn_owning_each_suspension(
 
     await sandbox_manager.suspend_terminals("athr_shared", job_id="ajob_parent")
     await sandbox_manager.resume_terminals("athr_shared", job_id="ajob_parent")
-    await sandbox_manager.resume_settled_terminals("athr_shared", job_id="ajob_parent")
+    await sandbox_manager.resume_settled_terminals(
+        "athr_shared",
+        job_id="ajob_parent",
+    )
 
-    assert [call[4] for call in calls] == [{"job_id": "ajob_parent"}] * 3
+    # The turn alone: every sandbox manager ignored a lease generation, so
+    # none is sent.
+    assert [call[4] for call in calls] == [
+        {"job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
+    ]
 
 
 def _counting_body(chunks: int, size: int = 64 * 1024):

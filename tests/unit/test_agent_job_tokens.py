@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from cloud_agent.tokens import (
@@ -26,6 +28,19 @@ def _signing_secret(monkeypatch):
     change what a token *means*.
     """
     monkeypatch.setenv(ENV_SIGNING_SECRET, "unit-test-secret")
+
+
+def _signed(claims: dict[str, Any]) -> str:
+    """A worker token over ``claims``, signed correctly whether or not anything mints it."""
+    import hashlib
+    import hmac
+    import json
+
+    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
+
+    payload = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode()
+    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
+    return f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
 
 
 def test_round_trip_preserves_the_fencing_triple():
@@ -77,12 +92,26 @@ def test_malformed_tokens_raise(bad):
         parse_worker_token(bad)
 
 
-@pytest.mark.parametrize("scope", ["model", "mcp"])
-def test_a_retired_scope_is_no_longer_minted_or_parsed(scope):
-    """Only the runner's ``full`` scope remains; a signed token naming another does not parse.
+def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
+    """``mcp`` was the per-attempt tool credential every claim carried.
 
-    Minting refuses it, and an old signed token of that scope no longer parses
-    at all rather than parsing into a scope nothing accepts.
+    No host read it once each member's CLI held its residency's MCP credential
+    (#974), and the relay no longer accepts it. Minting refuses the scope, and a
+    correctly signed old ``mcp`` token no longer parses at all rather than
+    parsing into a scope nothing accepts.
+    """
+    with pytest.raises(ValueError):
+        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
+    with pytest.raises(InvalidAgentToken, match="unknown scope"):
+        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
+
+
+def test_the_retired_model_scope_is_no_longer_minted_or_parsed():
+    """``model`` was the pre-grant sandbox credential; the cutover ended it (#822).
+
+    Minting refuses it, and an old signed ``model`` token — the shape a job
+    started before the H4 cutover would still carry — no longer parses at all
+    rather than parsing into a scope nothing accepts.
     """
     from cloud_agent.tokens import (
         _TOKEN_PREFIX,
@@ -92,23 +121,35 @@ def test_a_retired_scope_is_no_longer_minted_or_parsed(scope):
     )
 
     with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope=scope)
+        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="model")
 
     import hashlib
     import hmac
     import json
 
     payload = json.dumps(
-        {"j": "j", "a": 1, "g": 1, "s": scope},
+        {"j": "j", "a": 1, "g": 1, "s": "model"},
         separators=(",", ":"),
         sort_keys=True,
     ).encode()
     # Signed correctly on purpose: the refusal below must be the scope check,
     # not a signature failure.
     signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    retired = f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
+    legacy = f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
     with pytest.raises(InvalidAgentToken):
-        parse_worker_token(retired)
+        parse_worker_token(legacy)
+
+
+def test_scope_is_signed_not_advisory():
+    """Editing the scope claim invalidates the signature."""
+    # An ``mcp`` token signed while that scope was minted: editing its claim to
+    # ``full`` must not turn it into the runner's token.
+    mcp = _signed({"j": "j", "a": 1, "g": 1, "s": "mcp"})
+    full = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1)
+    # Splice the full token's payload onto the mcp token's signature.
+    forged = ".".join([mcp.split(".")[0], full.split(".")[1], mcp.split(".")[2]])
+    with pytest.raises(InvalidAgentToken):
+        parse_worker_token(forged)
 
 
 def test_unknown_scope_is_rejected():

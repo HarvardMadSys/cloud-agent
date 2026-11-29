@@ -62,7 +62,11 @@ from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.storage.repositories.conversation_commands import _goal_round_metadata
 from cloud_agent.storage.repositories.goals import _pause_detail
-from cloud_agent.tokens import mint_worker_token, parse_residency_mcp_token
+from cloud_agent.tokens import (
+    mint_residency_mcp_token,
+    mint_worker_token,
+    parse_residency_mcp_token,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -3823,11 +3827,17 @@ async def test_an_ended_session_is_refused(store: FakeStorage):
 # surfaces.
 
 
-async def test_a_worker_token_stays_out_of_owner_routes(store: FakeStorage):
+async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
     """A structured Agent token must not be mistaken for a browser JWT."""
     app = _build_app(store)
     app.dependency_overrides.pop(authenticate_agent_owner)
-    token = mint_worker_token(job_id="ajob_0001", attempt_id=1, lease_generation=1)
+    # The runner's: the only worker token there is since claims stopped
+    # carrying an ``mcp``-scoped one. The refusal reads the token's prefix.
+    token = mint_worker_token(
+        job_id="ajob_0001",
+        attempt_id=1,
+        lease_generation=1,
+    )
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as sandbox_client:
@@ -5584,6 +5594,70 @@ async def test_a_claim_from_a_host_that_cannot_run_connections_is_handed_back(
     refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert refused.status_code == 503
     assert store.jobs[job_id]["state"] == "queued"
+
+
+# ``test_sandbox_token_cannot_write_job_state`` was here, asserting 403
+# ``insufficient_scope`` on every worker endpoint. The refusal is now a 401:
+# the sandbox holds a gateway grant, which is not a credential in this
+# service's namespace at all, so it does not reach the scope check — it fails
+# to parse. Same guarantee, one step earlier and one status code over.
+#
+# The case below is its in-place replacement: same four endpoints, same
+# positive control, line-for-line identical otherwise. The full record — and
+# the note that ``_worker_claims``' 403 scope branch lost its only test with
+# the original — is the extraction record § Discarded tests → "`test_agent_jobs_api.py`
+# — two cases E9 replaced in place (E7/E8/E9)", case 2. Ratified 2026-08-04.
+
+
+async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient):
+    """A credential leaked from inside the sandbox cannot poison the job.
+
+    This is the payoff of running the runner outside the sandbox: the MCP
+    credential a member's CLI holds (its residency's) opens the MCP relay, not
+    event-log writes, terminal transitions, or lease renewal. The claim hands
+    the sandbox nothing in the worker namespace: the ``mcp``-scoped token it
+    used to carry got a 403 here, and the residency's credential is not a
+    worker token at all, so it fails to parse and gets a 401.
+    """
+    job_id = await _create_job(client)
+    body = (
+        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    ).json()
+    assert "mcp_token" not in body
+    credential = mint_residency_mcp_token(thread_id=body["thread_id"], residency_generation=1)
+    sandbox_auth = {"Authorization": f"Bearer {credential}"}
+
+    for path, payload in (
+        (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        (f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
+        (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
+    ):
+        response = await client.post(path, json=payload, headers=sandbox_auth)
+        assert response.status_code == 401, path
+        assert response.json()["detail"]["error"]["type"] == "unauthorized"
+
+    # The runner's own token still works.
+    runner_auth = {"Authorization": f"Bearer {body['worker_token']}"}
+    ok = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events",
+        json={"event_type": "message", "payload": {}},
+        headers=runner_auth,
+    )
+    assert ok.status_code == 201
+
+
+# ``test_sandbox_token_is_refused_on_owner_routes`` was here. It asserted only
+# on ``serving.servers.auth._is_inference_path`` — a gateway function
+# classifying gateway inference routes, with no call into the router at all.
+# This service serves no inference route, so there is nothing to port it
+# against and reproducing the predicate here would be inventing production
+# code inside a migration. The wire-level half of the same guarantee is
+# ``test_sandbox_token_stays_out_of_owner_routes`` (ported; 403
+# ``insufficient_scope`` on ``/v1/agent/jobs``) and, for the worker surface,
+# ``test_the_sandbox_grant_cannot_write_job_state`` (the in-place replacement
+# for ``test_sandbox_token_cannot_write_job_state``; 401 against the gateway
+# grant the sandbox now carries). Recorded in the extraction record's discarded-test
+# register.
 
 
 async def test_event_type_guard_rejects_a_trailing_newline(client: AsyncClient):

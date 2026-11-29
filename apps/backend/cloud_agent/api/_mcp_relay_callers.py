@@ -25,6 +25,7 @@ from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.tokens import InvalidAgentToken, parse_residency_mcp_token
+from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
@@ -70,15 +71,17 @@ class BindingDisabled(HTTPException):
         super().__init__(403, "this MCP connection is not enabled for this session")
 
 
+#: Why a request with no credential, or with any other kind, is refused.
+_CREDENTIAL_REQUIRED = "This endpoint takes a chat's MCP credential."
+
+
 def bearer(authorization: str | None) -> str:
     """Extract the sandbox's MCP token, or refuse."""
     token = ""
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
     if not token:
-        raise typed_error(
-            401, "invalid_request_error", "This endpoint takes a residency MCP credential."
-        )
+        raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
     return token
 
 
@@ -100,7 +103,7 @@ async def authorize_fence(
     authorization: str | None,
     store: McpRelayStorage | None,
 ) -> dict[str, Any]:
-    """Resolve the credential to the turn its residency is running, or refuse.
+    """Resolve the credential to the turn its residency is serving, or refuse.
 
     Split from the per-alias resolution below because the host endpoint serves
     every binding of one job from a single URL: it needs the fence once and the
@@ -108,20 +111,24 @@ async def authorize_fence(
     revocation take effect at a different moment for each tool in one listing.
 
     """
-    # A resident process's credential: it names the chat's residency, not an
-    # attempt, because the process serves turn after turn. It parses only as
-    # that, so it is MCP-only by construction.
+    token = bearer(authorization)
+    # Only a resident process's credential opens the relay. It names the chat's
+    # residency, not an attempt, because the process serves turn after turn,
+    # and it parses only as that, so it is MCP-only by construction. A worker
+    # token, whatever its scope, is the runner's and buys no tools.
+    if not is_residency_mcp_credential(token):
+        raise refused(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
     try:
-        residency = parse_residency_mcp_token(bearer(authorization))
+        residency = parse_residency_mcp_token(token)
     except InvalidAgentToken as exc:
         raise refused(401, "invalid_request_error", str(exc)) from exc
-    residency_generation = residency["residency_generation"]
     store = require_relay_store(store)
     # Which turn it speaks for is decided now, on every call: the one the
     # residency is serving. Between turns, or once the residency rotated,
     # expired or was released, there is none and nothing is authorized.
     claims = await store.credential_queries.resolve_residency_attempt(
-        thread_id=residency["thread_id"], residency_generation=residency_generation
+        thread_id=residency["thread_id"],
+        residency_generation=residency["residency_generation"],
     )
     if claims is None:
         raise refused(401, "invalid_request_error", "This chat has no running turn for tool calls.")
@@ -131,7 +138,9 @@ async def authorize_fence(
     # with an unexpired lease. So revocation is automatic -- the instant the
     # reaper supersedes the attempt or the owner cancels, the same credential
     # stops buying tools, with no key to remember to revoke.
-    return await recheck_fence({**claims, "residency_generation": residency_generation}, store)
+    return await recheck_fence(
+        {**claims, "residency_generation": residency["residency_generation"]}, store
+    )
 
 
 def residency_fence(identity: dict[str, Any]) -> dict[str, int]:
@@ -150,7 +159,7 @@ async def recheck_fence(captured: dict[str, Any], store: McpRelayStorage) -> dic
     )
     if identity is None:
         raise refused(
-            401, "invalid_request_error", "This job token is no longer valid for tool calls."
+            401, "invalid_request_error", "This credential is no longer valid for tool calls."
         )
     # The attempt travels with the identity, so every record and write below
     # is fenced to the turn resolved here rather than re-read from the token.
@@ -193,9 +202,9 @@ async def resolve_binding(
         )
     binding_row = matching[0] if matching else None
     if binding_row is None:
-        # The session's own bindings, not a catalogue. A token is scoped to the
-        # job it was minted for, and a job reaches exactly the connections its
-        # conversation enabled.
+        # The session's own bindings, not a catalogue. A credential speaks for
+        # the one job its fence resolved, and a job reaches exactly the
+        # connections its conversation enabled.
         logger.warning(
             "agent_mcp_binding_not_granted",
             extra={

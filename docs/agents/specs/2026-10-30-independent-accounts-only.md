@@ -1,6 +1,6 @@
 # Independent accounts only: removing Gateway mode
 
-Status: implemented. This decision replaces the requirement, in the earlier account designs, to keep Gateway mode selectable.
+Status: implemented. The prompt rewrite removed here came back on 2026-11-29 on model connections, with no Gateway dependency ([design](2026-11-29-prompt-rewrite-on-model-connections.md)). This decision replaces the requirement, in the [account parity table](2026-10-29-account-feature-parity.zh-CN.md) and the accounts design (since folded into the [accounts guide](../../developer/local-accounts.md)), to keep Gateway mode selectable.
 
 ## Decision
 

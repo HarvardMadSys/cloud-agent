@@ -1,6 +1,6 @@
 # 可复用云端环境配置
 
-状态：已实现。后续扩展见[环境安装快照](../../developer/operations.md#environment-installation-snapshots)和 [Team 共享工作区](2026-10-15-team-shared-workspace-design.zh-CN.md)（团队环境）。
+状态：已实现。后续扩展见 [环境安装快照](../../developer/operations.md#environment-installation-snapshots) 和 [Team 共享工作区](2026-10-15-team-shared-workspace-design.zh-CN.md)（团队环境）。
 
 相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[Agent 统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[原生会话与共享工作区](2026-08-31-native-session-fork-shared-workspace-design.md)。
 

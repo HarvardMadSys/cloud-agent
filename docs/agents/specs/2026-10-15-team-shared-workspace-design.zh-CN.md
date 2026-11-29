@@ -137,7 +137,7 @@ Team 只有 `active → deleted`：Owner 带读取时的 revision 删除，未�
 
 ### 6.5 安装快照
 
-快照查找对团队环境不要求属于同一用户：同一团队环境、同一安装指纹的快照对所有成员可用。使用记录（次数、最近使用时间、校验失败）写在这个共用快照上，保留和淘汰据此计算。快照计入排队那名成员的 20 GiB 配额。删除团队环境的快照时，删除所有成员排出的快照并取消其预构建。Owner 或管理员改了安装脚本或安装期变量后，所有成员的旧快照作废。成员改个人全局变量不影响团队快照，因为它们不参与团队环境的安装。涉及多个成员快照的写操作按账号顺序取各归属者的快照锁。详见[环境安装快照](../../developer/operations.md#environment-installation-snapshots)。
+快照查找对团队环境不要求属于同一用户：同一团队环境、同一安装指纹的快照对所有成员可用。使用记录（次数、最近使用时间、校验失败）写在这个共用快照上，保留和淘汰据此计算。快照计入排队那名成员的 20 GiB 配额。删除团队环境的快照时，删除所有成员排出的快照并取消其预构建。Owner 或管理员改了安装脚本或安装期变量后，所有成员的旧快照作废。成员改个人全局变量不影响团队快照，因为它们不参与团队环境的安装。涉及多个成员快照的写操作按账号顺序取各归属者的快照锁。详见 [环境安装快照](../../developer/operations.md#environment-installation-snapshots)。
 
 ## 7 数据模型
 
@@ -232,6 +232,6 @@ Team 只有 `active → deleted`：Owner 带读取时的 revision 删除，未�
 | `storage/repositories/environment_snapshots.py` | 团队快照共用和删除 |
 | `application/turn_claim.py` | claim 时的离队栅栏 |
 
-迁移见 [0079_teams](../../../apps/backend/migrations/versions/0079_teams.py) 和 [0082_team_environments](../../../apps/backend/migrations/versions/0082_team_environments.py)。身份与资源权限的分工见 [Owner 鉴权](../../../apps/backend/cloud_agent/api/_owner_auth.py)、[仓库 entitlement](../../../apps/backend/cloud_agent/source_control/entitlement.py) 和[身份 namespace](../../../apps/backend/cloud_agent/deployment/identity_namespace.py)。相关设计：[环境配置](2026-10-12-repository-environment-design.zh-CN.md)。
+迁移见 [0079_teams](../../../apps/backend/migrations/versions/0079_teams.py) 和 [0082_team_environments](../../../apps/backend/migrations/versions/0082_team_environments.py)。身份与资源权限的分工见 [Owner 鉴权](../../../apps/backend/cloud_agent/api/_owner_auth.py)、[仓库 entitlement](../../../apps/backend/cloud_agent/source_control/entitlement.py) 和[身份 namespace](../../../apps/backend/cloud_agent/deployment/identity_namespace.py)。相关设计：[环境配置](2026-10-12-repository-environment-design.zh-CN.md)；安装快照见[运维手册](../../developer/operations.md#environment-installation-snapshots)。
 
 测试：`tests/integration/storage/test_team_store.py`、`test_team_environment_store.py`，`tests/servers/test_teams_api.py`、`test_environments_api.py`、`test_environment_snapshots_api.py`、`test_grant_at_claim.py`，以及前端 `components/features/teams/*.test.tsx` 和 `components/features/agents/environment/*.test.tsx`。

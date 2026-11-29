@@ -311,7 +311,10 @@ def test_an_overlong_launch_error_is_trimmed_to_what_the_control_plane_accepts(m
 
 
 def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeypatch, capsys):
-    """It reports sandbox_manager_url, and heeds sandbox_manager_error alone."""
+    """It reports sandbox_manager_url, and heeds sandbox_manager_error alone.
+
+    The control plane takes the address under that name only.
+    """
     bodies: list[dict[str, Any]] = []
     answers = iter(
         [

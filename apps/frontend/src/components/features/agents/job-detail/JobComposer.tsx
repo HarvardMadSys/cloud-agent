@@ -38,6 +38,7 @@ import { SkillSelectionDialog } from './LazyPanels';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { effortOverride } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
+import { PromptRewrite } from '../composer/PromptRewrite';
 import type { useJobRunActions } from './useJobRunActions';
 
 /** What the next message runs with, before the model: the thread's harness. */
@@ -164,7 +165,9 @@ export function JobComposer({
   const otherModel =
     Boolean(modelOverride(inherited, choice).model) ||
     'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
-  const canSteer = queue.canSendNow && !otherModel;
+  // A rewrite in flight, or its questions waiting: sending would send the draft it replaces.
+  const [rewriting, setRewriting] = useState(false);
+  const canSteer = queue.canSendNow && !otherModel && !rewriting;
   const followUp = useComposerDraftValue(draft);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
@@ -284,7 +287,13 @@ export function JobComposer({
             </div>
           ) : (
             <form
-              onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
+              onSubmit={(event) => {
+                if (rewriting) {
+                  event.preventDefault();
+                  return;
+                }
+                void submitFollowUp(event, goalCommand.submit);
+              }}
               onDragOver={(event) => {
                 if (contextLost || submitting || !event.dataTransfer.types.includes('Files'))
                   return;
@@ -365,6 +374,13 @@ export function JobComposer({
                 className="block max-h-[30vh] min-h-14 w-full resize-y rounded-t-2xl border-0 bg-transparent px-4 pb-1 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
               />
               <ComposerOptionsPanel options={options}>
+                <PromptRewrite
+                  {...settings.rewrite}
+                  value={followUp}
+                  disabled={contextLost || submitting}
+                  onApply={setFollowUp}
+                  onActiveChange={setRewriting}
+                />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
                   {runtimeNote(job, contextLost)}
@@ -422,6 +438,7 @@ export function JobComposer({
                       contextLost ||
                       inheritedUnavailable ||
                       !followUp.trim() ||
+                      rewriting ||
                       submitting ||
                       attachments.uploading ||
                       readingFiles ||

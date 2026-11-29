@@ -559,8 +559,12 @@ async def _mint_credentials(
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
     )
+    # No MCP credential: each member's CLI reaches the MCP relay with its
+    # residency's, which the residency route hands over.
     return _Credentials(
-        worker_token=worker_token, model_connection=model_connection, clone_token=clone_token
+        worker_token=worker_token,
+        model_connection=model_connection,
+        clone_token=clone_token,
     )
 
 

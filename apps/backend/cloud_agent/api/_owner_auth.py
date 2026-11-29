@@ -99,8 +99,8 @@ async def authenticate_agent_owner(
     ``get_current_user`` accepts both, preferring the cookie.
 
     One namespace is refused **before** the session lookup sees it: a worker
-    capability token (``ajt.*``) is the sandbox's credential, and a credential
-    that escaped the sandbox must be told apart from an unknown one rather than
+    capability token (``ajt.*``) is the runner's credential, and one that
+    escaped the runner must be told apart from an unknown one rather than
     reported as a missing session, so it is a flat 403 ``insufficient_scope``.
     The cookie still wins when both are present.
     """
@@ -108,7 +108,7 @@ async def authenticate_agent_owner(
     cookie = local_session_from_cookies(request.cookies)
     if not cookie and looks_like_agent_token(presented):
         raise typed_error(
-            403, "insufficient_scope", "This credential is a sandbox's, not an owner's."
+            403, "insufficient_scope", "This credential is a runner's, not an owner's."
         )
 
     return await get_current_user(request=request, authorization=authorization, storage=storage)

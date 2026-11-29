@@ -29,6 +29,7 @@ Start with the task you need:
 | Configure or troubleshoot tools and repository access | [MCP servers](#mcp-servers), [repository entitlements](#who-may-run-a-job-against-which-repository) |
 | Answer a waiting agent question | [Native agent questions](#native-agent-questions) |
 | Investigate a task | [Recorded events and audit](#reading-a-tasks-recorded-events) |
+| Measure startup, terminal and file latency | [Operation measurements](#operation-measurements) |
 | Choose the tests for a runtime or MCP change | [Runtime verification](#runtime-verification) |
 | Let owners reach their own servers | [SSH servers](#ssh-servers) |
 | Let owners run tasks on their own inference endpoint | [Owner model connections](#owner-model-connections) |
@@ -325,10 +326,9 @@ Credential boundaries:
 - **Model and MCP credentials are narrow.** The CLI runs on the owner's provider
   key, handed over only in that owner's claim and residency, or, on a provided
   model, holds only a placeholder that the model relay accepts. Its residency's
-  MCP credential reaches only the MCP relay, which accepts it only while the
-  residency serves a running turn, and only the servers the conversation's
-  bindings authorize. Neither can write the event log or end the job; only the
-  runner's token can.
+  MCP credential reaches only the MCP relay, and there only the servers the
+  conversation's bindings authorize, while the residency serves a running turn.
+  Neither can write the event log or end the job; only the runner's token can.
 - **There is no per-job spend cap and no local quota.** The provider keeps the
   key's quota and bill.
 
@@ -496,7 +496,8 @@ host is gone, the next message to one of its chats restores it, and
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
 runs every minute (actor `user-deletion-sweeper`, source `system`) stops it and
-queues its deletion, archived first when a bucket is configured. A sandbox that
+queues its deletion, archived first while the **Sandbox archives** policy is
+enabled. A sandbox that
 another chat still uses is never touched.
 
 **Verify stopped and force delete** recovers a sandbox still recorded as
@@ -610,6 +611,40 @@ turn ended, or spawned in an earlier turn or process, notifications replayed on
 resume, and malformed reports count nowhere, so a provider can bill more than the
 totals show. The pages say so where the numbers appear.
 
+## Operation measurements
+
+**Admin → Measurements** times sandbox startups, terminal opens, and file
+listings and reads while an administrator has turned collection on, and shows
+the timings and samples below its switch. It needs no configuration; the
+[profiling variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)
+can override who controls it. The page uses
+`GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-runs` and
+`POST /admin/agent/profiling-runs/<run>/stop`, and the audit log records every
+**Turn on** and **Turn off** under `measurements`.
+
+- **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
+  **File access**) and where (one online or draining host, or **All hosts**),
+  then collects until **Turn off**, whether or not the page stays open.
+- **Samples come only from real use.** Sandbox startup times each claimed turn
+  from its claim to the prompt reaching the agent; the other two time opening a
+  terminal and listing or opening files in a workspace. The switch starts no
+  work of its own. One terminal interaction can store several samples.
+- **Turn off** stops selecting new operations. Measurements already under way
+  finish, and stored samples stay.
+- **The status line is the stored configuration,** not what every process has
+  applied. The control plane applies a change at once; each runner picks it up
+  at its next sync and passes it to its sandbox manager, so a host can take
+  about 30 seconds to start collecting and about 5 seconds to stop. A runner
+  that cannot reach the control plane keeps its last configuration until it
+  can.
+- **No switch.** **Measurement set by deployment configuration** means the
+  control plane is in environment mode
+  (`AGENT_OPERATION_PROFILING_MODE=environment`, or
+  `AGENT_OPERATION_PROFILING_ENABLED=true` with no mode): a static run
+  descriptor decides, and the deployment may still be collecting. **Measurement
+  unavailable** means profiling is disabled on the control plane
+  (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
+
 ## Reading a task's recorded events
 
 The admin console shows tool-call measurements and reported token usage, but has
@@ -694,8 +729,8 @@ tool surface. Sandboxes reach `/v1/agent/mcp` on it over the MCP tunnel on their
 group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
-`/api/*` to port 8000, where no tool route is mounted, so a leaked MCP
-credential cannot be replayed there. Connection management, OAuth callbacks and approvals
+`/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
+cannot be replayed there. Connection management, OAuth callbacks and approvals
 also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
@@ -1160,7 +1195,8 @@ To turn it on:
 3. Enable the `github-relay` Compose profile on the control plane and on each
    host, and give each host's `github-tunnel` its own SSH key, limited by
    `permitopen` to the relay's port (`AGENT_GITHUB_TUNNEL_*`).
-4. Set `AGENT_GITHUB_COAUTHOR` to the App bot's noreply address.
+4. Set **Agent commit co-author** under **Admin → Settings → Source control**
+   (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
 GitHub's push protection and the repository's CI still apply
@@ -1261,11 +1297,6 @@ sharding.
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, a new sandbox allocation is declined without spending the turn; existing sandboxes may resume. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_UID` / `_GID` | `10001` | Only for a custom sandbox image; must match its user |
-| `AGENT_REPO_ALLOWLIST` | none | `owner/name` or `owner/*`, comma-separated; see [the deployment allowlist](#who-may-run-a-job-against-which-repository) |
-| `AGENT_GITHUB_APP_CLIENT_ID` / `_CLIENT_SECRET` | none | The App's OAuth half, needed only for the connect flow |
-| `AGENT_GITHUB_APP_INSTALL_URL` | none | `https://github.com/apps/<slug>/installations/new`; see [2. Credentials](#2-credentials) |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` / `_CLIENT_SECRET` | none | GitLab.com OAuth application, with only the `read_user` and `read_api` scopes |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | none | Exact registered callback, normally `<frontend>/agents/connected?provider=gitlab`; HTTPS except for localhost |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -1424,7 +1455,8 @@ Saving is not applying, and the page shows the difference. Claims admit against
 the lower of the saved number and the host's reported `slots_total`, so lowering
 takes effect at once (running turns finish as _finishing_), while raising waits
 for the host to confirm (_applying N_). An offline host shows _N not applied_.
-Only **Host default** returns the host to its environment value.
+The page has no reset; only the API's `null` returns the host to its
+environment value.
 
 #### Member process cleanup
 
@@ -1731,21 +1763,34 @@ stored like a checkpoint.
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
   on first use after the same checks as a restore.
 - **Building.** Only `prebuild` runs build snapshots, in disposable containers,
-  never from a chat or a test. One is queued when a new task had none, its
-  lockfiles changed, the owner asked, or an environment test passed. Prebuilds
-  use environment-run slots. After a failed build, tasks queue none for that
-  installation for 6 hours, and a prebuild no host started within a day is
-  failed.
+  never from a chat or a test. A prebuild runs only the install script, so a
+  variable or Secret available only at run time never reaches a snapshot. One
+  is queued when a new task had none, its lockfiles changed, the owner asked
+  (**Prebuild again**, which first deletes the current snapshots), or an
+  environment test passed, and only one per installation is queued or running
+  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  queue none for that installation for 6 hours, and a prebuild no host started
+  within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
   snapshot's base, when the setup fingerprint (an HMAC of the install script and
   setup-time variables, keyed by `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`) and the
   checkout's lockfiles match. Otherwise it installs in full; a snapshot never
-  fails a turn.
+  fails a turn. After a new sandbox image, each installation's next task
+  therefore installs in full and queues a build on that image.
+- **Lockfiles.** The tracked dependency manifests in any directory
+  (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt`, `Cargo.lock`,
+  `go.sum`, `Gemfile.lock`, `composer.lock`), compared by Git object id. A
+  checkout with more than 200 of them never uses a snapshot.
+- **Failed loads.** A snapshot whose object does not match its record (size,
+  SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
+  logs `environment_snapshot_unavailable` and leaves it on offer.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days
   unused, when its environment is archived or deleted, or beyond 20 GiB of ready
-  snapshots per owner.
+  snapshots per owner. Each snapshot's row in `agent_environment_snapshots`
+  keeps the reason it failed or was retired in `detail`.
 - **Deletion.** Hosts poll `/v1/agent/worker/environment-snapshots/deletions`
   every 10 minutes and ask `/v1/agent/worker/environment-snapshots/retired`
   which local `freeinference-environment/*` images to drop. Without the optional
@@ -1754,9 +1799,14 @@ stored like a checkpoint.
   rule that expires current versions after 30 days and noncurrent ones after 1
   day.
 - **Preparation marker.** Installation writes
-  `/var/lib/freeinference-broker/environment-setup-v1.json`; a container from a
-  snapshot or checkpoint with a matching fingerprint skips the install script and
-  runs the optional update script.
+  `/var/lib/freeinference-broker/environment-setup-v1.json`, which the sandbox
+  user cannot write. A container the host has no preparation receipt for, from a
+  snapshot or restored from a checkpoint, skips the install script when the
+  marker's fingerprint matches. Only one from a snapshot then runs the optional
+  update script (for steps that follow the source, such as code generation or
+  migrations), before the start script, with setup-time variables and a
+  15-minute limit. A failed update stops the turn like a failed installation and
+  can be retried.
 - **Team environments.** A team environment's snapshot serves every active
   member and counts toward the quota of the member who queued it; only the
   team's owner and admins can delete or rebuild it.
@@ -2631,7 +2681,7 @@ runtime adapter), run at least:
 ```bash
 uv run pytest tests/unit/test_mcp_connection_config.py \
   tests/unit/test_mcp_protocol_and_authorization.py \
-  tests/servers/test_mcp_relay_host.py tests/servers/test_agent_jobs_api.py \
+  tests/servers/test_mcp_relay.py tests/servers/test_agent_jobs_api.py \
   tests/unit/test_agent_runtimes.py
 ```
 
@@ -2736,8 +2786,11 @@ the protocol matrix and the accepted risks.
   (`reasoning.supported_efforts`, or DeepSeek's `effort.supported_levels`) and
   the Anthropic `GET /v1/models?limit=1000` (`capabilities.effort`). An agent is
   offered the declared levels its CLI can send, plus Auto, which sends nothing
-  extra. A level the model does not offer is refused with
-  `effort_level_unsupported`.
+  extra. A provider that declares nothing, as OpenAI's own listing and most
+  self-hosted servers do, leaves its models at Auto only. A level not offered
+  is refused (`effort_unknown`, `effort_unsupported` or
+  `effort_level_unsupported`); see
+  [reasoning levels](local-accounts.md#reasoning-levels).
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -2771,6 +2824,43 @@ the protocol matrix and the accepted risks.
   against the sandbox group, kept after the connection is deleted, though
   nothing reads it. Deleting a connection does not revoke the key at the
   provider.
+
+### The request meter
+
+Every model request carries a system prompt and tool schemas ahead of the
+conversation. No CLI reports their size and the platform stores neither, so the
+member's loopback service measures each request as it passes and writes the
+sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
+shows them as estimates in Token Stats and the Context Browser, and as not
+recorded until one of the conversation's turns is measured. A CLI or a sibling
+member can forge a record, so records are only shown to the owner and nothing
+acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
+describes the boundary.
+
+- **Where it runs.** On a translated turn, the translator measures. Every other
+  turn, on an owner's connection or a provided one, starts its CLI behind the
+  same launcher (`model-protocol-translator.pyz`) with the service in
+  passthrough: bound to one upstream origin (for a provided model, the host's
+  `model-tunnel`), it holds no key and forwards requests and answers unchanged.
+  The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
+  provider's host in the URL for CLIs that recognize a provider by it. Claude
+  Code on `api.anthropic.com` is not metered, because it decides features such
+  as MCP tool search from the host it is pointed at (`FIRST_PARTY_HOSTS` in
+  `cloud_agent_host/runtimes/base.py`).
+- **It never holds up a turn.** If the service cannot start, or does not report
+  ready within 10 seconds, the launcher points the CLI at the provider directly
+  and says so on the CLI's stderr. A request body over 16 MiB, or one the meter
+  cannot parse, is forwarded unmeasured, and a record that finds the CLI's
+  stderr backed up is dropped. No setting turns the meter off.
+- **Records and events.** A record is a stderr line starting with
+  `\x1emodel-request-prefix`, holding the character counts of the system prompt
+  and of each tool (the largest 200) and a fingerprint of the exact prefix. The
+  host takes these lines out of the stderr it keeps for diagnostics and reports
+  each distinct prefix once per turn, up to 20, as a `lifecycle` event with
+  `phase: "request_prefix"`. A conversation's own prefix is the first with tools
+  in an attempt (a title or summary request offers none, and a subagent's comes
+  later): Token Stats shows the latest measured turn's, and the Context Browser
+  shows each request's attempt's, with its tools by size.
 
 ### Signing in at a provider for a key
 
@@ -2822,6 +2912,49 @@ of these empty, nothing is offered and both routes refuse. None of these
 settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
+
+#### Models the provider keeps for this deployment
+
+A provider may serve some models to this deployment's tasks only. An owner's
+key cannot prove a request is one of them: the owner can read their key at the
+provider, and a sandbox holds it. The provider therefore issues the deployment
+a secret and asks for it with each request, in the `X-Application-Secret`
+header
+([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+
+Save it as **Application secret** in the same section. It is optional, takes
+at least 32 printable characters without spaces, and has no environment
+variable. While it is set, for every connection whose Base URL is on the
+inference Base URL's host, whether sign-in made it or its owner typed it:
+
+- Verification, the model listing and the reasoning-level read send the
+  secret.
+- A task on the connection reaches the provider through the model relay, as a
+  task on a [provided model](#provided-models) does. The agent holds a
+  placeholder, and the relay adds the owner's key and the secret. Neither
+  enters the sandbox. The relay records no use for these requests, since the
+  owner's provider bills the owner, and passes the provider's answer through
+  unchanged.
+
+The secret is sent to that host and to no other.
+
+Before you set it:
+
+1. Upgrade every server that has a model relay. Only a server advertising
+   `model-relay-owner-v1` runs such a task, and a task waits until one is
+   free. A deployment with no model relay should leave the secret empty.
+2. Register the same secret with the provider for this deployment. On the
+   HybridInference Gateway, add `<web app host>=<secret>` to
+   `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
+   `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
+3. Add the model ids to the **Models** setting, so new sign-ins list them. An
+   owner who already has the connection adds them on **Settings → Models**.
+
+Setting or clearing the secret starts a new agent process on each
+connection's next task; a task already running keeps the way it started.
+The model requests of these tasks pass through the control plane, so allow
+for that traffic. What an owner runs in their own sandbox during a running
+task can reach the provider through the relay too.
 
 ## Provided models
 

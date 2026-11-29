@@ -14,7 +14,7 @@ from tests.servers.test_mcp_approval_resume import (
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _RESIDENCY,
-    _auth,
+    _residency_auth,
     _rpc,
     _secrets as _secrets,
     _snapshot,
@@ -37,7 +37,7 @@ async def test_resident_approval_rechecks_the_residency(
         approval_client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="github__get_issue", arguments={"id": 7}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
     )
     await asyncio.wait_for(waiting_store.invocation_created.wait(), 2)
@@ -74,7 +74,7 @@ async def test_residency_is_rechecked_after_oauth_refresh(client, store, host, m
         client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="docs__search", arguments={"q": "review"}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
     )
     await asyncio.wait_for(refreshing.wait(), 2)
@@ -102,7 +102,7 @@ async def test_request_cannot_move_to_the_next_turn(client, store, host):
             _HOST_URL,
             content=delayed_body(),
             headers={
-                **_auth(),
+                **_residency_auth(),
                 "Content-Type": "application/json",
             },
         )
@@ -141,7 +141,9 @@ async def test_residency_is_rechecked_after_opening_upstream(
         return await original(*args, **kwargs)
 
     monkeypatch.setattr(host, "open", held_open)
-    task = asyncio.create_task(client.post(_HOST_URL, json=_rpc(method, **params), headers=_auth()))
+    task = asyncio.create_task(
+        client.post(_HOST_URL, json=_rpc(method, **params), headers=_residency_auth())
+    )
     await asyncio.wait_for(opening.wait(), 2)
     store.residency_turn = None
     proceed.set()
@@ -164,7 +166,7 @@ async def test_revocation_after_claim_records_an_unsent_approval_as_failed(
         approval_client.post(
             _HOST_URL,
             json=_rpc("tools/call", name="github__get_issue", arguments={"id": 7}),
-            headers=_auth(),
+            headers=_residency_auth(),
         )
     )
     await asyncio.wait_for(waiting_store.invocation_created.wait(), 2)
@@ -200,7 +202,7 @@ async def test_web_search_keeps_the_residency_through_admission(client, store, m
     response = await client.post(
         _HOST_URL,
         json=_rpc("tools/call", name="web_search", arguments={"query": "package version"}),
-        headers=_auth(),
+        headers=_residency_auth(),
     )
     assert store.search_acquired[0]["residency_generation"] == _RESIDENCY
     assert store.search_released == ["search-call-1"]

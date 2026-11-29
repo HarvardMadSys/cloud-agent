@@ -35,8 +35,8 @@ from tests.external.test_agent_mcp_end_to_end import (
     _free_port,
     _handler,
     _Recorder,
+    _rotate_residency,
     _seed,
-    establish_residency,
 )
 from tests.support.claude_cli import sse
 from tests.support.migrations import apply_migrations
@@ -613,13 +613,12 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             policy=policy,
             tool_name=tool_name,
         )
-        thread_id = parse_residency_mcp_token(token)["thread_id"]
         store = Storage(pool)
-        async with pool.acquire() as conn:
-            job = await conn.fetchrow(
-                "SELECT id, current_attempt_id FROM agent_jobs WHERE thread_id = $1", thread_id
-            )
-        claims = {"job_id": str(job["id"]), "attempt_id": int(job["current_attempt_id"])}
+        # The turn the seeded residency is serving, as the relay resolves it.
+        claims = await store.credential_queries.resolve_residency_attempt(
+            **parse_residency_mcp_token(token)
+        )
+        assert claims is not None
 
         async def approve_pending() -> None:
             while True:
@@ -651,11 +650,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         async def rotate_token() -> str:
             nonlocal current_token
             old_token = current_token
-            # A relaunched resident process takes the chat's next residency,
-            # which retires the credential of the one before.
-            current_token = await establish_residency(
-                store, thread_id=thread_id, attempt_id=claims["attempt_id"], runtime=runtime
-            )
+            # Each relaunched process gets a residency of its own, whose
+            # credential replaces the last process's: that one buys nothing.
+            current_token = await _rotate_residency(pool, old_token)
             async with httpx.AsyncClient() as client:
                 refused = await client.post(
                     f"http://127.0.0.1:{relay_port}/v1/agent/mcp",
