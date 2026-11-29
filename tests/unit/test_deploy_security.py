@@ -85,9 +85,8 @@ def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -
 def test_ci_images_build_on_their_deployment_architecture() -> None:
     """Matrix indirection must preserve both self-hosting and native builds.
 
-    One cell per artifact, and the console appears twice because a mount prefix
-    is resolved while its bundle is compiled — both variants are images, and
-    until this matrix covered them neither was built in CI at all.
+    One cell per artifact, the console included: until this matrix covered it,
+    the console image was not built in CI at all.
     """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     matrix = workflow["jobs"]["artifacts"]["strategy"]["matrix"]
