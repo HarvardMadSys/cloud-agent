@@ -1347,9 +1347,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             },
         }
 
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        return True
-
     async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
         return None
 
@@ -2141,11 +2138,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
 
 # Every model id the tests submit must resolve, or create fails fast by design.
 _TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-#: One model that takes an effort and one that does not, so the intersection
-#: is exercised in both directions. No ``medium``, matching the real registry's
-#: glm-5.3 entry: a fixture that offered the intuitive three would pass against
-#: an implementation that assumed them.
-_TEST_MODEL_EFFORTS = {"glm-5.1": ["low", "high", "max"]}
 
 
 class _FakeOwners:

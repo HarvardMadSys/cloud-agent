@@ -41,7 +41,6 @@ from cloud_agent_shared import operation_profiling
 
 ADMIN = {"Authorization": "Bearer test-admin-token"}
 HOST = "gpu-1"
-HOST_CREDENTIAL = "host-credential-for-the-test"
 
 
 class _FakeControl:

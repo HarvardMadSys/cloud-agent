@@ -1604,14 +1604,7 @@ async def test_config_offers_the_owners_connections_and_their_last_use_without_t
 
     store.model_preferences.get_model_preference.side_effect = last_on_connection
 
-    class _DownDirectory(_FakeOwners):
-        async def model_catalog_with_reasoning_efforts(self, user_id: str):
-            from cloud_agent.accounts.directory import OwnerDirectoryError
-
-            raise OwnerDirectoryError("catalog down")
-
     app = _build_app(store)
-    app.dependency_overrides[get_owner_directory] = _DownDirectory
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
         config = (await client.get("/v1/agent/config")).json()
 
