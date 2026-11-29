@@ -175,11 +175,10 @@ Docker 客户端名单放在 `cloud_agent_shared`，控制面和 host 共用，�
 
 ### 7.1 能力门控
 
-`cloud_agent_shared` 定义 `ENVIRONMENT_CAPABILITY = "environment-v1"`，表示完整支持绑定版本、阶段变量、准备流程、测试和操作。
+`cloud_agent_shared` 定义 `ENVIRONMENT_CAPABILITY = "environment-v1"`，表示完整支持绑定版本、阶段变量、准备流程、测试和操作。控制面现在不再检查它：能通过 claim 版本校验的 runner，以及同一部署的 Sandbox Manager，都完整支持这些。runner、Sandbox Manager 的 health 和环境测试的领取请求仍然声明它，只为上一版控制面保留，2026-12-31 后删除。
 
 - claim 返回固定的 `binding_id`、解析后的脚本和操作、分阶段变量。带值字段 `repr=False`，不参与普通事件序列化。每次 claim 解密同一份安装绑定和显式选择的运行期快照，未点击更新就不读最新配置。
-- 能力必须验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明，并与当前部署/进程代次关联。只有 ContainerBackend 和 shared-live/Sandbox Manager 都支持完整时才宣告，失去支持即撤销。
-- 需要该能力而领取方不支持时，归还 claim 并短暂退避，不消耗重试预算，不缺变量继续运行。调度优先过滤不兼容的 host，界面显示"等待支持环境配置的 host"。终端和操作直接返回可重试的能力错误，不发送会被旧 Sandbox Manager 静默忽略的字段。
+- 绑定需要并非每个 host 都支持的能力时（目前只有 §11 的 `environment-inference-v1`），能力要验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明。领取方不支持时，归还 claim 并短暂退避，不消耗重试预算，不缺变量继续运行。终端和操作直接返回可重试的能力错误，不把带值配置发给旧版本。
 - 解密失败按环境不可用处理，有界退避，不持续占用执行槽位。
 
 ### 7.2 准备步骤与恢复

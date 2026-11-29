@@ -5891,11 +5891,9 @@ msgstr ""
 
 #: ../developer/operations.md:2707
 msgid ""
-"**Hosts.** Runners and sandbox managers advertise `ssh-access-v1`, and "
-"the sandbox image ships `openssh-client`."
-msgstr ""
-"**主机**。runner 和 Sandbox Manager 声明 `ssh-access-v1`，沙箱镜像附带 `openssh-"
-"client`。"
+"**Hosts.** The sandbox image ships `openssh-client`; every supported host"
+" can apply a group's SSH state."
+msgstr "**主机**。沙箱镜像附带 `openssh-client`；每台受支持的主机都能应用沙箱组的 SSH 状态。"
 
 #: ../developer/operations.md:2709
 msgid ""

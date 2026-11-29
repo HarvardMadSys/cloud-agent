@@ -263,7 +263,7 @@ runner 把 claim 里的私钥加入已知 Secret 集合，与环境 Secret 一�
 ## Host 协议与能力门控
 
 - `cloud_agent_shared/ssh_access.py` 定义能力 `ssh-access-v1` 和组状态模型 `SshAccess`。模型校验每个会写进配置的值：名称、用户名、公网 IPv4、主机公钥类型与内容一致、私钥是单个 OpenSSH 私钥。
-- runner 在证明 shared-live 支持时声明 `ssh-access-v1`，Sandbox Manager 的 health 也声明。组里选过服务器时，不声明该能力的 runner 领取会被退回，不消耗尝试次数。
+- runner 在证明 shared-live 支持时声明 `ssh-access-v1`，Sandbox Manager 的 health 也声明。控制面现在不再检查它：能通过 claim 版本校验的 runner 都能应用 SSH 状态。这两处声明只为上一版控制面保留，2026-12-31 后删除。服务器密钥解不开时，领取仍会退回，不消耗尝试次数。
 - claim 载荷和 runner→Sandbox Manager 请求携带 `ssh_access`，请求模型 `extra="forbid"`，不会悄悄忽略。
 - 沙箱镜像 `deploy/sandbox/Dockerfile.agent-sandbox` 带 `openssh-client`。
 

@@ -2704,8 +2704,8 @@ accepted risks.
   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own
   `hybridinference/ssh-server-key/v1` domain. Without that key the settings
   section says so, and nothing can be added.
-- **Hosts.** Runners and sandbox managers advertise `ssh-access-v1`, and the
-  sandbox image ships `openssh-client`.
+- **Hosts.** The sandbox image ships `openssh-client`; every supported host
+  can apply a group's SSH state.
 - **What a turn does.** Before setup and the agent start, the runner sends the
   sandbox manager the group's SSH state from the claim. The manager records the
   newest state in the root-owned `/run/agent-members/.ssh-access-state`
