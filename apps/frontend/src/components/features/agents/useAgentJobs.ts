@@ -41,7 +41,7 @@ import {
 
 /**
  * The ceiling of the first pause before a turn's event stream is opened again,
- * and the largest it grows to. Each pause is random below it (`reconnectDelay`).
+ * and the largest it grows to. Each pause is random in its upper half (`reconnectDelay`).
  */
 export const STREAM_RETRY_MIN_MS = 1_000;
 export const STREAM_RETRY_MAX_MS = 30_000;
@@ -433,6 +433,23 @@ export function useAgentJob(
     streamFailures.current = 0;
     readWhileDown.current = false;
   }, [jobId]);
+  // The turn on screen, for the reads below that decide outside a state update.
+  const shownApi = useRef<AgentJobApi | null>(null);
+  useEffect(() => {
+    shownApi.current = api;
+  }, [api]);
+  // Apply a read of the turn's row alone, as `endsStreamingTurn` describes.
+  const applyRow = useCallback(
+    (latest: AgentJobApi) => {
+      if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) return reload();
+      setApi((current) =>
+        endsStreamingTurn(current, latest)
+          ? current
+          : preserveResolvedTaskTitle(current, overlayPushed(latest)),
+      );
+    },
+    [reload],
+  );
   useEffect(() => {
     if (!active || !jobId || !isLive) return undefined;
     const controller = new AbortController();
@@ -458,9 +475,12 @@ export function useAgentJob(
           historyRead.current.events.set(event.id, threadEvent);
         }
         // The stream can replay across a reconnect, so dedupe on the global id
-        // the server assigns rather than assuming each frame is new.
+        // the server assigns rather than assuming each frame is new. A stream
+        // opened again resumes after the newest, not only after the last read.
         if (seen.current.has(event.id)) return;
         seen.current.set(event.id, threadEvent);
+        if (loadedStreamCursor.current?.jobId === jobId)
+          loadedStreamCursor.current.cursor = event.id;
         if (historyRead.current?.jobId === jobId) {
           historyRead.current.lifecycleEvents.set(event.id, threadEvent);
         }
@@ -487,11 +507,18 @@ export function useAgentJob(
         // The stream could not connect, or failed (it reconnects by itself
         // after a drop mid-stream). Read the conversation again, which ends
         // the turn if it has ended, and open the stream again after a pause.
-        // Not after a 429: that is the cap on how many streams this account
-        // holds open, which says nothing about the turn, and reading on every
-        // refusal would download the turn's events each time. Only wait, at
-        // least as long as its `Retry-After` asks.
-        if (refusal?.statusCode !== 429) {
+        // After a 429, the cap on this account's open streams, read only the
+        // turn's row: that still ends a turn that ended meanwhile, or whose
+        // pushed end was left to this request, without downloading the turn's
+        // events on every refusal. The pause is at least any `Retry-After`.
+        if (refusal?.statusCode === 429) {
+          const version = generation.current;
+          void getAgentJob(jobId)
+            .then((latest) => {
+              if (!controller.signal.aborted && generation.current === version) applyRow(latest);
+            })
+            .catch(() => undefined);
+        } else {
           readWhileDown.current = true;
           reload();
         }
@@ -510,13 +537,7 @@ export function useAgentJob(
       controller.abort();
       clearTimeout(retry);
     };
-  }, [active, currentTurnNo, jobId, isLive, reads, reload, streamAttempt]);
-
-  // The turn on screen, for the reads below that decide outside a state update.
-  const shownApi = useRef<AgentJobApi | null>(null);
-  useEffect(() => {
-    shownApi.current = api;
-  }, [api]);
+  }, [active, applyRow, currentTurnNo, jobId, isLive, reads, reload, streamAttempt]);
 
   // The owner's change stream reports this conversation's title, and any turn
   // of it changing. What it sends is patched in at once; the turn's own row is
@@ -544,15 +565,7 @@ export function useAgentJob(
       void getAgentJob(jobId)
         .then((latest) => {
           if (cancelled || read !== latestRead || generation.current !== version) return;
-          if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) {
-            reload();
-            return;
-          }
-          setApi((current) =>
-            endsStreamingTurn(current, latest)
-              ? current
-              : preserveResolvedTaskTitle(current, overlayPushed(latest)),
-          );
+          applyRow(latest);
         })
         .catch(() => {
           // The next change, or the fallback clock below, reads it again.
@@ -562,7 +575,7 @@ export function useAgentJob(
       cancelled = true;
       unsubscribe();
     };
-  }, [active, jobId, pushThreadId, reload]);
+  }, [active, applyRow, jobId, pushThreadId]);
 
   // A claim may recover an earlier failed title, including on a follow-up.
   // Outlast the server's bounded 120s retry window without waiting for SSE to end.
@@ -651,15 +664,7 @@ export function useAgentJob(
       void getAgentJob(jobId)
         .then((latest) => {
           if (cancelled || generation.current !== version) return;
-          if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) {
-            reload();
-            return;
-          }
-          setApi((current) =>
-            endsStreamingTurn(current, latest)
-              ? current
-              : preserveResolvedTaskTitle(current, overlayPushed(latest)),
-          );
+          applyRow(latest);
         })
         .catch(() => {
           // This is a background freshness aid. Keep the last good terminal
@@ -676,7 +681,7 @@ export function useAgentJob(
       clearInterval(timer);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [active, jobId, metadataActive, metadataInterval, reload, tick]);
+  }, [active, applyRow, jobId, metadataActive, metadataInterval, tick]);
 
   const visibleThread = useMemo(() => {
     if (!hideForkedHistory || !thread) return thread;

@@ -18,7 +18,7 @@ const API_BASE = config.apiBase;
 
 /**
  * The ceiling of the first wait before reconnecting after a drop, and the
- * largest it grows to. Each wait is random below it (`reconnectDelay`).
+ * largest it grows to. Each wait is random in its upper half (`reconnectDelay`).
  */
 export const CHANGES_RECONNECT_MIN_MS = 1_000;
 export const CHANGES_RECONNECT_MAX_MS = 30_000;
@@ -83,9 +83,9 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * Hold the owner's change stream open until `signal` aborts, reconnecting
- * after each drop. Each wait is random below a ceiling that doubles from
- * `CHANGES_RECONNECT_MIN_MS`, and starts there again on `hello`; a refusal's
- * `Retry-After` comes before it (`reconnect.ts`).
+ * after each drop. Each wait is random in the upper half of a ceiling that
+ * doubles from `CHANGES_RECONNECT_MIN_MS`, and starts there again on `hello`;
+ * a refusal's `Retry-After` comes before it (`reconnect.ts`).
  *
  * Resolves `unavailable` when the deployment pushes nothing (404) or the
  * session is no longer valid (401/403): the tab then keeps reading on its own

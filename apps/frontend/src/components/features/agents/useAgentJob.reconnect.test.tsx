@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// A turn's event stream that cannot connect, or that the server refuses: when
-// the turn view reads the conversation again, and how long it waits before it
-// opens the stream again. Each wait is drawn at random (`reconnectDelay`), so
-// every test here says where in its range the draw falls.
+// A turn's event stream that cannot connect, or that the server refuses: what
+// the turn view reads again meanwhile, how long it waits before it opens the
+// stream again, and where that stream resumes. Each wait is drawn at random
+// (`reconnectDelay`), so every test here says where in its range the draw falls.
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -22,7 +22,7 @@ import { StreamRefusedError } from '@/lib/api/reconnect';
 import { drawReconnectsAt } from '@/lib/api/reconnectTestSupport';
 import { APIError } from '@/lib/utils/errors';
 
-import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush } from './agentPush';
+import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import { STREAM_RETRY_MAX_MS, STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -313,6 +313,8 @@ describe('useAgentJob when the server refuses its stream', () => {
     conversation_state: 'running',
     title_source: 'manual',
   } as AgentJobApi;
+  const ended = { ...running, state: 'succeeded', conversation_state: 'idle', revision: 5 };
+  const lastWords = { ...event(9, 'message', { text: 'The last words' }), job_id: running.id };
 
   /** The reads of the conversation so far: its row, turns, events and workspace status. */
   function conversationReads(): number[] {
@@ -324,7 +326,7 @@ describe('useAgentJob when the server refuses its stream', () => {
   it('waits out a 429 without reading the conversation again, no sooner than it asks', async () => {
     vi.useFakeTimers();
     // Each pause: the Retry-After, then half of its ceiling.
-    drawReconnectsAt(0.5);
+    drawReconnectsAt(0);
     serve(running);
     let stream!: Parameters<typeof streamAgentJob>[1];
     vi.mocked(streamAgentJob)
@@ -348,17 +350,18 @@ describe('useAgentJob when the server refuses its stream', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(streamAgentJob).toHaveBeenCalledTimes(3);
 
-    // Admitted at last. Nothing was read while it waited, and nothing is now.
+    // Admitted at last. Only the turn's row was read while it waited, once
+    // after each refusal, and nothing is read now.
     await act(async () => {
       stream.onOpen?.();
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(conversationReads()).toEqual([1, 1, 1, 1]);
+    expect(conversationReads()).toEqual([3, 1, 1, 1]);
   });
 
   it('reads the conversation again after any other refusal, as a 502 during a restart', async () => {
     vi.useFakeTimers();
-    drawReconnectsAt(0.5);
+    drawReconnectsAt(0);
     serve(running);
     vi.mocked(streamAgentJob).mockImplementationOnce(refusedWith(502)).mockImplementation(stayOpen);
     renderHook(() => useAgentJob(running.id));
@@ -374,7 +377,7 @@ describe('useAgentJob when the server refuses its stream', () => {
 
   it('reads the conversation again after a 503, then waits at least its Retry-After', async () => {
     vi.useFakeTimers();
-    // No random part: the pause is the Retry-After exactly.
+    // The least a draw gives: the Retry-After, then half the first ceiling.
     drawReconnectsAt(0);
     serve(running);
     vi.mocked(streamAgentJob)
@@ -384,7 +387,7 @@ describe('useAgentJob when the server refuses its stream', () => {
     await act(async () => {});
     expect(conversationReads()).toEqual([2, 2, 2, 2]);
 
-    await act(async () => vi.advanceTimersByTimeAsync(4_999));
+    await act(async () => vi.advanceTimersByTimeAsync(5_000 + STREAM_RETRY_MIN_MS / 2 - 1));
     expect(streamAgentJob).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(streamAgentJob).toHaveBeenCalledTimes(2);
@@ -392,7 +395,7 @@ describe('useAgentJob when the server refuses its stream', () => {
 
   it('reads once more on opening when a read made while it was down failed, 429s between', async () => {
     vi.useFakeTimers();
-    drawReconnectsAt(0.5);
+    drawReconnectsAt(0);
     serve(running);
     let stream!: Parameters<typeof streamAgentJob>[1];
     vi.mocked(streamAgentJob)
@@ -423,5 +426,96 @@ describe('useAgentJob when the server refuses its stream', () => {
     });
     expect(listAllAgentThreadEvents).toHaveBeenCalledTimes(3);
     expect(result.current.error).toBeNull();
+  });
+
+  it('ends a turn that ends while every request for its stream gets a 429', async () => {
+    vi.useFakeTimers();
+    drawReconnectsAt(0);
+    serve(running);
+    vi.mocked(streamAgentJob).mockImplementation(refusedWith(429, 5_000));
+    const { result } = renderHook(() => useAgentJob(running.id));
+    await act(async () => {});
+    expect(result.current.job?.state).toBe('running');
+
+    // The turn stores its last message and ends, and the next request is refused too.
+    vi.mocked(getAgentJob).mockResolvedValue(ended as AgentJobApi);
+    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([lastWords]);
+    await act(async () => vi.advanceTimersByTimeAsync(5_000 + STREAM_RETRY_MIN_MS / 2));
+    expect(streamAgentJob).toHaveBeenCalledTimes(2);
+
+    // The row read after that refusal says so, and reads the conversation again.
+    expect(result.current.job?.state).not.toBe('running');
+    expect(result.current.events.map((item) => item.payload?.text)).toContain('The last words');
+    expect(listAllAgentThreadEvents).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(5_000 + STREAM_RETRY_MAX_MS));
+    expect(streamAgentJob).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends a turn whose pushed end was left to a request that then gets a 429', async () => {
+    vi.useFakeTimers();
+    drawReconnectsAt(0);
+    serve(running);
+    setAgentPushLive(true);
+    let refuse!: () => void;
+    vi.mocked(streamAgentJob)
+      .mockImplementationOnce(
+        (id, options) =>
+          new Promise<void>((resolve) => {
+            refuse = () => resolve(refusedWith(429, 5_000)(id, options));
+          }),
+      )
+      .mockImplementation(refusedWith(429, 5_000));
+    const { result } = renderHook(() => useAgentJob(running.id));
+    await act(async () => {});
+    expect(streamAgentJob).toHaveBeenCalledTimes(1);
+
+    // The turn ends, and the change stream says so while that request is out.
+    vi.mocked(getAgentJob).mockResolvedValue(ended as AgentJobApi);
+    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([lastWords]);
+    await act(async () => {
+      receiveJobChange({
+        id: running.id,
+        thread_id: 'live-thread',
+        revision: 5,
+        state: 'succeeded',
+        conversation_state: 'idle',
+      });
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    // Its row says the turn ended, which is left to the stream being opened.
+    expect(getAgentJob).toHaveBeenCalledTimes(2);
+    expect(result.current.job?.state).toBe('running');
+
+    await act(async () => {
+      refuse();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.job?.state).not.toBe('running');
+    expect(result.current.events.map((item) => item.payload?.text)).toContain('The last words');
+    await act(async () => vi.advanceTimersByTimeAsync(5_000 + STREAM_RETRY_MAX_MS));
+    expect(streamAgentJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens it again after the last event it delivered, not the last read', async () => {
+    vi.useFakeTimers();
+    drawReconnectsAt(0);
+    serve(running);
+    const read = { ...event(5, 'message', { text: 'Read' }), job_id: running.id };
+    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([read]);
+    vi.mocked(streamAgentJob)
+      .mockImplementationOnce(async (jobId, options) => {
+        for (const id of [6, 7, 8]) options.onEvent(event(id, 'message', { text: `Event ${id}` }));
+        // It dropped, and the request that resumes it was refused.
+        await refusedWith(429, 5_000)(jobId, options);
+      })
+      .mockImplementation(stayOpen);
+    const { result } = renderHook(() => useAgentJob(running.id));
+    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(5_000 + STREAM_RETRY_MIN_MS / 2));
+
+    expect(streamAgentJob).toHaveBeenCalledTimes(2);
+    const resumes = vi.mocked(streamAgentJob).mock.calls.map(([, options]) => options.lastEventId);
+    expect(resumes).toEqual([5, 8]);
+    expect(result.current.events.map((item) => item.id)).toEqual([5, 6, 7, 8]);
   });
 });

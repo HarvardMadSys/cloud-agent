@@ -150,7 +150,7 @@ describe('streamAgentChanges', () => {
     vi.useFakeTimers();
     try {
       // Half of each ceiling: 500 ms, 1 s, then 2 s.
-      drawReconnectsAt(0.5);
+      drawReconnectsAt(0);
       vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
       const controller = new AbortController();
       const opts = options(controller);
@@ -173,7 +173,7 @@ describe('streamAgentChanges', () => {
   it('draws the first wait after an established stream drops at random too', async () => {
     vi.useFakeTimers();
     try {
-      drawReconnectsAt(0.25);
+      drawReconnectsAt(0);
       vi.mocked(fetchWithAuth).mockImplementation(async () =>
         sse('event: hello\ndata: {"live":true}\n\n'),
       );
@@ -185,8 +185,8 @@ describe('streamAgentChanges', () => {
         .mockImplementationOnce(() => controller.abort());
       const done = streamAgentChanges(opts);
 
-      // A quarter of the first ceiling, where every tab used to wait all of it.
-      await vi.advanceTimersByTimeAsync(CHANGES_RECONNECT_MIN_MS / 4 - 1);
+      // Half of the first ceiling, where every tab used to wait all of it.
+      await vi.advanceTimersByTimeAsync(CHANGES_RECONNECT_MIN_MS / 2 - 1);
       expect(fetchWithAuth).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(fetchWithAuth).toHaveBeenCalledTimes(2);
@@ -201,7 +201,7 @@ describe('streamAgentChanges', () => {
     async (status) => {
       vi.useFakeTimers();
       try {
-        // No random part: the wait is the Retry-After exactly.
+        // The least a draw gives: the Retry-After, then half the first ceiling.
         drawReconnectsAt(0);
         vi.mocked(fetchWithAuth)
           .mockResolvedValueOnce(new Response('{}', { status, headers: { 'Retry-After': '5' } }))
@@ -214,7 +214,7 @@ describe('streamAgentChanges', () => {
           .mockImplementationOnce(() => controller.abort());
         const done = streamAgentChanges(opts);
 
-        await vi.advanceTimersByTimeAsync(4_999);
+        await vi.advanceTimersByTimeAsync(5_000 + CHANGES_RECONNECT_MIN_MS / 2 - 1);
         expect(fetchWithAuth).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
         expect(fetchWithAuth).toHaveBeenCalledTimes(2);

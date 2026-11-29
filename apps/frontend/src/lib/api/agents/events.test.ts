@@ -170,7 +170,7 @@ describe('streamAgentJob reconnecting', () => {
     vi.useFakeTimers();
     try {
       // Half of each ceiling: 50 ms where the first wait used to be 100 ms.
-      drawReconnectsAt(0.5);
+      drawReconnectsAt(0);
       fetchWithAuth.mockImplementation(async () => sseResponse([]));
       const controller = new AbortController();
       const stream = streamAgentJob('ajob_1', { signal: controller.signal, onEvent: vi.fn() });

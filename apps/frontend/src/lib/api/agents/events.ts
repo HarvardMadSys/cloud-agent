@@ -122,8 +122,9 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
   // Empty or repeatedly failing streams must not create a reconnect storm.
   // New event progress restores the short delay for the next dropped stream.
-  // Each wait is random below a ceiling that doubles from 100 ms to 5 s
-  // (`reconnectDelay`), so streams that ended together do not return together.
+  // Each wait is random in the upper half of a ceiling that doubles from 100 ms
+  // to 5 s (`reconnectDelay`), so streams that ended together do not return
+  // together.
   const waitToReconnect = () =>
     new Promise<void>((resolve) => {
       if (opts.signal?.aborted) {

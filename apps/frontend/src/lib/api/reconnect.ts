@@ -8,13 +8,17 @@
 // them together again. On a fixed schedule every tab would come back within
 // about 100 ms of the others, each time.
 //
-// The draw is "full jitter": anywhere from no wait to the ceiling, which
-// doubles after each failure. Half the ceiling plus a random half ("equal
-// jitter") would keep a minimum wait, but it spreads the same tabs over half
-// the window, so they arrive at twice the rate. A tab that keeps failing slows
-// down either way, as its ceiling grows. When the server asks for a minimum
-// with `Retry-After`, that minimum comes first and the random part is added
-// after it, so tabs it refused together do not all return at that moment.
+// The draw is "equal jitter": half the ceiling, which doubles after each
+// failure, plus a random part of the other half. No wait is longer than the
+// fixed schedule's, and tabs that dropped together spread over half of each
+// window. Anywhere from no wait to the ceiling ("full jitter") would spread
+// them over all of it, but would halve the mean wait: a server that accepts
+// each stream and drops it at once, so that the ceiling keeps starting over,
+// or one down long enough for the ceiling to reach its cap, would then see
+// twice the reconnects of the fixed schedule, where equal jitter brings a
+// third more. When the server asks for a minimum with `Retry-After`, that
+// minimum comes first and the draw is added after it, so tabs it refused
+// together do not all return at that moment.
 
 import { APIError } from '@/lib/utils/errors';
 
@@ -25,9 +29,12 @@ import { APIError } from '@/lib/utils/errors';
  */
 export const RETRY_AFTER_MAX_MS = 60_000;
 
-/** A wait of `floorMs`, then a uniformly random part of `ceilingMs`, in whole milliseconds. */
+/**
+ * A wait of `floorMs`, then one drawn uniformly between half of `ceilingMs`
+ * and all of it, in whole milliseconds.
+ */
 export function reconnectDelay(ceilingMs: number, floorMs = 0): number {
-  return floorMs + Math.ceil(Math.random() * ceilingMs);
+  return floorMs + Math.ceil((ceilingMs * (1 + Math.random())) / 2);
 }
 
 /**

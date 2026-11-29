@@ -1,5 +1,5 @@
-// The waits before a stream reconnects: random below a ceiling, after any
-// floor the server set with `Retry-After`.
+// The waits before a stream reconnects: random in the upper half of a ceiling,
+// after any floor the server set with `Retry-After`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
@@ -12,29 +12,29 @@ afterEach(() => {
 });
 
 describe('reconnectDelay', () => {
-  it('spreads whole-millisecond waits over the floor plus the whole ceiling', () => {
+  it('spreads whole-millisecond waits over the floor plus the upper half of the ceiling', () => {
     const waits = Array.from({ length: 2_000 }, () => reconnectDelay(1_000, 5_000));
 
-    expect(waits.every((wait) => Number.isInteger(wait) && wait >= 5_000 && wait <= 6_000)).toBe(
+    expect(waits.every((wait) => Number.isInteger(wait) && wait >= 5_500 && wait <= 6_000)).toBe(
       true,
     );
     // Uniform over the range, so tabs that drew together land far apart.
-    expect(Math.min(...waits)).toBeLessThan(5_100);
+    expect(Math.min(...waits)).toBeLessThan(5_600);
     expect(Math.max(...waits)).toBeGreaterThan(5_900);
   });
 
   it.each([
-    [0, 5_000],
-    [0.5, 5_500],
+    [0, 5_500],
+    [0.5, 5_750],
     [1, 6_000],
   ])('puts a draw at %f of its range at %i ms', (fraction, wait) => {
     drawReconnectsAt(fraction);
     expect(reconnectDelay(1_000, 5_000)).toBe(wait);
   });
 
-  it('waits only the random part when there is no floor', () => {
+  it('waits only the draw when there is no floor', () => {
     drawReconnectsAt(0.25);
-    expect(reconnectDelay(30_000)).toBe(7_500);
+    expect(reconnectDelay(30_000)).toBe(18_750);
   });
 });
 
