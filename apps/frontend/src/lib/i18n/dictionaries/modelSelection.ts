@@ -31,6 +31,7 @@ export const modelSelectionEn = {
   'composer.model': 'Model',
   'composer.reasoning': 'Reasoning',
   'composer.reasoningForTurn': 'Reasoning for this turn',
+  'composer.modelForTurn': 'Model for this turn',
   'effort.auto': 'Auto',
   'effort.autoOnly': 'Auto only',
   'effort.unknown':
@@ -67,6 +68,7 @@ export const modelSelectionZhCN = {
   'composer.model': '模型',
   'composer.reasoning': '推理强度',
   'composer.reasoningForTurn': '本轮推理强度',
+  'composer.modelForTurn': '本轮模型',
   'effort.auto': '自动',
   'effort.autoOnly': '仅自动',
   'effort.unknown':

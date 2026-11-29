@@ -308,7 +308,7 @@ export function JobTranscript({
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-              Waiting to start
+              {t('jobPage.waitingToStart')}
             </div>
           ) : null}
         </div>

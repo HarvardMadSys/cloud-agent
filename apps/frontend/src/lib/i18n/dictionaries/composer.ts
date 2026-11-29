@@ -1,5 +1,7 @@
 // A conversation's composer: its send, queue and steer actions, the options
-// that hold its secondary prompt controls, and the To-dos strip above it.
+// that hold its secondary prompt controls, and the To-dos strip above it; and
+// the task page's frame around it: the view switcher, run controls, workspace
+// toggle and tabs, and the line a queued turn shows before it starts.
 
 export const composerEn = {
   'composer.send': 'Send',
@@ -9,11 +11,35 @@ export const composerEn = {
   'composer.steer': 'Steer now',
   'composer.steerHint': 'Send into the current turn — {keys}',
   'composer.options': 'Prompt options',
+  'composer.followUp': 'Add a follow-up',
+  'composer.followUpPlaceholder': 'Message or run a task, / commands, @ files or sessions',
+  'composer.contextLost': 'Unable to reconnect this chat',
+  'composer.runtimeNew': 'Start a new chat · {runtime}',
+  'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
+  'composer.runtimeInherits': 'Inherits {runtime}',
   'composer.todos': 'To-dos',
   'composer.todosInProgress': '{count} in progress',
   'composer.todosPending': '{count} pending',
   'composer.todosCompleted': '{count} completed',
   'composer.todosCount': '{count} total',
+  'jobPage.views': 'Run views',
+  // The buttons capitalize these with CSS, so their accessible names stay
+  // lowercase, as people's screen readers and the page's tests already know them.
+  'jobPage.view.chat': 'chat',
+  'jobPage.view.trajectory': 'trajectory',
+  'jobPage.view.context': 'context',
+  'jobPage.showActivity': 'Show tasks and subagents',
+  'jobPage.hideActivity': 'Hide tasks and subagents',
+  'jobPage.activity': 'Tasks and subagents',
+  'jobPage.changes': 'Changes',
+  'jobPage.stop': 'Stop',
+  'jobPage.stopping': 'Stopping…',
+  'jobPage.stopTitle': 'Stop run (Esc)',
+  'jobPage.openWorkspace': 'Open workspace',
+  'jobPage.closeWorkspace': 'Close workspace',
+  'jobPage.waitingToStart': 'Waiting to start',
+  'jobPage.terminal': 'Terminal',
+  'jobPage.files': 'Files',
 };
 
 export const composerZhCN: Record<keyof typeof composerEn, string> = {
@@ -24,9 +50,31 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.steer': '立即引导',
   'composer.steerHint': '发送到当前轮次 — {keys}',
   'composer.options': '提示词选项',
+  'composer.followUp': '添加后续消息',
+  'composer.followUpPlaceholder': '发送消息或运行任务；/ 输入命令，@ 引用文件或会话',
+  'composer.contextLost': '无法重新连接此聊天',
+  'composer.runtimeNew': '请开始新聊天 · {runtime}',
+  'composer.runtimeRestores': '恢复所有已保存的更改 · {runtime}',
+  'composer.runtimeInherits': '沿用 {runtime}',
   'composer.todos': '待办',
   'composer.todosInProgress': '{count} 项进行中',
   'composer.todosPending': '{count} 项待处理',
   'composer.todosCompleted': '{count} 项已完成',
   'composer.todosCount': '共 {count} 项',
+  'jobPage.views': '运行视图',
+  'jobPage.view.chat': '聊天',
+  'jobPage.view.trajectory': '轨迹',
+  'jobPage.view.context': '上下文',
+  'jobPage.showActivity': '显示任务和子 Agent',
+  'jobPage.hideActivity': '隐藏任务和子 Agent',
+  'jobPage.activity': '任务和子 Agent',
+  'jobPage.changes': '更改',
+  'jobPage.stop': '停止',
+  'jobPage.stopping': '正在停止…',
+  'jobPage.stopTitle': '停止运行（Esc）',
+  'jobPage.openWorkspace': '打开工作区',
+  'jobPage.closeWorkspace': '关闭工作区',
+  'jobPage.waitingToStart': '等待开始',
+  'jobPage.terminal': '终端',
+  'jobPage.files': '文件',
 };
