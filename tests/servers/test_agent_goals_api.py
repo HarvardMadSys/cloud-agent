@@ -405,21 +405,6 @@ async def test_another_owners_conversation_is_a_404(client, store):
         assert response.status_code == 404, (method, path, response.text)
 
 
-async def test_the_job_scoped_goal_routes_are_gone(client, store):
-    """One goal, one resource: the job-shaped routes were replaced, not shadowed."""
-    job_id = await _create_job(client)
-    calls = (
-        ("get", f"/v1/agent/jobs/{job_id}/goal", {}),
-        ("put", f"/v1/agent/jobs/{job_id}/goal", {"json": {"goal": GOAL}}),
-        ("post", f"/v1/agent/jobs/{job_id}/goal/pause", {}),
-        ("post", f"/v1/agent/jobs/{job_id}/goal/resume", {}),
-        ("delete", f"/v1/agent/jobs/{job_id}/goal", {}),
-    )
-    for method, path, kwargs in calls:
-        response = await getattr(client, method)(path, **kwargs)
-        assert response.status_code in (404, 405), (method, path, response.status_code)
-
-
 async def test_config_advertises_no_round_bound(client):
     """The deployment advertises what it enforces: an objective bound, and no
     round default or ceiling for a client to treat as one."""

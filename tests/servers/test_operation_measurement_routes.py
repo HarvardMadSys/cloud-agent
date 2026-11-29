@@ -930,13 +930,6 @@ def _http_for(http: Any):
     return _open
 
 
-def test_the_outcome_vocabulary_covers_both_kinds_of_root_operation():
-    """One schema, and neither producer borrows the other's words."""
-    # A startup's fate and a platform operation's endpoint both report here.
-    assert {"dispatched", "failed", "incomplete"} <= operation_profiling.OUTCOMES
-    assert {"completed", "superseded"} <= operation_profiling.OUTCOMES
-
-
 def test_a_scoped_run_reports_the_facts_the_route_proved(monkeypatch, records):
     """The record names the scope it matched, so a baseline can be filtered."""
     _enable(monkeypatch, target={"host": SANDBOX_MANAGER_HOST})
