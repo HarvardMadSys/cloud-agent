@@ -25,6 +25,7 @@ import { resumeAfter } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from './types';
@@ -38,7 +39,10 @@ import {
   useAgentPushLive,
 } from './agentPush';
 
-/** First and largest pause before a turn's event stream is opened again. */
+/**
+ * The ceiling of the first pause before a turn's event stream is opened again,
+ * and the largest it grows to. Each pause is random below it (`reconnectDelay`).
+ */
 export const STREAM_RETRY_MIN_MS = 1_000;
 export const STREAM_RETRY_MAX_MS = 30_000;
 
@@ -420,20 +424,21 @@ export function useAgentJob(
   // the conversation whole, which ends it with every event it stored.
   const streaming = useRef(false);
   const streamFailures = useRef(0);
+  // The conversation was read because this turn's stream could not connect,
+  // and that read may have failed too. Once the server answers again, read it
+  // once more rather than leave that failure on screen for the rest of the turn.
+  const readWhileDown = useRef(false);
   const [streamAttempt, setStreamAttempt] = useState(0);
   useEffect(() => {
     streamFailures.current = 0;
+    readWhileDown.current = false;
   }, [jobId]);
   useEffect(() => {
     if (!active || !jobId || !isLive) return undefined;
     const controller = new AbortController();
     let finished = false;
+    let failure: unknown;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    // This opening follows one that could not connect, and the read made
-    // then may have failed too. Once the server answers again, read the
-    // conversation once more rather than leave that failure on screen for
-    // the rest of the turn.
-    let recovering = streamFailures.current > 0;
     streaming.current = true;
     void streamAgentJob(jobId, {
       signal: controller.signal,
@@ -442,8 +447,8 @@ export function useAgentJob(
           ? loadedStreamCursor.current.cursor
           : 0,
       onOpen: () => {
-        if (!recovering) return;
-        recovering = false;
+        if (!readWhileDown.current) return;
+        readWhileDown.current = false;
         reload();
       },
       onEvent: (event) => {
@@ -470,21 +475,35 @@ export function useAgentJob(
         streamFailures.current = 0;
         reload();
       },
+      onError: (error) => {
+        failure = error;
+      },
     })
       .catch(() => undefined)
       .then(() => {
         if (controller.signal.aborted || finished) return;
+        streaming.current = false;
+        const refusal = failure instanceof StreamRefusedError ? failure : undefined;
         // The stream could not connect, or failed (it reconnects by itself
         // after a drop mid-stream). Read the conversation again, which ends
         // the turn if it has ended, and open the stream again after a pause.
-        streaming.current = false;
-        reload();
-        const pause = Math.min(
+        // Not after a 429: that is the cap on how many streams this account
+        // holds open, which says nothing about the turn, and reading on every
+        // refusal would download the turn's events each time. Only wait, at
+        // least as long as its `Retry-After` asks.
+        if (refusal?.statusCode !== 429) {
+          readWhileDown.current = true;
+          reload();
+        }
+        const ceiling = Math.min(
           STREAM_RETRY_MAX_MS,
           STREAM_RETRY_MIN_MS * 2 ** streamFailures.current,
         );
         streamFailures.current += 1;
-        retry = setTimeout(() => setStreamAttempt((attempt) => attempt + 1), pause);
+        retry = setTimeout(
+          () => setStreamAttempt((attempt) => attempt + 1),
+          reconnectDelay(ceiling, refusal?.retryAfterMs),
+        );
       });
     return () => {
       streaming.current = false;
