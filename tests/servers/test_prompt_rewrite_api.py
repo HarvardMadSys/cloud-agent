@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -158,3 +159,50 @@ async def test_a_record_that_cannot_be_written_does_not_fail_the_rewrite(app, ca
 
     assert (await _post(app)).status_code == 200
     assert "agent_prompt_rewrite_charge_lost" in caplog.text
+
+
+async def test_a_caller_that_leaves_cancels_its_rewrite_and_frees_the_owner():
+    """Cancel in the browser must stop the model call, not leave it holding the owner's slot."""
+    from cloud_agent.application.prompt_rewrite import RewriteLimiter
+
+    limiter = RewriteLimiter()
+    started, cleaned = asyncio.Event(), asyncio.Event()
+    received = iter([{"type": "http.disconnect"}])
+
+    async def receive():
+        await started.wait()
+        return next(received)
+
+    async def rewriting():
+        with limiter.slot("owner-1"):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # What the service's own cleanup does: it runs to its end.
+                await asyncio.sleep(0)
+                cleaned.set()
+
+    request = SimpleNamespace(receive=receive)
+
+    assert await prompt_rewrite._unless_left(request, rewriting()) is None
+    assert cleaned.is_set()
+    with limiter.slot("owner-1"):
+        pass
+
+
+async def test_a_caller_that_stays_gets_the_answer_or_the_refusal():
+    async def never():
+        await asyncio.Event().wait()
+
+    async def answer():
+        return PromptRewritePrompt(prompt="Rewritten")
+
+    async def refuse():
+        raise PromptRewriteError("no", status_code=409, error_type="model_not_available")
+
+    request = SimpleNamespace(receive=never)
+
+    assert (await prompt_rewrite._unless_left(request, answer())).prompt == "Rewritten"
+    with pytest.raises(PromptRewriteError):
+        await prompt_rewrite._unless_left(request, refuse())

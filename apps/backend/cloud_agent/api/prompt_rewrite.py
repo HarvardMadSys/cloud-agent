@@ -11,15 +11,22 @@ key, so what it used is added to the owner's use of that connection here, at
 the model's listed prices, as the model relay records a turn's request
 (``api.model_relay``). A record that could not be written is logged with its
 amount; the rewrite is still answered.
+
+**A caller that leaves ends its rewrite.** The owner cancels, or edits the
+draft, and the browser aborts the request. Nothing else watches the
+connection while the model answers, so the handler does: it cancels the call,
+which closes the provider's connection and frees the owner's one running
+rewrite at once. What a provided model had already used is still recorded.
 """
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -42,6 +49,8 @@ from cloud_agent.schemas.prompt_rewrite import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
     from cloud_agent.ports import ModelConnectionRepository, OperatorModelRepository
 
 
@@ -77,6 +86,9 @@ def get_rewrite_limiter() -> RewriteLimiter:
     return _LIMITER
 
 
+_Result = PromptRewriteQuestions | PromptRewritePrompt
+
+
 class _Storage(Protocol):
     model_connections: ModelConnectionRepository
     operator_models: OperatorModelRepository
@@ -106,6 +118,36 @@ async def _record(store: _Storage, use: RewriteUse) -> None:
     report("agent_prompt_rewrite_charged", charge)
 
 
+#: Answered to a caller that has gone, for the access log; nobody reads it.
+_CALLER_LEFT = 499
+
+
+async def _left(request: Request) -> None:
+    """Return once the caller's connection has closed."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _unless_left(request: Request, rewriting: Coroutine[Any, Any, _Result]) -> _Result | None:
+    """What ``rewriting`` answers, or ``None`` once the caller has left.
+
+    Cancelling it closes the provider's connection and releases the owner's
+    running rewrite; its own cleanup, the use record included, has finished
+    when this returns.
+    """
+    answer = asyncio.ensure_future(rewriting)
+    left = asyncio.ensure_future(_left(request))
+    try:
+        await asyncio.wait({answer, left}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        # Reached when this request is itself cancelled, too.
+        left.cancel()
+        if not answer.done():
+            answer.cancel()
+        await asyncio.wait({answer, left})
+    return None if answer.cancelled() else answer.result()
+
+
 @router.post(
     "/prompts/rewrite",
     response_model=PromptRewriteResponse,
@@ -118,10 +160,11 @@ async def _record(store: _Storage, use: RewriteUse) -> None:
 )
 async def rewrite_agent_prompt(
     body: PromptRewriteRequest,
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
     limiter: RewriteLimiter = Depends(get_rewrite_limiter),
-) -> PromptRewriteQuestions | PromptRewritePrompt:
+) -> PromptRewriteQuestions | PromptRewritePrompt | Response:
     """Ask clarification questions about a draft, or rewrite it, with the selected model."""
     storage = require_store(store)
 
@@ -129,14 +172,18 @@ async def rewrite_agent_prompt(
         await _record(storage, use)
 
     try:
-        return await rewrite_prompt(
-            body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
+        result = await _unless_left(
+            request,
+            rewrite_prompt(
+                body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
+            ),
         )
     except PromptRewriteError as exc:
         raise HTTPException(
             status_code=exc.status_code,
             detail={"error": {"type": exc.error_type, "message": str(exc)}},
         ) from None
+    return Response(status_code=_CALLER_LEFT) if result is None else result
 
 
 __all__ = ["get_rewrite_limiter", "router"]
