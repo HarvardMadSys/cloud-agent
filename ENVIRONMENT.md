@@ -131,9 +131,9 @@ host and local deploy scripts map the old token name. The `sandbox-manager`
 service keeps `workspace-broker` as a network alias, and the old
 `cloud_agent_host.workspace_broker` entry point no longer exists. The rename
 needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` column and the field in which previous-release hosts report
-their address (new API fields use `sandbox_manager_url`), the telemetry producer
-ID, and the paths `/var/lib/freeinference-broker` (in retained sandboxes) and
+the `broker_url` database column (the API takes a host's address only as
+`sandbox_manager_url`), the telemetry producer ID, and the paths
+`/var/lib/freeinference-broker` (in retained sandboxes) and
 `/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
 fences and pending deletion receipts.
 
@@ -358,9 +358,9 @@ Every variable here except `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` and
 | `AGENT_GITHUB_APP_INSTALL_URL` | `https://github.com` authorization/installation URL used by the Connect GitHub flow; any other host, scheme or port is refused when saved or imported. The App, OAuth credentials and this URL must all be configured for user connections. |
 | `AGENT_GITHUB_COAUTHOR` | NEW. The co-author agents name in their commits, as `Name <email>`. Use the App bot's noreply address, `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, so GitHub shows its avatar beside the owner's. Empty: commits name the owner only. Agents always author commits as the conversation's owner. |
 | `AGENT_GITHUB_API` | Default `https://api.github.com`: where the control plane sends GitHub App, token and repository requests. GitHub Enterprise Server is not supported: Connect GitHub uses GitHub.com's OAuth and installation URLs, and the GitHub relay serves only `github.com` and `api.github.com`. |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` | GitLab.com OAuth application client ID for user connections. |
+| `AGENT_GITLAB_OAUTH_CLIENT_ID` | GitLab.com OAuth application client ID for user connections. The application needs only the `read_user` and `read_api` scopes. |
 | `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | GitLab.com OAuth client secret; store outside Git. |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Public OAuth callback URI registered with GitLab. Must use HTTPS, except for localhost development, and anything else is refused when saved or imported; update the registration when the deployment URL changes. |
+| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Public OAuth callback URI registered with GitLab, normally `<frontend>/connected?provider=gitlab`. Must use HTTPS, except for localhost development, and anything else is refused when saved or imported; update the registration when the deployment URL changes. |
 | `AGENT_REPO_ALLOWLIST` | Comma-separated `owner/name` entries or `owner/*` rules, matched case-insensitively. Not per user: every user admitted to Cloud Agent may have the platform clone the listed repositories with this deployment's GitHub App, without connecting GitHub, so list only repositories all of them may work on. It grants no push: agents push and open pull requests only with their owner's own GitHub connection, through the GitHub relay. Empty grants no allowlist access. |
 
 ### MCP
@@ -558,15 +558,19 @@ Compose: they name the stack rather than configure it.
 | `AGENT_OPERATION_PROFILING_ENABLED` | Legacy static switch. With no `MODE`, `true` selects environment mode, which needs a valid `RUN`; unset or `false` leaves control to Admin, with collection off until an administrator starts a run. Ignored under `MODE=admin`. In environment mode every producer (control plane, runner, sandbox manager) needs the same descriptor. Read once per process. |
 | `AGENT_OPERATION_PROFILING_RUN` | JSON descriptor of a static run: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
 | `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well; an external benchmark reads it. Delivery to Postgres and Admin does not need it. |
-| `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin, except that legacy `ENABLED=true` keeps environment mode. `disabled`, or an invalid value, forbids collection and makes the Admin switch unavailable. Read once per process; ordinary Enable and Disable need no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active), and Disable stops new selection while in-flight work keeps its deadline. See the [default-control design](docs/agents/specs/2026-09-22-measurement-admin-default.zh-CN.md). |
+| `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin, except that legacy `ENABLED=true` keeps environment mode. `admin` ignores `ENABLED` and `RUN`; `environment` collects only for `ENABLED=true` with a valid `RUN`. `disabled`, or an invalid value (which warns), forbids collection in that process, even for work another process already selected; on the control plane it also makes the Admin switch unavailable. Read once per process; turning collection on or off in Admin needs no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active, 10 seconds after a failed read), and the runner passes the policy to its sandbox manager. Turning collection off stops new selection while in-flight work keeps its deadline. |
 | `AGENT_OPERATION_PROFILING_DEPLOYMENT` | Which deployment's control row this control plane commands, default `default`. Set it when deployments share a database (staging and production), so neither can see or stop the other's experiment. It comes from configuration, never from a request; a malformed value falls back to `default` with a warning. |
 
 The Compose files pass these through to each producer. Collection starts
-disabled on a fresh database. The Admin Enable/Disable button controls the
-persisted run without a restart, and a restart resumes an unexpired run. While
-collection is disabled no operation reads the database, though the background
-policy sync still runs. The Admin API reports `max_operations` with
-`budget_scope=producer_instance`.
+disabled on a fresh database. The **Turn on**/**Turn off** switch on
+**Admin → Measurements** controls the persisted run without a restart, and a
+restart resumes an unexpired run. While collection is disabled no operation
+reads the database, though the background policy sync still runs. A run started
+from the page collects until it is turned off, with no sample cap
+(`budget_scope=unlimited`) beyond bounded export queues, and a host that cannot
+sync keeps collecting until sync resumes. A timed run started through the Admin
+API is capped per process by `max_operations`
+(`budget_scope=producer_instance`).
 
 Two benchmarks answer different questions.
 `scripts/bench_startup_profiling_overhead.py` measures the collector's own cost

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from cloud_agent.tokens import (
     ENV_SIGNING_SECRET,
-    SCOPE_MCP,
     InvalidAgentToken,
     mint_residency_mcp_token,
     mint_worker_token,
@@ -27,6 +28,19 @@ def _signing_secret(monkeypatch):
     change what a token *means*.
     """
     monkeypatch.setenv(ENV_SIGNING_SECRET, "unit-test-secret")
+
+
+def _signed(claims: dict[str, Any]) -> str:
+    """A worker token over ``claims``, signed correctly whether or not anything mints it."""
+    import hashlib
+    import hmac
+    import json
+
+    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
+
+    payload = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode()
+    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
+    return f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
 
 
 def test_round_trip_preserves_the_fencing_triple():
@@ -78,16 +92,18 @@ def test_malformed_tokens_raise(bad):
         parse_worker_token(bad)
 
 
-def test_scopes_round_trip():
-    """A minted token reports the scope it was minted with."""
-    from cloud_agent.tokens import SCOPE_FULL, SCOPE_MCP
+def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
+    """``mcp`` was the per-attempt tool credential every claim carried.
 
-    full = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1)
-    mcp = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope=SCOPE_MCP)
-    assert parse_worker_token(full)["scope"] == SCOPE_FULL
-    assert parse_worker_token(mcp)["scope"] == SCOPE_MCP
-    # Different scopes are different tokens: one cannot be swapped for the other.
-    assert full != mcp
+    No host read it once each member's CLI held its residency's MCP credential
+    (#974), and the relay no longer accepts it. Minting refuses the scope, and a
+    correctly signed old ``mcp`` token no longer parses at all rather than
+    parsing into a scope nothing accepts.
+    """
+    with pytest.raises(ValueError):
+        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
+    with pytest.raises(InvalidAgentToken, match="unknown scope"):
+        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
 
 
 def test_the_retired_model_scope_is_no_longer_minted_or_parsed():
@@ -126,9 +142,9 @@ def test_the_retired_model_scope_is_no_longer_minted_or_parsed():
 
 def test_scope_is_signed_not_advisory():
     """Editing the scope claim invalidates the signature."""
-    from cloud_agent.tokens import SCOPE_MCP
-
-    mcp = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope=SCOPE_MCP)
+    # An ``mcp`` token signed while that scope was minted: editing its claim to
+    # ``full`` must not turn it into the runner's token.
+    mcp = _signed({"j": "j", "a": 1, "g": 1, "s": "mcp"})
     full = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1)
     # Splice the full token's payload onto the mcp token's signature.
     forged = ".".join([mcp.split(".")[0], full.split(".")[1], mcp.split(".")[2]])
@@ -154,7 +170,7 @@ def test_a_residency_credential_names_the_residency_and_is_stable():
 def test_residency_and_worker_credentials_do_not_parse_as_each_other():
     """Neither parser accepts the other's credential, whatever its signature."""
     residency = mint_residency_mcp_token(thread_id="athr_1", residency_generation=4)
-    worker = mint_worker_token(job_id="ajob_1", attempt_id=1, lease_generation=1, scope=SCOPE_MCP)
+    worker = mint_worker_token(job_id="ajob_1", attempt_id=1, lease_generation=1)
     assert not is_residency_mcp_credential(worker)
     with pytest.raises(InvalidAgentToken):
         parse_worker_token(residency)

@@ -167,9 +167,9 @@ flowchart TD
 The web app, control plane, and hosts are deployed separately.
 
 - **Scheduling.** A host enrolls once, then claims work and reports its
-  capacity through heartbeats. A **job** records a user task; an **attempt**
-  is one execution of it on one host, under a lease that fences out stale
-  writes.
+  capacity through heartbeats. A **job** is one turn of a chat: a user message
+  and the agent's work on it. An **attempt** is one execution of a job on one
+  host, under a lease that fences out stale writes.
 - **Sandboxes.** A new chat creates a retained container with one member. Its
   writable layer holds the workspace and the CLI's native state, so follow-ups
   reach the live CLI process, or resume its native session in a replacement
@@ -188,7 +188,8 @@ The web app, control plane, and hosts are deployed separately.
   turn it runs (on a provided model, a placeholder only the model relay
   accepts), a scoped MCP token, and, when the GitHub relay is configured, a
   placeholder only the GitHub relay accepts. Its network is limited to public
-  HTTP(S), one DNS resolver, and its relays.
+  HTTP(S), one DNS resolver, its relays, and the SSH servers its owner
+  enabled.
 
 Read [SECURITY.md](SECURITY.md) and the
 [sandbox network runbook](docs/developer/operations.md#the-sandbox-network)

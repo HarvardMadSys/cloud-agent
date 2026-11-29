@@ -60,7 +60,7 @@ from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     require_entitled_repo,
 )
-from cloud_agent.tokens import SCOPE_FULL, SCOPE_MCP, mint_worker_token
+from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_shared.environment import (
     ENVIRONMENT_CAPABILITY,
     ENVIRONMENT_INFERENCE_CAPABILITY,
@@ -151,7 +151,6 @@ class _Credentials:
     worker_token: str
     model_connection: ModelConnectionAccess
     clone_token: str | None
-    mcp_token: str
 
 
 async def hand_over_claim(
@@ -245,8 +244,6 @@ async def _hand_over(
         runtime_version=claim.get("runtime_version"),
         thread_sandbox=claim.get("thread_sandbox"),
         worker_token=credentials.worker_token,
-        # COMPAT(remove-after=2026-11-30): as at its mint in ``_mint_credentials``.
-        mcp_token=credentials.mcp_token,
         clone_token=credentials.clone_token,
         # Aliases, because that is what the runtime config addresses: the relay
         # path segment is the binding alias, and the runner learns nothing about
@@ -562,16 +559,12 @@ async def _mint_credentials(
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
     )
-    # COMPAT(remove-after=2026-11-30): no host reads the claim's mcp_token, as
-    # none since #974 does: each member's CLI reaches the MCP relay with its
-    # residency's mcp_credential. Then this attempt-scoped token, its claim
-    # field and the relay's SCOPE_MCP branch go together.
-    mcp_token = mint_worker_token(**fence, scope=SCOPE_MCP)
+    # No MCP credential: each member's CLI reaches the MCP relay with its
+    # residency's, which the residency route hands over.
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,
         clone_token=clone_token,
-        mcp_token=mcp_token,
     )
 
 

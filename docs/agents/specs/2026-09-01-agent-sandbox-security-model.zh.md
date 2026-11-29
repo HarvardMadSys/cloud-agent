@@ -81,7 +81,7 @@ clone token、inference grant、MCP token、publisher token、local-control pass
 
 控制面用独立的加密 domain 保存所有值，owner 配置读取接口不回显 Secret。已知原文由这些措施保护：阶段过滤；写入平台历史前的有状态脱敏；对普通文件和二进制新增内容的受信快照与发布扫描。Owner 自己的终端和文件查看不打码。保留名不能覆盖平台 grant、MCP、GitHub、Docker 和网络配置。Owner 设置的 `OPENAI_*`/`ANTHROPIC_*` 推理凭据不进入 agent CLI 自身的环境，CLI 继续用平台 grant；成员私有 tmpfs 中的 `BASH_ENV` 脚本只把它们交给 CLI 运行的命令。配置变化只影响未来工作区，同 owner 的 Fork 继承原绑定，没有跨 owner 分享。
 
-安装快照（[设计](2026-10-15-environment-install-snapshots-design.zh-CN.md)）只在一次性的预构建容器里生成，不截取对话工作区。预构建只运行安装脚本，看不到运行期变量，环境测试的容器不保存。快照只给同一 owner、同一环境、同一安装指纹的新工作区用。它是不可信的沙盒输出，所以和检查点恢复一样，核对 SHA-256、归档结构和镜像名之后才 `docker load`。
+安装快照（[运维手册](../../developer/operations.md#environment-installation-snapshots)）只在一次性的预构建容器里生成，不截取对话工作区。预构建只运行安装脚本，看不到运行期变量，环境测试的容器不保存。快照只给同一 owner、同一环境、同一安装指纹的新工作区用。它是不可信的沙盒输出，所以和检查点恢复一样，核对 SHA-256、归档结构和镜像名之后才 `docker load`。
 
 安装、服务、验证和快捷操作使用受管的 non-root 身份，各有私有 HOME。安装与验证结束后清理对应 UID 的进程，包括 detached 后代；服务属于容器 boot。快照冻结纳入这些身份，操作停止只清理本次操作的身份。
 

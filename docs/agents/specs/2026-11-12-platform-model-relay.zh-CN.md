@@ -2,7 +2,7 @@
 
 状态：已实现。本服务对用户不设限额，见第 9 节。
 
-相关：[用户自带模型连接](2026-10-27-user-model-connections.zh-CN.md)、[只保留独立账号](2026-10-30-independent-accounts-only.md)、[GitHub 中继](2026-11-04-agent-native-pull-requests.zh-CN.md)、[公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[请求前缀计量](2026-11-05-request-prefix-meter.zh-CN.md)。
+相关：[用户自带模型连接](2026-10-27-user-model-connections.zh-CN.md)、[只保留独立账号](2026-10-30-independent-accounts-only.md)、[GitHub 中继](2026-11-04-agent-native-pull-requests.zh-CN.md)、[公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[请求前缀计量](../../developer/operations.md#the-request-meter)。
 
 ## 1. 决定
 

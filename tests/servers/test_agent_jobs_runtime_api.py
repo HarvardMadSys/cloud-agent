@@ -1741,7 +1741,6 @@ async def test_claim_loads_current_default_servers_and_skips_unavailable_ones(
         f"mcp{working['id']}",
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert claimed.json()["mcp_token"]
 
 
 async def test_claim_puts_durable_memories_with_their_ids_before_the_task(
