@@ -22,8 +22,9 @@ pull request as you when asked.
   every later task follows them. Cloud Agent scopes, deduplicates, and retires
   those memories itself. See [Automatic memory management](#automatic-memory-management).
 - **It completes your prompts.** A short request reaches the agent with the
-  memories that apply to it, and the homepage points out what your recent
-  requests left unsaid. See [Automatic prompt optimization](#automatic-prompt-optimization).
+  memories that apply to it, one click rewrites a draft into a full prompt,
+  and the homepage points out what your recent requests left unsaid. See
+  [Automatic prompt optimization](#automatic-prompt-optimization).
 - **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, and Kilo run
   natively at pinned versions, with their own sessions, tools, and plugins.
 - **It keeps the sandbox.** A chat keeps its container, workspace, and native
@@ -58,16 +59,24 @@ You write a short request; the agent receives a complete one.
   puts the repository's and your active memories ahead of your request,
   repository memories and the most recently edited first, up to 12,000
   characters. Your request always takes precedence over a memory.
+- **Rewrite prompt turns a draft into a full prompt.** It sends the draft to
+  the model you have selected and replaces it with a prompt that states the
+  objective, requirements, deliverable, and success criteria, without
+  inventing facts. With **Ask clarification questions first**, the model asks
+  two to four questions and uses your answers. You review the result before
+  sending: nothing reaches an agent until you press Run or Send.
 - **The homepage suggests what to add.** It reads your latest 50 requests and
   shows up to three suggestions: change requests without a success check,
   failure reports without reproduction steps, and reviews without a stated
   scope. It uses keyword rules, not a model call, and stores nothing.
 
-Cloud Agent does not rewrite the text of your request, and the control plane
-makes no model call of its own to do so: the agent receives your words as you
-wrote them, after your memories.
-[The owner web app](docs/developer/web-app.md#memory-avatars-and-home-suggestions)
-documents the limits and the memory API.
+A rewrite is one call on your selected model connection: your provider bills
+it, or it counts toward your use of a model the deployment provides. The draft
+is not stored or logged, and each account may start 30 rewrites an hour.
+[The owner web app](docs/developer/web-app.md#prompt-rewrite) documents the
+rewrite API, and
+[Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
+memory limits and API.
 
 ## More features
 

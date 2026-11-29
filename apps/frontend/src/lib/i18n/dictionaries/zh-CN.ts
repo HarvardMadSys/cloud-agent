@@ -244,6 +244,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'approvals.openConversation': '打开会话',
   'approvals.loadMore': '加载更多审批',
   'rewrite.button': '改写提示词',
+  'rewrite.hint': '用所选模型改写这份草稿，不会发送给智能体。',
   'rewrite.clarify': '先询问几个澄清问题',
   'rewrite.questionsTitle': '补充一些细节',
   'rewrite.questionsHint': '回答这些问题，以生成更完整的提示词。',
