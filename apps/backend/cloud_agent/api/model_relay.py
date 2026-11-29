@@ -135,6 +135,19 @@ _FORWARDED_HEADERS = frozenset(
 )
 #: An answer can stream for minutes; a stalled connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
+#: Connections to providers. A streamed answer holds one for as long as it
+#: streams, and this process forwards every running turn's requests, so this is
+#: how many model calls the deployment makes at once: at httpx's default of
+#: 100, the next call waited up to the pool timeout for one to come free, then
+#: was answered 502. Every connection may be kept between calls, since an
+#: agent's next call comes seconds after its last, once a tool has run. An idle
+#: one is closed after five seconds, httpx's default and no later than uvicorn,
+#: which many endpoints run on, closes it: a connection the provider closed
+#: first would fail the call that reused it. Each is a file descriptor, beside
+#: the caller's own (the ``model-relay`` service's ``ulimits``).
+_UPSTREAM_LIMITS = httpx.Limits(
+    max_connections=1000, max_keepalive_connections=1000, keepalive_expiry=5.0
+)
 #: The largest request body read and forwarded. A model request carries the
 #: whole conversation, images included; a provider refuses far smaller ones.
 MAX_BODY_BYTES = 32 * 1024 * 1024
@@ -199,11 +212,12 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
 
     One client forwards every owner's requests, so it keeps nothing between
     them. Left to itself it would store a cookie an answer set and send it
-    with the next request to that host, another owner's included.
+    with the next request to that host, another owner's included. Its pool's
+    limits are the transport's: given a transport, httpx ignores a client's.
     ``transport`` replaces the pinned dial in a test.
     """
     return httpx.AsyncClient(
-        transport=transport if transport is not None else pinned_transport(),
+        transport=transport if transport is not None else pinned_transport(limits=_UPSTREAM_LIMITS),
         follow_redirects=False,
         trust_env=False,
         timeout=_UPSTREAM_TIMEOUT,

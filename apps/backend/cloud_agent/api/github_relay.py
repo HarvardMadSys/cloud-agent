@@ -39,6 +39,7 @@ import hashlib
 import json
 import time
 import zlib
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
@@ -48,7 +49,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api.deps import get_agent_app_credentials, get_http_client, get_storage
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import text_setting
 from cloud_agent.source_control.github_relay_policy import (
@@ -103,6 +104,16 @@ _HOP_HEADERS = frozenset(
 #: A push of a large repository can take minutes either way; a stalled
 #: connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
+#: Connections to GitHub. A clone, fetch or push holds one for as long as it
+#: runs, and this process forwards every running turn's git and gh: at httpx's
+#: default of 100, the next request waited up to the pool timeout for one to
+#: come free, then was answered 502. Every connection may be kept between
+#: requests, since git and gh send theirs back to back; an idle one is closed
+#: after httpx's five seconds. Each is a file descriptor, beside the caller's
+#: own (the ``github-relay`` service's ``ulimits``).
+_UPSTREAM_LIMITS = httpx.Limits(
+    max_connections=1000, max_keepalive_connections=1000, keepalive_expiry=5.0
+)
 #: The body of ``POST /pulls`` and ``POST /git/refs`` is a small JSON document.
 _MAX_JSON_BODY = 1 << 20
 #: How long GitHub's acceptance of a token is taken as still standing, so a
@@ -117,6 +128,29 @@ _token_accepted: dict[str, float] = {}
 class _RelayStorage(Protocol):
     github_relay: GitHubRelayRepository
     source_control: SourceControlRepository
+
+
+def get_relay_client(request: Request) -> httpx.AsyncClient | None:
+    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
+    return getattr(request.app.state, "github_relay_http", None)
+
+
+def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """The client the relay forwards with: a pool of its own, and no cookies.
+
+    Not the process's shared pool, which is lent to calls made at a bounded
+    rate: this one carries every running turn's git and gh. It forwards every
+    owner's requests with their tokens, so it keeps nothing between them. Left
+    to itself it would store a cookie an answer set and send it with the next
+    request to that host, another owner's included. ``transport`` replaces the
+    network in a test.
+    """
+    return httpx.AsyncClient(
+        transport=transport,
+        limits=_UPSTREAM_LIMITS,
+        timeout=_UPSTREAM_TIMEOUT,
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+    )
 
 
 def _refusal(host: str, status: int, message: str) -> Response:
@@ -306,7 +340,7 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
     accepted = _token_accepted.get(digest)
     if accepted is not None and time.monotonic() - accepted < _TOKEN_ACCEPTED_S:
         return False
-    client = http if http is not None else httpx.AsyncClient()
+    client = http if http is not None else relay_client()
     try:
         answer = await client.get(
             f"https://{API_HOST}/user",
@@ -339,7 +373,7 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
     request: Request,
     store: _RelayStorage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
-    http: httpx.AsyncClient | None = Depends(get_http_client),
+    http: httpx.AsyncClient | None = Depends(get_relay_client),
 ) -> Response:
     """Forward one request to GitHub as the conversation's owner, as nobody, or not at all."""
     del path  # The decision reads the decoded path from the request itself.
@@ -514,7 +548,7 @@ async def _forward(
     buffer: bool = False,
 ) -> Response:
     """Send the request to GitHub and stream GitHub's answer back unchanged."""
-    client = http if http is not None else httpx.AsyncClient()
+    client = http if http is not None else relay_client()
     owned = http is None
     # The path exactly as the client encoded it, so GitHub reads what was sent.
     raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("ascii")

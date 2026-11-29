@@ -6,8 +6,11 @@ import contextlib
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.held_upstream import HeldUpstream
 
 from cloud_agent import app as app_module
+from cloud_agent.api import model_relay
+from cloud_agent.mcp.net_policy import EgressPolicy, check_addresses
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio
@@ -35,6 +38,23 @@ async def test_the_listener_owns_no_background_work_and_forwards_with_its_own_cl
         assert not client.is_closed
     assert client.is_closed
     assert seen == [{"background": False}]
+
+
+async def test_the_relay_holds_every_running_turn_s_answer_open_at_once():
+    """A streamed answer holds its connection, and this one client carries every turn's.
+
+    httpx's default pool opened 100 connections: the next answer waited out the
+    pool timeout and was answered 502. Of those that ended it kept 20, so the
+    calls that came next paid a new connection each. The provider here is on
+    loopback, checked and pinned as a Base URL is, and dialled the real way.
+    """
+    check_addresses("provider.test", ["127.0.0.1"], EgressPolicy(allow_private=True))
+    async with HeldUpstream() as provider, model_relay.relay_client() as client:
+        url = f"http://provider.test:{provider.port}/v1/chat/completions"
+        assert await provider.hold(client, url, 150) == {"served": 150}
+        # The next answers go out on the same connections.
+        assert await provider.hold(client, url, 150) == {"served": 150}
+    assert provider.connections == 150
 
 
 async def test_the_listener_contains_only_the_relay(monkeypatch):

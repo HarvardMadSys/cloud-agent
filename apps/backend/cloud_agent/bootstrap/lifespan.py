@@ -429,11 +429,12 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         for name in _SHUTDOWN_TASK_ATTRS:
             setattr(app.state, name, None)
         _spawn(app, "settings_task", synchronize_settings(storage.settings))
-        # One outbound pool. Draft pull requests, web search, the MCP catalog and
-        # CloudLab borrow it, each at a bounded rate, rather than each paying a
-        # connect and a TLS handshake per call. Every borrower passes its own
-        # deadline per request, so this one carries no default timeout of its
-        # own.
+        # One outbound pool. Web search, the MCP catalog and CloudLab borrow it,
+        # each at a bounded rate, rather than each paying a connect and a TLS
+        # handshake per call. The relays, whose calls last as long as a clone or
+        # a streamed answer, forward with clients of their own. Every borrower
+        # passes its own deadline per request, so this one carries no default
+        # timeout of its own.
         #
         # It keeps no cookies. A cookie one answer set would go out with every
         # later request to that host, and these requests carry repositories'
