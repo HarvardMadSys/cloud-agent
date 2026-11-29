@@ -357,13 +357,14 @@ class PostgresModelConnectionRepository:
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str,
+        scan_key_ciphertext: str | None,
     ) -> bool:
         """Stamp the residency with its connection revision, under the connection's row lock.
 
         In the same transaction, remember the key revision as handed to this
         sandbox group, as its scan-only copy, so a scan of the group's content
-        can look for it later.
+        can look for it later. ``None`` keeps no copy: the residency is
+        relayed, and its group is handed a placeholder instead of the key.
 
         A local owner whose access has ended gets no binding, and so no key:
         the statement is the fence, as for establishing the residency itself,
@@ -413,6 +414,8 @@ class PostgresModelConnectionRepository:
                 connection_id,
                 revision,
             )
+            if scan_key_ciphertext is None:
+                return True
             await conn.execute(
                 """
                 INSERT INTO agent_model_connection_scan_keys

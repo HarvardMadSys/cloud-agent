@@ -420,6 +420,45 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     ), "a released residency cannot be bound again"
 
 
+async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(pool, store):
+    """Its group is handed a placeholder: there is no key in it to scan for."""
+    connection = await _connection(store)
+    job, _claim, sandbox = await _reserve_shared_chat(store)
+    bind = {
+        "user_id": "user-1",
+        "connection_id": connection["id"],
+        "revision": 1,
+        "thread_id": job["thread_id"],
+        "generation": sandbox["residency_generation"],
+    }
+
+    assert await store.model_connections.bind_residency(scan_key_ciphertext=None, **bind)
+    member = await _membership(pool, job["thread_id"])
+    assert member["residency_model_connection_id"] == connection["id"]
+    assert member["residency_model_connection_revision"] == 1
+    scanned = await store.model_connections.scan_key_ciphertexts(
+        sandbox_id=sandbox["sandbox_id"], limit=10
+    )
+    assert scanned == []
+
+    # The same revision handed over as a key later (the deployment's secret
+    # was cleared) keeps its copy then: nothing stood in its place.
+    assert await store.model_connections.bind_residency(scan_key_ciphertext="scan-1", **bind)
+    scanned = await store.model_connections.scan_key_ciphertexts(
+        sandbox_id=sandbox["sandbox_id"], limit=10
+    )
+    assert scanned == ["scan-1"]
+
+    # Bound as the owner's own, so a change to the connection still finds it.
+    await store.model_connections.update_model_connection(
+        user_id="user-1", connection_id=connection["id"], changes={"enabled": False}
+    )
+    [released] = await store.model_connections.release_stale_residencies(
+        user_id="user-1", connection_id=connection["id"]
+    )
+    assert released["thread_id"] == job["thread_id"]
+
+
 _CIPHER_SECRET = "model-connection-store-test-key-0123456789abcdef"
 
 

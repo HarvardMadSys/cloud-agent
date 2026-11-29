@@ -3061,6 +3061,49 @@ settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
 
+#### Models the provider keeps for this deployment
+
+A provider may serve some models to this deployment's tasks only. An owner's
+key cannot prove a request is one of them: the owner can read their key at the
+provider, and a sandbox holds it. The provider therefore issues the deployment
+a secret and asks for it with each request, in the `X-Application-Secret`
+header
+([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+
+Save it as **Application secret** in the same section. It is optional, takes
+at least 32 printable characters without spaces, and has no environment
+variable. While it is set, for every connection whose Base URL is on the
+inference Base URL's host, whether sign-in made it or its owner typed it:
+
+- Verification, the model listing and the reasoning-level read send the
+  secret.
+- A task on the connection reaches the provider through the model relay, as a
+  task on a [provided model](#provided-models) does. The agent holds a
+  placeholder, and the relay adds the owner's key and the secret. Neither
+  enters the sandbox. The relay records no use for these requests, since the
+  owner's provider bills the owner, and passes the provider's answer through
+  unchanged.
+
+The secret is sent to that host and to no other.
+
+Before you set it:
+
+1. Upgrade every server that has a model relay. Only a server advertising
+   `model-relay-owner-v1` runs such a task, and a task waits until one is
+   free. A deployment with no model relay should leave the secret empty.
+2. Register the same secret with the provider for this deployment. On the
+   HybridInference Gateway, add `<web app host>=<secret>` to
+   `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
+   `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
+3. Add the model ids to the **Models** setting, so new sign-ins list them. An
+   owner who already has the connection adds them on **Settings → Models**.
+
+Setting or clearing the secret starts a new agent process on each
+connection's next task; a task already running keeps the way it started.
+The model requests of these tasks pass through the control plane, so allow
+for that traffic. What an owner runs in their own sandbox during a running
+task can reach the provider through the relay too.
+
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's

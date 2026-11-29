@@ -95,12 +95,13 @@ class ModelConnectionRepository(Protocol):
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str,
+        scan_key_ciphertext: str | None,
     ) -> bool:
         """Record that a residency's process runs on this connection revision.
 
         And, atomically with it, keep ``scan_key_ciphertext`` -- the key's
         scan-only copy -- attributed to the membership's sandbox group.
+        ``None`` for a relayed residency, whose group is handed no key.
 
         Only for a hot, unexpired generation, and only while the connection is
         still the owner's, enabled, and at ``revision``, read under a lock a
