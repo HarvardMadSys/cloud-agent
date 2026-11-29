@@ -257,7 +257,6 @@ class FakeStore(AllCapabilities):
             "client_auth_method",
             "registration",
             "token_endpoint",
-            "revocation_endpoint",
             "registration_endpoint",
         ):
             if kwargs.get(key) is not None:
@@ -1595,7 +1594,6 @@ class TestTheDynamicClientIdentity:
             "scopes": ["read"],
             "authorization_endpoint": "https://auth.example.com/authorize",
             "token_endpoint": "https://auth.example.com/token",
-            "revocation_endpoint": None,
             "registration_endpoint": "https://auth.example.com/register",
         }
 

@@ -101,7 +101,6 @@ class AuthorizationServerMetadata:
     authorization_endpoint: str
     token_endpoint: str
     registration_endpoint: str | None = None
-    revocation_endpoint: str | None = None
     scopes_supported: tuple[str, ...] = ()
     response_types_supported: tuple[str, ...] = ("code",)
     grant_types_supported: tuple[str, ...] = ("authorization_code", "refresh_token")
@@ -203,7 +202,6 @@ def parse_authorization_server_metadata(
         authorization_endpoint=authorization_endpoint,
         token_endpoint=token_endpoint,
         registration_endpoint=_optional_string(payload.get("registration_endpoint")),
-        revocation_endpoint=_optional_string(payload.get("revocation_endpoint")),
         scopes_supported=_string_tuple(payload.get("scopes_supported")),
         response_types_supported=_string_tuple(payload.get("response_types_supported"))
         or ("code",),

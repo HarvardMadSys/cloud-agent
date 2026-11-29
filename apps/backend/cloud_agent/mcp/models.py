@@ -222,8 +222,7 @@ class OAuthProfile:
     #: Set when the authorization server issued us a secret (a confidential
     #: client). Public clients leave it empty.
     client_auth_method: str = "none"
-    #: Where the client registration came from, for diagnostics and for
-    #: deciding whether revocation must also delete the registration.
+    #: Where the client registration came from, for diagnostics.
     registration: Literal["preregistered", "cimd", "dcr"] = "dcr"
 
 
