@@ -8,7 +8,10 @@ are :mod:`cloud_agent_host.control_plane_client`'s.
 Each of these used to open a connection, and build an SSL context, for itself:
 the claim, the wait and the environment-test claim made three in every idle
 cycle. The claim loop now holds one :func:`keepalive_client` for them, and the
-environment-test worker one of its own.
+environment-test worker one of its own. A turn's own client is built the same
+way, so :func:`keepalive_client` and its limits are defined in
+:mod:`cloud_agent_host.control_plane_client`, and re-exported here for
+existing callers.
 """
 
 from __future__ import annotations
@@ -18,7 +21,11 @@ from typing import Any
 import httpx
 
 from cloud_agent_host.claimed_job import ClaimUnreachable, WorkWaitUnsupported
-from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.control_plane_client import (
+    _CONTROL_PLANE_LIMITS as _CONTROL_PLANE_LIMITS,
+    _log_control_failure,
+    keepalive_client as keepalive_client,
+)
 from cloud_agent_host.logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -26,19 +33,6 @@ logger = get_logger(__name__)
 #: Added to a wait's own timeout for the client's, so the control plane always
 #: answers first.
 _WORK_WAIT_GRACE_S = 10.0
-#: The control plane's uvicorn closes a connection after five idle seconds
-#: (``--timeout-keep-alive`` at its default, which
-#: ``deploy/control-plane/Dockerfile`` leaves), and a request sent on a
-#: connection as the server closes it is lost with it. Kept a second shorter,
-#: it is always this side that lets a connection go. The sizes are httpx's own.
-_CONTROL_PLANE_LIMITS = httpx.Limits(
-    max_connections=100, max_keepalive_connections=20, keepalive_expiry=4.0
-)
-
-
-def keepalive_client(**kwargs: Any) -> httpx.Client:
-    """A client for the host's own control-plane calls that keeps its connection."""
-    return httpx.Client(limits=_CONTROL_PLANE_LIMITS, **kwargs)
 
 
 def _post(client: httpx.Client | None, url: str, **kwargs: Any) -> httpx.Response:
