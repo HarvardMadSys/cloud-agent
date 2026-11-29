@@ -223,23 +223,6 @@ def test_the_host_stack_takes_the_sandbox_image_too() -> None:
     assert "AGENT_WEB_IMAGE" not in environment, "a host stack runs no console"
 
 
-def test_an_older_release_with_the_agents_image_deploys_its_root_image() -> None:
-    """Releases before sub-path mounting was removed also carry `/agents`."""
-    document = manifest()
-    document["artifacts"].append(
-        {
-            "role": "web",
-            "variant": "agents",
-            "base_path": "/agents",
-            "image": image("web", "agents"),
-        }
-    )
-    root = re_.environment_for(document, "control-plane", "root", ambient={})
-    assert root["AGENT_WEB_IMAGE"] == image("web", "root")
-    with pytest.raises(SystemExit):
-        re_.main(["--manifest", "x", "--stack", "control-plane", "--variant", "agents"])
-
-
 @pytest.mark.parametrize(
     ("key", "value"),
     [

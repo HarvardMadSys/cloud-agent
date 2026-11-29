@@ -44,11 +44,8 @@ these platforms:
 | `sandbox` | — | `linux/amd64` |
 | `tunnel` | — | `linux/amd64` |
 
-The `agents` web variant (base path `/agents`) is no longer built, but the
-schema still accepts it in v1 manifests (`manifest_contract.retired_web_variants`)
-so that a rollback validates. Manifests name the source repository
-`HarvardMadSys/cloud-agent`, and the generator and the schema accept a
-`publisher_run_url` only under that name.
+Manifests name the source repository `HarvardMadSys/cloud-agent`, and the
+generator and the schema accept a `publisher_run_url` only under that name.
 
 Image references must be digests under this organization's registry. The
 schema enforces role and web-variant cardinality, and the generator validates

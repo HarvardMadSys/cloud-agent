@@ -223,9 +223,8 @@ def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
 
     Four ways a build can produce something that looks complete and is not:
     a role missing, a role duplicated (two control planes, one of which the
-    manifest silently drops), a variant missing (a deployment that serves
-    `/agents` and gets the root build), and one image published under two
-    roles. Each is refused by name.
+    manifest silently drops), a web variant missing or built twice, and one
+    image published under two roles. Each is refused by name.
     """
     by_role: dict[str, list[dict[str, Any]]] = {}
     for entry in raw:

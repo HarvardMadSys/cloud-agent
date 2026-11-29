@@ -411,6 +411,12 @@ def test_the_database_revision_is_alembics_head() -> None:
             lambda m: web_entry(m).update(base_path="/agents"), id="variant that disagrees"
         ),
         pytest.param(
+            lambda m: m["artifacts"].append(
+                {**web_entry(m), "variant": "agents", "base_path": "/agents"}
+            ),
+            id="the retired agents web image",
+        ),
+        pytest.param(
             lambda m: role_entry(m, "runner").update(platforms=["linux/win32"]),
             id="unknown platform",
         ),
