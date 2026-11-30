@@ -7,11 +7,10 @@ are :mod:`cloud_agent_host.control_plane_client`'s.
 
 Each of these used to open a connection, and build an SSL context, for itself:
 the claim, the wait and the environment-test claim made three in every idle
-cycle. The claim loop now holds one :func:`keepalive_client` for them, and the
+cycle. The claim loop now holds one keep-alive client for them, and the
 environment-test worker one of its own. A turn's own client is built the same
-way, so :func:`keepalive_client` and its limits are defined in
-:mod:`cloud_agent_host.control_plane_client`, and re-exported here for
-existing callers.
+way, so :func:`~cloud_agent_host.control_plane_client.keepalive_client` and its
+limits are defined in :mod:`cloud_agent_host.control_plane_client`.
 """
 
 from __future__ import annotations
@@ -21,11 +20,7 @@ from typing import Any
 import httpx
 
 from cloud_agent_host.claimed_job import ClaimUnreachable
-from cloud_agent_host.control_plane_client import (
-    _CONTROL_PLANE_LIMITS as _CONTROL_PLANE_LIMITS,
-    _log_control_failure,
-    keepalive_client as keepalive_client,
-)
+from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.logging_utils import get_logger
 
 logger = get_logger(__name__)

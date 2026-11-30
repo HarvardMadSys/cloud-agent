@@ -71,7 +71,7 @@ def _idle_cycle(url: str, client: Any = None) -> None:
 
 def test_claims_waits_and_a_release_share_one_connection(control_plane) -> None:
     url, connections, seen = control_plane
-    with host_control.keepalive_client() as client:
+    with control_plane_client.keepalive_client() as client:
         for _ in range(3):
             _idle_cycle(url, client)
         assert host_control.release_turn(
@@ -104,7 +104,7 @@ def test_the_host_lets_an_idle_connection_go_before_the_control_plane_does() -> 
     import uvicorn
 
     server_idle_s = uvicorn.Config(app="cloud_agent.app:create_app").timeout_keep_alive
-    keepalive = host_control._CONTROL_PLANE_LIMITS.keepalive_expiry
+    keepalive = control_plane_client._CONTROL_PLANE_LIMITS.keepalive_expiry
     assert keepalive is not None
     assert keepalive < server_idle_s
 
@@ -135,7 +135,7 @@ def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_t
     ).stop()
 
     (turn, turn_limits), (poll, poll_limits) = built
-    assert turn_limits == poll_limits == host_control._CONTROL_PLANE_LIMITS
+    assert turn_limits == poll_limits == control_plane_client._CONTROL_PLANE_LIMITS
     assert turn.timeout == httpx.Timeout(12.0)
     assert turn.headers["Authorization"] == "Bearer ajt.turn"
     assert poll.timeout == httpx.Timeout(profiling_policy.REQUEST_TIMEOUT_S)
