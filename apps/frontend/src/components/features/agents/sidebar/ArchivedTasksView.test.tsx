@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentSessionApi, AgentSessionListOptions } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -47,6 +48,11 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
 
 import { ArchivedTasksView } from './ArchivedTasksView';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 function session(
   id: string,
