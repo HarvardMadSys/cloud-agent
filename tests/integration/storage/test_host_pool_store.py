@@ -1047,7 +1047,7 @@ async def test_shared_host_row_cannot_authorize_a_mismatched_polling_replica(
 ):
     """One upgraded sibling's heartbeat is not another replica's claim proof."""
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
 
     claim = await _claim(
         store,
@@ -1063,7 +1063,7 @@ async def test_shared_host_row_cannot_authorize_a_mismatched_polling_replica(
 
 async def test_exact_polling_replica_can_claim_shared_work(store, hosts):
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
 
     claim = await _claim(
         store,
@@ -1078,7 +1078,7 @@ async def test_exact_polling_replica_can_claim_shared_work(store, hosts):
 
 async def test_new_group_claim_requires_the_control_planes_exact_deployment(store, hosts):
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
     stale = _shared_attestation(
         runner_capabilities=[
             "shared-sandbox-v1",
@@ -1710,30 +1710,6 @@ async def test_only_an_online_host_claims(db, store, status, hosts):
         )
 
     assert await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a") is None
-
-
-async def test_a_host_missing_a_required_capability_skips_that_job(store, hosts):
-    """And takes the next one it *can* run, rather than stalling behind it."""
-    await _enrol(store, "runner-a", slots_total=4, capabilities=["runc"], hosts=hosts)
-    await _create_job(store, metadata={"requires": ["kata"]})
-    runnable = await _create_job(store, task_prompt="the plain one")
-
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claim is not None
-    assert claim["id"] == runnable["id"]
-
-
-async def test_a_host_declaring_a_superset_takes_the_job(store, hosts):
-    await _enrol(
-        store, "runner-a", slots_total=4, capabilities=["kata", "gpu", "runc"], hosts=hosts
-    )
-    job = await _create_job(store, metadata={"requires": ["kata", "gpu"]})
-
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claim is not None
-    assert claim["id"] == job["id"]
 
 
 async def test_a_runner_without_an_enrolled_host_never_claims(store):

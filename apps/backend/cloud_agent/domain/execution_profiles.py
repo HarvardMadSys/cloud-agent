@@ -31,6 +31,9 @@ ENV_DEFAULT_EXECUTION_PROFILE = "AGENT_DEFAULT_EXECUTION_PROFILE"
 KATA_RUNTIME = "io.containerd.kata.v2"
 RESERVED_EXECUTION_METADATA_KEYS = frozenset(
     {
+        # A turn's routing requirement once. Nothing routes by it now, but a
+        # caller's copy must not read as one, and the control plane a deploy
+        # replaces still routes by it until its replacement serves.
         "requires",
         "execution_profile",
         "_agent_execution_profile",
