@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
 from tests.support.runner_fakes import NoRuntimeDownloads as _NoRuntimeDownloads
 
@@ -241,6 +242,7 @@ def _job(n: int) -> dict:
 
 def _delivered_job() -> dict[str, Any]:
     return {
+        **CLAIM_DEFAULTS,
         **_job(1),
         "thread_id": "athr_1",
         "attempt_no": 1,
@@ -1266,6 +1268,7 @@ def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
 
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1322,6 +1325,7 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch, emp
 
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1463,6 +1467,7 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1640,6 +1645,7 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1688,6 +1694,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1747,6 +1754,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     read_fd, write_fd = os.pipe()
     os.set_blocking(read_fd, False)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1833,6 +1841,7 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
     _run_descriptor(monkeypatch)
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1898,6 +1907,7 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
     )
     assert parent is not None
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,

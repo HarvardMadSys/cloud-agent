@@ -127,8 +127,8 @@ StorageMissingReason = Literal[
 
 #: The two reasons the control plane produces rather than relays. ``invalid_sample``
 #: is written here when a storage sub-block arrived but did not validate;
-#: ``not_reported`` is what a runner that has no storage capability at all reads
-#: as — including every snapshot stored before this field existed.
+#: ``not_reported`` is what a report with neither a storage reading nor a reason
+#: for its absence reads as.
 STORAGE_MISSING_INVALID_SAMPLE: Final = "invalid_sample"
 STORAGE_MISSING_NOT_REPORTED: Final = "not_reported"
 StorageAdminMissingReason = Literal[
@@ -270,10 +270,9 @@ class HostCapacityInventory(BaseModel):
 class HostCapacityMissing(BaseModel):
     """Why each measurement is absent, independently of the others.
 
-    ``storage`` is absent as well as null on a runner that predates the
-    sub-block: silence about a capability that does not exist is not the same
-    statement as a runner that has the capability and reported a gap, and the
-    admin view is where those two are told apart (``not_reported``).
+    ``storage`` is null when the runner reports no storage gap: with no
+    storage reading either, that is silence, not a gap the runner reported,
+    and the admin view is where those two are told apart (``not_reported``).
     """
 
     cpu: CpuMissingReason | None = None
@@ -438,10 +437,10 @@ class HostCapacityReport(BaseModel):
         * a sub-block and a ``missing.storage`` at the same time — the two
           statements contradict each other, and the block cannot say which is
           true;
-        * a ``missing.storage`` outside the closed vocabulary. A newer runner
-          inventing a reason must not cost this control plane the CPU figures
-          it does understand; the page would show the unknown string as
-          "Not measured" either way.
+        * a ``missing.storage`` outside the closed vocabulary. A reason this
+          control plane does not know must not cost it the CPU figures it does
+          understand; the page would show the unknown string as "Not measured"
+          either way.
 
         All three become ``storage = null`` plus ``missing.storage =
         "invalid_sample"``: a runner that sent something wrong is a different
@@ -466,8 +465,8 @@ class HostCapacityReport(BaseModel):
             reason = missing.storage
         if storage is None:
             # Nothing to publish: either the runner said nothing about storage
-            # at all — an older runner — or it named a gap from the closed
-            # vocabulary. Anything else is the fault handled below.
+            # at all, or it named a gap from the closed vocabulary. Anything
+            # else is the fault handled below.
             if reason is None or (isinstance(reason, str) and reason in STORAGE_MISSING_REASONS):
                 return data
         else:
@@ -664,9 +663,8 @@ def admin_capacity_view(
         storage = None
         storage_missing_reason: StorageAdminMissingReason | None = STORAGE_MISSING_INVALID_SAMPLE
     elif storage is None:
-        # A runner that reported a gap keeps its own reason; one that has no
-        # storage capability at all — including every snapshot written before
-        # the field existed — reads as not reported.
+        # A runner that reported a gap keeps its own reason; one that said
+        # nothing about storage reads as not reported.
         storage_missing_reason = report.missing.storage or STORAGE_MISSING_NOT_REPORTED
     else:
         storage_missing_reason = None

@@ -1462,25 +1462,17 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
 
 
-async def test_explicit_null_archive_revision_clears_stale_state_but_omission_does_not(client):
+async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
 
-    assert (
-        await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 9
-
-    assert (
-        await async_client.post(
-            "/v1/agent/host/heartbeat",
-            json={"sandbox_archive_settings_applied_revision": None},
-            headers=auth,
-        )
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
+    for beat in ({"sandbox_archive_settings_applied_revision": None}, {}):
+        store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
+        assert (
+            await async_client.post("/v1/agent/host/heartbeat", json=beat, headers=auth)
+        ).status_code == 200
+        assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
 
     invalid = await async_client.post(
         "/v1/agent/host/heartbeat",

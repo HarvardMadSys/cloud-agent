@@ -300,8 +300,7 @@ RUN python3 -m venv /opt/claude-agent-sdk \
 #
 # Two labels per runtime:
 #
-#   .version   what a job gets when nothing selected anything — the default,
-#              and the only one an older control plane knows how to read.
+#   .version   what a job gets when nothing selected anything — the default.
 #   .versions  the versions the image itself holds, which the runner reports
 #              beside the ones it downloaded at runtime. The image holds only
 #              its pin, so the two labels carry the same value.

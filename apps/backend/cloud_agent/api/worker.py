@@ -463,8 +463,8 @@ async def worker_wait(
     The answer is the token for its next wait, never a job: only a claim takes one.
 
     Enrolled hosts only, like the claim it precedes. 404 where nothing listens
-    for work, which is also what a control plane predating this answers, so a
-    host treats both the same way and polls.
+    for work; a host takes that as a failed wait and claims again after its
+    interval.
     """
     if signal is None:
         raise typed_error(

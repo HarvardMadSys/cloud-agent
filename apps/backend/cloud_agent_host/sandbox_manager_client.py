@@ -115,8 +115,8 @@ def _error_detail(response: httpx.Response, refused: str) -> str:
     A refusal the sandbox manager anticipated carries its reason as a string
     ``detail``. Anything else used to collapse into ``refused`` alone, which
     named neither the call nor the cause: a request the sandbox manager's models
-    rejected, whose ``detail`` is a list, or a crash an older sandbox manager answered
-    as plain text. The status, and the fields a validation error names, are
+    rejected, whose ``detail`` is a list, or a crash answered as plain text.
+    The status, and the fields a validation error names, are
     what make that line findable in the sandbox manager's log.
     """
     try:

@@ -148,12 +148,12 @@ class HostIdentity:
     sandbox_archive_settings: dict[str, Any] | None = None
     #: The agent CLI versions the control plane wants this host to hold, as the
     #: last answered heartbeat carried them (``runtime_downloads`` targets).
-    #: ``None`` means that control plane does not send them, which leaves
-    #: downloads as they are rather than treating every target as withdrawn.
+    #: ``None`` until an answer carries them, which leaves downloads as they
+    #: are rather than treating every target as withdrawn.
     runtime_downloads: list[dict[str, Any]] | None = None
     #: The npm registry the control plane says this deployment downloads
-    #: agent versions from ("" for the public registry). ``None`` means that
-    #: control plane does not manage it, so the host keeps its own value.
+    #: agent versions from ("" for the public registry). ``None`` until an
+    #: answer carries it, so the host keeps its own value until then.
     runtime_registry_url: str | None = None
 
 
@@ -464,10 +464,9 @@ def heartbeat(
     identity.slots_desired = (
         int(desired) if isinstance(desired, int) and not isinstance(desired, bool) else None
     )
-    # Checked again here against the bounds this host was built with: a
-    # control plane from another release can know a setting, or a bound, that
-    # this host does not. A control plane predating settings sends none, which
-    # leaves every setting on the host's own .env.
+    # Checked again here against the bounds this host was built with: what the
+    # host applies is never wider than what it knows. An answer without
+    # settings leaves every setting on the host's own .env.
     identity.settings = admin_values(answer.get("settings"))
     identity.sandbox_archive_settings = archive_settings
     # The profiling policy rides this same answer, and the caller applies it to

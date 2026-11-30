@@ -284,9 +284,9 @@ async def heartbeat_host(
         settings_applied=reported_values(body.settings_applied),
         settings_local=reported_values(body.settings_local),
         sandbox_archive_settings_applied_revision=(body.sandbox_archive_settings_applied_revision),
-        sandbox_archive_settings_revision_reported=(
-            "sandbox_archive_settings_applied_revision" in body.model_fields_set
-        ),
+        # Every beat states it, null included: a host that stopped confirming
+        # the policy must not keep a confirmation it no longer makes.
+        sandbox_archive_settings_revision_reported=True,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
     )
