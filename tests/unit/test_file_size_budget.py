@@ -28,14 +28,14 @@ BASELINE: dict[str, int] = {}
 #: first behavior-focused splits. Unlike the older production baseline, these
 #: entries become stale on any shrink so they can only move downward.
 TEST_BASELINE = {
-    "tests/integration/servers/test_pending_message_queue.py": 2120,
-    "tests/integration/storage/test_agent_job_store.py": 5264,
+    "tests/integration/servers/test_pending_message_queue.py": 2117,
+    "tests/integration/storage/test_agent_job_store.py": 5260,
     "tests/integration/storage/test_compute_resources.py": 3860,
     "tests/integration/storage/test_goal_store.py": 2132,
     "tests/integration/storage/test_host_pool_store.py": 3138,
     "tests/integration/storage/test_mcp_connection_store.py": 2989,
     "tests/servers/test_admin_compute.py": 2026,
-    "tests/servers/test_agent_jobs_api.py": 5927,
+    "tests/servers/test_agent_jobs_api.py": 5923,
     "tests/unit/test_agent_runner.py": 2309,
     "tests/unit/test_agent_sandbox_manager.py": 3437,
     "tests/unit/test_chat_sandbox.py": 3109,

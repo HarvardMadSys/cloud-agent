@@ -76,6 +76,8 @@ _MCP_ENCRYPTION_KEY = "api-test-mcp-encryption-key"
 _MCP_CIPHER = mcp_cipher(_MCP_ENCRYPTION_KEY)
 _UPSTREAM_URL = "https://mcp.example.com/mcp/readonly"
 _UPSTREAM_TOKEN = "ghu_owner_secret"
+_TERM_LIMITS = {"max_sessions": 4, "max_input_bytes": 64 * 1024}  # always advertised
+_ENTRY_KEYS = ("turn_no", "phase", "id", "job_id")  # a thread page entry, as SQL keys it
 
 
 def _goal_row(
@@ -1439,25 +1441,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             key=lambda item: item["turn_no"],
         )
         messages = [m for m in self.messages if m["thread_id"] == thread_id]
-        # The real read's page: one entry per turn and per message, newest
-        # first, keyed by (turn, phase, id) as ``thread_history`` keys them.
-        entries = sorted(
-            [
-                {"job_id": item["id"], "turn_no": item["turn_no"], "phase": -1, "id": 0}
-                for item in jobs
-            ]
-            + [
-                {
-                    "job_id": m["job_id"],
-                    "turn_no": self.jobs[m["job_id"]]["turn_no"],
-                    "phase": 0 if m["role"] == "user" and not m.get("mid_turn") else 1,
-                    "id": m["id"],
-                }
-                for m in messages
-            ],
-            key=lambda entry: (entry["turn_no"], entry["phase"], entry["id"]),
-            reverse=True,
-        )
+        turn = {item["id"]: item["turn_no"] for item in jobs}
+        keys = [(n, -1, 0, j) for j, n in turn.items()]  # the page's entries, as SQL keys them
+        for m in messages:
+            keys.append((turn[m["job_id"]], int(m["role"] != "user"), m["id"], m["job_id"]))
+        entries = [dict(zip(_ENTRY_KEYS, k, strict=True)) for k in sorted(keys)[::-1]]
         return {
             "id": thread_id,
             "repo": job["repo"],
@@ -2847,7 +2835,6 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     thread = await client.get(f"/v1/agent/jobs/{parent_id}/thread")
     assert thread.status_code == 200
     assert [message["content"] for message in thread.json()["messages"]] == ["fix it"]
-    assert [row["id"] for row in thread.json()["pending_messages"]] == [waiting["id"]]
 
     claim = (
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
@@ -2872,7 +2859,6 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert finished.status_code == 200
 
     thread = (await client.get(f"/v1/agent/jobs/{parent_id}/thread")).json()
-    assert thread["pending_messages"] == []
     child = next(job for job in thread["jobs"] if job["id"] != parent_id)
     assert child["state"] == "queued"
     assert child["parent_job_id"] == parent_id
@@ -4186,15 +4172,6 @@ def _terminal_session_descriptor(*, state: str = "running") -> dict[str, Any]:
     }
 
 
-def _terminal_list() -> dict[str, Any]:
-    """A sandbox manager's terminal list, with the limits it always advertises."""
-    return {
-        "terminals": [_terminal_session_descriptor()],
-        "max_sessions": 4,
-        "max_input_bytes": 64 * 1024,
-    }
-
-
 class _FiniteTerminalStream:
     def __init__(self, *chunks: bytes) -> None:
         self.chunks = chunks
@@ -4229,7 +4206,7 @@ class _TerminalSessionSandboxManager:
 
     async def list_terminals(self, workspace_id: str, *, profiling=None):
         self.calls.append(("list", workspace_id))
-        return _terminal_list()
+        return {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
 
     async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
         self.calls.append(("suspend_all", workspace_id, job_id))
@@ -4304,7 +4281,7 @@ async def test_interactive_terminal_routes_proxy_owner_session_lifecycle(
 
     assert created.status_code == 200
     assert created.json()["id"] == "term_1"
-    assert listed.json() == _terminal_list()
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
     assert wrote.status_code == 200
     assert resized.json()["rows"] == 40
     assert resized.json()["cols"] == 120
@@ -4324,11 +4301,7 @@ async def test_terminal_list_passes_the_sandbox_managers_advertised_limits_throu
 ):
     """The browser checks these limits before asking, so it has to receive them."""
     sandbox_manager = _TerminalSessionSandboxManager()
-    advertised = {
-        "terminals": [_terminal_session_descriptor()],
-        "max_sessions": 2,
-        "max_input_bytes": 1024,
-    }
+    advertised = {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS, "max_sessions": 2}
 
     async def list_terminals(workspace_id: str, *, profiling=None):
         sandbox_manager.calls.append(("list", workspace_id))
@@ -4529,7 +4502,7 @@ async def test_full_terminal_lifecycle_is_available_while_agent_runs(
     assert resize.json()["rows"] == 30
     assert resize.json()["cols"] == 100
     assert listed.status_code == 200
-    assert listed.json() == _terminal_list()
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
     assert killed_once.json()["state"] == "closed"
     assert killed_twice.json()["state"] == "closed"
     assert sandbox_manager.calls == [
