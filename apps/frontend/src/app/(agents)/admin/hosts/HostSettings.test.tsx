@@ -69,7 +69,7 @@ const host: AgentRunnerHost = {
   drain_fence_epoch: '0',
   enrolled: true,
   labels: {},
-  capabilities: ['host-settings-v1'],
+  capabilities: [],
   slots_total: 3,
   slots_used: 0,
   runner_version: null,

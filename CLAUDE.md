@@ -50,3 +50,9 @@ own checks apply.
 
 The hook enforces the repository-wide gate only. The area-specific checks in
 step 3 remain required and must be run before invoking pull-request creation.
+
+## Merging a pull request
+
+The owner's standing instruction: once a pull request's CI is green on its head
+commit and every reviewer comment is addressed, merge it as a squash merge
+without waiting for a further go-ahead.

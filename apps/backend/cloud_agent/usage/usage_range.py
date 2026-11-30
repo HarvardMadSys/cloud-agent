@@ -24,7 +24,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 RangePreset = Literal["today", "7d", "30d", "all"]
-RANGE_PRESETS: tuple[RangePreset, ...] = ("today", "7d", "30d", "all")
 BucketSize = Literal["day", "week", "month"]
 
 _PRESET_DAYS: dict[str, int] = {"today": 1, "7d": 7, "30d": 30}

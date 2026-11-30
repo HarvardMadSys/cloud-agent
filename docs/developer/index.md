@@ -33,7 +33,7 @@ under the MIT license; bugs and questions go to its
 | Add SSH or CloudLab servers, manage their leases, and choose where new sandboxes run | [Compute resources](operations-compute.md) |
 | Look up a configuration name, default, or owning component | [Configuration reference](configuration.md) |
 | Build release artifacts and deploy them in the required order | [Releases](releases.md) |
-| Upgrade an existing deployment and see what each migration changes | [Upgrade notes](upgrade-notes.md) |
+| Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
 | Roll out without interrupting work, and catch a failed deployment or a stuck queue | [Deployment reliability](deployment-reliability.md) |
 | Check a staging deployment end to end, from sign-up to a pull request | [Staging smoke test](smoke.md) |
 | Diagnose a runner lease failure, and decide whether the chat can continue | [Runner lease failures](runner-lease-troubleshooting.md) |

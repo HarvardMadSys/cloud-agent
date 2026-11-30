@@ -45,9 +45,8 @@ class OperatorModelRepository(Protocol):
     ) -> dict[str, Any] | None:
         """Apply an edit that needs no verification; ``None`` when nothing live matched.
 
-        Raises ``OperatorTermsMissing`` for enabling before the connection has
-        a default budget and every listed model has prices, and ``ValueError``
-        for a field that needs :meth:`commit_verified_update`.
+        Raises ``ValueError`` for a field that needs
+        :meth:`commit_verified_operator_update`.
         """
         ...
 

@@ -97,6 +97,8 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       tag: ${{ steps.target.outputs.tag }}
       existing: ${{ steps.existing.outputs.existing }}
+      general: ${{ steps.pools.outputs.general }}
+      arm64: ${{ steps.pools.outputs.arm64 }}
     steps:
       # dev, whatever branch the dispatch form was left on: the check below is
       # against dev's history, and a `workflow_run` job is filed under the
@@ -105,6 +107,15 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
+
+      # Self-hosted when a runner of the pool is online, hosted otherwise; the
+      # jobs below run where this says. dev's copy of the action, checked out
+      # above.
+      - name: Pick runner pools
+        id: pools
+        uses: ./.github/actions/runner-pools
+        with:
+          token: ${{ secrets.RUNNER_POOLS_TOKEN }}
 
       - name: Resolve the commit to publish
         id: target
@@ -198,7 +209,7 @@ jobs:
     name: Publish ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: commit
     if: needs.commit.outputs.existing == ''
-    runs-on: ${{ fromJSON(matrix.artifact.runner) }}
+    runs-on: ${{ fromJSON(matrix.artifact.arch == 'arm64' && needs.commit.outputs.arm64 || matrix.artifact.runner) }}
     permissions:
       contents: read
       packages: write
@@ -206,21 +217,20 @@ jobs:
       fail-fast: false
       matrix:
         artifact:
-          # The web image is built twice, and only here is either variant built
-          # in CI: a mount prefix is resolved while the bundle is compiled, so
-          # the two are different images and neither was verified before this.
+          # One web image, for the root mount: a mount prefix is resolved while
+          # the bundle is compiled, so the cell carries its build arguments.
           # BEGIN GENERATED ARTIFACT MATRIX
           - name: control
             arch: arm64
             smoke_args: --role control
             dockerfile: deploy/control-plane/Dockerfile
-            runner: '["self-hosted","Linux","ARM64","image-verify-arm64"]'
+            runner: '["ubuntu-24.04-arm"]'
             build_args: ""
           - name: web-root
             arch: arm64
             smoke_args: --role web --variant root
             dockerfile: deploy/control-plane/Dockerfile.web
-            runner: '["self-hosted","Linux","ARM64","image-verify-arm64"]'
+            runner: '["ubuntu-24.04-arm"]'
             build_args: |
               NEXT_PUBLIC_BASE_PATH=
               NEXT_PUBLIC_AGENT_API_URL=/api
@@ -519,12 +529,14 @@ jobs:
   # documents with one sha256 between them, and the one a distribution pins would
   # be the one nobody deployed.
   #
-  # ARM64 because the control and web images are: this job starts them.
+  # ARM64 because the control and web images are: this job starts them. The
+  # ARM64 pool `commit` picked, like the arm64 cells: self-hosted when one of
+  # its runners is online, a hosted ARM64 VM otherwise.
   acceptance:
     name: Deploy the release before publishing it
     needs: [commit, artifacts]
     if: needs.commit.outputs.existing == ''
-    runs-on: [self-hosted, Linux, ARM64, image-verify-arm64]
+    runs-on: ${{ fromJSON(needs.commit.outputs.arm64) }}
     permissions:
       contents: read
       packages: read
@@ -668,7 +680,7 @@ jobs:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
     if: needs.commit.outputs.existing == ''
-    runs-on: [self-hosted, Linux, ci-general]
+    runs-on: ${{ fromJSON(needs.commit.outputs.general) }}
     timeout-minutes: 60
     permissions:
       actions: read
@@ -722,7 +734,7 @@ jobs:
     name: Publish the release
     needs: [commit, acceptance, ci]
     if: needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'
-    runs-on: [self-hosted, Linux, ci-general]
+    runs-on: ${{ fromJSON(needs.commit.outputs.general) }}
     permissions:
       contents: write
     steps:

@@ -2,7 +2,7 @@
 
 状态：已实现。所有任务使用同一套沙盒网络；目标环境的 Kata 验收仍是发布条件。
 
-相关：[AGENTS.md](../../../AGENTS.md) §7（网络规则摘要）、[沙盒安全模型](2026-09-01-agent-sandbox-security-model.zh.md)。规则由 `cloud_agent_shared/egress.py` 渲染，由 `cloud_agent_host/network/network_guard.py` 安装并回读校验。
+相关：[AGENTS.md](../../../AGENTS.md) §7（网络规则摘要）。规则由 `cloud_agent_shared/egress.py` 渲染，由 `cloud_agent_host/network/network_guard.py` 安装并回读校验。
 
 ## 1. 目标
 

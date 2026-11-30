@@ -11,8 +11,8 @@ platform can use the parts that person authorized for that session.
 Modules are layered so that each one can be tested by calling it:
 
 ``models``
-    The domain records: connections, credentials, capability snapshots,
-    thread bindings and invocations.
+    The domain records: connections, capability snapshots, thread bindings and
+    invocations.
 ``errors``
     A credential write that matched no row, so the connection insert rolls back.
 ``net_policy``
@@ -27,7 +27,7 @@ Modules are layered so that each one can be tested by calling it:
     Renewing a stored credential exactly once, under the issuer's rotation
     rules and fenced against a disconnect.
 ``jsonrpc``
-    JSON-RPC framing, request correlation and the errors a peer can act on.
+    JSON-RPC framing, id normalization and the errors a peer can act on.
 ``sse``
     Server-sent event framing, including the CRLF and fragmentation cases a
     naive split gets wrong.
@@ -37,7 +37,7 @@ Modules are layered so that each one can be tested by calling it:
 ``authorization``
     Whether one call is permitted, refused, or held for the owner.
 ``invocations``
-    The persisted state machine behind a held call, and its timeout contract.
+    A held call's timeout contract, and what its owner is told once it ends.
 ``registry``
     Resolving a thread's bindings into the servers a job may reach.
 ``transports``

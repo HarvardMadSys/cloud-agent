@@ -373,9 +373,7 @@ class PostgresOperatorModelRepository:
         """Store each listed model's prices as its provider's listing gave them.
 
         A model given ``None`` has its prices removed: its use is recorded by
-        tokens alone. A model the connection does not list is skipped. A new
-        row is written with the request limit ``0``, as a previous release
-        reads only that and would otherwise offer the model without limit.
+        tokens alone. A model the connection does not list is skipped.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             for model, price in prices.items():
@@ -389,9 +387,8 @@ class PostgresOperatorModelRepository:
                     continue
                 await conn.execute(
                     f"""
-                    INSERT INTO agent_operator_model_limits
-                        (operator_connection_id, model, user_daily_requests, {_PRICES})
-                    SELECT c.id, $2, 0, $3, $4, $5, $6
+                    INSERT INTO agent_operator_model_limits (operator_connection_id, model, {_PRICES})
+                    SELECT c.id, $2, $3, $4, $5, $6
                     FROM agent_operator_model_connections c
                     WHERE c.id = $1 AND c.deleted_at IS NULL AND $2 = ANY(c.models)
                     ON CONFLICT (operator_connection_id, model) DO UPDATE
@@ -602,22 +599,16 @@ def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[st
 
 
 async def _forget_removed_models(conn: Any, connection_id: str, models: list[str]) -> None:
-    """Drop the prices of models a connection no longer lists, and what earlier releases kept.
+    """Drop the prices of models a connection no longer lists.
 
     A model listed again later has its prices read again from the listing.
-    The other two tables are accounts' answers on a model and the request
-    limits that earlier releases wrote; nothing reads them any more.
     """
-    for table in (
-        "agent_operator_model_limits",
-        "agent_operator_model_user_access",
-        "agent_operator_model_user_limits",
-    ):
-        await conn.execute(
-            f"DELETE FROM {table} WHERE operator_connection_id = $1 AND NOT (model = ANY($2::text[]))",
-            connection_id,
-            models,
-        )
+    await conn.execute(
+        "DELETE FROM agent_operator_model_limits "
+        "WHERE operator_connection_id = $1 AND NOT (model = ANY($2::text[]))",
+        connection_id,
+        models,
+    )
 
 
 __all__ = [

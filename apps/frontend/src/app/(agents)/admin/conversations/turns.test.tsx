@@ -98,7 +98,9 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
     created_at: '2026-09-10T08:00:00Z',
     updated_at: '2026-09-10T08:02:00Z',
     hosts: ['host-a'],
+    physical_hosts: ['host-a'],
     tool_calls: 1,
+    resource_summary: null,
     ...overrides,
   };
 }
@@ -169,12 +171,6 @@ describe('turn level', () => {
     expect(screen.getByTitle('gpu-box')).toBeInTheDocument();
     expect(screen.queryByText('gpu-box-kata')).not.toBeInTheDocument();
     expect(screen.queryByText('+1')).not.toBeInTheDocument();
-  });
-
-  it('keeps legacy runner names when the API has no physical host field', async () => {
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    expect(screen.getByTitle('host-a')).toBeInTheDocument();
   });
 
   it('shows the number of additional physical machines', async () => {

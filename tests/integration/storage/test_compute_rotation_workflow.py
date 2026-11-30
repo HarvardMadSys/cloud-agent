@@ -152,9 +152,6 @@ class FakeNodes:
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
 
-    async def preflight(self, node, profile):
-        raise AssertionError("not used")
-
     async def deploy(self, node, profile, intent, token, *, prerequisites=None, reenroll=False):
         self.calls.append(("deploy-reenroll" if reenroll else "deploy", node.display_name))
         if node.display_name in self.fail_start_on:

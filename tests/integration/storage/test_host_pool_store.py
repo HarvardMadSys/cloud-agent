@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import heartbeat_one, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.domain.host_pool import (
@@ -36,7 +36,6 @@ from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepositor
 from cloud_agent_shared.runtime_downloads import MAX_TARGETS_PER_RUNTIME
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_S3_URI
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
     shared_deployment_capability,
@@ -93,6 +92,13 @@ async def db():
 async def store(db):
     """Everything else these tests need, to claim and settle work."""
     return Storage(db)
+
+
+async def _beat(store, thread_id: str, generation: int, host: str = "runner-a") -> str | None:
+    """One residency's 60-second beat from ``host``: its grant id, or ``None`` if not extended."""
+    return await heartbeat_one(
+        store.residency, thread_id=thread_id, generation=generation, ttl_seconds=60, host=host
+    )
 
 
 async def _resident_host(db, thread_id: str) -> dict | None:
@@ -192,7 +198,6 @@ def _kata_attestation(**overrides) -> dict:
         "sandbox_image_digest": "sandbox@sha256:claim",
         "runner_capabilities": [
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("test-deployment"),
         ],
         "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -211,7 +216,6 @@ def _shared_attestation(**overrides) -> dict:
         "sandbox_image_digest": "sandbox@sha256:shared",
         "runner_capabilities": [
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("test-deployment"),
         ],
         "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -1016,12 +1020,6 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
     [
         {},
         _shared_attestation(runner_capabilities=[]),
-        _shared_attestation(
-            runner_capabilities=[
-                "shared-sandbox-v1",
-                shared_deployment_capability("test-deployment"),
-            ]
-        ),
         _shared_attestation(sandbox_image_digest=""),
         _shared_attestation(
             helper_versions={**SHARED_SANDBOX_HELPER_PINS, "claude-session-fork": "1"}
@@ -1049,7 +1047,7 @@ async def test_shared_host_row_cannot_authorize_a_mismatched_polling_replica(
 ):
     """One upgraded sibling's heartbeat is not another replica's claim proof."""
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
 
     claim = await _claim(
         store,
@@ -1065,7 +1063,7 @@ async def test_shared_host_row_cannot_authorize_a_mismatched_polling_replica(
 
 async def test_exact_polling_replica_can_claim_shared_work(store, hosts):
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
 
     claim = await _claim(
         store,
@@ -1080,11 +1078,10 @@ async def test_exact_polling_replica_can_claim_shared_work(store, hosts):
 
 async def test_new_group_claim_requires_the_control_planes_exact_deployment(store, hosts):
     await _enrol(store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts)
-    job = await _create_job(store, metadata={"requires": ["shared-sandbox-v1"]})
+    job = await _create_job(store)
     stale = _shared_attestation(
         runner_capabilities=[
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("previous-deployment"),
         ]
     )
@@ -1105,7 +1102,6 @@ async def test_new_group_claim_requires_the_control_planes_exact_deployment(stor
         claim_attestation=_shared_attestation(
             runner_capabilities=[
                 "shared-sandbox-v1",
-                NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                 shared_deployment_capability("target-deployment"),
             ]
         ),
@@ -1716,30 +1712,6 @@ async def test_only_an_online_host_claims(db, store, status, hosts):
     assert await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a") is None
 
 
-async def test_a_host_missing_a_required_capability_skips_that_job(store, hosts):
-    """And takes the next one it *can* run, rather than stalling behind it."""
-    await _enrol(store, "runner-a", slots_total=4, capabilities=["runc"], hosts=hosts)
-    await _create_job(store, metadata={"requires": ["kata"]})
-    runnable = await _create_job(store, task_prompt="the plain one")
-
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claim is not None
-    assert claim["id"] == runnable["id"]
-
-
-async def test_a_host_declaring_a_superset_takes_the_job(store, hosts):
-    await _enrol(
-        store, "runner-a", slots_total=4, capabilities=["kata", "gpu", "runc"], hosts=hosts
-    )
-    job = await _create_job(store, metadata={"requires": ["kata", "gpu"]})
-
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claim is not None
-    assert claim["id"] == job["id"]
-
-
 async def test_a_runner_without_an_enrolled_host_never_claims(store):
     """The new topology has no anonymous/single-host claim fallback."""
     await _create_job(store)
@@ -2225,7 +2197,7 @@ async def _resident_chat(
     job, claim = await _running_claim(store, host)
     await hosts.record_host_heartbeat(
         host=host,
-        capabilities=["shared-sandbox-v1", "native-fork-at-anchor-v1"],
+        capabilities=["shared-sandbox-v1"],
         sandbox_image_digest="sha256:shared-image",
     )
     sandbox = await store.sandbox.reserve_thread_sandbox(
@@ -2453,24 +2425,14 @@ async def test_a_takeover_bumps_the_generation_and_the_old_one_is_dead(db, store
     live = await _resident_host(db, job["thread_id"])
     assert (live["host"], live["generation"]) == ("runner-a", 2)
     # The previous generation can neither re-promote nor end its successor.
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=1, ttl_seconds=60, host="runner-a"
-        )
-        is None
-    )
+    assert await _beat(store, job["thread_id"], 1) is None
     assert (
         await store.residency.release_residency(
             thread_id=job["thread_id"], generation=1, host="runner-a"
         )
         is None
     )
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=2, ttl_seconds=60, host="runner-a"
-        )
-        is not None
-    )
+    assert await _beat(store, job["thread_id"], 2) is not None
 
 
 async def test_stale_attempt_cannot_rotate_the_current_residency(db, store, hosts):
@@ -2526,12 +2488,7 @@ async def test_residency_writes_are_scoped_to_the_holding_host(store, hosts):
     )
     generation = row["generation"]
 
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=generation, ttl_seconds=60, host="runner-b"
-        )
-        is None
-    )
+    assert await _beat(store, job["thread_id"], generation, host="runner-b") is None
     assert (
         await store.residency.release_residency(
             thread_id=job["thread_id"], generation=generation, host="runner-b"
@@ -2561,15 +2518,7 @@ async def test_an_expired_residency_cannot_be_revived_by_a_late_heartbeat(db, st
     )
     await _expire_residency(db, thread_id=job["thread_id"])
 
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"],
-            generation=row["generation"],
-            ttl_seconds=60,
-            host="runner-a",
-        )
-        is None
-    )
+    assert await _beat(store, job["thread_id"], row["generation"]) is None
     assert await _resident_host(db, job["thread_id"]) is None
     assert [item["thread_id"] for item in await store.residency.reap_expired_residencies()] == [
         job["thread_id"]
@@ -2699,18 +2648,8 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         ttl_seconds=60,
     )
 
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=1, ttl_seconds=60, host="runner-a"
-        )
-        == ""
-    )
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=1, ttl_seconds=60, host="runner-a"
-        )
-        == ""
-    )
+    assert await _beat(store, job["thread_id"], 1) == ""
+    assert await _beat(store, job["thread_id"], 1) == ""
     assert (await _resident_host(db, job["thread_id"]))["generation"] == 1
 
     async with db.acquire() as conn:
@@ -2722,12 +2661,7 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         )
 
     assert await _resident_host(db, job["thread_id"]) is None
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=1, ttl_seconds=60, host="runner-a"
-        )
-        is None
-    )
+    assert await _beat(store, job["thread_id"], 1) is None
     # The late beat did not push the lease forward, so the reaper still owns it.
     assert await _resident_host(db, job["thread_id"]) is None
     lapsed = await store.residency.reap_expired_residencies()
@@ -2746,15 +2680,7 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         ttl_seconds=-1,
     )
     assert await _resident_host(db, expired_job["thread_id"]) is None
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=expired_job["thread_id"],
-            generation=1,
-            ttl_seconds=60,
-            host="runner-a",
-        )
-        is None
-    )
+    assert await _beat(store, expired_job["thread_id"], 1) is None
     assert (
         await store.residency.release_residency(
             thread_id=expired_job["thread_id"], generation=1, host="runner-a"

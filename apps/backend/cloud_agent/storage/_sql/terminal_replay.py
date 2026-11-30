@@ -12,17 +12,6 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 
-async def pending_ids(conn: Any, *, limit: int) -> list[str]:
-    """Read pending ids for callers that do not need a routing manifest."""
-    rows = await conn.fetch(
-        "SELECT id FROM agent_jobs WHERE terminal_resume_pending = TRUE "
-        "AND state = ANY($1::text[]) ORDER BY updated_at, id LIMIT $2",
-        list(TERMINAL_STATES),
-        limit,
-    )
-    return [row["id"] for row in rows]
-
-
 async def page(
     conn: Any, *, after: tuple[datetime, str] | None, limit: int
 ) -> list[dict[str, Any]]:

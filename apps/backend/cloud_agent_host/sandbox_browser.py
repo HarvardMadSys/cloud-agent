@@ -1,7 +1,7 @@
 """The sandbox's shared browser service (browser contract v1).
 
-The sandbox image ships Chromium and ``cloud-agent-browser``
-(docs/agents/specs/2026-11-02-computer-use-base-capability.md). One browser
+The sandbox image ships Chromium and ``cloud-agent-browser`` ("Sandbox
+browser" in docs/developer/operations.md). One browser
 serves a whole sandbox group: the chat and its Forks share its tabs and its
 sign-ins, as they share /workspace and as every member belongs to the same
 owner.

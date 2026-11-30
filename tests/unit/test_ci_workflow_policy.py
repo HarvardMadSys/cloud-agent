@@ -22,6 +22,11 @@ from scripts.ci_image_matrix import image_matrix
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 CACHE_WORKFLOW = WORKFLOW.with_name("pr-caches.yml")
+POOLS_ONLINE = {
+    "general": ["self-hosted", "Linux", "ci-general"],
+    "arm64": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
+}
+POOLS_OFFLINE = {"general": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
 
 
 def _document() -> dict:
@@ -39,6 +44,7 @@ def _expression(
     *,
     fork: bool = False,
     runner_environment: str = "github-hosted",
+    pools_online: bool = True,
 ) -> Any:
     """Evaluate the small Actions expression subset used for runner routing.
 
@@ -46,6 +52,14 @@ def _expression(
     on new syntax until the routing test understands it.
     """
     source = value.removeprefix("${{").removesuffix("}}").strip()
+    # What .github/actions/runner-pools outputs: the self-hosted labels when a
+    # runner of the pool is online, the hosted VM otherwise.
+    pools = POOLS_ONLINE if pools_online else POOLS_OFFLINE
+    for job in ("changes", "commit", "pools"):
+        for pool, labels in pools.items():
+            source = source.replace(
+                f"needs.{job}.outputs.{pool}", repr(json.dumps(labels, separators=(",", ":")))
+            )
     repository = "freeinference/cloud-agent"
     head_repository = "contributor/cloud-agent" if fork else repository
     for name, replacement in {
@@ -91,9 +105,13 @@ def _expression(
     return evaluate(ast.parse(source, mode="eval").body)
 
 
-def _runner_labels(job: dict, event: str, cell: dict, *, fork: bool = False) -> list[str]:
+def _runner_labels(
+    job: dict, event: str, cell: dict, *, fork: bool = False, pools_online: bool = True
+) -> list[str]:
     runs_on = job["runs-on"]
-    return runs_on if isinstance(runs_on, list) else _expression(runs_on, event, cell, fork=fork)
+    if isinstance(runs_on, list):
+        return runs_on
+    return _expression(runs_on, event, cell, fork=fork, pools_online=pools_online)
 
 
 def _cells(job: dict) -> list[dict]:
@@ -104,18 +122,21 @@ def _cells(job: dict) -> list[dict]:
     return cells
 
 
-def _self_hosted_labels(name: str, cell: dict) -> list[str]:
+def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
+    # The x64 image cells and Kata qualification use `image-verify-x64` only.
+    # The rest prefer their self-hosted pool and fall back to a hosted VM.
+    hosted = ["ubuntu-24.04"]
     special = {
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
         "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
-        # The classifier gates every image job, so it runs hosted on every event.
-        "changes": ["ubuntu-24.04"],
+        # The classifier gates every image job, and picks the pools.
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": pools["arm64"],
     }
-    return (
-        json.loads(cell["runner"])
-        if name in {"artifacts", "mcp"}
-        else special.get(name, ["self-hosted", "Linux", "ci-general"])
-    )
+    if name in {"artifacts", "mcp"}:
+        return pools["arm64"] if cell.get("arch") == "arm64" else json.loads(cell["runner"])
+    return special.get(name, pools["general"])
 
 
 # The hosted-only cache warmer has its own workflow, so its completion cannot
@@ -137,19 +158,22 @@ def test_pull_requests_run_every_check_on_disposable_native_hosted_runners(fork:
             )
 
 
+@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_trusted_events_keep_the_existing_self_hosted_pools(event: str) -> None:
+def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
+    event: str, online: bool
+) -> None:
+    pools = POOLS_ONLINE if online else POOLS_OFFLINE
     for name, job in _document()["jobs"].items():
+        if name == "mcp":
+            continue  # pull requests only
         for cell in _cells(job):
-            expected = _self_hosted_labels(name, cell)
-            assert _runner_labels(job, event, cell) == expected, (name, cell)
+            expected = _trusted_labels(name, cell, pools)
+            assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
 
 
-def test_only_an_optional_cache_warmer_runs_a_trusted_event_on_a_hosted_vm() -> None:
-    """Trusted CI and publication must never wait for a hosted VM's long jobs.
-
-    The only hosted jobs on a trusted event are this warmer and the two short
-    gates every image job waits on: CI's classifier and Publish's commit check.
+def test_the_cache_warmer_cannot_delay_ci() -> None:
+    """An optional cache warmer must not hold up the CI verdict Publish waits on.
 
     `pr-caches` runs dev's reviewed code on a hosted VM so that a pull request's
     caches match its own VM. Its separate workflow prevents a queued or slow
@@ -399,7 +423,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_EVENT_NAME": event,
-        "GITHUB_REPOSITORY": "HarvardMadSys/hybridInference-cloud-agent",
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_ENV": str(github_env),
@@ -411,10 +435,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
     outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
     if event == "pull_request":
         assert outputs["BUILDX_CONFIG"] == str(runner_temp / "buildx")
-        assert (
-            outputs["BUILDER"]
-            == "ci-pr-harvardmadsys-hybridinference-cloud-agent-trusted-runner-123-2-sandbox"
-        )
+        assert outputs["BUILDER"] == "ci-pr-harvardmadsys-cloud-agent-trusted-runner-123-2-sandbox"
         assert not runner_workspace.parent.exists()
     else:
         assert outputs["BUILDX_CONFIG"] == str(
@@ -758,7 +779,7 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
     """
     steps = {
         id(step): step
-        for _, job, _, _ in _self_hosted_routes(_document())
+        for job in _document()["jobs"].values()
         for step in job.get("steps", [])
         if "playwright install" in _script(step)
     }

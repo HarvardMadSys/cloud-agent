@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
 import tarfile
+import tempfile
 import threading
 import time
 from dataclasses import replace
@@ -14,7 +16,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import pytest
 
-from cloud_agent_host.archive import sandbox_archives
+from cloud_agent_host.archive import sandbox_archive_bundle, sandbox_archives
 from cloud_agent_host.archive.sandbox_archive_bundle import SpooledSandboxArchive
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     ArchivePhase,
@@ -1026,7 +1028,7 @@ def _lost_upload() -> _Uploader:
     )
 
 
-def test_the_initial_bundle_is_written_at_gzip_level_1_and_the_final_at_6(
+def test_the_initial_and_the_final_bundle_are_written_at_gzip_level_1(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     levels = _record_write_levels(monkeypatch)
@@ -1048,11 +1050,13 @@ def test_the_initial_bundle_is_written_at_gzip_level_1_and_the_final_at_6(
     finally:
         service.close()
 
-    # A first prompt waits for the initial bundle; nothing waits for the final.
-    assert levels == [1, 6]
+    # A first prompt waits for the initial bundle, and a stop for the final
+    # one: an idle stop on the thread that guards the network. A final that
+    # fits at level 1 is not written at 6 too.
+    assert levels == [1, 1]
     assert [(call["phase"], _gzip_xfl(call["payload"])) for call in uploader.calls] == [
         ("initial", 4),
-        ("final", 0),
+        ("final", 4),
     ]
 
 
@@ -1300,6 +1304,120 @@ def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
 
     assert type(caught.value) is SandboxError
     assert manager.marker is None
+    assert uploader.calls == []
+
+
+def test_a_final_that_outgrows_the_ceiling_at_level_1_is_written_again_at_6(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Level 1 writes more bytes than 6, so a final that fitted at level 6 must still fit."""
+    ceiling = 48 * 1024
+    config = SandboxArchiveS3Config.from_policy(
+        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    )
+    spec = _spec()
+    manager = _Manager(spec, running=False)
+    # Under the ceiling raw, so under it at any level that compresses at all.
+    manager.payloads["/agent-state"] = b"native agent history\n" * 2190
+    uploader = _Uploader(config)
+    service = _service(manager, uploader)
+    levels = _record_write_levels(monkeypatch)
+    real_gzip_file = gzip.GzipFile
+    real_temporary_file = tempfile.TemporaryFile
+    scratch: list[BinaryIO] = []
+
+    def stored_at_level_1(*args: Any, compresslevel: int, **kwargs: Any) -> gzip.GzipFile:
+        # Content level 1 compresses worse than 6, at the extreme: not at all.
+        level = 0 if compresslevel == 1 else compresslevel
+        return real_gzip_file(*args, compresslevel=level, **kwargs)
+
+    def recorded_scratch(*args: Any, prefix: str = "", **kwargs: Any) -> BinaryIO:
+        stream = cast("BinaryIO", real_temporary_file(*args, prefix=prefix, **kwargs))
+        if prefix.startswith("sandbox-final-archive-"):
+            # The trial's scratch space is gone before the next level takes its own.
+            assert all(earlier.closed for earlier in scratch)
+            scratch.append(stream)
+        return stream
+
+    monkeypatch.setattr(sandbox_archive_bundle, "gzip", SimpleNamespace(GzipFile=stored_at_level_1))
+    monkeypatch.setattr(sandbox_archives.tempfile, "TemporaryFile", recorded_scratch)
+    service.start()
+    try:
+        receipt = service.queue_final(spec, manager.current, ())
+    finally:
+        service.close()
+
+    assert levels == [1, 6]
+    assert len(scratch) == 2
+    (upload,) = uploader.calls
+    assert _gzip_xfl(upload["payload"]) == 0
+    assert receipt.size == upload["size"] <= ceiling
+    _, _, contents = _read_bundle(upload["payload"])
+    assert contents["paths/agent-state.tar"] == manager.payloads["/agent-state"]
+    assert service.status()["phases"]["final"] == {"pending": 0, "uploaded": 1, "failed": 0}
+
+
+def test_a_final_that_outgrows_the_ceiling_at_level_6_too_fails_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only level 6's overflow fails the final, with the class and message it always had."""
+    ceiling = 64 * 1024
+    config = SandboxArchiveS3Config.from_policy(
+        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    )
+    spec = _spec()
+    manager = _Manager(spec, running=False)
+    uploader = _Uploader(config)
+    service = _service(manager, uploader)
+    attempted: list[int] = []
+
+    def oversized(
+        self: SpooledSandboxArchive, out: BinaryIO, *, compression_level: int
+    ) -> dict[str, object]:
+        attempted.append(compression_level)
+        out.write(bytes(ceiling + 1))
+        raise AssertionError("the bounded writer accepted an oversized bundle")
+
+    monkeypatch.setattr(SpooledSandboxArchive, "write", oversized)
+    service.start()
+    try:
+        with pytest.raises(
+            SandboxError, match=f"exceeds the {ceiling}-byte object limit"
+        ) as caught:
+            service.queue_final(spec, manager.current, ())
+    finally:
+        service.close()
+
+    assert type(caught.value) is SandboxError
+    assert attempted == [1, 6]
+    assert uploader.calls == []
+    assert service.status()["phases"]["final"] == {"pending": 0, "uploaded": 0, "failed": 1}
+
+
+def test_a_final_failure_other_than_size_is_not_retried_at_level_6(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = _spec()
+    manager = _Manager(spec, running=False)
+    uploader = _Uploader(_config())
+    service = _service(manager, uploader)
+    attempted: list[int] = []
+
+    def timed_out(
+        self: SpooledSandboxArchive, out: BinaryIO, *, compression_level: int
+    ) -> dict[str, object]:
+        attempted.append(compression_level)
+        raise SandboxError("sandbox archive operation timed out")
+
+    monkeypatch.setattr(SpooledSandboxArchive, "write", timed_out)
+    service.start()
+    try:
+        with pytest.raises(SandboxError, match="timed out"):
+            service.queue_final(spec, manager.current, ())
+    finally:
+        service.close()
+
+    assert attempted == [1]
     assert uploader.calls == []
 
 

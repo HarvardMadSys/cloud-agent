@@ -7,6 +7,19 @@ import type { AgentJob } from '../types';
 
 const mocks = vi.hoisted(() => ({ review: vi.fn() }));
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
+// jsdom never prefetches, so the anchor shows the prefetch the row asked for.
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 const JOB: AgentJob = {
   id: 'job-1',
@@ -137,5 +150,36 @@ describe('sessions waiting for human review', () => {
     rerender(<TaskRow {...props} isUnread={() => false} />);
     expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Running')).toHaveClass('animate-spin');
+  });
+});
+
+describe('conversation links', () => {
+  const row = {
+    key: 'conversation-1',
+    job: JOB,
+    jobIds: [JOB.id],
+    archived: false,
+    lastActivityAt: null,
+  };
+  const actions = {
+    activeKey: null,
+    isUnread: () => false,
+    onRead: vi.fn(),
+    archiving: null,
+    pinning: null,
+    deleting: null,
+    onArchive: vi.fn(),
+    onSetPinned: vi.fn(),
+    onDelete: vi.fn(),
+  };
+  it.each([
+    ['a project row', {}],
+    ['a pinned or flat row', { flat: true }],
+    ['a search result', { flat: true, search: true, query: 'request' }],
+  ] as const)('opens %s without prefetching the conversation', (_kind, variant) => {
+    render(<TaskRow row={row} {...actions} {...variant} />);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', `/${JOB.id}`);
+    expect(link).toHaveAttribute('data-prefetch', 'false');
   });
 });

@@ -50,7 +50,6 @@ from cloud_agent.storage.repositories import pending_messages as pending_message
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -91,7 +90,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
                 "sandbox_image_digest": _IMAGE_DIGEST,
                 "runner_capabilities": [
                     SHARED_SANDBOX_CAPABILITY,
-                    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                     shared_deployment_capability("test-deployment"),
                 ],
                 "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -367,7 +365,7 @@ async def api(pool, monkeypatch):
     )
     await store.host_pool.record_host_heartbeat(
         host=_HOST,
-        capabilities=[SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY],
+        capabilities=[SHARED_SANDBOX_CAPABILITY],
         sandbox_image_digest=_IMAGE_DIGEST,
     )
 

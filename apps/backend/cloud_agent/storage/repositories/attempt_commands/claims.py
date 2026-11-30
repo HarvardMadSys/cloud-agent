@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any
 
@@ -55,15 +54,12 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SET_RESTORE_ATTEMPT_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_FAILED_RELEASE_REASON,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 
 class ClaimsMixin(AttemptCommandsBase):
@@ -118,10 +114,9 @@ class ClaimsMixin(AttemptCommandsBase):
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
-        of its reported executor count and the size an operator asked for, and the job it
-        takes must require nothing the host did not declare. All three refusals
-        return ``None`` — the same "nothing for you" a drained or unpinned
-        runner already gets — because a runner has no useful different
+        of its reported executor count and the size an operator asked for. Both
+        refusals return ``None`` — the same "nothing for you" a drained or
+        unpinned runner already gets — because a runner has no useful different
         behaviour for "the queue is empty" and "the queue has work you cannot
         run". Capacity and capability are operator-visible on the admin
         surface, which is where the question is answerable.
@@ -203,9 +198,7 @@ class ClaimsMixin(AttemptCommandsBase):
             archive_required = archive_policy.enabled
             archive_revision = archive_policy.revision
             if archive_required and (
-                SANDBOX_ARCHIVE_CAPABILITY not in capabilities
-                or host_row["sandbox_archive_settings_applied_revision"] != archive_revision
-                or SANDBOX_ARCHIVE_CAPABILITY not in runner_capabilities
+                host_row["sandbox_archive_settings_applied_revision"] != archive_revision
                 or isinstance(attested_archive_revision, bool)
                 or not isinstance(attested_archive_revision, int)
                 or attested_archive_revision != archive_revision
@@ -213,16 +206,14 @@ class ClaimsMixin(AttemptCommandsBase):
                 return None
             # A cold group lives only in its checkpoint, which this replica's
             # sandbox manager must be able to download (archives on) and turn
-            # back into the group (it attests restore). The host row and the
-            # replica both say so: during a rolling deploy the row describes
-            # whichever replica beat last. Restoring creates the group's only
-            # container here, so the machine must also still take new groups:
-            # not one whose lease is about to end, or that a hold keeps empty.
+            # back into the group (every shared-live replica restores, and this
+            # one attested the contract). The host row must say so too: during
+            # a rolling deploy the row describes whichever replica beat last.
+            # Restoring creates the group's only container here, so the machine
+            # must also still take new groups: not one whose lease is about to
+            # end, or that a hold keeps empty.
             restore_capable = bool(
-                resource_new
-                and archive_required
-                and SANDBOX_RESTORE_CAPABILITY in capabilities
-                and SANDBOX_RESTORE_CAPABILITY in runner_capabilities
+                resource_new and archive_required and SHARED_SANDBOX_CAPABILITY in capabilities
             )
             credential_matches = bool(host_row["credential_matches"])
             secure_attestation = bool(
@@ -250,17 +241,16 @@ class ClaimsMixin(AttemptCommandsBase):
                 -- An automatic round is re-checked against the goal it was
                 -- created for here, immediately before it is handed out.
                 WHERE {runnable_queued_turn("j")}
-                  AND COALESCE(j.metadata->'requires', '[]'::jsonb) <@ $1::jsonb
                   AND (
                         t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
                         OR (
                             t.execution_profile = '{ExecutionProfile.UNTRUSTED_KATA_V1.value}'
-                            AND $3::boolean
+                            AND $2::boolean
                         )
                   )
                   AND (
                         (
-                            s.thread_id IS NULL AND $5::boolean AND $4::boolean
+                            s.thread_id IS NULL AND $4::boolean AND $3::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_jobs parent
                                 WHERE parent.id = j.parent_job_id
@@ -268,8 +258,8 @@ class ClaimsMixin(AttemptCommandsBase):
                             )
                         )
                         OR (
-                            s.host = $2
-                            AND $6::boolean
+                            s.host = $1
+                            AND $5::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_sandboxes deleting
                                 WHERE deleting.id = s.sandbox_id
@@ -295,9 +285,9 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- and may be retried where it ran, after the wait
                             -- that follows each failed try.
                             s.state = {GroupState.COLD.sql}
-                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $2)
-                            AND $7::boolean
+                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $1)
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.restore_attempts < {MAX_RESTORE_ATTEMPTS}
                             AND {restore_claim_due("s.restore_attempts", "s.group_last_activity_at")}
                             AND NOT EXISTS (
@@ -317,9 +307,9 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- over and rehomes it. Until then it stays, so a
                             -- Host that returns continues with it.
                             s.state = {GroupState.STOPPED.sql}
-                            AND s.host IS DISTINCT FROM $2
-                            AND $7::boolean
+                            AND s.host IS DISTINCT FROM $1
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
@@ -334,7 +324,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 LIMIT 1
                 FOR UPDATE OF j SKIP LOCKED
                 """,
-                json.dumps(capabilities),
                 host,
                 secure_attestation,
                 shared_attestation,
@@ -409,20 +398,13 @@ class ClaimsMixin(AttemptCommandsBase):
                   AND NOT EXISTS (SELECT 1 FROM agent_environment_runs er
                       WHERE er.host=$1 AND {env_run_blocks_host("er")})
                   AND credential_hash = $2
-                  AND (
-                        $3::boolean
-                        OR (
-                            sandbox_archive_settings_applied_revision = $4
-                            AND capabilities @> $5::jsonb
-                        )
-                  )
+                  AND ($3::boolean OR sandbox_archive_settings_applied_revision = $4)
                 RETURNING slots_used
                 """,
                 host,
                 host_credential_hash,
                 not archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
             )
             if took_slot is None:
                 if handover is not None:

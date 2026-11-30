@@ -6,6 +6,7 @@ import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
 import { useComposerConfig } from './useComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
+import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 
@@ -21,12 +22,12 @@ function deferred<T>() {
 
 /** A config told apart by its one repository. */
 function snapshot(model: string): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [model],
     runtimes: ['codex'],
     github_connected: false,
     github_install_url: null,
-  };
+  });
 }
 
 function useScreen(retrySourceControl = false) {

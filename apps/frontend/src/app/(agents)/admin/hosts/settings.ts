@@ -8,15 +8,14 @@
 // confirms.
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
-import { HOST_SETTINGS_CAPABILITY } from '@/lib/api/admin';
 
 /** Where the value a server should use comes from. */
-export type SettingSource = 'server' | 'global' | 'own';
+type SettingSource = 'server' | 'global' | 'own';
 
 /** Whether the server has taken that value up. */
-export type SettingState = 'applied' | 'applying' | 'unreported' | 'unsupported';
+type SettingState = 'applied' | 'applying' | 'unreported';
 
-export interface SettingFact {
+interface SettingFact {
   definition: HostSettingDefinition;
   /** The admin value that applies to this server, or null when none does. */
   admin: number | null;
@@ -26,11 +25,6 @@ export interface SettingFact {
   /** Legacy local value reported by the server, retained for diagnostics only. */
   own: number | null;
   state: SettingState;
-}
-
-/** Whether this server's runner applies settings from this page at all. */
-export function supportsSettings(host: AgentRunnerHost): boolean {
-  return (host.capabilities ?? []).includes(HOST_SETTINGS_CAPABILITY);
 }
 
 function valueOf(values: HostSettingValues | null | undefined, key: string): number | null {
@@ -51,9 +45,7 @@ export function settingFact(
   const inUse = valueOf(host.settings_applied, definition.key);
   const own = valueOf(host.settings_local, definition.key);
   let state: SettingState;
-  if (!supportsSettings(host)) {
-    state = 'unsupported';
-  } else if (inUse === null) {
+  if (inUse === null) {
     state = 'unreported';
   } else {
     // Reset restores the deployment default; a pre-migration local value is
@@ -64,15 +56,13 @@ export function settingFact(
   return { definition, admin, source, inUse, own, state };
 }
 
-export interface GlobalRollout {
+interface GlobalRollout {
   /** Servers taking this setting from the global value, and applying it. */
   applied: number;
   /** Servers taking it from the global value that have not applied it yet. */
   waiting: number;
   /** Servers with a value of their own, which wins over the global one. */
   overridden: number;
-  /** Servers whose runner predates settings and keeps its `.env`. */
-  unsupported: number;
 }
 
 /** How far the global value of one setting has reached across the servers. */
@@ -81,11 +71,10 @@ export function globalRollout(
   globalValues: HostSettingValues,
   hosts: AgentRunnerHost[],
 ): GlobalRollout {
-  const rollout: GlobalRollout = { applied: 0, waiting: 0, overridden: 0, unsupported: 0 };
+  const rollout: GlobalRollout = { applied: 0, waiting: 0, overridden: 0 };
   for (const host of hosts) {
     const fact = settingFact(definition, globalValues, host);
-    if (fact.state === 'unsupported') rollout.unsupported += 1;
-    else if (fact.source === 'server') rollout.overridden += 1;
+    if (fact.source === 'server') rollout.overridden += 1;
     else if (fact.state === 'applied') rollout.applied += 1;
     else rollout.waiting += 1;
   }
@@ -241,9 +230,7 @@ export function rolloutText(
         : `Applied on ${rollout.applied} of ${plural(following, 'server', 'servers')}`,
     );
   }
-  const own = hosts.filter(
-    (host) => supportsSettings(host) && valueOf(host.settings_desired, definition.key) !== null,
-  );
+  const own = hosts.filter((host) => valueOf(host.settings_desired, definition.key) !== null);
   if (own.length > NAMED_SERVERS) {
     parts.push(plural(own.length, 'server sets its own', 'servers set their own'));
   } else {
@@ -252,18 +239,11 @@ export function rolloutText(
       parts.push(`${nameOf(host)} sets its own (${formatSettingValue(definition, value)})`);
     }
   }
-  const old = hosts.filter((host) => !supportsSettings(host));
-  if (old.length > NAMED_SERVERS) {
-    parts.push(`${plural(old.length, 'server needs', 'servers need')} a redeploy`);
-  } else {
-    for (const host of old) parts.push(`${nameOf(host)} needs a redeploy`);
-  }
   return parts.join(' · ');
 }
 
 /** What a server-level row says about where its value comes from and whether it is in force. */
 export function factNote(fact: SettingFact): string {
-  if (fact.state === 'unsupported') return 'Redeploy this server to manage it here';
   const from =
     fact.source === 'server'
       ? 'set for this server'

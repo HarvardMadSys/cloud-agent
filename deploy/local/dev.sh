@@ -20,10 +20,8 @@ compose() {
   LOCAL_HOST_SLOTS=$(local_host_slots)
   AGENT_DEPLOYMENT_SHA=$(local_deployment_sha)
   export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA
-  manager_token=$(sandbox_manager_token)
   # Intentional word splitting: COMPOSE is either one command or `docker compose`.
   # shellcheck disable=SC2086
-  AGENT_SANDBOX_MANAGER_TOKEN="$manager_token" \
   $COMPOSE --env-file "$ENV_FILE" --project-name "$(local_project_name)" \
     -f "$REPO_ROOT/deploy/control-plane/docker-compose.yml" \
     -f "$SCRIPT_DIR/docker-compose.yml" "$@"
@@ -197,35 +195,6 @@ refuse_lost_database_credentials() {
   fi
 }
 
-upgrade_existing_env() {
-  # Keep every existing credential and operator-selected port. Local env files
-  # predate the account system and retained-only deployment; simply returning
-  # when one exists makes an otherwise valid checkout fail Compose
-  # interpolation after an update.
-  edge_port=$(sed -n 's/^LOCAL_EDGE_PORT=//p' "$ENV_FILE" | tail -n 1)
-  edge_port=${edge_port:-13002}
-  manager_token=$(sandbox_manager_token)
-  if [ -z "$manager_token" ]; then
-    manager_token=$(random_hex)
-  fi
-  append_env_if_missing AGENT_SANDBOX_MANAGER_TOKEN "$manager_token"
-  append_env_if_missing LOCAL_PROJECT_NAME freeinference-local
-  append_env_if_missing LOCAL_SANDBOX_IMAGE "$(local_sandbox_image)"
-  append_env_if_missing LOCAL_HOST_SLOTS 2
-  append_env_if_missing AGENT_DEPLOYMENT_SHA unknown
-  append_env_if_missing LOCAL_RELAY_NETWORK freeinference-local-agent-relays
-  append_env_if_missing LOCAL_CHAT_NETWORK_POOL 10.240.0.0/16
-  append_dns_server_if_missing
-  append_env_if_missing AGENT_LOCAL_SESSION_SECRET "$(random_hex)"
-  # A stack whose settings were saved under AGENT_SESSION_SECRET keeps that
-  # root: a new settings key beside it would make every saved secret unreadable.
-  if ! grep -q '^AGENT_SESSION_SECRET=.' "$ENV_FILE"; then
-    append_env_if_missing AGENT_SETTINGS_ENCRYPTION_KEY "$(random_hex)"
-  fi
-  append_env_if_missing AGENT_WEB_BASE_URL "http://127.0.0.1:${edge_port}"
-  append_env_if_missing AGENT_PUBLIC_API_URL "http://127.0.0.1:${edge_port}/api"
-}
-
 refuse_retired_env() {
   # A stack from before the account system keeps its database bound to the
   # local Gateway fixture, which is gone. Starting it would only fail later,
@@ -245,7 +214,6 @@ ensure_env() {
   if [ -f "$ENV_FILE" ]; then
     umask 077
     refuse_retired_env
-    upgrade_existing_env
     return
   fi
   refuse_lost_database_credentials
@@ -308,21 +276,6 @@ env_file_value() {
     value=$(sed -n "s/^${name}=//p" "$ENV_FILE" | tail -n 1)
   fi
   printf '%s' "$value"
-}
-
-# COMPAT(remove-after=2026-12-31): no deploy/local/.env.local sets
-# AGENT_WORKSPACE_BROKER_TOKEN without AGENT_SANDBOX_MANAGER_TOKEN, which
-# ensure_env adds beside it. Then read the current name only.
-sandbox_manager_token() {
-  token=$(env_file_value AGENT_SANDBOX_MANAGER_TOKEN)
-  if [ -z "$token" ]; then
-    token=$(env_file_value AGENT_WORKSPACE_BROKER_TOKEN)
-    # The name only: the value is the sandbox manager's credential.
-    if [ -n "$token" ]; then
-      echo "AGENT_WORKSPACE_BROKER_TOKEN is a former name for AGENT_SANDBOX_MANAGER_TOKEN; set that instead." >&2
-    fi
-  fi
-  printf '%s' "$token"
 }
 
 require_local_database_credentials() {
@@ -416,18 +369,6 @@ wait_ready() {
 }
 
 command=${1:-up}
-retire_legacy_sandbox_manager() {
-  legacy_ids=$(docker ps -aq \
-    --filter "label=com.docker.compose.project=$(local_project_name)" \
-    --filter 'label=com.docker.compose.service=workspace-broker')
-  if [ -n "$legacy_ids" ]; then
-    compose stop --timeout -1 runner
-    for container_id in $legacy_ids; do
-      docker stop --time=-1 "$container_id"
-      docker rm "$container_id"
-    done
-  fi
-}
 
 case "$command" in
   build)
@@ -452,7 +393,6 @@ case "$command" in
       compose build sandbox-image keys
     fi
     start_database_and_probe
-    retire_legacy_sandbox_manager
     compose up --detach "$build_flag"
     wait_ready
     echo "Local Cloud Agent is ready: $(local_base_url)"

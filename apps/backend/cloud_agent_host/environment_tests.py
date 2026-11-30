@@ -1,4 +1,4 @@
-"""Execute isolated environment tests without an Agent CLI or inference grant."""
+"""Execute isolated environment tests without an Agent CLI or model credential."""
 
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_host.environment_preparation import (
     RUNNING_PROGRESS_INTERVAL_S,
     EnvironmentPreparation,
     run_step,
     write_setup_marker,
 )
-from cloud_agent_host.service.host_control import keepalive_client
-from cloud_agent_shared.environment import ENVIRONMENT_CAPABILITY, BoundEnvironment
+from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -106,7 +106,7 @@ def claim_and_execute(
         response = client.post(
             "/v1/agent/worker/environment-runs/claim",
             json={
-                "capabilities": [ENVIRONMENT_CAPABILITY, ENVIRONMENT_SNAPSHOT_CAPABILITY],
+                "capabilities": [ENVIRONMENT_SNAPSHOT_CAPABILITY],
                 "attestation": claim_attestation(backend) if attestation is None else attestation,
             },
         )
@@ -454,16 +454,13 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
     try:
         held = supervisor.environment_snapshot_images()
     except SandboxManagerError:
-        # An older Sandbox Manager cannot list them.
+        # The next pass lists them again.
         return
     for start in range(0, len(held), _RETIRED_IMAGES_BATCH):
         answer = client.post(
             "/v1/agent/worker/environment-snapshots/retired",
             json={"snapshot_ids": held[start : start + _RETIRED_IMAGES_BATCH]},
         )
-        if answer.status_code == 404:
-            # An older control plane names them among its deletions instead.
-            return
         answer.raise_for_status()
         drop = [
             {**item, "object_key": None, "version_id": None}

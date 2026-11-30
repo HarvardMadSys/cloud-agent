@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -228,13 +228,15 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   drawn.storedEvents = new Set(STORED.flatMap((turn) => turn.events));
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    ...offering(['qwen-test']),
-    github_connected: true,
-    github_install_url: null,
-  } as Awaited<ReturnType<typeof getAgentConfig>>);
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      ...offering(['qwen-test']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
     thread_id: threadId,
     pending_messages: [],

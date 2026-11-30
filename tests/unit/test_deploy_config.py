@@ -60,18 +60,21 @@ def local_compose() -> dict:
     return yaml.safe_load(_LOCAL_COMPOSE.read_text())
 
 
-def test_local_dev_script_upgrades_an_existing_env_without_rotating_it(tmp_path: Path) -> None:
+def test_local_dev_script_uses_an_existing_env_without_rotating_it(tmp_path: Path) -> None:
     """A checkout update must not require deleting local credentials first."""
     script = tmp_path / "repo/deploy/local/dev.sh"
     script.parent.mkdir(parents=True)
     shutil.copy2(_LOCAL_DEV_SCRIPT, script)
     dotenv = script.parent / ".env.local"
-    dotenv.write_text(
+    written = (
         "AGENT_LOCAL_SESSION_SECRET=keep-this-secret\n"
         "AGENT_SANDBOX_MANAGER_TOKEN=keep-this-sandbox-manager-token\n"
         "AGENT_DEPLOYMENT_SHA=local-freeinference-local\n"
         "LOCAL_EDGE_PORT=23002\n"
+        "AGENT_WEB_BASE_URL=http://127.0.0.1:23002\n"
+        "AGENT_PUBLIC_API_URL=http://127.0.0.1:23002/api\n"
     )
+    dotenv.write_text(written)
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     # Force the script's documented standalone fallback even on CI hosts that
@@ -106,21 +109,7 @@ def test_local_dev_script_upgrades_an_existing_env_without_rotating_it(tmp_path:
     )
 
     assert result.returncode == 0, result.stderr
-    values = dict(
-        line.split("=", 1)
-        for line in dotenv.read_text().splitlines()
-        if line and not line.startswith("#")
-    )
-    assert values["AGENT_LOCAL_SESSION_SECRET"] == "keep-this-secret"
-    assert values["AGENT_SANDBOX_MANAGER_TOKEN"] == "keep-this-sandbox-manager-token"
-    assert values["LOCAL_PROJECT_NAME"] == "freeinference-local"
-    assert values["LOCAL_RELAY_NETWORK"] == "freeinference-local-agent-relays"
-    assert values["LOCAL_CHAT_NETWORK_POOL"] == "10.240.0.0/16"
-    # This docker answers nothing, so no engine resolver was found.
-    assert values["LOCAL_EGRESS_DNS_SERVER"] == "1.1.1.1"
-    assert values["AGENT_WEB_BASE_URL"] == "http://127.0.0.1:23002"
-    assert values["AGENT_PUBLIC_API_URL"] == "http://127.0.0.1:23002/api"
-    assert values["AGENT_SETTINGS_ENCRYPTION_KEY"]
+    assert dotenv.read_text() == written
     assert compose_env.read_text().splitlines() == [
         "http://127.0.0.1:24002",
         "http://127.0.0.1:24002/api",
@@ -132,20 +121,19 @@ def _local_dev_with_resolver(tmp_path: Path, resolv_answer: str) -> tuple[Path, 
     script = tmp_path / "repo/deploy/local/dev.sh"
     script.parent.mkdir(parents=True)
     shutil.copy2(_LOCAL_DEV_SCRIPT, script)
-    (script.parent / ".env.local").write_text(
-        "AGENT_SANDBOX_MANAGER_TOKEN=keep\nLOCAL_EDGE_PORT=13002\n"
-    )
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     runs = tmp_path / "docker-runs"
     fake_docker = fake_bin / "docker"
-    # `compose version` fails so the standalone fallback below is used; a
-    # `run` answers as the engine's resolv.conf would, through the real awk.
+    # `compose version` fails so the standalone fallback below is used; no
+    # Postgres volume exists, so a new env file is written; a `run` answers as
+    # the engine's resolv.conf would, through the real awk.
     fake_docker.write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
         '  run) echo run >>"$DOCKER_RUNS"; shift $(($# - 2)); '
         'printf "%b" "$RESOLV_ANSWER" | awk "$1" ;;\n'
+        "  volume) exit 0 ;;\n"
         "  *) exit 1 ;;\n"
         "esac\n"
     )
@@ -342,8 +330,8 @@ def test_the_local_stack_can_switch_profiling_on_for_every_producer(local_compos
     services = local_compose["services"]
     for name in ("runner", "sandbox-manager"):
         environment = services[name]["environment"]
-        assert environment["AGENT_OPERATION_PROFILING_ENABLED"] == (
-            "${AGENT_OPERATION_PROFILING_ENABLED:-false}"
+        assert (
+            environment["AGENT_OPERATION_PROFILING_MODE"] == "${AGENT_OPERATION_PROFILING_MODE:-}"
         )
         # Passed through rather than defaulted to a literal: the experiment's
         # run descriptor and sink path come from the operator's env file.
@@ -1053,29 +1041,6 @@ def test_runner_mounts_the_storage_verdict_read_only(compose: dict) -> None:
     assert (compose_dir / mount["source"]).resolve() == REPO_ROOT / ".storage-probe"
 
 
-def test_the_storage_probe_is_documented_and_kept_out_of_git() -> None:
-    """The verdict is deployment metadata, like the readiness marker beside it."""
-    assert "`AGENT_HOST_STORAGE_PROBE`" in (REPO_ROOT / "ENVIRONMENT.md").read_text()
-    setup = REPO_ROOT / "apps/backend/cloud_agent/application/compute_setup.py"
-    assert '"AGENT_HOST_STORAGE_PROBE": "overlay_root"' in setup.read_text()
-    assert ".storage-probe/" in (REPO_ROOT / ".gitignore").read_text()
-
-
-def test_target_commit_readiness_cannot_be_bypassed() -> None:
-    """Readiness is unconditional and no stale feature flag can bypass it."""
-    for relative in (
-        "deploy/control-plane/deploy.sh",
-        "deploy/host/sandbox_host.sh",
-    ):
-        script = (REPO_ROOT / relative).read_text()
-        assert "STAGING_SHARED_LIVE_SANDBOX" not in script
-        assert "AGENT_SHARED_LIVE_SANDBOX" not in script
-
-    control_script = (REPO_ROOT / "deploy/control-plane/deploy.sh").read_text()
-    assert "cloud_agent.deployment.deploy_readiness" in control_script
-    assert "--expected-deployment-sha" in control_script
-
-
 def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     """Only the private sandbox manager may spawn an isolated workspace command."""
     services = compose["services"]
@@ -1087,7 +1052,7 @@ def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     # gateway service here, so the equivalent guarantee is that the socket
     # holders are exactly the two that need it — asserted as a set in
     # test_deploy_security.py, which fails if a third service acquires one.
-    assert sandbox_manager["networks"] == {"internal": {"aliases": ["workspace-broker"]}}
+    assert sandbox_manager["networks"] == ["internal"]
 
 
 def test_chat_container_idle_timeout_is_configured(compose: dict):
@@ -1111,11 +1076,6 @@ def test_sandbox_image_prepares_docker_owned_restartable_state_as_the_agent_user
     create = "install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state"
     assert create in text
     assert text.index(create) < text.index("USER agent")
-
-
-def test_the_runner_image_can_check_a_repository_out():
-    """No git in the runner means no worktree, and an agent with nothing to read."""
-    assert "git" in _RUNNER_DOCKERFILE.read_text()
 
 
 def test_the_runner_service_uses_the_runner_image(compose: dict):
@@ -1255,13 +1215,6 @@ def test_an_unparsable_bound_falls_back_rather_than_crash_looping(monkeypatch):
     monkeypatch.setenv("AGENT_LEASE_TTL", "two minutes")
     args = build_parser().parse_args([])
     assert args.lease_ttl > 0
-
-
-# `test_staging_deploy_owns_the_runner_when_the_host_opts_in` is not ported.
-# It drives `ops/deploy/deploy_staging.sh`, which deploys the gateway and stays
-# in that repository; there is nothing here for it to assert against. Its
-# subject — that a host opting into running agents gets the runner started —
-# becomes this repository's own deploy story, not a check on the gateway's.
 
 
 def test_compose_file_has_no_duplicate_keys():

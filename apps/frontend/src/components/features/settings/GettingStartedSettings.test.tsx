@@ -12,8 +12,9 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { GettingStartedSettings } from './GettingStartedSettings';
+import { agentConfig } from '@/test/connectionConfig';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/integrations' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/settings/getting-started' }));
 vi.mock('@/lib/api/agents', () => ({
   getAgentConfig: vi.fn(),
   listAgentConversations: vi.fn(),
@@ -39,12 +40,14 @@ function renderSettings(conversations: number) {
     ),
     next_cursor: null,
   });
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: ['claude-code'],
-    github_connected: false,
-    github_install_url: '/agents/integrations',
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: ['claude-code'],
+      github_connected: false,
+      github_install_url: '/agents/integrations',
+    }),
+  );
   return render(
     <LocaleProvider>
       <FirstRunProvider userId="alice">

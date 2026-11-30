@@ -331,24 +331,6 @@ class PostgresModelConnectionRepository:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Scan copies of the key revisions handed to one sandbox group, at most ``limit``.
-
-        Only that group's, whichever of its members was bound to them: a
-        same-owner Fork shares the group, so its keys are scanned for too, and
-        a key the owner never used in this group is never read here.
-        """
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT key_ciphertext FROM agent_model_connection_scan_keys
-                WHERE sandbox_id = $1 ORDER BY id LIMIT $2
-                """,
-                sandbox_id,
-                limit,
-            )
-        return [str(row["key_ciphertext"]) for row in rows]
-
     async def bind_residency(
         self,
         *,

@@ -41,13 +41,12 @@ measurement state.
 - Logs and JSONL are written on the background thread. A full queue drops and
   counts records; it never blocks the measured operation.
 
-The collector, runtime-control, shutdown and overhead tests cover these:
+The collector, runtime-control and shutdown tests cover these:
 
 ```bash
 uv run pytest -q tests/unit/test_agent_operation_profiling.py \
   tests/unit/test_operation_profiling_runtime_control.py \
-  tests/unit/test_operation_profiling_shutdown.py \
-  tests/unit/test_operation_overhead_benchmark.py
+  tests/unit/test_operation_profiling_shutdown.py
 ```
 
 To replace a helper in a test, patch it in the module that uses it, such as
@@ -55,6 +54,5 @@ To replace a helper in a test, patch it in the module that uses it, such as
 import does not reach other modules. The facade's `operation_profiling.time`
 is the one clock hook every module shares.
 
-Field definitions and operation boundaries are in
-`docs/agents/specs/2026-09-14-sandbox-startup-measurement-design.zh-CN.md` and
-`docs/agents/specs/2026-09-14-platform-operation-measurement-inventory.zh-CN.md`.
+Field definitions and operation boundaries are in `schema.py` and `models.py`;
+the profiling variables are in `ENVIRONMENT.md`.

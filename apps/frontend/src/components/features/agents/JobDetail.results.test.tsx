@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -29,13 +29,15 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['codex'],
-    ...offering(['test-model']),
-    github_connected: true,
-    github_install_url: null,
-  }),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['codex'],
+      ...offering(['test-model']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  ),
   getAgentJobGit: vi.fn(),
   getAgentJobImage: vi.fn(),
   listAgentJobArtifactImages: vi.fn(),

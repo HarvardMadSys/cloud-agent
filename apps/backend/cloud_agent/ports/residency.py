@@ -47,21 +47,6 @@ class ResidencyRepository(Protocol):
         """
         ...
 
-    async def heartbeat_residency(
-        self, *, thread_id: str, generation: int, ttl_seconds: float, host: str | None = None
-    ) -> str | None:
-        """Extend a residency's lease — only the generation that holds it.
-
-        Returns ``None`` when nothing was extended (lost/taken over), else the
-        residency's grant id — ``""`` when it runs without one — so the caller
-        can renew the credential in the same pass. ``host`` narrows the write
-        to the machine the row names: a beat is a holder's statement, and a
-        guessed (thread, generation) from anywhere else must extend nothing.
-        Expiry is equally final: a hot row waiting for the reaper cannot use a
-        late beat to regain authority.
-        """
-        ...
-
     async def heartbeat_residencies(
         self,
         *,
@@ -69,11 +54,18 @@ class ResidencyRepository(Protocol):
         ttl_seconds: float,
         host: str | None = None,
     ) -> dict[tuple[str, int], str]:
-        """Extend several residencies' leases at once, each as ``heartbeat_residency`` does.
+        """Extend several residencies' leases at once.
 
         Returns the grant id of every residency extended, by ``(thread_id,
-        generation)``; one missing from the answer was not extended. The
-        rows are locked in thread order, and a failure is raised, never
+        generation)`` (``""`` for one without a grant), so the caller can renew
+        the credential in the same pass; one missing from the answer was not
+        extended. Only the generation that holds a residency extends it.
+        ``host`` narrows the write to the machine the row names: a beat is a
+        holder's statement, and a guessed (thread, generation) from anywhere
+        else must extend nothing. Expiry is equally final: a hot row waiting
+        for the reaper cannot use a late beat to regain authority.
+
+        The rows are locked in thread order, and a failure is raised, never
         answered as "not extended": a host tears a sandbox down on that
         answer.
         """

@@ -18,8 +18,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_audit
-from cloud_agent.api.admin_audit import audit_category
-from cloud_agent.domain.audit import PEOPLE, actions_in
+from cloud_agent.domain.audit import PEOPLE, actions_in, audit_action
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -228,39 +227,28 @@ async def test_a_requested_row_carries_its_final_result(audit_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_row_the_previous_release_wrote_reads_like_a_new_one(audit_api) -> None:
-    """During the rollout a row can arrive without its attribution columns."""
+async def test_a_row_of_an_undeclared_action_reads_as_stored(audit_api) -> None:
+    """No declaration files it, so it has no category; its attribution is the stored one."""
     client, trail, _ = audit_api
     trail.rows = [
-        _row(
-            2,
-            "agent.sandbox.delete.requested",
-            target_user_id="acct-7",
-            target_type=None,
-            target_id=None,
-            outcome=None,
-            details={"sandbox_id": "asbx_9", "request_id": "req-9"},
-        ),
         _row(
             1,
             "agent.something.new",
             details=None,
             success=False,
-            target_type=None,
-            target_id=None,
-            outcome=None,
+            target_type="unknown",
+            target_id="unknown",
+            outcome="failed",
         ),
     ]
 
     entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
 
-    assert (entries[0]["target_type"], entries[0]["target_id"]) == ("sandbox", "asbx_9")
-    assert entries[0]["outcome"] == "requested"
-    assert entries[1]["category"] is None
-    assert entries[1]["kind"] is None
-    assert entries[1]["target_type"] == "unknown"
-    assert entries[1]["outcome"] == "failed"
-    assert entries[1]["details"] is None
+    assert entries[0]["category"] is None
+    assert entries[0]["kind"] is None
+    assert (entries[0]["target_type"], entries[0]["target_id"]) == ("unknown", "unknown")
+    assert entries[0]["outcome"] == "failed"
+    assert entries[0]["details"] is None
 
 
 @pytest.mark.asyncio
@@ -309,10 +297,14 @@ async def test_without_a_database_the_route_says_so(audit_api) -> None:
 
 
 def test_every_action_falls_under_one_filter() -> None:
-    assert audit_category("agent.runner_host.set_settings") == "settings"
-    assert audit_category("agent.sandbox_archive_settings.set") == "settings"
-    assert audit_category("agent.runner_host.set_slots") == "servers"
-    assert audit_category("agent.sandbox.stop") == "sandboxes"
-    assert audit_category("agent.local_signup_domain.add") == "access_control"
-    assert audit_category("agent.runner_host_extra.drain") is None
-    assert audit_category("agent.run.event_content.read") == "sensitive_access"
+    def category(action: str) -> str | None:
+        declared = audit_action(action)
+        return declared.category if declared is not None else None
+
+    assert category("agent.runner_host.set_settings") == "settings"
+    assert category("agent.sandbox_archive_settings.set") == "settings"
+    assert category("agent.runner_host.set_slots") == "servers"
+    assert category("agent.sandbox.stop") == "sandboxes"
+    assert category("agent.local_signup_domain.add") == "access_control"
+    assert category("agent.runner_host_extra.drain") is None
+    assert category("agent.run.event_content.read") == "sensitive_access"
