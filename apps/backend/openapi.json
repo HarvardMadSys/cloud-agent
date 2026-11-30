@@ -26766,61 +26766,6 @@
         "title": "WorkerEventBatchResponse",
         "type": "object"
       },
-      "WorkerEventRequest": {
-        "description": "One normalized event reported by a worker.",
-        "properties": {
-          "event_seq": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The worker's own monotonically increasing number for this upload within its attempt. A replayed number is answered with the already-stored event's id instead of a duplicate row, which is what makes retrying a dropped response safe. Omitted by workers that predate it; those keep today's at-least-once behaviour.",
-            "title": "Event Seq"
-          },
-          "event_type": {
-            "description": "thinking|message|tool_use|...|lifecycle",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Event Type",
-            "type": "string"
-          },
-          "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
-          }
-        },
-        "required": [
-          "event_type"
-        ],
-        "title": "WorkerEventRequest",
-        "type": "object"
-      },
-      "WorkerEventResponse": {
-        "description": "Accepted event id (the SSE cursor value).",
-        "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "event_id"
-        ],
-        "title": "WorkerEventResponse",
-        "type": "object"
-      },
       "WorkerFinishRequest": {
         "description": "Terminal transition reported by a worker.",
         "properties": {
@@ -48879,75 +48824,9 @@
         "summary": "Worker Report Environment Snapshot"
       }
     },
-    "/v1/agent/worker/jobs/{job_id}/events": {
-      "post": {
-        "description": "Append one normalized event to the job's append-only log.",
-        "operationId": "worker_append_event_v1_agent_worker_jobs__job_id__events_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerEventRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerEventResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Worker Append Event"
-      }
-    },
     "/v1/agent/worker/jobs/{job_id}/events:batch": {
       "post": {
-        "description": "Append several normalized events, oldest first, in one fenced transaction.\n\nWhat a runner sends instead of one request per event: one token check, one\nlease check and one commit for the batch. Every event is stored or none\nis, and a replayed ``event_seq`` answers with the stored event's id, so a\nbatch whose answer was lost is sent again whole.",
+        "description": "Append normalized events, oldest first, in one fenced transaction.\n\nOne token check, one lease check and one commit for the batch. Every event\nis stored or none is, and a replayed ``event_seq`` answers with the stored\nevent's id, so a batch whose answer was lost is sent again whole.",
         "operationId": "worker_append_events_v1_agent_worker_jobs__job_id__events_batch_post",
         "parameters": [
           {

@@ -173,9 +173,17 @@ async def test_what_a_host_reports_is_still_kept(http: tuple[AsyncClient, dict[s
     token = claim.json()["worker_token"]
 
     event = await client.post(
-        f"/v1/agent/worker/jobs/{ids['job']}/events",
+        f"/v1/agent/worker/jobs/{ids['job']}/events:batch",
         content=json.dumps(
-            {"event_type": "tool_result", "payload": {"content": "cat\x00/proc/self/cmdline"}}
+            {
+                "events": [
+                    {
+                        "event_type": "tool_result",
+                        "payload": {"content": "cat\x00/proc/self/cmdline"},
+                        "event_seq": 1,
+                    }
+                ]
+            }
         ).encode(),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
     )

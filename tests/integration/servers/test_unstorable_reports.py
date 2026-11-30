@@ -61,18 +61,30 @@ async def test_tool_output_and_a_message_holding_unstorable_text_are_stored(api:
     tool = await _post(
         api,
         turn,
-        "events",
+        "events:batch",
         {
-            "event_type": "tool_result",
-            "payload": {"tool_use_id": "toolu_1", "content": printed},
-            "event_seq": 1,
+            "events": [
+                {
+                    "event_type": "tool_result",
+                    "payload": {"tool_use_id": "toolu_1", "content": printed},
+                    "event_seq": 1,
+                }
+            ]
         },
     )
     message = await _post(
         api,
         turn,
-        "events",
-        {"event_type": "message", "payload": {"text": f"It printed {printed}"}, "event_seq": 2},
+        "events:batch",
+        {
+            "events": [
+                {
+                    "event_type": "message",
+                    "payload": {"text": f"It printed {printed}"},
+                    "event_seq": 2,
+                }
+            ]
+        },
     )
 
     assert tool.status_code == 201, tool.text
