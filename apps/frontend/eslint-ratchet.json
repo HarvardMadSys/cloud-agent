@@ -74,7 +74,8 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/sidebar/AddWorkspace.tsx",
         "src/components/features/agents/agentPush.ts",
-        "src/lib/workspaceLink.ts"
+        "src/lib/workspaceLink.ts",
+        "src/lib/api/client.ts"
       ],
       "rules": {
         "complexity": ["error", 19]
@@ -130,8 +131,7 @@
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
-        "src/lib/api/client.ts"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
