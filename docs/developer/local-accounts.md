@@ -257,8 +257,7 @@ checked again in that transaction (`actor_not_admin`).
 - A session value is `cals1.` plus 256 random bits, and the database keeps
   only its HMAC, keyed from `AGENT_LOCAL_SESSION_SECRET`. A session lasts 30
   days by default (`accounts.session_ttl_days`), is never extended, and ends
-  at sign-out, a password change or reset, suspension or deletion. The retired
-  Gateway session cookie (`__Host-cloud_agent_session`) is never read.
+  at sign-out, a password change or reset, suspension or deletion.
 - Opening a session locks the account row before checking the password, so a
   concurrent reset or suspension always wins.
 - No recipient address or link is ever logged.

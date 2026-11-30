@@ -25,8 +25,7 @@ pull request.
       sandbox must pass the shared deployment and version checks.
 - [ ] A new, empty Agent database:
       `python -m cloud_agent.deployment.identity_namespace --check` must report
-      it empty and change nothing
-      ([cutover](upgrade-notes.md#independent-accounts-cutover)).
+      it empty and change nothing.
 - [ ] A mail transport for test addresses you control (or email verification
       turned off for the run), and a provider API key you may spend.
 - [ ] A disposable GitHub repository with the deployment's GitHub App
@@ -47,8 +46,7 @@ from the database, or saved connections and settings cannot be decrypted.
 - [ ] Confirm the site address in first-run setup (`/setup/administrator`), or
       set **Web app URL** and **Public API URL** under Admin → Settings →
       General. The
-      app is served at the root of its hostname, with the API at `/api`. Set
-      no `GATEWAY_*`, `IDENTITY_*` or `AGENT_AUTH_MODE`; they are refused.
+      app is served at the root of its hostname, with the API at `/api`.
 - [ ] Add the host with Admin → Servers → **Add server**, which writes its
       configuration, including the non-overlapping egress pool and resolver
       you give it.
