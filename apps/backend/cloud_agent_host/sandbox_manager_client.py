@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
@@ -30,7 +31,6 @@ from cloud_agent_shared.environment import (
     uses_inference_names,
 )
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     import builtins
@@ -721,8 +721,8 @@ class SandboxManagerClient:
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:
     """A client for this host's sandbox manager, at the address and token it was started with."""
-    url = (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip()
-    token = (manager_env("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
+    url = (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip()
+    token = (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
     if not url or not token:
         raise SandboxError(
             "restartable chat execution needs AGENT_SANDBOX_MANAGER_URL and "

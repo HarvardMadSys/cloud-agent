@@ -1064,7 +1064,7 @@ def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     # gateway service here, so the equivalent guarantee is that the socket
     # holders are exactly the two that need it — asserted as a set in
     # test_deploy_security.py, which fails if a third service acquires one.
-    assert sandbox_manager["networks"] == {"internal": {"aliases": ["workspace-broker"]}}
+    assert sandbox_manager["networks"] == ["internal"]
 
 
 def test_chat_container_idle_timeout_is_configured(compose: dict):

@@ -104,37 +104,20 @@ Host sandbox and workspace settings have their own precedence
 ([Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages)),
 and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-archives)).
 
-### Sandbox Manager naming compatibility
+### Sandbox Manager naming
 
 The service is **Sandbox Manager** (`sandbox-manager` in Compose,
-`cloud_agent_host.sandbox_manager` in Python); use the `AGENT_SANDBOX_MANAGER_*`
-names. The previous names still work until 2026-12-31. The deploy scripts warn
-when one supplies a value and a Python service logs `sandbox_manager_legacy_env`,
-but the fallbacks inside the Compose files, the control plane's included, are
-silent. Check each deployment's `.env` for:
-
-| Current name | Previous name |
-| --- | --- |
-| `AGENT_SANDBOX_MANAGER_TOKEN` | `AGENT_WORKSPACE_BROKER_TOKEN` |
-| `AGENT_SANDBOX_MANAGER_URL` | `AGENT_WORKSPACE_BROKER_URL` |
-| `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` | `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` |
-| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | `AGENT_BROKER_URL_ALLOWED_HOSTS` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` | `AGENT_BROKER_REVERSE_BIND` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | `AGENT_BROKER_REVERSE_PORT` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` | `AGENT_BROKER_REVERSE_TARGET_HOST` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` | `AGENT_BROKER_REVERSE_TARGET_PORT` |
-| `AGENT_SANDBOX_MANAGER_STOP_GRACE` | `AGENT_BROKER_STOP_GRACE` |
-
-A direct `docker compose` run must set `AGENT_SANDBOX_MANAGER_TOKEN`; only the
-host and local deploy scripts map the old token name. The `sandbox-manager`
-service keeps `workspace-broker` as a network alias, and the old
-`cloud_agent_host.workspace_broker` entry point no longer exists. The rename
-needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` database column (the API takes a host's address only as
-`sandbox_manager_url`), the telemetry producer ID, and the paths
+`cloud_agent_host.sandbox_manager` in Python), configured by the
+`AGENT_SANDBOX_MANAGER_*` variables. Its former names, the
+`AGENT_WORKSPACE_BROKER_*` and `AGENT_BROKER_*` variables and the
+`workspace-broker` network alias, are no longer read
+([upgrade notes](docs/developer/upgrade-notes.md#the-former-sandbox-manager-names-are-no-longer-read)).
+A few old names stay on purpose: the `broker_url` database column (the API
+takes a host's address only as `sandbox_manager_url`), the storage keys of the
+two saved settings, the telemetry producer ID, and the paths
 `/var/lib/freeinference-broker` (in retained sandboxes) and
-`/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
-fences and pending deletion receipts.
+`/var/lib/hybridinference/broker-archives` (in the manager), which hold
+lifecycle fences and pending deletion receipts.
 
 ## The one rule
 

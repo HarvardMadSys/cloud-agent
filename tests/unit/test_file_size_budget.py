@@ -40,9 +40,9 @@ TEST_BASELINE = {
     "tests/unit/test_agent_sandbox_manager.py": 3437,
     "tests/unit/test_chat_sandbox.py": 3110,
     "tests/unit/test_deploy_config.py": 2022,
-    "tests/unit/test_host_pool_api.py": 3322,
+    "tests/unit/test_host_pool_api.py": 3319,
     "tests/unit/test_mcp_connections_api.py": 2849,
-    "tests/unit/test_retained_deploy.py": 2065,
+    "tests/unit/test_retained_deploy.py": 2064,
     "tests/unit/test_runner_host_service.py": 2689,
     "tests/unit/test_shared_session_supervisor.py": 5146,
 }

@@ -19,6 +19,31 @@ complete existing environment, so it imports newly registered settings once
 
 This release adds no migration.
 
+## The former Sandbox Manager names are no longer read
+
+Hosts, the control plane, the local stack and automatic setup read only the
+`AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no longer
+answers as `workspace-broker`. Before upgrading, rename any former name left in
+a deploy root's `.env`, in `deploy/local/.env.local`, or in the environment of
+a stored compute deployment profile:
+
+| Former name | Name |
+| --- | --- |
+| `AGENT_WORKSPACE_BROKER_TOKEN` | `AGENT_SANDBOX_MANAGER_TOKEN` |
+| `AGENT_WORKSPACE_BROKER_URL` | `AGENT_SANDBOX_MANAGER_URL` |
+| `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` | `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` |
+| `AGENT_BROKER_URL_ALLOWED_HOSTS` | `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` |
+| `AGENT_BROKER_REVERSE_BIND` | `AGENT_SANDBOX_MANAGER_REVERSE_BIND` |
+| `AGENT_BROKER_REVERSE_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_PORT` |
+| `AGENT_BROKER_REVERSE_TARGET_HOST` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` |
+| `AGENT_BROKER_REVERSE_TARGET_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` |
+| `AGENT_BROKER_STOP_GRACE` | `AGENT_SANDBOX_MANAGER_STOP_GRACE` |
+
+A host that still uses one stops at the preflight of `sandbox_host.sh`, which
+names the variable it misses, and automatic setup refuses such a profile as
+missing its sandbox manager settings. A Sandbox manager host allowlist that
+names `workspace-broker` no longer admits `sandbox-manager`.
+
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 
 The bundled `postgres` service's healthcheck, pgAdmin's bundled server and the

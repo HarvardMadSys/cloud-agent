@@ -79,7 +79,6 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -475,10 +474,10 @@ def _sandbox_manager_url_from_env() -> str | None:
     Unset, the second is the first, and the drift the original comment warns
     about remains impossible without somebody explicitly asking for it.
     """
-    advertised = (manager_env("AGENT_SANDBOX_MANAGER_ADVERTISE_URL") or "").strip()
+    advertised = (os.environ.get("AGENT_SANDBOX_MANAGER_ADVERTISE_URL") or "").strip()
     if advertised:
         return advertised
-    return (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip() or None
+    return (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip() or None
 
 
 def _runner_version() -> str:

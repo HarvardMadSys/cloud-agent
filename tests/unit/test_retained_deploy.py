@@ -101,7 +101,6 @@ def _host(
     _write_executable(
         fake_bin / "docker",
         "#!/bin/sh\n"
-        'if [ "$1" = compose ] && [ -n "${MANAGER_TOKEN_LOG:-}" ]; then printf \'%s\\n\' "${AGENT_SANDBOX_MANAGER_TOKEN:-}" >> "$MANAGER_TOKEN_LOG"; fi\n'
         'if [ -n "${DOCKER_CALL_LOG:-}" ]; then printf \'%s\\n\' "$*" >> "$DOCKER_CALL_LOG"; fi\n'
         'case " $* " in *" config --environment "*) cat >/dev/null; { if [ -f .env ]; then cat .env; fi; env; } | awk -F= \'{v[$1]=$0} END {for (k in v) print v[k]}\'; exit 0 ;; esac\n'
         'case "$*" in\n'

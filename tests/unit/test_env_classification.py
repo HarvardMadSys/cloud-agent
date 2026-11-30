@@ -11,7 +11,7 @@ on. These tests hold the code to it:
   read whose variable the script computes is listed with its reason.
 * **Consistent.** The ``admin`` entries are exactly the environment names of
   ``SETTINGS``, the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
-  host's slots), and the ``retired`` ones the former names still mapped.
+  host's slots), and the ``retired`` ones the removed Gateway's names startup refuses.
 * **No bypass.** Backend code reads a registered setting through its resolver
   (``setting_env``, ``settings_environment``, ``get_setting``). A raw read of
   one is named in ``RAW_SETTING_READS`` with its reason; a host setting is read
@@ -62,7 +62,6 @@ from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_
 from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
 from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
-from cloud_agent_shared.sandbox_manager_compat import LEGACY_ENV_NAMES
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -85,9 +84,8 @@ EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {
 _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
-#: Retired names that are not former Sandbox Manager spellings: the removed
-#: Gateway integration startup refuses.
-RETIRED_OUTSIDE_LEGACY = frozenset(RETIRED_GATEWAY_VARIABLES)
+#: Retired names: the removed Gateway integration startup refuses.
+RETIRED = frozenset(RETIRED_GATEWAY_VARIABLES)
 
 SETTING_ENVS = frozenset(setting.env for setting in SETTINGS if setting.env)
 HOST_SETTING_ENVS = frozenset(setting.env for setting in HOST_SETTINGS)
@@ -228,7 +226,7 @@ def table_problems(families: Iterable[inventory.Family] = inventory.FAMILIES) ->
 def stale_entries(
     scan: Scan, families: Iterable[inventory.Family] = inventory.FAMILIES
 ) -> list[str]:
-    named = set(_named(scan)) | SETTING_ENVS | HOST_SETTING_ENVS | set(LEGACY_ENV_NAMES.values())
+    named = set(_named(scan)) | SETTING_ENVS | HOST_SETTING_ENVS
     problems = []
     for family in families:
         problems += [f"{name} is named nowhere now" for name in family.names if name not in named]
@@ -252,11 +250,7 @@ def registry_mismatches(families: Iterable[inventory.Family] = inventory.FAMILIE
             HOST_SETTING_ENVS | HOST_ADMIN_OUTSIDE_REGISTRY,
             by.get("host_admin", set()),
         ),
-        (
-            "retired",
-            set(LEGACY_ENV_NAMES.values()) | RETIRED_OUTSIDE_LEGACY,
-            by.get("retired", set()),
-        ),
+        ("retired", RETIRED, by.get("retired", set())),
     ):
         problems += [
             f"{name} is registered but not classified {label}" for name in expected - actual
@@ -278,7 +272,7 @@ def resolver_bypasses(reads: Iterable[EnvRead]) -> list[str]:
             names = set(REGISTRIES[inventory.REGISTRY_READS[read.module, read.function]])
         where = f"{read.module}:{read.line} {read.function}"
         for name in sorted(names & SETTING_ENVS):
-            if read.via in ("raw", "compat") and (
+            if read.via == "raw" and (
                 (read.module, read.function, name) not in inventory.RAW_SETTING_READS
             ):
                 problems.append(
@@ -662,10 +656,9 @@ def test_a_raw_read_of_a_setting_fails_outside_its_exceptions() -> None:
     source = (
         "import os\n"
         "from cloud_agent.settings import setting_env\n"
-        "from cloud_agent_shared.sandbox_manager_compat import manager_env\n"
         "def f():\n"
         '    os.environ.get("AGENT_REPO_ALLOWLIST")\n'
-        '    manager_env("AGENT_SANDBOX_MANAGER_TOKEN")\n'
+        '    os.environ["AGENT_SANDBOX_MANAGER_TOKEN"]\n'
         '    setting_env("AGENT_REPO_ALLOWLIST")\n'
         '    os.environ.get("AGENT_DATABASE_URL")\n'
     )

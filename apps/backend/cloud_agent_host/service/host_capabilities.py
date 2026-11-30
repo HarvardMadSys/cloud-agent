@@ -26,7 +26,6 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_OWNER_CAPABILITY,
     MODEL_RELAY_URL_ENV,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     GOAL_REPORT_CAPABILITY,
@@ -107,9 +106,9 @@ def _shared_live_host_capabilities(
     # a bootstrap, an unusable one falls back to the default
     # (local_settings.local_shared_resident_capacity), and an admin's value is validated
     # before it is saved and again when it arrives.
-    if not (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip():
+    if not (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip():
         return []
-    if not (manager_env("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip():
+    if not (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip():
         return []
     digest = stamp.get("sandbox_image_digest")
     if not isinstance(digest, str) or not digest.strip():

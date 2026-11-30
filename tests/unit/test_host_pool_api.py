@@ -2653,14 +2653,11 @@ def test_an_origin_allowlist_entry_pins_the_scheme_and_port(monkeypatch) -> None
             validate_sandbox_manager_url(refused)
 
     # A bare name still admits that host on any port, as it always did.
-    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "workspace-broker, http://172.30.0.1:19092")
+    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "sandbox-manager, http://172.30.0.1:19092")
     assert (
-        validate_sandbox_manager_url("http://workspace-broker:8092")
-        == "http://workspace-broker:8092"
+        validate_sandbox_manager_url("http://sandbox-manager:8092") == "http://sandbox-manager:8092"
     )
-    assert (
-        validate_sandbox_manager_url("https://Workspace-Broker:1") == "https://Workspace-Broker:1"
-    )
+    assert validate_sandbox_manager_url("https://Sandbox-Manager:1") == "https://Sandbox-Manager:1"
 
 
 # ── removed host-level residency control plane ─────────────────────────
