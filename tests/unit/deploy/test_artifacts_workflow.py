@@ -14,6 +14,7 @@ table, and the job is only the wiring that runs it.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import shlex
@@ -77,12 +78,15 @@ def test_each_cell_runs_on_its_own_architecture() -> None:
     and passes, which is worse than failing: the verification would be about an
     architecture the artifact is never deployed on.
     """
-    pools = {"linux/arm64": ("arm64", "ARM64"), "linux/amd64": ("amd64", "X64")}
+    pools = {
+        "linux/arm64": ("arm64", {"ARM64", "ubuntu-24.04-arm"}),
+        "linux/amd64": ("amd64", {"X64", "ubuntu-24.04"}),
+    }
     for cell in cells():
         role = cell["smoke_args"].split()[1]
-        short, label = pools[rm.EXPECTED_PLATFORMS[role][0]]
+        short, labels = pools[rm.EXPECTED_PLATFORMS[role][0]]
         assert cell["arch"] == short, f"{cell['name']} declares {cell['arch']!r}"
-        assert label in cell["runner"], (
+        assert labels & set(json.loads(cell["runner"])), (
             f"{cell['name']} declares {cell['arch']} and queues on {cell['runner']}"
         )
 

@@ -13,7 +13,7 @@
       "platform": "linux/arm64",
       "architecture": "arm64",
       "dockerfile": "deploy/control-plane/Dockerfile",
-      "runner_labels": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
+      "runner_labels": ["ubuntu-24.04-arm"],
       "smoke_key": "control",
       "ci_scopes": ["backend"]
     },
@@ -26,7 +26,7 @@
       "platform": "linux/arm64",
       "architecture": "arm64",
       "dockerfile": "deploy/control-plane/Dockerfile.web",
-      "runner_labels": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
+      "runner_labels": ["ubuntu-24.04-arm"],
       "smoke_key": "web-root",
       "ci_scopes": ["web"]
     },

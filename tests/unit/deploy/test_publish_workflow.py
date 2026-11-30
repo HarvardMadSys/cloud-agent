@@ -557,7 +557,7 @@ def test_the_acceptance_may_pull_the_release_but_never_write_one() -> None:
     assert sorted(registries) == ["docker.io", "ghcr.io"], (
         "the stack pulls Postgres and nginx from Docker Hub and the release's own images from GHCR"
     )
-    assert "ARM64" in str(job("acceptance")["runs-on"]), (
+    assert job("acceptance")["runs-on"] == ["ubuntu-24.04-arm"], (
         "the acceptance starts the control and web images, which are built for arm64"
     )
 

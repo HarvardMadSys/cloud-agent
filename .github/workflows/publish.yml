@@ -213,13 +213,13 @@ jobs:
             arch: arm64
             smoke_args: --role control
             dockerfile: deploy/control-plane/Dockerfile
-            runner: '["self-hosted","Linux","ARM64","image-verify-arm64"]'
+            runner: '["ubuntu-24.04-arm"]'
             build_args: ""
           - name: web-root
             arch: arm64
             smoke_args: --role web --variant root
             dockerfile: deploy/control-plane/Dockerfile.web
-            runner: '["self-hosted","Linux","ARM64","image-verify-arm64"]'
+            runner: '["ubuntu-24.04-arm"]'
             build_args: |
               NEXT_PUBLIC_BASE_PATH=
               NEXT_PUBLIC_AGENT_API_URL=/api
@@ -518,12 +518,15 @@ jobs:
   # documents with one sha256 between them, and the one a distribution pins would
   # be the one nobody deployed.
   #
-  # ARM64 because the control and web images are: this job starts them.
+  # ARM64 because the control and web images are: this job starts them. A
+  # hosted ARM64 VM, as are the arm64 cells: no self-hosted runner carries
+  # `image-verify-arm64` any more. A hosted VM is discarded after the job, so
+  # neither the registry login nor the stack outlives it.
   acceptance:
     name: Deploy the release before publishing it
     needs: [commit, artifacts]
     if: needs.commit.outputs.existing == ''
-    runs-on: [self-hosted, Linux, ARM64, image-verify-arm64]
+    runs-on: [ubuntu-24.04-arm]
     permissions:
       contents: read
       packages: read
@@ -658,8 +661,8 @@ jobs:
   # ---------------------------------------------------------------------- ci
   # A push started building alongside its own CI; this is where the release
   # waits for CI's verdict on that exact commit. It starts only once the
-  # acceptance is done, so it holds a runner for the end of CI and not all of
-  # it. For `workflow_run` and a dispatch CI already passed, and it answers at
+  # acceptance is done, so it holds a hosted VM for the end of CI and not all
+  # of it. For `workflow_run` and a dispatch CI already passed, and it answers at
   # once. A run CI did not pass -- failed, or cancelled by the next push -- is
   # never published: `green` stays false and `publish` is skipped. CI passing
   # on a re-run later reaches this file again through `workflow_run`.
@@ -667,7 +670,7 @@ jobs:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
     if: needs.commit.outputs.existing == ''
-    runs-on: [self-hosted, Linux, ci-general]
+    runs-on: [ubuntu-24.04]
     timeout-minutes: 60
     permissions:
       actions: read
@@ -721,7 +724,7 @@ jobs:
     name: Publish the release
     needs: [commit, acceptance, ci]
     if: needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'
-    runs-on: [self-hosted, Linux, ci-general]
+    runs-on: [ubuntu-24.04]
     permissions:
       contents: write
     steps:
