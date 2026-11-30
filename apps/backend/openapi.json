@@ -48993,7 +48993,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/events:batch": {
       "post": {
-        "description": "Append several normalized events, oldest first, in one fenced transaction.\n\nWhat a runner sends instead of one request per event: one token check, one\nlease check and one commit for the batch. Every event is stored or none\nis, and a replayed ``event_seq`` answers with the stored event's id, so a\nbatch whose answer was lost is sent again whole. A control plane without\nthis route answers 404, and the runner then posts each event on its own.",
+        "description": "Append several normalized events, oldest first, in one fenced transaction.\n\nWhat a runner sends instead of one request per event: one token check, one\nlease check and one commit for the batch. Every event is stored or none\nis, and a replayed ``event_seq`` answers with the stored event's id, so a\nbatch whose answer was lost is sent again whole.",
         "operationId": "worker_append_events_v1_agent_worker_jobs__job_id__events_batch_post",
         "parameters": [
           {

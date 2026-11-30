@@ -4,8 +4,7 @@ Part of the worker surface (:mod:`cloud_agent.api.worker`), fenced the same
 way: the worker token names the attempt and its lease generation, and an
 attempt that lost its lease is answered 409. A runner sends its events in
 batches, one transaction each. The single upload stays for runners from before
-batches, which keep posting through a rolling deploy, and for a runner whose
-control plane answers the batch route with 404 because it predates it.
+batches.
 """
 
 from __future__ import annotations
@@ -82,8 +81,7 @@ async def worker_append_events(
     What a runner sends instead of one request per event: one token check, one
     lease check and one commit for the batch. Every event is stored or none
     is, and a replayed ``event_seq`` answers with the stored event's id, so a
-    batch whose answer was lost is sent again whole. A control plane without
-    this route answers 404, and the runner then posts each event on its own.
+    batch whose answer was lost is sent again whole.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization)
