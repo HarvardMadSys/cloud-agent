@@ -1,14 +1,11 @@
-"""Usage, queue and approval hints, and the workers' wake-ups, on Postgres.
+"""Usage, queue and approval hints, and the MCP relay's wake-up, on Postgres.
 
 Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
-the message queue or a tool approval changed; the control plane's workers are
-told when there may be work for them. Its publication hints went with the
-publisher's tables (``0128``). The snapshot and publish workers are gone with
-the platform publisher (#1103); the wake-ups for them stay until a later
-revision drops them, and are asserted here while they stand. Negative answers
-are made exact with a sentinel: Postgres delivers notifications in commit
-order, so if the sentinel sent afterwards is the next one heard, nothing was
-sent before it.
+the message queue or a tool approval changed. Its publication hints and the
+wake-ups of the snapshot, publish and ledger workers went with those workers:
+``0128`` and ``0129`` drop them. Negative answers are made exact with a
+sentinel: Postgres delivers notifications in commit order, so if the sentinel
+sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -21,7 +18,6 @@ import pytest
 from tests.integration.storage.test_agent_job_store import (
     _claim,
     _create_job,
-    _reserve_shared_chat,
     pool as pool,
     store as store,
 )
@@ -36,9 +32,8 @@ from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
-#: The channel ``0032``'s triggers wake the control plane's workers on. The
-#: snapshot and publish workers that listened are gone with the platform
-#: publisher (#1103); the triggers stay until the release that drops them.
+#: The channel ``0032``'s triggers woke the control plane's background workers
+#: on, until ``0129`` dropped them with the workers.
 BACKGROUND = "agent_background_work"
 
 
@@ -225,50 +220,14 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
         await decisions.connection.close()
 
 
-async def test_a_quiet_workspace_and_an_ended_turn_wake_the_snapshot_coordinator(store, pool):
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    background = await _listen(BACKGROUND)
-    try:
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_sandboxes SET active_operation_count = 1 WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == []
-            await conn.execute(
-                "UPDATE agent_sandboxes SET active_operation_count = 0 WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == ["snapshot"]
-            await conn.execute(
-                "UPDATE agent_sandboxes SET snapshot_state = 'importing' WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == ["publish"]
-        assert await store.attempt_commands.transition(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            from_states=("running",),
-            to_state="failed",
-            detail="the agent exited",
-        )
-        assert "snapshot" in await background.until_quiet(pool)
-    finally:
-        await background.connection.close()
-
-
 async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
     config = _db_config()
-    # What 0032 made and stands at head: 0128 dropped the publication hint and
-    # the snapshot state's wake-up.
+    # What 0032 made and stands at head: 0128 and 0129 dropped the rest.
     standing = {
         "agent_notify_owner",
         "agent_notify_usage_changed",
         "agent_notify_queue_changed",
         "agent_notify_mcp_changed",
-        "agent_notify_background",
-        "agent_wake_background_from_trigger",
         "agent_notify_mcp_decided",
     }
 
