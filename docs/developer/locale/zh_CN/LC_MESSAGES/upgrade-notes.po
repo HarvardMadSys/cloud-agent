@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:34+0000\n"
+"POT-Creation-Date: 2026-11-30 01:41+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -21,14 +21,13 @@ msgstr "升级说明"
 
 #: ../developer/upgrade-notes.md:3
 msgid ""
-"What an operator upgrading an existing deployment needs to know. A "
-"deployment upgrades from the previous release only, and a new "
+"What an operator upgrading an existing deployment needs to know. A new "
 "installation starts from an empty database and can skip this page. The "
 "deployment order and rollback are in [rolling deployment "
 "order](operations.md#rolling-deployment-order) and [deployment "
 "reliability](deployment-reliability.md)."
 msgstr ""
-"运维人员升级现有部署时需要了解的内容。部署只能从上一个版本升级；新安装从空数据库开始，可以跳过本页。部署顺序和回滚见[滚动部署顺序](operations.md"
+"运维人员升级现有部署时需要了解的内容。新安装从空数据库开始，可以跳过本页。部署顺序和回滚见[滚动部署顺序](operations.md"
 "#rolling-deployment-order)和[部署可靠性](deployment-reliability.md)。"
 
 #: ../developer/upgrade-notes.md:9
@@ -38,30 +37,158 @@ msgstr "启动本次发布之前"
 #: ../developer/upgrade-notes.md:11
 msgid ""
 "Before starting this release, run `alembic upgrade head`. The supported "
-"deployment scripts migrate before replacing the API. Every migration is "
-"additive and safe under the running previous release unless this page "
-"says otherwise; one that needs stopped writers is applied as [applying "
-"migrations that are not backwards-compatible](operations.md#applying-"
-"migrations-that-are-not-backwards-compatible) describes. After migrating,"
-" start the main control-plane listener with its complete existing "
-"environment, so it imports newly registered settings once ([Admin "
-"Settings](operations.md#admin-settings))."
+"deployment scripts migrate before replacing the API, so the control plane"
+" being replaced serves on the new schema until then. A migration it "
+"cannot serve on is listed below, and is applied with the writers stopped,"
+" as [applying migrations that are not backwards-compatible](operations.md"
+"#applying-migrations-that-are-not-backwards-compatible) describes. After "
+"migrating, start the main control-plane listener with its complete "
+"existing environment, so it imports newly registered settings once "
+"([Admin Settings](operations.md#admin-settings))."
 msgstr ""
 "启动本版本之前，运行 `alembic upgrade head`。受支持的部署脚本会在替换 API "
-"之前执行迁移。除非本页另有说明，每个迁移都只做增量修改，在上一版本运行期间执行是安全的；需要停止写入的迁移，按[应用不向后兼容的迁移](operations.md"
+"之前执行迁移，所以在替换完成之前，即将被替换的控制平面会在新的表结构上继续服务。它无法在其上服务的迁移列在下面，这类迁移要在停止写入后执行，步骤见[应用不向后兼容的迁移](operations.md"
 "#applying-migrations-that-are-not-backwards-"
-"compatible)中的步骤执行。迁移完成后，用完整的现有环境启动控制平面的主监听器，让它把新注册的设置导入一次（[Admin "
+"compatible)。迁移完成后，用完整的现有环境启动控制平面的主监听器，让它把新注册的设置导入一次（[Admin "
 "Settings](operations.md#admin-settings)）。"
 
 #: ../developer/upgrade-notes.md:20
-msgid "This release adds no migration."
-msgstr "本版本没有新增迁移。"
+msgid "The MCP revocation endpoints are dropped"
+msgstr "删除 MCP 的吊销端点列"
 
 #: ../developer/upgrade-notes.md:22
+msgid ""
+"`0121_drop_mcp_revocation` drops `revocation_endpoint` from "
+"`agent_mcp_connections` and `agent_mcp_oauth_flows`. Nothing has read or "
+"written them since [#1198](https://github.com/HarvardMadSys/cloud-"
+"agent/pull/1198), but a control plane from before it selects and writes "
+"both: if one is still serving when the migration runs, its MCP connection"
+" reads and authorization flows fail until it is replaced, and with them "
+"MCP tools. Apply it with the writers stopped, or accept those failures "
+"for the length of the deployment. Each drop changes only the catalog: it "
+"rewrites no row and holds its table's lock only for that change. The "
+"downgrade adds both columns back, empty."
+msgstr ""
+"`0121_drop_mcp_revocation` 从 `agent_mcp_connections` 和 "
+"`agent_mcp_oauth_flows` 中删除 `revocation_endpoint` 列。自 "
+"[#1198](https://github.com/HarvardMadSys/cloud-agent/pull/1198) "
+"起已经没有代码读写这两列，但在它之前的控制平面会查询并写入它们：如果迁移执行时这样的控制平面仍在服务，那么在它被替换之前，它读取 MCP "
+"连接和执行授权流程都会失败，MCP "
+"工具也随之不可用。请在停止写入后执行这个迁移，或者接受部署期间的这些失败。每次删除只改动系统目录：不重写任何行，表锁只在这次改动期间持有。降级会把两列加回来，内容为空。"
+
+#: ../developer/upgrade-notes.md:32
+msgid "The former Sandbox Manager names are no longer read"
+msgstr "Sandbox Manager 的旧名称不再读取"
+
+#: ../developer/upgrade-notes.md:34
+msgid ""
+"Hosts, the control plane, the local stack and automatic setup read only "
+"the `AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no"
+" longer answers as `workspace-broker`. Before upgrading, rename any "
+"former name left in a deploy root's `.env`, in `deploy/local/.env.local`,"
+" or in the environment of a stored compute deployment profile:"
+msgstr ""
+"主机、控制平面、本地栈和自动设置都只读取 `AGENT_SANDBOX_MANAGER_*` 这组名称，`sandbox-manager` "
+"服务也不再以 `workspace-broker` 的名字应答。升级之前，把部署根目录的 "
+"`.env`、`deploy/local/.env.local` 和已保存的计算部署配置的环境里残留的旧名称改成新名称："
+
+#: ../developer/upgrade-notes.md
+msgid "Former name"
+msgstr "旧名称"
+
+#: ../developer/upgrade-notes.md
+msgid "Name"
+msgstr "名称"
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_WORKSPACE_BROKER_TOKEN`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_TOKEN`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_WORKSPACE_BROKER_URL`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_URL`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_WORKSPACE_BROKER_ADVERTISE_URL`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_ADVERTISE_URL`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_URL_ALLOWED_HOSTS`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_REVERSE_BIND`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_REVERSE_BIND`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_REVERSE_PORT`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_REVERSE_PORT`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_REVERSE_TARGET_HOST`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_REVERSE_TARGET_PORT`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_BROKER_STOP_GRACE`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md
+msgid "`AGENT_SANDBOX_MANAGER_STOP_GRACE`"
+msgstr ""
+
+#: ../developer/upgrade-notes.md:52
+msgid ""
+"A host that still uses one stops at the preflight of `sandbox_host.sh`, "
+"which names the variable it misses, and automatic setup refuses such a "
+"profile as missing its sandbox manager settings. A Sandbox manager host "
+"allowlist that names `workspace-broker` no longer admits `sandbox-"
+"manager`."
+msgstr ""
+"仍在使用旧名称的主机会在 `sandbox_host.sh` 的预检阶段停下，并指出缺少的变量；自动设置会以缺少 sandbox manager "
+"设置为由拒绝这样的配置。Sandbox manager 主机允许列表里写的如果是 `workspace-broker`，它不再放行 "
+"`sandbox-manager`。"
+
+#: ../developer/upgrade-notes.md:57
 msgid "The bundled database is the one `AGENT_POSTGRES_DB` names"
 msgstr "自带数据库就是 `AGENT_POSTGRES_DB` 指定的那个"
 
-#: ../developer/upgrade-notes.md:24
+#: ../developer/upgrade-notes.md:59
 msgid ""
 "The bundled `postgres` service's healthcheck, pgAdmin's bundled server "
 "and the documented backup, drain and undrain commands open the database "
@@ -79,7 +206,7 @@ msgstr ""
 "指向那里的新数据库，而没有设置 `AGENT_POSTGRES_DB`，那么上述这些仍然指向已归档的旧数据库：pgAdmin 和 `psql` "
 "显示的是旧状态，文档中的备份导出的也是它。两者不一致时，`keys` 服务每次启动都会发出警告。修复方法："
 
-#: ../developer/upgrade-notes.md:33
+#: ../developer/upgrade-notes.md:68
 msgid ""
 "Set `AGENT_POSTGRES_DB` in `.env` to the database `AGENT_DATABASE_URL` "
 "uses, and deploy. Postgres restarts with its healthcheck on that "
@@ -90,17 +217,17 @@ msgstr ""
 "使用的数据库，然后部署。Postgres "
 "重启后，健康检查指向该数据库。两个数据库都会保留，因为在已有数据库的数据目录中，`POSTGRES_DB` 不会创建任何东西。"
 
-#: ../developer/upgrade-notes.md:37
+#: ../developer/upgrade-notes.md:72
 msgid ""
 "In pgAdmin, edit the server it imported at its first setup and set its "
 "maintenance database to the same name."
 msgstr "在 pgAdmin 中编辑它首次设置时导入的服务器，把维护数据库设为同一个名称。"
 
-#: ../developer/upgrade-notes.md:39
+#: ../developer/upgrade-notes.md:74
 msgid "Take a new backup. Every dump taken before step 1 is of the archive."
 msgstr "重新做一次备份。第 1 步之前做的每一份转储，转储的都是归档数据库。"
 
-#: ../developer/upgrade-notes.md:40
+#: ../developer/upgrade-notes.md:75
 msgid ""
 "Optionally, rename the archive so nothing opens it by default, for "
 "example `ALTER DATABASE cloudagent RENAME TO cloudagent_archive`, run "
@@ -110,11 +237,11 @@ msgstr ""
 "也可以给归档数据库改名，让任何东西都不会默认打开它，例如在另一个数据库中、且没有会话连接归档库时运行 `ALTER DATABASE "
 "cloudagent RENAME TO cloudagent_archive`。把新名称与它的导出文件和密钥记录在一起。"
 
-#: ../developer/upgrade-notes.md:45
+#: ../developer/upgrade-notes.md:80
 msgid "Independent accounts cutover"
 msgstr "独立账号切换"
 
-#: ../developer/upgrade-notes.md:47
+#: ../developer/upgrade-notes.md:82
 msgid ""
 "Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, "
 "admission and inference are gone ([decision](../agents/specs/2026-10-30"
@@ -125,7 +252,7 @@ msgstr ""
 "的登录、准入和推理都已移除（[决定](../agents/specs/2026-10-30-independent-accounts-"
 "only.md)），那个时期留下的两样东西会被拒绝："
 
-#: ../developer/upgrade-notes.md:52
+#: ../developer/upgrade-notes.md:87
 msgid ""
 "**A Gateway variable.** The control plane stops at startup, and `deploy"
 "/control-plane/deploy.sh` before it pulls anything, when the environment "
@@ -139,7 +266,7 @@ msgstr ""
 "也会在拉取任何东西之前停止。删除这个变量即可。`AGENT_SESSION_REDIRECT_URI` 还兼作本 API 的公开地址：把 "
 "`AGENT_PUBLIC_API_URL` 设为它去掉 `/v1/session/callback` 之后的值。"
 
-#: ../developer/upgrade-notes.md:58
+#: ../developer/upgrade-notes.md:93
 msgid ""
 "**A Gateway-era database**, whose owners are Gateway user IDs that no "
 "account holds. It is not upgraded, converted or mapped. Keep it untouched"
@@ -154,38 +281,36 @@ msgstr ""
 "指向一个新的空数据库，用户在那里重新注册、申请并添加模型连接。`deploy.sh` "
 "会在迁移前以只读方式检查数据库，遇到这样的数据库就停止；要自己检查某个数据库："
 
-#: ../developer/upgrade-notes.md:70
+#: ../developer/upgrade-notes.md:105
 msgid "It exits non-zero on a Gateway-era database and changes nothing."
 msgstr "遇到 Gateway 时代的数据库时，它以非零状态退出，并且不做任何改动。"
 
-#: ../developer/upgrade-notes.md:72
+#: ../developer/upgrade-notes.md:107
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:74
+#: ../developer/upgrade-notes.md:109
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:76
+#: ../developer/upgrade-notes.md:111
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
-"whether the previous release keeps running beside it, and whether its "
-"downgrade refuses;"
-msgstr "迁移：它改动哪些现有行、可能锁多久、上一版本能否在它旁边继续运行，以及降级是否会拒绝；"
+"whether the control plane being replaced can serve on it until its "
+"replacement, and whether its downgrade refuses;"
+msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:79
+#: ../developer/upgrade-notes.md:114
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:80
+#: ../developer/upgrade-notes.md:115
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:83
-msgid ""
-"A note stays only while an upgrade from the previous release can still "
-"cross it."
-msgstr "只有从上一版本升级时仍可能经过某项改动，它的说明才留在这里。"
+#: ../developer/upgrade-notes.md:118
+msgid "A note stays until every deployment has upgraded past it."
+msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 
