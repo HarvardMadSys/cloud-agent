@@ -15,9 +15,11 @@ follows from the adjudicated security model rather than convenience:
   branch and leaves a credential-free ``origin``. The agent commits, pushes
   and opens pull requests itself through the GitHub relay, as the
   conversation's owner.
-- **Heartbeats are how cancellation arrives.** A background thread renews the
-  lease and watches the reply for ``cancel_requested``; the agent is killed on
-  the next beat. Losing the lease (409) is fatal by design — a runner whose
+- **Cancellation arrives with the control plane's answers.** A background
+  thread renews the lease and watches the reply for ``cancel_requested``, which
+  the answers to the turn's event uploads also carry, every few hundred
+  milliseconds while its output flows; the agent is killed on the first answer
+  that says so. Losing the lease (409) is fatal by design — a runner whose
   attempt was superseded must stop rather than race its replacement.
 
 Every step is written so that failing loudly beats continuing quietly: an
