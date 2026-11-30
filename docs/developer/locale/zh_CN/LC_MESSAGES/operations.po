@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 14:46+0000\n"
+"POT-Creation-Date: 2026-11-30 22:50+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1333,27 +1333,30 @@ msgstr ""
 "和内存用量。"
 
 #: ../developer/operations.md
-msgid "`GET /v1/agent/usage/resources?days=`"
-msgstr "`GET /v1/agent/usage/resources?days=`"
+msgid "`GET /v1/agent/usage/resources?range=`"
+msgstr "`GET /v1/agent/usage/resources?range=`"
 
 #: ../developer/operations.md
 msgid ""
-"Per UTC day: running time from the lifecycle events in "
+"For `today`, `7d`, `30d` or `all` (`7d` when absent), per UTC day, week "
+"or month: running time from the lifecycle events in "
 "`agent_sandbox_events`, and measured CPU and memory from "
 "`agent_sandbox_usage_days`."
 msgstr ""
-"按 UTC 日统计：根据 `agent_sandbox_events` 里的生命周期事件算出的运行时长，以及 "
-"`agent_sandbox_usage_days` 里实测的 CPU 和内存。"
+"范围取 `today`、`7d`、`30d` 或 `all`（不填为 `7d`），按 UTC 日、周或月统计：根据 "
+"`agent_sandbox_events` 里的生命周期事件算出的运行时长，以及 `agent_sandbox_usage_days` 里实测的"
+" CPU 和内存。"
 
 #: ../developer/operations.md
-msgid "`GET /v1/agent/usage/tokens?days=`"
-msgstr "`GET /v1/agent/usage/tokens?days=`"
+msgid "`GET /v1/agent/usage/tokens?range=`"
+msgstr "`GET /v1/agent/usage/tokens?range=`"
 
 #: ../developer/operations.md
 msgid ""
-"The admin Usage aggregation, filtered to the owner's runs: reported "
-"tokens and turns by day and by model (see [Usage](#usage))."
-msgstr "管理后台的用量汇总，只取这个所有者的运行：按天、按模型统计的上报 token 数和轮次数（见[用量](#usage)）。"
+"The admin Usage aggregation over the same range, filtered to the owner's "
+"runs: reported tokens and turns by bucket and by model (see "
+"[Usage](#usage))."
+msgstr "同一范围内管理后台的用量汇总，只取这个所有者的运行：按时间段、按模型统计的上报 token 数和轮次数（见[用量](#usage)）。"
 
 #: ../developer/operations.md:609
 msgid ""
