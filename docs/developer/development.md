@@ -278,10 +278,13 @@ Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches, publication and synchronization run on the same hosted VMs, with
-two exceptions on the self-hosted `image-verify-x64` pool: the x64 image cells
-in CI and Publish, and Real-Kata qualification. No runner provides the old
-`ci-general` or `image-verify-arm64` pools. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
+dispatches, publication and synchronization prefer the self-hosted pools: the
+first job of each workflow asks the API whether a `ci-general` or
+`image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or
+`ubuntu-24.04-arm` when none is. Listing runners needs the
+`RUNNER_POOLS_TOKEN` secret (Administration: read); without it every such job
+runs hosted. The x64 image cells and Real-Kata qualification use
+`image-verify-x64` only. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
 layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.

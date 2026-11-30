@@ -29,9 +29,11 @@ on:
 # Pull requests execute unreviewed code: tests, package install hooks and
 # Dockerfiles. Every PR job, from a fork or from a branch of this repository,
 # runs on a disposable GitHub-hosted VM, which a public repository gets without
-# a minute quota. Pushes and manual dispatches run the same hosted VMs, except
-# the x64 image cells and Kata qualification, which stay on the persistent
-# `image-verify-x64` pool. PRs keep a read-only token,
+# a minute quota. Pushes and manual dispatches prefer the persistent pools:
+# `changes` picks `ci-general` and `image-verify-arm64` when one of their
+# runners is online and the equivalent hosted VM otherwise
+# (.github/actions/runner-pools). The x64 image cells and Kata qualification
+# use `image-verify-x64` only. PRs keep a read-only token,
 # checkout never persists it, and no PR job receives secrets. A fork can edit
 # this file, so these expressions are not the boundary: the runner-group
 # restrictions in docs/developer/development.md (#464) are.
@@ -53,9 +55,12 @@ jobs:
     name: Classify Changes
     # Hosted on every event. It needs only git, python3 and the API, and every
     # image job waits on it, so an image pool must not sit idle because the
-    # ci-general pool is down or does not exist.
+    # ci-general pool is down or does not exist. It also picks, for trusted
+    # events, which pools the other jobs run on.
     runs-on: [ubuntu-24.04]
     outputs:
+      general: ${{ steps.pools.outputs.general }}
+      arm64: ${{ steps.pools.outputs.arm64 }}
       backend: ${{ steps.classify.outputs.backend }}
       web: ${{ steps.classify.outputs.web }}
       docker: ${{ steps.classify.outputs.docker }}
@@ -70,6 +75,15 @@ jobs:
           # on this pool.
           fetch-depth: 0
           persist-credentials: false
+
+      # Self-hosted when a runner of the pool is online, hosted otherwise. Not
+      # on a pull request: its jobs always run hosted, and it gets no secrets.
+      - name: Pick runner pools
+        id: pools
+        if: github.event_name != 'pull_request'
+        uses: ./.github/actions/runner-pools
+        with:
+          token: ${{ secrets.RUNNER_POOLS_TOKEN }}
 
       - name: Classify changed paths
         id: classify
@@ -218,7 +232,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -310,9 +324,9 @@ jobs:
           [ "${failed}" -eq 0 ] || exit 1
           echo "Lint: green"
 
-  # The tier is split over two hosted VMs: on one, pytest took a median 140s
-  # of the job's 174s. Trusted events used to keep it whole on the
-  # `ci-general` pool, which no longer exists.
+  # The tier is split in two: on one hosted VM, pytest took a median 140s of
+  # the job's 174s. Trusted events split it too, since they may land on a
+  # hosted VM when no `ci-general` runner is online.
   # `scripts/ci_shard.py` deals whole files, so `--dist loadfile` and the
   # isolation it buys are unchanged, and the shards cover each file once.
   #
@@ -325,7 +339,7 @@ jobs:
   test:
     name: Tests (${{ matrix.shard }}/2)
     needs: changes
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     strategy:
       fail-fast: false
       matrix:
@@ -379,7 +393,7 @@ jobs:
   test-docker:
     name: Real Docker checks
     needs: changes
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -565,8 +579,8 @@ jobs:
     name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    # Hosted VMs can start service containers.
-    runs-on: [ubuntu-24.04]
+    # Both pools can start service containers; postgres:15 supports ARM64.
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     strategy:
       fail-fast: false
       matrix:
@@ -774,7 +788,7 @@ jobs:
     name: Web (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     strategy:
       fail-fast: false
       matrix:
@@ -869,7 +883,7 @@ jobs:
     name: Web builds
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -1038,7 +1052,9 @@ jobs:
     name: ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: changes
     if: needs.changes.outputs.docker == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || matrix.artifact.runner) }}
+    # Trusted arm64 cells take the ARM64 pool `changes` picked: self-hosted when
+    # a runner is online, hosted otherwise (.github/actions/runner-pools).
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || (matrix.artifact.arch == 'arm64' && needs.changes.outputs.arm64 || matrix.artifact.runner)) }}
     # The builder lives in a config directory belonging to the *runner*, not to
     # this job, because its layer cache is the only thing between a cell and
     # re-downloading hundreds of megabytes. With a builder per job the cache
@@ -1696,9 +1712,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docker == 'true'
     # The one docker job with no architecture to match: `docker compose config`
-    # parses and interpolates, it does not build or start anything. Use the
-    # hosted x64 VM on every event.
-    runs-on: [ubuntu-24.04]
+    # parses and interpolates, it does not build or start anything. Trusted
+    # events take the ARM64 pool so this does not queue behind x64 builds;
+    # pull requests parse these files on a disposable x64 hosted VM.
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.arm64) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -2017,7 +2034,7 @@ jobs:
     # A dependency install and one sphinx-build that takes seconds; without a
     # limit a hung step would hold a runner for the 360-minute default.
     timeout-minutes: 10
-    runs-on: [ubuntu-24.04]
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
