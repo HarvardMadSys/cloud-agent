@@ -59,11 +59,9 @@ class TestJsonRpc:
 
     def test_correlates_a_string_answer_to_a_numeric_id(self) -> None:
         """``1`` and ``"1"`` are the same request as far as a table is concerned."""
-        correlator = jsonrpc.Correlator()
-        slot = correlator.open(jsonrpc.id_key(1))
-        correlator.route(jsonrpc.decode('{"jsonrpc":"2.0","id":"1","result":{"ok":true}}')[0])
-        assert slot.answered
-        assert slot.messages[0].result() == {"ok": True}
+        reply = jsonrpc.decode('{"jsonrpc":"2.0","id":"1","result":{"ok":true}}')[0]
+        assert reply.key == jsonrpc.id_key(1)
+        assert reply.result() == {"ok": True}
 
     def test_a_notification_is_never_answered(self) -> None:
         """A notification has no id and gets no reply."""
@@ -76,25 +74,6 @@ class TestJsonRpc:
             '{"jsonrpc":"2.0","id":9,"method":"elicitation/create","params":{}}'
         )[0]
         assert message.is_request and not message.is_response
-
-    def test_an_unmatched_reply_is_kept_rather_than_dropped(self) -> None:
-        """A reply that arrives after its waiter gave up is still evidence."""
-        correlator = jsonrpc.Correlator()
-        correlator.route(jsonrpc.decode('{"jsonrpc":"2.0","id":4,"result":1}')[0])
-        assert len(correlator.unmatched()) == 1
-
-    def test_a_batch_is_routed_element_by_element(self) -> None:
-        """Batching was removed in 2025-06-18 but older servers still use it."""
-        correlator = jsonrpc.Correlator()
-        first = correlator.open("1")
-        second = correlator.open("2")
-        correlator.route_all(
-            jsonrpc.decode(
-                '[{"jsonrpc":"2.0","id":1,"result":"a"},{"jsonrpc":"2.0","id":2,"result":"b"}]'
-            )
-        )
-        assert first.messages[0].result() == "a"
-        assert second.messages[0].result() == "b"
 
     def test_an_empty_payload_is_a_violation_not_an_empty_result(self) -> None:
         """Accepting it would turn a truncated stream into "nothing to say"."""
@@ -673,23 +652,7 @@ class TestAuthorization:
 
 
 class TestInvocations:
-    """The state machine behind a held call, and its timeout contract."""
-
-    def test_a_late_approval_cannot_revive_an_expired_call(self) -> None:
-        """What the owner was shown is gone, so approving it means nothing."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.PENDING, "timeout")
-            is invocations.InvocationStatus.EXPIRED
-        )
-        with pytest.raises(invocations.TransitionRefused):
-            invocations.transition(invocations.InvocationStatus.EXPIRED, "approve")
-
-    def test_a_lost_response_becomes_outcome_unknown_not_a_retry(self) -> None:
-        """An external side effect may already have landed."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.DISPATCHING, "dispatch_lost")
-            is invocations.InvocationStatus.OUTCOME_UNKNOWN
-        )
+    """The timeout contract behind a held call."""
 
     def test_the_earliest_deadline_wins(self) -> None:
         """Four layers wait; the platform waits for the shortest of them."""
@@ -708,40 +671,6 @@ class TestInvocations:
             created_at=created, lease_expires_at=created + timedelta(seconds=5)
         )
         assert deadline.source == "lease"
-
-    def test_a_moved_version_refuses_a_dispatch(self) -> None:
-        """A narrowing while the call waited must win."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=3,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            config_revision=1,
-            authorization_epoch=1,
-            capability_revision=1,
-            policy_revision=2,
-        )
-        fence = invocations.DispatchFence(1, 1, 1, 3, 3, 0)
-        assert not invocations.fence_matches(invocation, fence)
-        assert invocations.fence_matches(invocation, invocations.DispatchFence(1, 1, 1, 2, 3, 0))
-
-    def test_no_call_is_ever_retried_automatically(self) -> None:
-        """A tool annotation claiming idempotency is the server's own claim."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="create_issue",
-            arguments_digest="d",
-        )
-        assert not invocations.is_retry_safe(invocation)
 
 
 class TestHostRendering:

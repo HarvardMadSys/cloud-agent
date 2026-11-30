@@ -6,12 +6,11 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useLocale, useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import { listSkills, type SelectedSkillApi, type SkillSummaryApi } from '@/lib/api/skills';
 import {
   SkillDialog,
   SkillErrorMessage,
-  SkillIcon,
   SkillSwitch,
   SKILL_BUTTON,
   SKILL_PRIMARY,
@@ -153,57 +152,5 @@ export function SkillSelectionDialog({
       {oversized ? <SkillErrorMessage message={t('skills.oversized')} /> : null}
       <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('skills.appliesNext')}</p>
     </SkillDialog>
-  );
-}
-
-export function SkillPicker({
-  selected,
-  onChange,
-  disabled = false,
-  limits = DEFAULT_SKILL_LIMITS,
-}: {
-  selected: SelectedSkillApi[];
-  onChange: (skills: SelectedSkillApi[]) => void;
-  disabled?: boolean;
-  limits?: SkillLimits;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        aria-label={t('skills.pickerLabel', { count: selected.length })}
-        aria-haspopup="dialog"
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
-      >
-        <SkillIcon />
-        {t('skills.title')}
-        {selected.length ? (
-          <span className="rounded bg-gray-100 px-1 text-[10px] dark:bg-white/10">
-            {selected.length}
-          </span>
-        ) : null}
-      </button>
-      {open ? (
-        <SkillSelectionDialog
-          limits={limits}
-          selected={selected}
-          onClose={() => setOpen(false)}
-          onApply={(skills) => {
-            const originalIds = new Set(selected.map((skill) => skill.id));
-            if (
-              skills.length !== originalIds.size ||
-              skills.some((skill) => !originalIds.has(skill.id))
-            ) {
-              onChange(skills);
-            }
-            setOpen(false);
-          }}
-        />
-      ) : null}
-    </>
   );
 }

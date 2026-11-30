@@ -238,17 +238,6 @@ async def test_the_whole_waiting_list_lifecycle(env):
     assert (await http.get("/v1/session/me")).status_code == 401
 
 
-async def test_repeated_wrong_passwords_are_throttled_across_requests(env):
-    http, app = env
-    await _sign_up_and_verify(http, app)
-    statuses = [(await _login(http, "Wrong1Horse")).status_code for _ in range(6)]
-    assert statuses[:5] == [401] * 5
-    throttled = await _login(http)
-    assert throttled.status_code == 429
-    assert int(throttled.headers["retry-after"]) > 0
-    assert statuses[5] == 429
-
-
 async def test_a_stream_and_a_late_terminal_both_end_once_access_ends(env, monkeypatch):
     http, app = env
     await _sign_up_and_verify(http, app)

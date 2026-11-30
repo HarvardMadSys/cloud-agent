@@ -40,7 +40,7 @@ function motionAllowed(): boolean {
   }
 }
 
-export interface CollapseHeight {
+interface CollapseHeight {
   /** The box whose height is animated. */
   frameRef: RefObject<HTMLDivElement>;
   /** The contents; their natural height is the target. */

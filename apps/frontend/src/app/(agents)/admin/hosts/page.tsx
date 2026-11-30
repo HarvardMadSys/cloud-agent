@@ -893,9 +893,8 @@ function HostsView() {
                                 Saving is not applying, and the cell's own note
                                 says which happened — "applying 8" until the
                                 host confirms, "not applied" for an offline
-                                host, "redeploy to change" for a runner that
-                                predates remote limits — with the longer reason
-                                on hover. Nothing else is written under the
+                                host — with the longer reason on hover.
+                                Nothing else is written under the
                                 field: the number is the host's number, and an
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (

@@ -25,7 +25,6 @@ from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,
 )
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
     ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
     uses_inference_names,
@@ -190,10 +189,10 @@ class SandboxManagerClient:
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
         capabilities = [str(c) for c in health.json().get("capabilities", [])]
-        required = {ENVIRONMENT_CAPABILITY}
-        if uses_inference_names(environment):
-            required.add(ENVIRONMENT_INFERENCE_CAPABILITY)
-        if not required <= set(capabilities):
+        if (
+            uses_inference_names(environment)
+            and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities
+        ):
             raise SandboxManagerError(
                 503, "Sandbox manager does not support environment configuration"
             )

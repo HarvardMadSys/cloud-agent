@@ -93,7 +93,7 @@ async def test_an_expired_lease_or_a_removed_host_resolves_nothing(
     assert await relay.resolve_github_caller(**lookup) is None
 
 
-async def test_a_pull_request_is_recorded_once_and_listed_newest_first(
+async def test_a_pull_request_is_recorded_once(
     db,  # noqa: F811
     store: Storage,  # noqa: F811
     relay: PostgresGitHubRelayRepository,
@@ -115,9 +115,16 @@ async def test_a_pull_request_is_recorded_once_and_listed_newest_first(
         **{**row, "url": "https://github.com/example-org/example-repo/pull/9"}, number=9
     )
 
-    listed = await relay.list_pull_requests(thread_id=job["thread_id"])
-    assert [(item["number"], item["head_ref"]) for item in listed] == [
-        (9, "fix/one"),
-        (7, "fix/one"),
-    ]
-    assert await relay.list_pull_requests(thread_id="athr_other") == []
+    assert await _recorded(db, job["thread_id"]) == [(7, "fix/one"), (9, "fix/one")]
+    assert await _recorded(db, "athr_other") == []
+
+
+async def _recorded(db, thread_id: str) -> list[tuple[int, str]]:  # noqa: F811
+    """The conversation's recorded pull requests, by number."""
+    async with db.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT number, head_ref FROM agent_thread_pull_requests "
+            "WHERE thread_id = $1 ORDER BY number",
+            thread_id,
+        )
+    return [(int(row["number"]), str(row["head_ref"])) for row in rows]

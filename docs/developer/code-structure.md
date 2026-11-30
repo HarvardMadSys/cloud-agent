@@ -202,8 +202,7 @@ operation and lifecycle check hold it, the barriers still owed (a final
 archive, an orphan finalization), and the run's fence label. Only that module's
 transitions change it, and a test refuses any other assignment.
 `supervisor/group_lifecycle.py` is the admission table that decides what may
-run now. The [design](../agents/specs/2026-11-05-group-lifecycle-state.zh-CN.md)
-lists the reachable combinations and the invariants the tests check.
+run now.
 
 ### Agent CLI adapters
 

@@ -812,7 +812,7 @@ jobs:
   # job took 326s, 116s of it unit tests and 141s the two builds, so `web-build`
   # runs them beside the checks and pays the ~25s of setup a second time rather
   # than waiting for them. The guard builds the one that must fail, and the
-  # acceptance builds both web variants. That replaces a plain `npm run build`
+  # acceptance builds the root web variant. That replaces a plain `npm run build`
   # step rather than adding to it.
   #
   # The unit tests then took a median 142s of `check`'s 208s, so a pull request
@@ -1119,9 +1119,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The planner keeps both web mount variants and the release's native
-        # architectures. Shared inputs select the complete catalog; source-only
-        # edits select the affected images and backend's real-CLI sandbox checks.
+        # The planner keeps the release's native architectures. Shared inputs
+        # select the complete catalog; source-only edits select the affected
+        # images and backend's real-CLI sandbox checks.
         artifact: ${{ fromJSON(needs.changes.outputs.artifacts) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

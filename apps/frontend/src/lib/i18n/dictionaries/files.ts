@@ -5,11 +5,8 @@
 
 export const filesEn = {
   'files.title': 'File Activity',
-  'files.note':
-    'Recorded tool calls across this conversation’s turns. Counts are successful operations; line changes are cumulative recorded churn, not the current Git diff.',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
-  'files.churnPartial': 'some lines unknown',
   'files.churnUnknownTip':
     'At least one recorded write or patch did not carry enough to count its lines; those are unknown, not zero.',
   'files.unattributed': '{count} without a path',
@@ -37,7 +34,6 @@ export const filesEn = {
   'files.noneMatching': 'No file matches this search and filter.',
   'files.expand': 'Show operations on {name}',
   'files.collapse': 'Hide operations on {name}',
-  'files.typeLabelTip': 'From the file name only, never evidence of activity.',
   'files.row.failed': '{count} failed',
   'files.row.unsettled': '{count} without a result',
   'files.noTime': 'time not recorded',
@@ -72,19 +68,13 @@ export const filesEn = {
   'files.coverage.cappedShort': 'newest part of a long history',
   'files.coverage.detail':
     'Scanned {events} recorded events over {turns} turns and {attempts} attempts.',
-  'files.coverage.capped':
-    'This is the newest part of a long history; older operations are not included.',
-  'files.coverage.window': 'Activity from {from} to {to}.',
   'files.coverage.notGit': 'Net Git diff is not read here.',
 } as const;
 
 export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.title': '文件活动',
-  'files.note':
-    '来自本会话各轮次已记录的工具调用。计数是成功的操作；行数变化是累计记录的改动量，不是当前 Git 差异。',
   'files.filesCount': '{count} 个文件',
   'files.churnTip': '已记录的写入和补丁中的累计行数。',
-  'files.churnPartial': '部分行数未知',
   'files.churnUnknownTip': '至少有一次写入或补丁的记录不足以计算行数；这些是未知，不是 0。',
   'files.unattributed': '{count} 个无路径',
   'files.unattributedTip': '记录中没有路径的操作：只计数，不命名。',
@@ -110,7 +100,6 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.noneMatching': '没有文件符合这个搜索和筛选。',
   'files.expand': '展开 {name} 的操作',
   'files.collapse': '收起 {name} 的操作',
-  'files.typeLabelTip': '仅根据文件名，不能证明有过活动。',
   'files.row.failed': '{count} 次失败',
   'files.row.unsettled': '{count} 次没有结果',
   'files.noTime': '未记录时间',
@@ -144,7 +133,5 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.coverage.short': '扫描了 {events} 条事件',
   'files.coverage.cappedShort': '长历史中最新的一部分',
   'files.coverage.detail': '扫描了 {turns} 轮、{attempts} 次尝试中的 {events} 条已记录事件。',
-  'files.coverage.capped': '这是长历史中最新的一部分，更早的操作不在其中。',
-  'files.coverage.window': '活动时间从 {from} 到 {to}。',
   'files.coverage.notGit': '这里不读取当前 Git 差异。',
 };

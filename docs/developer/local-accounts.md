@@ -8,7 +8,6 @@ admission and inference were removed
 ([cutover](upgrade-notes.md#independent-accounts-cutover)).
 
 Designs:
-[independent accounts and waiting list](../agents/specs/2026-10-27-independent-accounts-and-waitlist-design.zh-CN.md),
 [independent accounts only](../agents/specs/2026-10-30-independent-accounts-only.md)
 and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity.zh-CN.md).
 
@@ -56,6 +55,14 @@ refusal. Every stream also ends after 15 minutes; the client reconnects and is
 admitted again. An MCP OAuth callback that returns after the account lost
 `agent.use` is refused without consuming the authorization.
 
+Work with no request behind it reads the account directory too
+(`application/owner_access.py`): a goal's automatic round, a waiting message
+sent when the turn ahead of it ends, and every turn when a host claims it. A
+refusal pauses the goal, holds the message or ends the turn, each with a reason
+the owner can read. When the account store cannot answer, none of them goes
+ahead: the goal and the message wait for the next check, and the claim returns
+to the queue without spending an attempt.
+
 Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
@@ -91,7 +98,7 @@ its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
 signup domain list), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
-transport (SMTP, Tencent SES or a registered one), phone sign-in with Tencent
+transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
 verification is required and no mail transport is set, email sign-up is
 closed and account recovery answers 503; with verification off, sign-up works
@@ -210,7 +217,7 @@ a row has no access.
 | Identity unverified | Verification and recovery only | No | No |
 | Verified, not applied or pending | Yes | No | No |
 | Verified, approved | Yes | Yes, with ownership checks | No |
-| Verified, rejected or revoked | Yes, and sees the reason | No | No |
+| Verified, rejected or revoked | Yes, sees the reason and may apply again | No | No |
 | Approved and marked administrator | Yes | Yes | Yes |
 | Suspended | No; every session is revoked | No | No |
 | Deleted | No; signed out everywhere, links ended | No | No |
@@ -239,11 +246,11 @@ checked again in that transaction (`actor_not_admin`).
 ## Sessions and credentials
 
 - The session cookie, `__Host-cloud_agent_local_session` (plain
-  `cloud_agent_local_session` where cookies are not `Secure`), names a
-  browser. A browser holds up to five signed-in accounts, each with its own
-  session row; past five, sign-in answers `browser_full`. Every sign-in
-  rotates the cookie. Switching needs no password while the chosen account's
-  session lasts.
+  `cloud_agent_local_session` where cookies are not `Secure`), is `HttpOnly`
+  and `SameSite=Lax`, and names a browser. A browser holds up to five
+  signed-in accounts, each with its own session row; past five, sign-in
+  answers `browser_full`. Every sign-in rotates the cookie. Switching needs no
+  password while the chosen account's session lasts.
 - Each web app request names the account its tab shows (`X-Agent-Account`;
   streams use `agent_account`). Once the browser's active account is another,
   the request is refused with 409 `account_switched` and the tab reloads, so a
@@ -294,8 +301,8 @@ repeating a password or token.
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
-| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note and suspension message, sign-in history, erasure, and the teams a deleted account owns |
-| `GET`/`POST`/`DELETE /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
+| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
@@ -314,7 +321,7 @@ code sent to its verified phone.
 
 | Change | Rules |
 |---|---|
-| Password | Change it, or set a phone account's first one. Other sessions end, open reset links stop working, and a verified email is told |
+| Password | Change it, or set a phone account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a code-proven number to an account that has none. A bound number is not removed or replaced |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
@@ -427,20 +434,82 @@ separate.
 connections, and sets `model_connection_required: true` when neither offers a
 model. A task records its model ID and connection ID, and follow-ups, queued
 turns, goals, Fork and residency keep that source; an unavailable connection
-never falls back to a same-named model elsewhere. A turn runs at Auto, the
-provider's default reasoning effort, unless the owner picks a level that the
-provider's model listing declares and the agent's CLI can send. Anything else
-is refused (`model_connection_unusable` with reason `effort_unknown`,
-`effort_unsupported` or `effort_level_unsupported`). See
+never falls back to a same-named model elsewhere. A turn runs at Auto unless
+the owner picks a [reasoning level](#reasoning-levels) that the provider's
+model listing declares and the agent's CLI can send. See
 [owner model connections](operations.md#owner-model-connections) for
-verification, key handling and reasoning levels, and
-[usage](operations.md#usage) for what the Usage pages count.
+verification and key handling, and [usage](operations.md#usage) for what the
+Usage pages count.
+
+### Reasoning levels
+
+Only the provider's model listings say which reasoning levels a model takes,
+per model and per API. Nothing is inferred from a model's name, and an
+accepted request proves nothing, since a provider may ignore a parameter.
+`GET <Base URL>/models` may carry OpenRouter's `reasoning.supported_efforts`,
+which covers both OpenAI APIs at that Base URL, or DeepSeek's
+`effort.supported_levels`, which covers Chat Completions only. In OpenRouter's
+field, `null` means every level OpenRouter documents, and a model whose
+reasoning is `mandatory` is never offered `none`. The Anthropic
+`GET /v1/models?limit=1000` carries `capabilities.effort` for Anthropic
+Messages.
+
+Each model and API is then `supported` with its levels, `unsupported` when the
+provider declares none, or `unknown` with a reason: `not_read` until a listing
+is read, `listing_unavailable`, `not_listed`, `not_declared` for a missing or
+malformed field, or `conflicting_declarations` when the two `/models` fields
+disagree. OpenAI's own listing and most self-hosted servers declare nothing,
+so their models stay unknown. Unsupported and unknown both leave only Auto,
+and the composer says which applies.
+
+A save reads both listings for the models it verifies, with the connection's
+key and the same address rules as verification, within the save's deadline
+and without spending a check. A listing that fails leaves its APIs unknown
+and never fails the save. **Refresh reasoning levels** on a connection in
+**Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
+reads them again for its verified models with the saved key, spending one of
+the owner's hourly checks. It writes only the levels, answers 409 if the
+connection changed meanwhile, and closes no process. A provided connection has
+no refresh: a model's levels are read when it is verified, that is, when the
+connection is created or gets a new key or Base URL, and when **Read models
+again** adds the model.
+
+`GET /v1/agent/config` gives the composer, per model and agent, the levels it
+offers besides Auto (`model_efforts`, with a status and reason): the declared
+levels of the API the turn calls upstream (Chat Completions on a translated
+turn) that the agent's pinned CLI can send (`runtime_catalog`), in the agent's
+order. An agent whose CLI can send none of them gets Auto only
+(`agent_cannot_express`). Admission, follow-ups, waiting messages, goal
+rounds, Fork, and every claim and residency accept exactly those levels. Any
+other is refused with `model_connection_unusable` and reason `effort_unknown`,
+`effort_unsupported` or `effort_level_unsupported`, the last with
+`offered_efforts`. A follow-up inherits its parent's level, as it does the
+model, and is checked at the level it will run; `"auto"` clears it. The
+control plane never renames, rounds or drops a level.
+
+Auto adds nothing to the launch, and each CLI then sends its own default:
+none, except Claude Code, which sends `output_config.effort: high`. A chosen
+level goes out as `--effort` for Claude Code, `model_reasoning_effort` and the
+`turn/start` effort for Codex, `--thinking` for pi, and
+`options.reasoningEffort` in OpenCode's and Kilo's provider config
+(`tests/fixtures/agent_runtime_streams/effort_wire_shapes.md` records the wire
+shapes). On a translated turn, the translator gets the turn's level at launch
+(`AGENT_COMPAT_REASONING_EFFORT`) and sends it as `reasoning_effort` on every
+request. It never forwards the CLI's own field, so at Auto the provider gets
+no level. The level is part of a member process's launch identity, so a turn
+at another level starts a new one.
+
+Code: [`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),
+[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)
+and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py).
 
 ## Data model and tests
 
 The account tables are `agent_local_*`: `0108_local_accounts` creates them,
 and `0109_local_account_parity` splits sign-in identities from passwords and
-adds the rest.
+adds the rest. An account's ID is a ULID that never changes. Everything the
+account owns names it by that ID (`user_id`), never by an email, phone or
+role.
 
 The rules, credentials, mail and parity features have unit tests
 (`tests/unit/test_local_account_*.py`,

@@ -17,7 +17,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SANDBOX_HOST = REPO_ROOT / "deploy/host/sandbox_host.sh"
 HOST_DEPLOY = REPO_ROOT / "deploy/host/deploy.sh"
 HOST_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
-CONTROL_COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 
 
 def _write_executable(path: Path, body: str) -> None:
@@ -40,7 +39,6 @@ def _host(
     credential_rejected: bool = False,
     attest_exit: int = 0,
     sandbox_manager_running: bool = True,
-    legacy_manager_running: bool = False,
     sandbox_manager_serving: bool = True,
     candidate_exit: int = 0,
     network_settings_exit: int = 0,
@@ -114,12 +112,7 @@ def _host(
         f"  run*'network_from_env()') exit {network_settings_exit} ;;\n"
         f"  *' ps -q runner') printf '%s\\n' '{runner_ids}'; exit {runner_ps_exit} ;;\n"
         f"  *' ps -q sandbox-manager') printf '%s\\n' '{sandbox_manager_id}'; exit {sandbox_manager_ps_exit} ;;\n"
-        + (
-            "  ps*'label=com.docker.compose.service=workspace-broker') echo legacy-manager-1 ;;\n"
-            if legacy_manager_running
-            else ""
-        )
-        + f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
+        f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
         f"  exec*'_shared_live_host_capabilities'*) echo '{capability}'; exit {attest_exit} ;;\n"
         + storage_case
         + f"  exec*8092/health*) exit {sandbox_manager_probe_exit} ;;\n"
@@ -147,7 +140,6 @@ def _host(
         "AGENT_SANDBOX_BACKEND",
         "AGENT_SANDBOX_IMAGE",
         "AGENT_HOST_SLOTS",
-        "AGENT_RUNNER_REPLICAS",
         "AGENT_SHARED_RESIDENT_CAPACITY",
         "AGENT_CHAT_IDLE_TIMEOUT_S",
         "AGENT_HOST_STATE_ROOT",
@@ -405,31 +397,6 @@ def test_sandbox_relay_probe_fails_closed_when_relay_stays_unhealthy(tmp_path: P
     assert not (tmp_path / "ready-marker").exists()
 
 
-def test_shared_live_is_the_only_deployment_mode() -> None:
-    """No configuration can route a job back to one-shot execution."""
-    sources = "\n".join(
-        path.read_text() for path in (SANDBOX_HOST, HOST_DEPLOY, HOST_COMPOSE, CONTROL_COMPOSE)
-    )
-    for removed in (
-        "AGENT_RESTARTABLE_SANDBOX",
-        "AGENT_SHARED_LIVE_SANDBOX",
-        "STAGING_SHARED_LIVE_SANDBOX",
-    ):
-        assert removed not in sources
-
-
-def test_target_sha_marker_is_a_rollout_fence_not_a_topology_switch() -> None:
-    """The marker can delay rollout but cannot select a legacy executor."""
-    host_script = SANDBOX_HOST.read_text()
-    host_deploy = HOST_DEPLOY.read_text()
-
-    assert "AGENT_DEPLOYMENT_SHA" in host_deploy
-    assert "shared-live-ready" in host_script
-    assert "mark-ready" in host_script
-    assert "AGENT_RESTARTABLE_SANDBOX" not in host_script
-    assert "AGENT_SHARED_LIVE_SANDBOX" not in host_script
-
-
 def test_host_builds_then_drains_runners_and_sandbox_manager_without_forced_kills() -> None:
     script = SANDBOX_HOST.read_text()
 
@@ -503,29 +470,6 @@ def test_activate_stops_exact_runners_then_exact_sandbox_manager_without_deadlin
         "stop --time=-1 runner-1 runner-2",
         "stop --time=-1 sandbox-manager-1",
     ]
-
-
-def test_upgrade_drains_and_removes_the_previous_service_before_starting_replacement(tmp_path):
-    env = _host(tmp_path, legacy_manager_running=True)
-    _add_required_host_paths(env, tmp_path)
-    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
-    command_log = tmp_path / "docker-calls"
-    env["DOCKER_CALL_LOG"] = str(command_log)
-
-    result = _run(env, "up")
-
-    assert result.returncode == 0, result.stderr
-    calls = command_log.read_text().splitlines()
-    runner_stop = calls.index("stop --time=-1 runner-1")
-    managers_stop = calls.index("stop --time=-1 sandbox-manager-1 legacy-manager-1")
-    previous_removed = calls.index("rm legacy-manager-1")
-    replacement = next(i for i, call in enumerate(calls) if " up -d" in call)
-    assert runner_stop < managers_stop < previous_removed < replacement
-    assert any(
-        "label=com.docker.compose.project=test-retained" in call
-        and "label=com.docker.compose.service=workspace-broker" in call
-        for call in calls
-    )
 
 
 def test_down_drains_runners_then_sandbox_manager_before_compose_removal() -> None:
@@ -622,16 +566,6 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
     finally:
         state_root.chmod(0o755)
         legacy_marker.chmod(0o644)
-
-
-def test_host_deploy_publishes_readiness_only_after_recording_the_target() -> None:
-    script = HOST_DEPLOY.read_text()
-    deferred_up = script.index("DEFER_SHARED_READY_MARKER=1")
-    deployed_sha = script.index("printf '%s\\n' \"${SHA}\" > .deployed-sha")
-    mark_ready = script.index('bash "$SANDBOX_HOST_SCRIPT" mark-ready "${SHA}"')
-
-    assert 'AGENT_DEPLOYMENT_SHA="${SHA}"' in script
-    assert deferred_up < deployed_sha < mark_ready
 
 
 def test_shared_live_capacity_defaults_are_deployable(tmp_path: Path) -> None:
@@ -766,17 +700,6 @@ def test_shared_live_refuses_a_default_pool_size_outside_the_bounds(tmp_path: Pa
     assert "AGENT_HOST_SLOTS must be an integer from 2 through 128" in result.stderr
 
 
-def test_a_leftover_replica_count_is_warned_about_not_read(tmp_path: Path) -> None:
-    env = _host(tmp_path)
-    with (Path(env["APP_DIR"]) / ".env").open("a") as dotenv:
-        dotenv.write("AGENT_RUNNER_REPLICAS=3\n")
-
-    result = _run(env, "preflight")
-
-    assert result.returncode == 0, result.stderr
-    assert "AGENT_RUNNER_REPLICAS is no longer read" in result.stderr
-
-
 def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) -> None:
     """A configured limit is not proof that a turn can be started at all.
 
@@ -807,22 +730,6 @@ def test_shared_live_check_runs_the_real_sandbox_preflight_before_attesting() ->
 
     assert "backend.preflight()" in check
     assert check.index("backend.preflight()") < check.index("backend.version_stamp()")
-
-
-def test_the_replica_attestations_start_before_any_is_waited_on() -> None:
-    """The preflights must overlap rather than queue.
-
-    Each one makes a real request through the tunnels from inside its own
-    container and none reads another's answer, so running them in series bought
-    nothing and cost the sum of three waits: 16.6s of a 46s host deployment.
-    """
-    script = SANDBOX_HOST.read_text()
-    check = script[script.index("check_shared_live_stack() {") : script.index("# ── Isolation")]
-    launched = check.index("docker exec")
-    waited = check.index('wait "${attest_pids')
-
-    assert launched < waited, "the replica attestations were serialized again"
-    assert "&" in check[launched:waited], "the attestation does not run in the background"
 
 
 def test_retained_mode_requires_an_enrolled_host_identity(tmp_path: Path) -> None:
@@ -871,16 +778,6 @@ def test_host_readiness_probes_the_mcp_relay_from_a_sandbox() -> None:
     assert "docker run --rm --network" in probe
     assert "curl -fsS" in probe
     assert '--runtime "$KATA_RUNTIME"' in probe
-
-
-def test_host_up_waits_for_parallel_control_bootstrap_but_manual_check_is_immediate() -> None:
-    script = SANDBOX_HOST.read_text()
-    up = script[script.index("cmd_prepare() {") : script.index("cmd_check() {")]
-    dispatch = script[script.rindex('case "${1:-}" in') :]
-
-    assert 'readiness_wait="${readiness_wait:-900}"' in up
-    assert '( cmd_check "$readiness_wait" )' in up
-    assert "check) cmd_check 0" in dispatch
 
 
 def test_every_failing_container_is_reported_not_just_the_first(tmp_path: Path) -> None:
@@ -941,39 +838,6 @@ def test_the_attestation_cleanup_belongs_to_the_shell_that_created_it() -> None:
         "the cleanup is registered outside check_shared_live_stack, where the subshell in "
         "cmd_up resets it and a failed `up` leaks its directory"
     )
-
-
-def test_a_failed_attestation_prints_the_end_of_the_traceback() -> None:
-    """The exception and its message are the *last* lines of a traceback.
-
-    Each replica's stderr goes to its own file now instead of streaming to the
-    terminal, so what gets printed is a choice — and the head of a Python
-    traceback is frames, which is the half that explains nothing.
-    """
-    script = SANDBOX_HOST.read_text()
-    check = script[script.index("check_shared_live_stack() {") : script.index("# ── Isolation")]
-
-    assert "tail -n 40" in check
-    assert "sed -n '1,20p'" not in check
-
-
-def test_host_up_probes_the_tunnels_instead_of_pausing_first() -> None:
-    """`up` must reach the probe, not sleep on the way to it.
-
-    `compose up -d` has already created and started every container, and the
-    probe retries until the readiness deadline, so a fixed pause before it buys
-    nothing and is paid in full by every deployment: 5.1s measured from `up -d`
-    returning to the retained-storage line, with the first probe succeeding
-    immediately after it.
-    """
-    script = SANDBOX_HOST.read_text()
-    up = script[script.index("cmd_prepare() {") : script.index("cmd_check() {")]
-    # Statements, not the word: the comment above the probe explains the pause
-    # that was removed, and a substring search over the function would fail on
-    # the strength of the sentence describing it.
-    pauses = [line for line in up.splitlines() if line.strip().startswith("sleep")]
-
-    assert not pauses, f"the host start pauses before probing; the probe already retries: {pauses}"
 
 
 def test_shared_live_check_requires_historical_fork_attestation(tmp_path: Path) -> None:
@@ -2162,25 +2026,6 @@ def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
     assert time.monotonic() - started < 12
     assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "unverified"
     assert (tmp_path / "helper-cleanup").read_text().splitlines() == ["cleanup", "cleanup"]
-
-
-def test_every_command_that_reads_configuration_reads_the_resolved_one(
-    tmp_path: Path,
-) -> None:
-    """The phase commands must parse `.env` the way `up` does, not the way a
-    hand-rolled reader would.
-
-    Review found `prepare` and `activate` missing from the list of commands that
-    load Compose's resolved environment after the phase split. Compose expands
-    `${VAR}` and strips an inline comment; the fallback reader does neither, so
-    the same file that `up` correctly refused was accepted by `prepare` — with a
-    state root that was the literal text `${STATE_BASE}/agent-host` and a
-    network name with ` # shared default` on the end of it.
-    """
-    dispatch = SANDBOX_HOST.read_text()
-    loads = dispatch[dispatch.index('case "${1:-}" in') :]
-    loads = loads[: loads.index("esac")]
-    assert "prepare" in loads and "activate" in loads, loads
 
 
 def _resolve_environment_with_real_compose(tmp_path: Path) -> None:

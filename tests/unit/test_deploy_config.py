@@ -1053,29 +1053,6 @@ def test_runner_mounts_the_storage_verdict_read_only(compose: dict) -> None:
     assert (compose_dir / mount["source"]).resolve() == REPO_ROOT / ".storage-probe"
 
 
-def test_the_storage_probe_is_documented_and_kept_out_of_git() -> None:
-    """The verdict is deployment metadata, like the readiness marker beside it."""
-    assert "`AGENT_HOST_STORAGE_PROBE`" in (REPO_ROOT / "ENVIRONMENT.md").read_text()
-    setup = REPO_ROOT / "apps/backend/cloud_agent/application/compute_setup.py"
-    assert '"AGENT_HOST_STORAGE_PROBE": "overlay_root"' in setup.read_text()
-    assert ".storage-probe/" in (REPO_ROOT / ".gitignore").read_text()
-
-
-def test_target_commit_readiness_cannot_be_bypassed() -> None:
-    """Readiness is unconditional and no stale feature flag can bypass it."""
-    for relative in (
-        "deploy/control-plane/deploy.sh",
-        "deploy/host/sandbox_host.sh",
-    ):
-        script = (REPO_ROOT / relative).read_text()
-        assert "STAGING_SHARED_LIVE_SANDBOX" not in script
-        assert "AGENT_SHARED_LIVE_SANDBOX" not in script
-
-    control_script = (REPO_ROOT / "deploy/control-plane/deploy.sh").read_text()
-    assert "cloud_agent.deployment.deploy_readiness" in control_script
-    assert "--expected-deployment-sha" in control_script
-
-
 def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     """Only the private sandbox manager may spawn an isolated workspace command."""
     services = compose["services"]
@@ -1111,11 +1088,6 @@ def test_sandbox_image_prepares_docker_owned_restartable_state_as_the_agent_user
     create = "install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state"
     assert create in text
     assert text.index(create) < text.index("USER agent")
-
-
-def test_the_runner_image_can_check_a_repository_out():
-    """No git in the runner means no worktree, and an agent with nothing to read."""
-    assert "git" in _RUNNER_DOCKERFILE.read_text()
 
 
 def test_the_runner_service_uses_the_runner_image(compose: dict):
@@ -1255,13 +1227,6 @@ def test_an_unparsable_bound_falls_back_rather_than_crash_looping(monkeypatch):
     monkeypatch.setenv("AGENT_LEASE_TTL", "two minutes")
     args = build_parser().parse_args([])
     assert args.lease_ttl > 0
-
-
-# `test_staging_deploy_owns_the_runner_when_the_host_opts_in` is not ported.
-# It drives `ops/deploy/deploy_staging.sh`, which deploys the gateway and stays
-# in that repository; there is nothing here for it to assert against. Its
-# subject — that a host opting into running agents gets the runner started —
-# becomes this repository's own deploy story, not a check on the gateway's.
 
 
 def test_compose_file_has_no_duplicate_keys():

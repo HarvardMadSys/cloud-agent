@@ -4,9 +4,15 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { forgotPassword, resendVerification } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import { useAuthOptions } from './useAuthOptions';
 
 export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   const t = useT();
+  // Both requests answer 503 while the deployment has no mail transport. The
+  // sign-in page hides its link here then, but this address is also reached
+  // directly and from "Request a new link", so say why instead of offering a
+  // form that can only fail. Unread options leave the form as it was.
+  const cannotMail = useAuthOptions()?.email_delivery === false;
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -30,7 +36,9 @@ export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   }
   return (
     <AccountFrame title={purpose === 'reset' ? t('account.forgot') : t('account.resend')}>
-      {done ? (
+      {cannotMail ? (
+        <AccountNotice>{t('account.mailUnavailable')}</AccountNotice>
+      ) : done ? (
         <AccountNotice>{t('account.mailSent')}</AccountNotice>
       ) : (
         <form className="space-y-4" onSubmit={submit}>

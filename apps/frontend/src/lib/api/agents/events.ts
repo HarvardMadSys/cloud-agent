@@ -2,6 +2,11 @@
 // IDs let reconnects resume after the last received event without losing history.
 // The control plane ends each owner SSE stream after a fixed time (15 minutes),
 // so a job that outlives one connection is normal, not exceptional.
+import {
+  reportJobStreamClosed,
+  reportJobStreamEvent,
+  reportJobStreamOpened,
+} from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { config } from '@/config/env';
 
@@ -157,6 +162,8 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    // Closed in `finally`, which every way out of the read below passes.
+    reportJobStreamOpened(jobId);
 
     try {
       while (true) {
@@ -190,6 +197,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
             if (nextCursor > cursor) reconnectAttempts = 0;
             cursor = nextCursor;
             opts.onEvent(parsed);
+            reportJobStreamEvent(jobId);
           } catch {
             // A frame we cannot parse is dropped rather than aborting the
             // stream: losing one row beats losing the rest of the job.
@@ -203,6 +211,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
       // through `done` above.
       opts.onError?.(err);
     } finally {
+      reportJobStreamClosed(jobId);
       try {
         await reader.cancel();
       } catch {

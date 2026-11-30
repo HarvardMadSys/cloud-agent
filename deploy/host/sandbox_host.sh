@@ -413,9 +413,6 @@ validate_retained_config() {
   slots="${slots:-3}"
   [[ "$slots" =~ ^[0-9]+$ && "$slots" -ge 2 && "$slots" -le 128 ]] \
     || die "AGENT_HOST_SLOTS must be an integer from 2 through 128 (got '${slots:-unset}')"
-  if [[ -n "$(env_or_dotenv AGENT_RUNNER_REPLICAS)" ]]; then
-    warn "AGENT_RUNNER_REPLICAS is no longer read: this host takes its concurrency limit from the admin Servers page and AGENT_HOST_SLOTS is only the default it starts with. Remove it from .env."
-  fi
   resident_capacity="$(env_or_dotenv AGENT_SHARED_RESIDENT_CAPACITY)"
   resident_capacity="${resident_capacity:-8}"
   [[ "$resident_capacity" =~ ^[0-9]+$ \
@@ -1153,32 +1150,20 @@ cmd_prepare() {
 # archives every retained group from its lifespan finalizer; a Compose grace
 # period cannot safely represent that serial work.
 drain_runners_then_sandbox_manager() {
-  local runner_ids_text sandbox_manager_ids_text legacy_ids_text
+  local runner_ids_text sandbox_manager_ids_text
   local -a runner_ids=()
   local -a sandbox_manager_ids=()
-  local -a legacy_ids=()
   if ! runner_ids_text="$(compose ps -q runner)"; then
     die "could not resolve the existing runner containers; refusing to stop the stack"
   fi
   if ! sandbox_manager_ids_text="$(compose ps -q sandbox-manager)"; then
     die "could not resolve the existing sandbox-manager containers; refusing to stop the stack"
   fi
-  # The old service is absent from the new Compose file. Resolve it by exact
-  # project/service labels before starting another manager for the same groups.
-  if ! legacy_ids_text="$(docker ps -aq \
-    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-    --filter 'label=com.docker.compose.service=workspace-broker')"; then
-    die "could not resolve the previous sandbox manager service; refusing to stop the stack"
-  fi
   if [[ -n "$runner_ids_text" ]]; then
     mapfile -t runner_ids <<< "$runner_ids_text"
   fi
   if [[ -n "$sandbox_manager_ids_text" ]]; then
     mapfile -t sandbox_manager_ids <<< "$sandbox_manager_ids_text"
-  fi
-  if [[ -n "$legacy_ids_text" ]]; then
-    mapfile -t legacy_ids <<< "$legacy_ids_text"
-    sandbox_manager_ids+=("${legacy_ids[@]}")
   fi
   if (( ${#runner_ids[@]} > 0 )); then
     # The runner treats SIGTERM as a drain: it stops claiming, waits for every
@@ -1194,9 +1179,6 @@ drain_runners_then_sandbox_manager() {
     # deadlines govern every retained group instead of Compose's fixed grace.
     log "draining the existing sandbox manager without a forced-kill deadline"
     docker stop --time=-1 "${sandbox_manager_ids[@]}"
-  fi
-  if (( ${#legacy_ids[@]} > 0 )); then
-    docker rm "${legacy_ids[@]}"
   fi
 }
 

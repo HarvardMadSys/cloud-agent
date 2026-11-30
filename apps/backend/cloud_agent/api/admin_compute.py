@@ -258,19 +258,6 @@ async def remove_server(
     return {"removed": True}
 
 
-@router.post("/server-preflights", status_code=202)
-async def preflight(
-    request: Request,
-    payload: AddServerRequest,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Queue read-only connection and deployment prerequisite checks."""
-    operation = await commands.add_server(payload, actor=actor, preflight=True)
-    await _audit(request, actor, "server.preflight", operation_id=operation["id"])
-    return {"operation": operation}
-
-
 @router.post("/compute-allocations/import", status_code=202)
 async def import_resource(
     request: Request,

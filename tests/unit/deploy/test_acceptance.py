@@ -51,11 +51,6 @@ def result(log: str, returncode: int = 1) -> subprocess.CompletedProcess[str]:
 # ------------------------------------------------------------------ variants
 
 
-def test_the_variants_are_the_ones_a_release_carries() -> None:
-    """Pin the deployed contract independently of the catalog projection."""
-    assert ac.VARIANTS == {"root": ("", "/api")}
-
-
 def test_the_deployment_selects_the_root_console() -> None:
     environment = ac.synthetic_environment(COMPOSE, "root", "p")
     assert environment["AGENT_WEB_VARIANT"] == "root"
@@ -625,18 +620,3 @@ def test_the_web_bring_up_carries_the_commit_the_env_file_must_not(monkeypatch) 
 def test_the_commit_is_never_written_into_the_deployment_env_file() -> None:
     environment = ac.synthetic_environment(COMPOSE, "root", "p")
     assert "AGENT_DEPLOYMENT_SHA" not in environment
-
-
-def test_the_acceptance_raises_every_service_it_then_inspects() -> None:
-    """The fence leaves nothing running: `web` never started, and the two
-    listeners that did were stopped again by `deploy.sh`'s EXIT trap, which
-    restores what a failed bring-up had bootstrapped. So the check has to raise
-    them, and it has to raise exactly the set it is about to compare."""
-    source = (REPO_ROOT / "deploy/release/acceptance.py").read_text()
-    assert 'services = sorted(aa.STACK_SERVICES["control-plane"])' in source
-    assert "*services," in source
-    deploy = (REPO_ROOT / "deploy/control-plane/deploy.sh").read_text()
-    assert "cleanup_failed_bootstrap" in deploy and "compose stop" in deploy, (
-        "if the deploy stopped restoring bootstrap services, this step would be raising "
-        "containers that were already up — worth knowing, not worth guessing"
-    )

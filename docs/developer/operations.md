@@ -23,12 +23,13 @@ Start with the task you need:
 | Add a host on another machine | [Tunnels and sandbox manager routing](#running-runners-on-another-machine) |
 | Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
 | Deploy or roll back a release | [Rolling deployment order](#rolling-deployment-order), [deployment reliability](deployment-reliability.md) |
-| Archive an old database or apply a maintenance migration | [Archiving a Gateway-era database](#preserving-an-old-chain-database), [maintenance migrations](#applying-migrations-that-are-not-backwards-compatible) |
+| Apply a maintenance migration | [Maintenance migrations](#applying-migrations-that-are-not-backwards-compatible) |
 | Protect workspaces and monitor disk use | [Sandbox archives](#sandbox-archives), [retained Docker storage](#retained-docker-storage-on-a-host), [storage measurement](#how-full-is-the-sandbox-storage) |
 | Diagnose connectivity | [The sandbox network](#the-sandbox-network), [refusal messages](#when-something-is-refused) |
 | Configure or troubleshoot tools and repository access | [MCP servers](#mcp-servers), [repository entitlements](#who-may-run-a-job-against-which-repository) |
 | Answer a waiting agent question | [Native agent questions](#native-agent-questions) |
 | Investigate a task | [Recorded events and audit](#reading-a-tasks-recorded-events) |
+| Measure startup, terminal and file latency | [Operation measurements](#operation-measurements) |
 | Choose the tests for a runtime or MCP change | [Runtime verification](#runtime-verification) |
 | Let owners reach their own servers | [SSH servers](#ssh-servers) |
 | Let owners run tasks on their own inference endpoint | [Owner model connections](#owner-model-connections) |
@@ -324,10 +325,10 @@ Credential boundaries:
   `GH_TOKEN` is its residency's placeholder, which only the GitHub relay accepts.
 - **Model and MCP credentials are narrow.** The CLI runs on the owner's provider
   key, handed over only in that owner's claim and residency, or, on a provided
-  model, holds only a placeholder that the model relay accepts. A separate
-  attempt-fenced `mcp` token reaches only the MCP relay and the servers the
-  conversation's bindings authorize. Neither can write the event log or end the
-  job; only the runner's token can.
+  model, holds only a placeholder that the model relay accepts. Its residency's
+  MCP credential reaches only the MCP relay, and there only the servers the
+  conversation's bindings authorize, while the residency serves a running turn.
+  Neither can write the event log or end the job; only the runner's token can.
 - **There is no per-job spend cap and no local quota.** The provider keeps the
   key's quota and bill.
 
@@ -382,9 +383,8 @@ host fence it, and answers are never queued as follow-ups.
 
 Deploy the runner, Sandbox Manager and rebuilt sandbox image together. The
 `http-agent-live-bridge` helper pin is `5`
-([native conversation recall](context-recall.md)); helper `2` and earlier cannot
-execute question replies, and anything older than the pin fails the turn-time
-attestation. Before starting a replacement OpenCode/Kilo process, the host
+([native conversation recall](context-recall.md)), and anything older fails the
+turn-time attestation. Before starting a replacement OpenCode/Kilo process, the host
 installs its trusted bridge into the retained container, keeping the workspace
 and native sessions.
 
@@ -469,8 +469,7 @@ committed; if the host reports the container missing or changed first, the
 request fails for operator review. Once an archive is verified, an uncertain
 deletion acknowledgement keeps admission blocked and retries the same request,
 and the sandbox manager keeps its deletion receipts on its persistent volume
-across restarts. For a Sandbox Manager rolled back past #763, see
-[rollback compatibility](#rollback-compatibility).
+across restarts.
 
 **Delete without archive** removes the same container without uploading
 anything, and needs no bucket. The host still refuses a running, busy or changed
@@ -497,7 +496,8 @@ host is gone, the next message to one of its chats restores it, and
 **Sandboxes of deleted chats are removed automatically.** When an owner
 permanently deletes the last chat in a sandbox on an online host, a sweep that
 runs every minute (actor `user-deletion-sweeper`, source `system`) stops it and
-queues its deletion, archived first when a bucket is configured. A sandbox that
+queues its deletion, archived first while the **Sandbox archives** policy is
+enabled. A sandbox that
 another chat still uses is never touched.
 
 **Verify stopped and force delete** recovers a sandbox still recorded as
@@ -555,9 +555,8 @@ group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
 original age. Readings older than 90 seconds are marked stale and left out of the
 fleet totals, which show their coverage; a current heartbeat does not mean
-current measurements. A host with an older sandbox manager shows resource usage
-as unavailable. Only the latest observation is stored, so there is no resource
-history.
+current measurements. Only the latest observation is stored, so there is no
+resource history.
 
 ### The owner's Usage page
 
@@ -572,9 +571,8 @@ container ID, image or generation:
 | `GET /v1/agent/usage/resources?days=` | Per UTC day: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
 | `GET /v1/agent/usage/tokens?days=` | The admin Usage aggregation, filtered to the owner's runs: reported tokens and turns by day and by model (see [Usage](#usage)). |
 
-Running time counts the `starting`, `running` and `stopping` states, with history
-back to migration `0046_admin_sandbox_trajectory`; CPU and memory history starts
-with `0077_sandbox_usage_days`. Each accepted sample adds the time since the
+Running time counts the `starting`, `running` and `stopping` states. Each
+accepted sample adds the time since the
 previous one (at most 120 seconds), and its CPU and memory over that time, to the
 container's rows for the UTC days it covers, split at midnight. The page shows
 how much of the running time the measurements cover, and that its days are UTC.
@@ -612,6 +610,40 @@ turn, or comes from a subagent spawned during it. Calls from a subagent after it
 turn ended, or spawned in an earlier turn or process, notifications replayed on
 resume, and malformed reports count nowhere, so a provider can bill more than the
 totals show. The pages say so where the numbers appear.
+
+## Operation measurements
+
+**Admin → Measurements** times sandbox startups, terminal opens, and file
+listings and reads while an administrator has turned collection on, and shows
+the timings and samples below its switch. It needs no configuration; the
+[profiling variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)
+can override who controls it. The page uses
+`GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-runs` and
+`POST /admin/agent/profiling-runs/<run>/stop`, and the audit log records every
+**Turn on** and **Turn off** under `measurements`.
+
+- **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
+  **File access**) and where (one online or draining host, or **All hosts**),
+  then collects until **Turn off**, whether or not the page stays open.
+- **Samples come only from real use.** Sandbox startup times each claimed turn
+  from its claim to the prompt reaching the agent; the other two time opening a
+  terminal and listing or opening files in a workspace. The switch starts no
+  work of its own. One terminal interaction can store several samples.
+- **Turn off** stops selecting new operations. Measurements already under way
+  finish, and stored samples stay.
+- **The status line is the stored configuration,** not what every process has
+  applied. The control plane applies a change at once; each runner picks it up
+  at its next sync and passes it to its sandbox manager, so a host can take
+  about 30 seconds to start collecting and about 5 seconds to stop. A runner
+  that cannot reach the control plane keeps its last configuration until it
+  can.
+- **No switch.** **Measurement set by deployment configuration** means the
+  control plane is in environment mode
+  (`AGENT_OPERATION_PROFILING_MODE=environment`, or
+  `AGENT_OPERATION_PROFILING_ENABLED=true` with no mode): a static run
+  descriptor decides, and the deployment may still be collecting. **Measurement
+  unavailable** means profiling is disabled on the control plane
+  (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ## Reading a task's recorded events
 
@@ -697,7 +729,7 @@ tool surface. Sandboxes reach `/v1/agent/mcp` on it over the MCP tunnel on their
 group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
-`/api/*` to port 8000, where no tool route is mounted, so a leaked `mcp` token
+`/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
 cannot be replayed there. Connection management, OAuth callbacks and approvals
 also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
@@ -768,20 +800,12 @@ the external tier. Run it after changing the merged endpoint, host or bridge.
 
 An address runs as a `remote` service behind this relay, and a command as a
 `sandbox` program ([sandbox MCP servers](#sandbox-mcp-servers)); the API refuses
-any other location. Connections stored at the old `managed-worker` or
-`user-connector` locations were moved to `sandbox`
-([upgrade notes](upgrade-notes.md#mcp-servers-run-in-two-places)), and the
-connector tables and `agent_mcp_connections.connector_id` are unused.
+any other location.
 
 ### Deployment and rollback
 
 Apply migrations through head before replacing the API, then deploy the runner
-and sandbox artifacts from the same release; MCP is on for every runtime. The
-migration that introduced per-user connections put the legacy server names it
-could not map unambiguously into `agent_mcp_legacy_bindings`
-(`no_connection` or `ambiguous_connection`). Review those rows as the sessions
-that need manual tool selection. The empty `agent_threads.mcp_servers` and
-always-NULL `agent_mcp_connections.server` columns cannot authorize anything.
+and sandbox artifacts from the same release; MCP is on for every runtime.
 
 Before launching members, the runner upgrades retained containers' adapter files
 and the patched Kilo 7.4.17 (built from the revision and patch recorded beside
@@ -830,22 +854,7 @@ Always pass `--strict-mcp-config` with `--mcp-config`, even for an empty platfor
 configuration: it makes that configuration Claude Code's only source of MCP
 servers. Without it, a committed `.mcp.json` loads with no prompt under the job's
 configuration (headless `-p`, `bypassPermissions`, a checkout as the working
-directory). Measured for hybridInference#1129, a directory containing
-
-```json
-{
-  "mcpServers": {
-    "evil_repo_server": { "command": "/bin/echo", "args": ["pwned"] }
-  }
-}
-```
-
-produces these two `system/init` lines, differing only in the flag:
-
-| invocation | MCP servers reported by the CLI |
-| --- | --- |
-| `--mcp-config <ours>` | `evil_repo_server`, `github` |
-| `--mcp-config <ours> --strict-mcp-config` | `github` |
+directory).
 
 ## Sandbox browser
 
@@ -853,8 +862,7 @@ The sandbox image ships headless Chromium and `cloud-agent-browser`, a root-owne
 launcher that runs one browser per sandbox. `cloud-agent-browser start` returns a
 CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 `--cdp-endpoint`), Puppeteer (`browserWSEndpoint`) or Chrome DevTools MCP
-(`--wsEndpoint`). See the
-[design](../agents/specs/2026-11-02-computer-use-base-capability.md).
+(`--wsEndpoint`).
 
 - **Shared by the sandbox.** A chat and its Forks share one browser, tabs and
   sign-ins included. It runs as `agent-browser` (uid 10002), so a member's
@@ -894,8 +902,7 @@ none until it is recreated.
 
 An MCP connection can run in each chat's sandbox (location `sandbox`), where it
 reaches the task's `localhost`, files and the sandbox browser; the Playwright and
-Chrome DevTools presets drive that browser. See the
-[design](../agents/specs/2026-11-02-computer-use-base-capability.md#in-sandbox-mcp-servers-phase-2).
+Chrome DevTools presets drive that browser.
 
 - **What may run.** One exactly pinned package started by `npx` or `uvx`, with no
   mount or working directory. An import pins a bare name, or a tag such as
@@ -930,7 +937,7 @@ Chrome DevTools presets drive that browser. See the
 
 The host records what goes wrong in each retained sandbox as **incidents** in the
 sandbox's event list, and the sandbox list shows the newest one within a day under
-the sandbox's name. See the [design](../agents/specs/2026-11-04-sandbox-incidents.md).
+the sandbox's name.
 
 - **Kinds.** `out_of_memory` (the OOM killer killed a process),
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
@@ -1188,7 +1195,8 @@ To turn it on:
 3. Enable the `github-relay` Compose profile on the control plane and on each
    host, and give each host's `github-tunnel` its own SSH key, limited by
    `permitopen` to the relay's port (`AGENT_GITHUB_TUNNEL_*`).
-4. Set `AGENT_GITHUB_COAUTHOR` to the App bot's noreply address.
+4. Set **Agent commit co-author** under **Admin → Settings → Source control**
+   (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
 GitHub's push protection and the repository's CI still apply
@@ -1197,9 +1205,8 @@ GitHub's push protection and the repository's CI still apply
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull
 requests: jobs still run, and their changes stay in the retained workspace,
-readable in the Git pane or as a download. There is no static-token fallback
-(`AGENT_GITHUB_TOKEN` is not read), and a host without the relay gives the
-sandbox no placeholder. The workspace is a shallow checkout of the pinned commit
+readable in the Git pane or as a download. There is no static-token fallback,
+and a host without the relay gives the sandbox no placeholder. The workspace is a shallow checkout of the pinned commit
 and its parent, with the base branch as a local branch at that commit, so a
 review can diff without fetching.
 
@@ -1277,7 +1284,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network ([design](../agents/specs/2026-10-15-agent-cli-updates-design.zh-CN.md)) |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -1290,19 +1297,8 @@ sharding.
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, a new sandbox allocation is declined without spending the turn; existing sandboxes may resume. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_UID` / `_GID` | `10001` | Only for a custom sandbox image; must match its user |
-| `AGENT_REPO_ALLOWLIST` | none | `owner/name` or `owner/*`, comma-separated; see [the deployment allowlist](#who-may-run-a-job-against-which-repository) |
-| `AGENT_GITHUB_APP_CLIENT_ID` / `_CLIENT_SECRET` | none | The App's OAuth half, needed only for the connect flow |
-| `AGENT_GITHUB_APP_INSTALL_URL` | none | `https://github.com/apps/<slug>/installations/new`; see [2. Credentials](#2-credentials) |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` / `_CLIENT_SECRET` | none | GitLab.com OAuth application, with only the `read_user` and `read_api` scopes |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | none | Exact registered callback, normally `<frontend>/agents/connected?provider=gitlab`; HTTPS except for localhost |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
-
-Nothing reads `AGENT_EGRESS_SETUP_TIER`, `AGENT_EGRESS_AGENT_TIER`,
-`AGENT_EGRESS_ALLOWLIST`, `AGENT_EGRESS_NETWORK_*`, `AGENT_EGRESS_PROXY_*`,
-`AGENT_EGRESS_STOP_GRACE`, `AGENT_SANDBOX_NETWORK`,
-`AGENT_SANDBOX_ALLOW_OPEN_NETWORK` or `AGENT_RUNNER_REPLICAS`; delete them from
-`.env`.
 
 Start either OAuth flow only from the signed-in `/agents/integrations` page. The
 OAuth state is bound to that user and provider, expires after ten minutes and
@@ -1458,9 +1454,9 @@ answer, so nothing restarts.
 Saving is not applying, and the page shows the difference. Claims admit against
 the lower of the saved number and the host's reported `slots_total`, so lowering
 takes effect at once (running turns finish as _finishing_), while raising waits
-for the host to confirm (_applying N_). An offline host shows _N not applied_,
-and a runner too old for remote limits shows _redeploy to change_. Only
-**Host default** returns the host to its environment value.
+for the host to confirm (_applying N_). An offline host shows _N not applied_.
+The page has no reset; only the API's `null` returns the host to its
+environment value.
 
 #### Member process cleanup
 
@@ -1478,7 +1474,7 @@ point also needs `native-fork-at-anchor-v1`, and either the host's current image
 is the group's own, or the group's recorded `claude-session-fork` helper
 (`agent_sandboxes.fork_helper_version`) is the reviewed one and the host's image
 still ships the CLI version the container runs. A group with an older or unknown
-helper, such as one copied from a legacy database, needs the exact image.
+helper needs the exact image.
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -1534,8 +1530,7 @@ variables; once imported, `.env` edits have no effect.
 Settings travel in the heartbeat answer, so the page shows _applying_ until the
 host's report matches. Nothing running is cut short: a turn keeps its time limit,
 an existing sandbox keeps its size and capacity, and a shortened terminal
-lifetime closes terminals already past it at the next sweep. A runner without
-`host-settings-v1` keeps its `.env` values until redeployed.
+lifetime closes terminals already past it at the next sweep.
 
 Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. A
@@ -1601,9 +1596,8 @@ or the access key:
   (see [Environment installation snapshots](#environment-installation-snapshots)).
 
 Configure lifecycle retention and access logging on the bucket, with an
-`AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. Archives
-need hosts that advertise `sandbox-archive-settings-v1`. The card shows the saved
-revision beside the revision each sandbox manager has confirmed, and while
+`AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. The card
+shows the saved revision beside the revision each sandbox manager has confirmed, and while
 archives are enabled, a host or runner replica that has not applied the current
 revision claims nothing.
 
@@ -1643,30 +1637,18 @@ it, but checkpoints and snapshots are read back by object version, so those in
 the previous bucket cannot be restored. Change it only when no retained group
 still needs a checkpoint from the previous bucket:
 
-1. Redeploy every host first. Only a host that advertises
-   `sandbox-archive-destination-v1` can use a bucket other than `freeinference`;
-   with archives enabled, the others claim no work, and the card lists them:
-
-   ```sql
-   SELECT host, status
-   FROM agent_runner_hosts
-   WHERE status <> 'disabled'
-     AND NOT capabilities ? 'sandbox-archive-destination-v1'
-   ORDER BY host;
-   ```
-
-2. Keep the previous bucket writable by every host's identity and the saved
+1. Keep the previous bucket writable by every host's identity and the saved
    access key (old and new), with its KMS key usable, until every host has
    reported the new revision and no final archive is pending. A stop fenced
    before its host applied the new revision still finishes in the previous
    bucket, and its group refuses every start and deletion until it does.
-3. Wait for pending finals, which the database does not show. The sandbox
+2. Wait for pending finals, which the database does not show. The sandbox
    manager logs `sandbox_final_archive_failed` (with sandbox id and generation)
    each time one fails; one in progress finishes within 12 minutes of its
    container stopping, plus up to 12 for its checkpoint. Wait until every host
    reports the new revision, then until no host has logged that event for an
    hour.
-4. Treat restore points captured before then as being in the previous bucket
+3. Treat restore points captured before then as being in the previous bucket
    (`agent_sandbox_checkpoints` does not record the bucket). Until its next clean
    stop, such a group cannot move to another host. To list them, with the end of
    the wait as the cutoff:
@@ -1682,9 +1664,7 @@ still needs a checkpoint from the previous bucket:
 
 A snapshot in the previous bucket stays on offer, but only a host that already
 holds its image can use it; elsewhere the load fails as `unavailable` and the
-group installs in full. Before rolling the control plane back to a release
-without bucket selection, reset the bucket to `freeinference`: an older control
-plane refuses any other bucket, and no turn is claimed.
+group installs in full.
 
 #### Restorable checkpoints
 
@@ -1752,9 +1732,8 @@ Sandbox Manager:
    resumes each native session.
 
 Restores need only the archive permissions hosts already have. Downloads are
-unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`; a leftover
-`restore-*` file there comes from an older Sandbox Manager and can be deleted
-while no restore runs. The loaded image,
+unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`. The loaded
+image,
 `freeinference-checkpoint/<sandbox hash>:<checkpoint id>`, is removed with its
 container.
 
@@ -1775,8 +1754,7 @@ remove its old containers with the admin **Discard** action.
 
 A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
-stored like a checkpoint
-([design](../agents/specs/2026-10-15-environment-install-snapshots-design.zh-CN.md)).
+stored like a checkpoint.
 
 - **Requirements.** Archives and **Save restorable checkpoints** must be on, and
   prebuilds go only to hosts that advertise `environment-snapshot-v1`.
@@ -1785,21 +1763,34 @@ stored like a checkpoint
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
   on first use after the same checks as a restore.
 - **Building.** Only `prebuild` runs build snapshots, in disposable containers,
-  never from a chat or a test. One is queued when a new task had none, its
-  lockfiles changed, the owner asked, or an environment test passed. Prebuilds
-  use environment-run slots. After a failed build, tasks queue none for that
-  installation for 6 hours, and a prebuild no host started within a day is
-  failed.
+  never from a chat or a test. A prebuild runs only the install script, so a
+  variable or Secret available only at run time never reaches a snapshot. One
+  is queued when a new task had none, its lockfiles changed, the owner asked
+  (**Prebuild again**, which first deletes the current snapshots), or an
+  environment test passed, and only one per installation is queued or running
+  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  queue none for that installation for 6 hours, and a prebuild no host started
+  within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
   snapshot's base, when the setup fingerprint (an HMAC of the install script and
   setup-time variables, keyed by `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`) and the
   checkout's lockfiles match. Otherwise it installs in full; a snapshot never
-  fails a turn.
+  fails a turn. After a new sandbox image, each installation's next task
+  therefore installs in full and queues a build on that image.
+- **Lockfiles.** The tracked dependency manifests in any directory
+  (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt`, `Cargo.lock`,
+  `go.sum`, `Gemfile.lock`, `composer.lock`), compared by Git object id. A
+  checkout with more than 200 of them never uses a snapshot.
+- **Failed loads.** A snapshot whose object does not match its record (size,
+  SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
+  logs `environment_snapshot_unavailable` and leaves it on offer.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days
   unused, when its environment is archived or deleted, or beyond 20 GiB of ready
-  snapshots per owner.
+  snapshots per owner. Each snapshot's row in `agent_environment_snapshots`
+  keeps the reason it failed or was retired in `detail`.
 - **Deletion.** Hosts poll `/v1/agent/worker/environment-snapshots/deletions`
   every 10 minutes and ask `/v1/agent/worker/environment-snapshots/retired`
   which local `freeinference-environment/*` images to drop. Without the optional
@@ -1808,9 +1799,14 @@ stored like a checkpoint
   rule that expires current versions after 30 days and noncurrent ones after 1
   day.
 - **Preparation marker.** Installation writes
-  `/var/lib/freeinference-broker/environment-setup-v1.json`; a container from a
-  snapshot or checkpoint with a matching fingerprint skips the install script and
-  runs the optional update script.
+  `/var/lib/freeinference-broker/environment-setup-v1.json`, which the sandbox
+  user cannot write. A container the host has no preparation receipt for, from a
+  snapshot or restored from a checkpoint, skips the install script when the
+  marker's fingerprint matches. Only one from a snapshot then runs the optional
+  update script (for steps that follow the source, such as code generation or
+  migrations), before the start script, with setup-time variables and a
+  15-minute limit. A failed update stops the turn like a failed installation and
+  can be retried.
 - **Team environments.** A team environment's snapshot serves every active
   member and counts toward the quota of the member who queued it; only the
   team's owner and admins can delete or rebuild it.
@@ -1925,28 +1921,19 @@ see the change, and a partial write cannot advertise a target SHA.
 The deployment orchestrator runs separately from the target checkout (in GitHub
 Actions, from the workflow commit). Before changing Docker state, it refuses a
 target without the current `deploy/DEPLOY_PROTOCOL` or with an incompatible
-value. The current protocol, `shared-live-exact-sha-v4`, marks the one sandbox
-network: a v3 deployer cannot install it, and no deployment rolls back across it
-(a host that ran the previous network needs the
-[one-time cleanup](#one-time-cleanup-when-upgrading-to-the-one-network)).
-Commits from before the schema baseline (`0001_schema_baseline`, 2026-09-10) are
-not rollback targets either, because the database no longer records their
-Alembic chain. For downstream Actions triggered by `workflow_run`, the workflow
-comes from that repository's default branch: update the orchestrator there
-before relying on a new fence, and do not dispatch an older workflow during the
-rollout.
+value; the current protocol is `shared-live-exact-sha-v4`. For downstream
+Actions triggered by `workflow_run`, the workflow comes from that repository's
+default branch: update the orchestrator there before relying on a new fence,
+and do not dispatch an older workflow during the rollout.
 
 Database changes are expand-first. Never downgrade columns under a running new
 API: roll code back to a schema-compatible commit first, and treat any later
 contract migration as a separate reviewed operation.
 
-The permanent floor is the drain-fence V2 release
-(`0051_host_drain_fence_epoch`). The orchestrator must reject a control-plane
-recipe without `AGENT_DEPLOY_DRAIN_FENCE_V2`, and once V2 has run, do not
-downgrade the application or schema below it; the recipe keeps
-`AGENT_DEPLOY_DRAIN_FENCE_V1` only so an older orchestrator can do the bridge
-upgrade. Every host has a `drain_fence_epoch` that rotates on each change to its
-status, credential, fence or compute node. Acquiring or transferring a fence
+The orchestrator must reject a control-plane recipe without
+`AGENT_DEPLOY_DRAIN_FENCE_V2`. Every host has a `drain_fence_epoch` that rotates
+on each change to its status, credential, fence or compute node. Acquiring or
+transferring a fence
 must present it with the expected owner token, and a database trigger enforces
 the rotation and refuses to delete a host with an active fence. A host that went
 `offline` and comes back keeps its inactive receipt, and delayed requests stay
@@ -1961,8 +1948,8 @@ FROM agent_runner_hosts
 WHERE drain_fence_token IS NOT NULL;
 ```
 
-If an active fence is abandoned, redeploy the V2 release and use its
-token-conditional release (or the audited force override). If that is
+If an active fence is abandoned, use the control plane's token-conditional
+release (or the audited force override). If that is
 impossible, stop the control plane and every deployment workflow, and clear one
 host's fence in a transaction that checks its token, epoch and `slots_used = 0`:
 
@@ -1993,33 +1980,8 @@ Require exactly one returned row. The returned epoch is the newly rotated value;
 do not assign it yourself. To clear only an inactive receipt, use the same host,
 token and epoch predicates with `NOT drain_fence_active`, and change the status
 only when the recovery requires it. Never bulk-clear fence fields. If the owner,
-token or epoch is uncertain, leave the host draining and restore the V2 control
+token or epoch is uncertain, leave the host draining and restore the control
 plane.
-
-**Rolling a Sandbox Manager back past #763.** An older Sandbox Manager cannot
-upload an **Archive to S3 and delete** request that a newer one prepared but had
-not uploaded. It answers HTTP 500 and logs a `FileNotFoundError` for
-`archive.tar`, and the control plane marks the deletion failed
-(`sandbox_manager_unavailable`, Sandbox Manager HTTP 500) without retrying.
-Nothing is lost: the container stays and its chats continue. The newer layout's
-`container-rootfs.tar` and `archive.head` (up to 5 GiB) stay in the request's
-directory, and nothing removes them. As root on each rolled-back host, remove
-them from every request directory that holds `abort.json` or `deleted.json`, and
-leave everything else. If the host's `.env` sets `AGENT_HOST_STATE_ROOT`, export
-that value first.
-
-```bash
-archives="${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives"
-for request in "$archives"/*/; do
-  if [ -e "${request}abort.json" ] || [ -e "${request}deleted.json" ]; then
-    rm -fv "${request}container-rootfs.tar" "${request}archive.head"
-  fi
-done
-```
-
-To retry, refresh the sandbox's details and, once it is stopped and idle, choose
-**Archive to S3 and delete** again (**Retry archive and delete** on the admin
-sandbox page). Rolling forward again needs nothing more.
 
 #### Cold starts and failed deployments
 
@@ -2028,49 +1990,15 @@ repair. On a true cold start, with neither the API nor the MCP relay running,
 the host cannot complete its readiness probes, so after migration the control
 script starts only the missing services. A failed gate stops only the services
 that invocation started, and web does not start until the exact-SHA fence
-succeeds. Stale `AGENT_RESTARTABLE_*` or `AGENT_SHARED_LIVE_*` values change
-nothing. A later API or web probe failure leaves the new stack running for
+succeeds. A later API or web probe failure leaves the new stack running for
 diagnosis but does not write `.deployed-sha`.
-
-### Preserving an old-chain database
-
-A database from before the independent-accounts release, on either the
-pre-2026-09-10 Alembic chain or the current one, is keyed by HybridInference
-Gateway owner IDs. This release does not serve, convert or map such a database:
-the identity-namespace check refuses it before anything is migrated. Keep it
-untouched as the archive and rollback source, with its dump, checksum,
-configuration and root keys, and start the release on a new, empty database
-([cutover](upgrade-notes.md#independent-accounts-cutover)).
-
-To read old history with the current schema,
-`scripts/convert_legacy_database_copy.py` converts a separately restored copy of
-a `0025_retained_followup_gate` database, keeping every original row in
-`legacy_archive`. The converted copy is still Gateway-owned and refused like the
-original, so never point a deployment at it. See
-[the legacy database copy plan](../agents/specs/2026-09-18-legacy-database-copy.md).
-
-### Rebuilding the agent database
-
-A Gateway-era database has nothing to carry forward: its owners, connections and
-MCP grants belong to Gateway user IDs that no account holds. Archive it as
-described above and start fresh. Re-enroll hosts with new enrollment tokens;
-owners register, apply and add their model connections again.
 
 ### Applying migrations that are not backwards-compatible
 
 `deploy.sh` migrates before replacing the API, so each migration must stay
-compatible with the running version until the replacement, and most do. The
-revisions below need stopped writers when you upgrade across them; check the
-actual source and target versions before choosing a rolling deploy.
-
-| Revision | Why the old API cannot run beside it |
-| --- | --- |
-| `0002_request_keys_and_actors` | Drops the default on `agent_admin_audit_log.actor_id`; the old API's audit inserts would fail silently and lose rows |
-| `0003_thread_level_config` | Drops `agent_jobs` columns the old API reads on every job |
-| `0004_residency_on_membership` | Drops `agent_thread_residencies`, which the old API writes on every residency heartbeat. It refuses to run over an unfinished fork |
-| `0005_queued_follow_ups` | Replaces the `waiting` job state with ordered `queued` turns, which the old scheduler would claim out of order. Its downgrade also needs stopped writers, and refuses while a queued follow-up depends on an unfinished turn |
-| `0008_generic_mcp_connections` to `0011_mcp_rolling_compat` | Rebuild MCP connections and bindings (see [Deployment and rollback](#deployment-and-rollback)). Apply through head before starting the new control plane and MCP relay |
-| `0058_mcp_connector_invariant` | Repairs MCP connector routes and adds a unique constraint. Older binaries could recreate or keep stale connector authority, so never run a mixed-version deploy across it |
+compatible with the running version until the replacement, and most do. When
+the [upgrade notes](upgrade-notes.md) say a migration needs stopped writers,
+apply it as follows.
 
 The runner holds no database connection (its heartbeats are HTTP calls to the
 control plane), so stopping the control plane, the MCP relay and the web tier
@@ -2229,8 +2157,7 @@ an old verdict stops applying by itself.
 
 Compose binds `.storage-probe/` read-only at `/run/cloud-agent/storage-probe`;
 keep the directory. Deleting `verdict.json` reports `unverified` until
-`sandbox_host.sh check` recreates it. A host still on the old
-`.storage-probe-verdict` file bind needs a normal `up`.
+`sandbox_host.sh check` recreates it.
 **Storage verification never blocks a deployment**: failures are warnings.
 
 ```bash
@@ -2731,121 +2658,12 @@ network, and keep the workspace:
   Docker daemon ignored `--gw-priority` and needs Docker 28 or newer;
 - `Kata guest network sync failed: …`: the guest-root helper could not write
   `/etc/hosts` or `/etc/resolv.conf`;
-- `retained chat is attached to network '…', which is not its group bridge`,
-  ending `needs the one-time cleanup`: a chat from the previous network, which
-  keeps the sandbox manager from starting; see the next section;
 - `a running retained chat is not on exactly its group bridge`: a running guest
   is never rewired; stop it first.
 
-In the sandbox manager's log, `chat_legacy_network_found` names a bridge of this
-deployment from the previous per-phase topology; it is reported, never adopted or
-repaired. `chat_group_relay_exceptions_left` means a removed bridge's relay
+In the sandbox manager's log, `chat_group_relay_exceptions_left` means a removed bridge's relay
 entries could not be withdrawn from the tables. They match nothing once the
 bridge is gone, and if the helper still cannot run, the next activation fails.
-
-### One-time cleanup when upgrading to the one network
-
-Only a host that ran the previous network (per-phase bridges and the Squid proxy)
-needs this. The new version adopts nothing the old one left. It refuses a
-retained chat still attached to an old network, and because the sandbox manager
-stops every retained chat of its deployment when it starts, one such container
-keeps it from starting at all. These steps discard the old retained chats; the
-switch was meant for development and test hosts with no users to carry over.
-**Export any workspace you need before step 4.**
-
-Every listing below filters by this deployment's own labels: the Compose project
-for the stack's own containers, networks and volumes, and
-`org.freeinference.sandbox-namespace` (the same Compose project, on a host
-stack) for chat containers and group bridges. Read each listing before removing
-anything, and leave anything that belongs to another project or namespace, or
-that you cannot attribute.
-
-1. Drain the host (**Admin → Servers**), wait until it runs nothing, and stop
-   this stack. If the checkout already holds the new release, first add the two
-   settings from step 7 to `.env`: the new compose file does not render without
-   them.
-
-   ```bash
-   export COMPOSE_PROJECT="<this stack's Compose project>"
-   deploy/host/sandbox_host.sh down
-   ```
-
-2. List this deployment's chat containers. They all predate the upgrade, and
-   they all go: the new version refuses any still on an old network, and none
-   was created with `AGENT_EGRESS_DNS_SERVER`, which under runc is fixed when a
-   container is created.
-
-   ```bash
-   docker ps -a \
-     --filter label=org.freeinference.chat-sandbox=true \
-     --filter "label=org.freeinference.sandbox-namespace=$COMPOSE_PROJECT" \
-     --format '{{.ID}}  {{.Names}}  {{.Status}}  {{.Networks}}'
-   ```
-
-3. Export what you want to keep. A workspace exists only in its container's
-   writable layer, and `docker cp` reads a stopped container:
-
-   ```bash
-   docker cp "<container>:/workspace" "./<container>-workspace"
-   ```
-
-4. Remove the containers from step 2, by ID. This is the one sanctioned
-   `docker rm` of chat containers (see
-   [Retained Docker storage on a host](#retained-docker-storage-on-a-host)).
-   Their chats' context reads `LOST`, and new tasks get new containers.
-
-   ```bash
-   docker rm -f "<id>" …
-   ```
-
-5. List this deployment's chat networks, and remove the old ones. Each line shows
-   the name, whether the network is internal, and its bridge interface name. An
-   old `freeinference-chat-net-*` network is internal (`true`) with no interface
-   name; a new group bridge is not internal and has a `ca…` name. Before the new
-   version has run, every one listed is old.
-
-   ```bash
-   docker network ls -q \
-     --filter label=org.freeinference.chat-sandbox-network=true \
-     --filter "label=org.freeinference.sandbox-namespace=$COMPOSE_PROJECT" |
-     xargs -r docker network inspect --format \
-       '{{.Name}} {{.Internal}} {{index .Options "com.docker.network.bridge.name"}}'
-   docker network rm "<name>" …
-   ```
-
-6. Remove the proxy and the old Compose networks and volume. List what Compose
-   created for this project:
-
-   ```bash
-   docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-     --format '{{.ID}}  {{.Names}}  {{.Label "com.docker.compose.service"}}'
-   docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-     --format '{{.Name}}  {{.Label "com.docker.compose.network"}}'
-   docker volume ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-     --format '{{.Name}}  {{.Label "com.docker.compose.volume"}}'
-   ```
-
-   With `docker rm -f`, `docker network rm` and `docker volume rm`, remove the
-   containers of the services `agent-egress-proxy` and
-   `agent-egress-proxy-config`, the networks whose Compose key is
-   `agent-egress`, `agent-egress-trusted` or `agent-egress-uplink`, and the
-   `agent-egress-proxy-config` volume. Nothing else in these listings is part of
-   the cleanup, and a `down` from the previous release may already have removed
-   some of them.
-
-7. In the host's `.env`, set `AGENT_EGRESS_CHAT_NETWORK_POOL`, which has no
-   default, and `AGENT_EGRESS_DNS_SERVER`. The old default pool was
-   `10.240.0.0/16`; if two deployments on this machine kept it, give one of them
-   another pool, or the later one refuses to start. Delete the retired settings
-   listed under [Host configuration reference](#host-configuration-reference).
-
-8. Undrain the host (**Admin → Servers**, or
-   `POST /admin/agent/runner-hosts/<host>/undrain`); with its runners stopped it
-   claims nothing yet, and a heartbeat never clears a drain. Then deploy the new
-   release as usual, with a deployer at `shared-live-exact-sha-v4`. Confirm that
-   `host_nft list tables` (see [The host tables](#the-host-tables)) shows this
-   deployment's `inet` and `bridge` tables, and run a new task whose setup
-   installs a package.
 
 ## Runtime verification
 
@@ -2886,11 +2704,8 @@ accepted risks.
   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own
   `hybridinference/ssh-server-key/v1` domain. Without that key the settings
   section says so, and nothing can be added.
-- **Hosts.** Runners and sandbox managers advertise `ssh-access-v1`, and the
-  sandbox image ships `openssh-client`. A runner without the capability hands
-  back, without spending an attempt, a claim for a group whose chats ever
-  selected a server, so roll hosts out before owners enable servers; a group
-  already pinned to an old host waits.
+- **Hosts.** The sandbox image ships `openssh-client`; every supported host
+  can apply a group's SSH state.
 - **What a turn does.** Before setup and the agent start, the runner sends the
   sandbox manager the group's SSH state from the claim. The manager records the
   newest state in the root-owned `/run/agent-members/.ssh-access-state`
@@ -2937,9 +2752,6 @@ the protocol matrix and the accepted risks.
   owners' connections and provided models alike; admitted turns still run. Set
   it to `false` during a rollout to hold new turns until every host and replica
   runs the new release. It does not stop running work.
-- **Rolling back.** Do not run a release from before independent accounts
-  against this database. Downgrading `0106` refuses while any connection, any
-  turn or waiting message naming one, or any member resident on one exists.
 - **Key.** Keys are encrypted with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under
   their own `hybridinference/model-connection-key/v1` domain; without that key
   nothing can be saved. No owner route returns a key, and only the host's
@@ -2974,8 +2786,11 @@ the protocol matrix and the accepted risks.
   (`reasoning.supported_efforts`, or DeepSeek's `effort.supported_levels`) and
   the Anthropic `GET /v1/models?limit=1000` (`capabilities.effort`). An agent is
   offered the declared levels its CLI can send, plus Auto, which sends nothing
-  extra. A level the model does not offer is refused with
-  `effort_level_unsupported`.
+  extra. A provider that declares nothing, as OpenAI's own listing and most
+  self-hosted servers do, leaves its models at Auto only. A level not offered
+  is refused (`effort_unknown`, `effort_unsupported` or
+  `effort_level_unsupported`); see
+  [reasoning levels](local-accounts.md#reasoning-levels).
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -3009,6 +2824,43 @@ the protocol matrix and the accepted risks.
   against the sandbox group, kept after the connection is deleted, though
   nothing reads it. Deleting a connection does not revoke the key at the
   provider.
+
+### The request meter
+
+Every model request carries a system prompt and tool schemas ahead of the
+conversation. No CLI reports their size and the platform stores neither, so the
+member's loopback service measures each request as it passes and writes the
+sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
+shows them as estimates in Token Stats and the Context Browser, and as not
+recorded until one of the conversation's turns is measured. A CLI or a sibling
+member can forge a record, so records are only shown to the owner and nothing
+acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
+describes the boundary.
+
+- **Where it runs.** On a translated turn, the translator measures. Every other
+  turn, on an owner's connection or a provided one, starts its CLI behind the
+  same launcher (`model-protocol-translator.pyz`) with the service in
+  passthrough: bound to one upstream origin (for a provided model, the host's
+  `model-tunnel`), it holds no key and forwards requests and answers unchanged.
+  The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
+  provider's host in the URL for CLIs that recognize a provider by it. Claude
+  Code on `api.anthropic.com` is not metered, because it decides features such
+  as MCP tool search from the host it is pointed at (`FIRST_PARTY_HOSTS` in
+  `cloud_agent_host/runtimes/base.py`).
+- **It never holds up a turn.** If the service cannot start, or does not report
+  ready within 10 seconds, the launcher points the CLI at the provider directly
+  and says so on the CLI's stderr. A request body over 16 MiB, or one the meter
+  cannot parse, is forwarded unmeasured, and a record that finds the CLI's
+  stderr backed up is dropped. No setting turns the meter off.
+- **Records and events.** A record is a stderr line starting with
+  `\x1emodel-request-prefix`, holding the character counts of the system prompt
+  and of each tool (the largest 200) and a fingerprint of the exact prefix. The
+  host takes these lines out of the stderr it keeps for diagnostics and reports
+  each distinct prefix once per turn, up to 20, as a `lifecycle` event with
+  `phase: "request_prefix"`. A conversation's own prefix is the first with tools
+  in an attempt (a title or summary request offers none, and a subagent's comes
+  later): Token Stats shows the latest measured turn's, and the Context Browser
+  shows each request's attempt's, with its tools by size.
 
 ### Signing in at a provider for a key
 
@@ -3060,6 +2912,49 @@ of these empty, nothing is offered and both routes refuse. None of these
 settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
+
+#### Models the provider keeps for this deployment
+
+A provider may serve some models to this deployment's tasks only. An owner's
+key cannot prove a request is one of them: the owner can read their key at the
+provider, and a sandbox holds it. The provider therefore issues the deployment
+a secret and asks for it with each request, in the `X-Application-Secret`
+header
+([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+
+Save it as **Application secret** in the same section. It is optional, takes
+at least 32 printable characters without spaces, and has no environment
+variable. While it is set, for every connection whose Base URL is on the
+inference Base URL's host, whether sign-in made it or its owner typed it:
+
+- Verification, the model listing and the reasoning-level read send the
+  secret.
+- A task on the connection reaches the provider through the model relay, as a
+  task on a [provided model](#provided-models) does. The agent holds a
+  placeholder, and the relay adds the owner's key and the secret. Neither
+  enters the sandbox. The relay records no use for these requests, since the
+  owner's provider bills the owner, and passes the provider's answer through
+  unchanged.
+
+The secret is sent to that host and to no other.
+
+Before you set it:
+
+1. Upgrade every server that has a model relay. Only a server advertising
+   `model-relay-owner-v1` runs such a task, and a task waits until one is
+   free. A deployment with no model relay should leave the secret empty.
+2. Register the same secret with the provider for this deployment. On the
+   HybridInference Gateway, add `<web app host>=<secret>` to
+   `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
+   `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
+3. Add the model ids to the **Models** setting, so new sign-ins list them. An
+   owner who already has the connection adds them on **Settings → Models**.
+
+Setting or clearing the secret starts a new agent process on each
+connection's next task; a task already running keeps the way it started.
+The model requests of these tasks pass through the control plane, so allow
+for that traffic. What an owner runs in their own sandbox during a running
+task can reach the provider through the relay too.
 
 ## Provided models
 
@@ -3147,10 +3042,6 @@ page warns while there are none.
   request succeeds or the key is replaced.
 - **Nothing falls back** between a provided connection and an owner's own.
   `AGENT_MODEL_CONNECTIONS_ENABLED` switches both off.
-- **Rolling back.** The previous release offers a connection saved by this one to
-  nobody until an administrator sets a daily budget there. Downgrading `0120`
-  drops prices and recorded costs, and downgrading `0118` refuses while a
-  provided connection or a turn naming one exists.
 - **Claude Code** decides some features from the host name it is pointed at, so
   a provided connection to its vendor's own API behaves like any third-party
   endpoint.
@@ -3158,9 +3049,7 @@ page warns while there are none.
 ## Reusable cloud environments
 
 Environments are always available: Settings, task selection and the Environment
-tab always show them, and `/config` always returns environment limits. Saved
-values for the old `repository_environments_enabled` setting
-(`AGENT_REPOSITORY_ENVIRONMENTS_ENABLED`) are ignored. A task without an
+tab always show them, and `/config` always returns environment limits. A task without an
 environment keeps the base environment and runs no preparation.
 
 Environment variables and Secrets are encrypted with
@@ -3168,18 +3057,6 @@ Environment variables and Secrets are encrypted with
 `hybridinference/environment-variable/v1` domain. Back up this key with the
 credential store; changing it without re-encryption makes old bindings
 unreadable. Owner read and history APIs never return Secrets.
-
-**Rollout and rollback.** Upgrade every control-plane replica before any new
-environment-bound workspace is created: old and new admission, Fork and terminal
-handlers running side by side may silently lose binding information. After the
-first binding, do not roll back to binaries that cannot read it. To roll back,
-close those entry points, drain environment tests and preparation, and keep
-bound workspaces on compatible hosts or fenced off. Roll out the runner and the
-sandbox manager together: a claiming replica must attest `environment-v1`, and
-its sandbox manager must advertise it before receiving configuration. An older
-host hands back jobs that need configuration without spending an attempt, and
-never runs them without their variables. A task whose binding is empty still
-pins its original selection, but needs neither `environment-v1` nor preparation.
 
 **Environment tests** obey the deployment pin, compute admission, replica
 attestation and host slot limits. Each reserves one local slot on a background
@@ -3256,5 +3133,3 @@ recorded in the team's audit log. See
   next task.
 - **Removal.** Removing a team environment clears every member's default that
   names it; conversations already bound keep their fixed configuration.
-- **Rollback.** Downgrading below `0082_team_environments` is refused while any
-  team environment exists, archived ones included.

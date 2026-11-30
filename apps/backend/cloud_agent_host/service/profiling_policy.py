@@ -58,7 +58,6 @@ from cloud_agent_shared.operation_profiling import (
     policy_store,
     profile_mode,
 )
-from cloud_agent_shared.shared_protocol import PROFILING_POLICY_HEADER
 
 logger = logging.getLogger("cloud_agent_host.profiling_policy")
 
@@ -442,7 +441,6 @@ __all__ = [
     "ERROR_INTERVAL_S",
     "IDLE_INTERVAL_S",
     "JITTER_FRACTION",
-    "PROFILING_POLICY_HEADER",
     "REQUEST_TIMEOUT_S",
     "SANDBOX_MANAGER_PUSH_ATTEMPTS",
     "PolicyProvider",

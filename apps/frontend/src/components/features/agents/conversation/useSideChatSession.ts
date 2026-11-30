@@ -18,7 +18,7 @@ export type SideChatSource = Pick<
   'id' | 'threadId' | 'sandboxId' | 'workspaceShared' | 'archivedAt'
 >;
 
-export interface SideChatSession {
+interface SideChatSession {
   anchorJobId: string;
   sandboxId: string;
   operation: { id: string; state: 'new' | 'unknown' | 'busy' | 'failed' };
@@ -59,7 +59,7 @@ function read(key: string): SideChatSession | null {
 function save(key: string, session: SideChatSession) {
   localStorage.setItem(key, JSON.stringify(session));
 }
-export function childSession(
+function childSession(
   source: Pick<AgentJob, 'threadId' | 'sandboxId'>,
   session: SideChatSession,
   child: AgentJobApi,

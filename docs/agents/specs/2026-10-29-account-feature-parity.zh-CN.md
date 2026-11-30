@@ -1,6 +1,6 @@
 # 本地账号的功能范围（与 HybridInference 账号对齐）
 
-状态：已实现。取代更早的本地登录身份设计里的分期和排除决定；那些设计中的访问视图和限流分桶仍然有效。Gateway 模式已移除（[决定](2026-10-30-independent-accounts-only.md)）。账号流程见[账号与 waiting list 设计](2026-10-27-independent-accounts-and-waitlist-design.zh-CN.md)。
+状态：已实现。取代更早的本地登录身份设计里的分期和排除决定；那些设计中的访问视图和限流分桶仍然有效。Gateway 模式已移除（[决定](2026-10-30-independent-accounts-only.md)）。账号流程见[账号与 waiting list 指南](../../developer/local-accounts.md)。
 
 ## 范围
 
@@ -28,7 +28,7 @@ HybridInference 账号身份与管理的全部能力，都复制或改编到本�
 6. **多账号就是浏览器会话**，每个浏览器最多 5 个账号。前端每个请求带 `X-Agent-Account`，和浏览器当前账号不符就返回 409 `account_switched`。已打开的流每 30 秒复查一次。
 7. **已识别设备**沿用 HMAC cookie。密钥由 `AGENT_LOCAL_SESSION_SECRET` 经 HKDF 派生，cookie 带 `__Host-` 前缀，`Path=/`。
 8. **手机号**支持注册、登录、绑定（仅限尚未绑定时）和无密码账号的本人确认。短信供应商是接口加腾讯云实现，默认关闭。不能解绑或更换手机号，与上游一致。
-9. **邮件供应商**是 `smtp`、`tencent_ses` 或注册进来的传输方式，每封邮件发送时重新读设置。SES 发不出的邮件在入队前就拒绝。
+9. **邮件供应商**是 `smtp` 或 `tencent_ses`，每封邮件发送时重新读设置。SES 发不出的邮件在入队前就拒绝。
 10. **Cookie 固定用 `__Host-` 名**（要求 Secure、`Path=/`、不设 Domain），比上游可配置的 `samesite`、`secure`、`domain` 更严。会话有效期是设置 `accounts.session_ttl_days`。Agent 用服务器端会话，没有 access token 和 refresh 轮换。
 
 ## 功能

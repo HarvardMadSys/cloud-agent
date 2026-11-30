@@ -110,9 +110,11 @@ class OperatorModelRepository(Protocol):
         Fenced like every relay's caller: the residency is the chat's hot,
         unexpired one and is serving the job's current, running, leased
         attempt on its own enrolled host, and the job has not been asked to
-        stop. Answers the job, its owner, its provided ``connection`` row
-        (``None`` when the turn runs on none), the revision this residency was
-        bound to, and for ``model`` its ``prices`` (``None`` when it has none).
+        stop. Answers the job, its owner, its ``connection`` row (``None`` when
+        the turn names none, or one that is gone), the revision this residency
+        was bound to, and for ``model`` its ``prices`` (``None`` when it has
+        none). The connection is a provided one, or the owner's own read
+        scoped to that owner, with ``owned`` true and no prices.
         """
         ...
 

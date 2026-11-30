@@ -600,29 +600,12 @@ async def servers_for_thread(
     return servers
 
 
-def authorize_visible(
-    resolved: ResolvedConnection,
-    binding: ThreadBinding,
-    *,
-    kind: CapabilityKind,
-    name: str,
-) -> Capability | None:
-    """The capability a call names, if the binding may see it at all."""
-    if resolved.snapshot is None:
-        return None
-    for capability in resolved.snapshot.of_kind(kind):
-        if capability.name == name:
-            return capability
-    return None
-
-
 __all__ = [
     "MCP_CREDENTIAL_DOMAIN",
     "MCP_INVOCATION_DOMAIN",
     "MCP_OAUTH_DOMAIN",
     "McpRegistryError",
     "ResolvedConnection",
-    "authorize_visible",
     "binding_from_row",
     "connection_from_row",
     "invocation_cipher",

@@ -57,6 +57,13 @@ async def _job(store, env):
     )
 
 
+async def _bound(store, user_id: str, job):
+    """The turn's frozen binding, read the way masking reads it."""
+    return await store.environments.get_environment_binding(
+        user_id, job["environment_binding_id"], for_masking=True
+    )
+
+
 async def test_ciphertext_and_write_only_values_at_every_version(store, pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     env = await _save(store, variables=[{"name": "TOKEN", "value": "private-one", "secret": True}])
@@ -475,12 +482,12 @@ async def test_empty_selection_is_frozen_but_requires_no_environment_protocol(st
         environment_selection={},
     )
     assert job["environment_binding_id"]
-    bound = await store.environments.get_job_environment(job["id"])
+    bound = await _bound(store, "alice", job)
     assert bound.required is False
     await _save(
         store, repo=None, name="Global", variables=[{"name": "TOKEN", "value": "global-token"}]
     )
-    assert (await store.environments.get_job_environment(job["id"])).required is False
+    assert (await _bound(store, "alice", job)).required is False
 
 
 async def test_short_secret_is_rejected_before_any_configuration_is_written(store, monkeypatch):
@@ -713,8 +720,8 @@ async def test_legacy_disabled_setting_cannot_block_bindings_or_runtime_refresh(
     job = await _job(store, env)
     monkeypatch.setenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", "false")
     created = await _job(store, env)
-    assert (await store.environments.get_job_environment(created["id"])).setup_script == "install"
-    assert (await store.environments.get_job_environment(job["id"])).setup_script == "install"
+    assert (await _bound(store, "alice", created)).setup_script == "install"
+    assert (await _bound(store, "alice", job)).setup_script == "install"
     empty = await store.conversation_commands.create_job(
         user_id="bob",
         repo="org/repo",
@@ -744,7 +751,7 @@ async def test_legacy_disabled_setting_cannot_block_bindings_or_runtime_refresh(
             "bob", empty["environment_binding_id"], 0
         )
     )["runtime_revision"] == 1
-    refreshed = await store.environments.get_job_environment(empty["id"])
+    refreshed = await _bound(store, "bob", empty)
     assert refreshed.required
     assert refreshed.values("runtime")["TOKEN"] == "private-example"
     assert (

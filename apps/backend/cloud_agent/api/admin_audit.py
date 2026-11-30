@@ -35,12 +35,6 @@ MAX_PAGE = 100
 FAILURE_WINDOW = timedelta(days=7)
 
 
-def audit_category(action: str) -> AuditCategory | None:
-    """The filter that shows ``action``, or ``None`` for an undeclared action."""
-    declared = audit_action(action)
-    return declared.category if declared is not None else None
-
-
 class _AdminAuditStorage(Protocol):
     """The one capability this module reaches the storage layer for."""
 

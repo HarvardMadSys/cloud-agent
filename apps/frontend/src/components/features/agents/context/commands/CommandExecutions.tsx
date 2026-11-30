@@ -43,7 +43,7 @@ interface Query {
 }
 
 /** How often a running conversation's commands are read again while visible. */
-export const COMMANDS_REFRESH_MS = 5_000;
+const COMMANDS_REFRESH_MS = 5_000;
 
 /** Read one page and apply it, unless a newer read or an abort won. */
 async function fetchPage(

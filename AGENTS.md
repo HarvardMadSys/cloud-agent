@@ -45,9 +45,7 @@ The schema starts at one baseline revision,
 revision is additive. The baseline replaced the first chain of revisions before
 the service took real traffic: that chain carried the gateway's schema and
 compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design;
-[Preserving an old-chain database](docs/developer/operations.md#preserving-an-old-chain-database)
-covers a database on the old chain.
+of the store's invariants. The baseline's docstring records the design.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
@@ -158,7 +156,10 @@ move out of HybridInference and are retired.
    model provider to get the owner's own key (`api/model_sign_in.py`) is none
    of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
-   a change that breaks one of them changes this rule.
+   a change that breaks one of them changes this rule. The one secret a
+   deployment may send that provider with its requests
+   (`application/model_sign_in_secret.py`) identifies no owner and is within
+   them ([design](docs/agents/specs/2026-11-29-sign-in-provider-secret.md)).
 
 ## 6. Key concepts
 
@@ -179,10 +180,11 @@ member's CLI. A deployment may also provide connections: an administrator saves
 an endpoint and the deployment's key, every admitted owner may use it, and the
 key stays in the control plane behind the model relay
 ([design](docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md)). A turn
-runs at Auto, the provider's default, unless its owner picks a reasoning level
-that the provider's model listing declares for that model and API and that the
-agent's CLI can send
-([design](docs/agents/specs/2026-11-05-upstream-reasoning-effort.md)).
+runs at Auto, which leaves the level to the agent's CLI (Claude Code sends
+`high`; the others send none, so the provider's default applies), unless its
+owner picks a reasoning level that the provider's model listing declares for
+that model and API and that the agent's CLI can send
+([guide](docs/developer/local-accounts.md#reasoning-levels)).
 
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's
@@ -259,7 +261,9 @@ design change, not a configuration.
   owner's own key and quota, and grants no MCP or platform-management authority
   ([decision](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)).
   On a provided model the sandbox holds only a placeholder
-  ([Provided models](#provided-models)).
+  ([Provided models](#provided-models)). So does it on an owner's connection
+  to the sign-in provider while the deployment holds a secret for that
+  provider ([Owner model connections](#owner-model-connections)).
 
 ### GitHub
 
@@ -384,7 +388,21 @@ sibling that reaches its port can do nothing through it that the public egress
 does not already allow. A CLI pointed at its vendor's own host (Claude Code on
 `api.anthropic.com`) is not metered, and a meter that cannot start leaves its
 CLI pointed at the provider directly
-([design](docs/agents/specs/2026-11-05-request-prefix-meter.zh-CN.md)).
+([operations](docs/developer/operations.md#the-request-meter)).
+
+**The sign-in provider's secret.** A deployment may hold one secret that its
+sign-in provider requires with a request (`model_sign_in.secret`), for models
+the provider serves to this deployment only. While it is set, every owner
+connection whose Base URL is on that provider's origin is *relayed*, however
+it was made: the claim carries no key, the member's CLI holds its residency's
+`amd.` placeholder, and the model relay forwards the request with the owner's
+key and the secret. Neither enters the sandbox, and the control plane's own
+calls to that origin carry the secret too. It goes to that origin and nowhere
+else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+The relay records nothing for it and passes the provider's answer through.
+Accepted: whatever runs in the sandbox during a running turn can reach the
+provider through the relay, as with a provided model
+([design](docs/agents/specs/2026-11-29-sign-in-provider-secret.md)).
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
@@ -415,8 +433,10 @@ sixteen) to every admitted owner alike, with no setup on their part
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
   calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so an owner's key never comes this way.
-  Nothing falls back between a provided connection and an owner's own.
+  credential but its own placeholder, so no sandbox presents a provider key
+  here. Nothing falls back between a provided connection and an owner's own.
+  The one owner connection it serves is a relayed one, with that owner's own
+  key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
   key bound what the deployment spends.
 - Accepted: an owner can relay their own running turn's requests to something

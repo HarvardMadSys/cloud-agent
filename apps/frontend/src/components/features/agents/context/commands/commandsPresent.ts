@@ -9,8 +9,6 @@ import type { CommandExecutionApi } from '@/lib/api/agents';
 export const COMMAND_FILTERS = ['all', 'failed', 'slow', 'background'] as const;
 export const COMMAND_SORTS = ['latest', 'slowest'] as const;
 
-/** Bound the rendered command text; the row's own expansion shows the rest. */
-export const COMMAND_CLIP = 220;
 export const OUTPUT_CLIP = 4_000;
 
 export function clip(text: string, limit: number): string {
@@ -37,10 +35,6 @@ export function cutoffLabel(ms: number): string {
   if (ms % 60_000 === 0) return `${ms / 60_000}m`;
   if (ms % 1_000 === 0) return `${ms / 1_000}s`;
   return `${ms}ms`;
-}
-
-export function isSlow(execution: CommandExecutionApi, cutoffMs: number): boolean {
-  return execution.duration_ms != null && execution.duration_ms >= cutoffMs;
 }
 
 /** A status's glyph and tone, shared by the row and its badge. */

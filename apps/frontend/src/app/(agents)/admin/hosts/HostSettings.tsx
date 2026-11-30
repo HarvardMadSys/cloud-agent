@@ -34,7 +34,6 @@ import {
   rolloutText,
   settingFact,
   shorteningEffect,
-  supportsSettings,
   unitFor,
 } from './settings';
 
@@ -150,7 +149,6 @@ function SettingForm({
   label,
   clearLabel,
   busy,
-  disabled = false,
   targetId,
   onChange,
   onPendingChange,
@@ -161,7 +159,6 @@ function SettingForm({
   label: string;
   clearLabel: string;
   busy: boolean;
-  disabled?: boolean;
   targetId?: string;
   onChange: OnChange;
   /** Told while the field holds an unsaved amount or an error, which must stay in view. */
@@ -211,7 +208,7 @@ function SettingForm({
           aria-label={label}
           aria-invalid={error !== null}
           aria-describedby={error !== null ? errorId : undefined}
-          disabled={busy || disabled}
+          disabled={busy}
           className={INPUT_CLASS}
         />
         {/* The unit and the clear button keep their space on every row, so the
@@ -227,19 +224,19 @@ function SettingForm({
               setUnit(next);
               setError(null);
             }}
-            disabled={busy || disabled}
+            disabled={busy}
             className={UNIT_CLASS}
             options={units.map((option) => ({ value: option, label: option }))}
           />
         ) : (
           <span aria-hidden className="hidden w-20 shrink-0 sm:block" />
         )}
-        <button type="submit" disabled={busy || disabled || !dirty} className={BUTTON_CLASS}>
+        <button type="submit" disabled={busy || !dirty} className={BUTTON_CLASS}>
           Save
         </button>
         <button
           type="button"
-          disabled={busy || disabled || saved === null}
+          disabled={busy || saved === null}
           aria-hidden={saved === null ? true : undefined}
           tabIndex={saved === null ? -1 : undefined}
           onClick={() => {
@@ -411,7 +408,6 @@ export function ServerSettingsPanel({
   busy: boolean;
   onChange: OnChange;
 }) {
-  const supported = supportsSettings(host);
   return (
     <section aria-label={`Sandbox settings for ${name}`} className="mt-6 min-w-0">
       <h3 className="text-base font-semibold text-foreground">Sandbox</h3>
@@ -425,12 +421,6 @@ export function ServerSettingsPanel({
         </Link>
         .
       </p>
-      {!supported && (
-        <p className="mt-3 rounded-xl border border-status-warning/20 bg-status-warning/5 p-3 text-sm leading-6 text-status-warning">
-          This server&apos;s runner predates settings from this page and keeps its .env values.
-          Redeploy it to manage them here.
-        </p>
-      )}
       <div className="mt-4 min-w-0" role="region" aria-label={`Sandbox settings table for ${name}`}>
         {organizeSettings(definitions).map((section) => (
           <SettingsSection
@@ -482,17 +472,13 @@ export function ServerSettingsPanel({
                                   ? '—'
                                   : formatSettingValue(definition, fact.inUse)}
                               </span>
-                              {/* A runner that cannot apply settings says so once, above
-                                  the tables, rather than on every row. */}
-                              {supported && (
-                                <span
-                                  className={`mt-1 block text-xs leading-5 ${
-                                    fact.state === 'applied' ? 'text-muted' : 'text-status-warning'
-                                  }`}
-                                >
-                                  {factNote(fact)}
-                                </span>
-                              )}
+                              <span
+                                className={`mt-1 block text-xs leading-5 ${
+                                  fact.state === 'applied' ? 'text-muted' : 'text-status-warning'
+                                }`}
+                              >
+                                {factNote(fact)}
+                              </span>
                             </td>
                             <td className="px-4 py-4 align-top">
                               <SettingForm
@@ -503,7 +489,6 @@ export function ServerSettingsPanel({
                                 label={`${definition.label} for ${name}`}
                                 clearLabel="Use default"
                                 busy={busy}
-                                disabled={!supported}
                                 onChange={onChange}
                               />
                             </td>

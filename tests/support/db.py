@@ -185,3 +185,21 @@ async def reset_agent_tables(
             "updated_at = NOW(), updated_by = NULL, last_stop_revision = NULL, "
             "last_stopped_at = NULL, last_stopped_run_id = NULL"
         )
+
+
+async def heartbeat_one(
+    residency: Any,
+    *,
+    thread_id: str,
+    generation: int,
+    host: str | None = None,
+    ttl_seconds: float = 120,
+) -> str | None:
+    """Beat one residency through the batch heartbeat hosts send.
+
+    ``None`` when it was not extended, else its grant id (``""`` without one).
+    """
+    extended = await residency.heartbeat_residencies(
+        residencies=[(thread_id, generation)], ttl_seconds=ttl_seconds, host=host
+    )
+    return extended.get((thread_id, generation))

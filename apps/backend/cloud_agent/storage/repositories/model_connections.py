@@ -331,24 +331,6 @@ class PostgresModelConnectionRepository:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Scan copies of the key revisions handed to one sandbox group, at most ``limit``.
-
-        Only that group's, whichever of its members was bound to them: a
-        same-owner Fork shares the group, so its keys are scanned for too, and
-        a key the owner never used in this group is never read here.
-        """
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT key_ciphertext FROM agent_model_connection_scan_keys
-                WHERE sandbox_id = $1 ORDER BY id LIMIT $2
-                """,
-                sandbox_id,
-                limit,
-            )
-        return [str(row["key_ciphertext"]) for row in rows]
-
     async def bind_residency(
         self,
         *,
@@ -357,13 +339,14 @@ class PostgresModelConnectionRepository:
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str,
+        scan_key_ciphertext: str | None,
     ) -> bool:
         """Stamp the residency with its connection revision, under the connection's row lock.
 
         In the same transaction, remember the key revision as handed to this
         sandbox group, as its scan-only copy, so a scan of the group's content
-        can look for it later.
+        can look for it later. ``None`` keeps no copy: the residency is
+        relayed, and its group is handed a placeholder instead of the key.
 
         A local owner whose access has ended gets no binding, and so no key:
         the statement is the fence, as for establishing the residency itself,
@@ -413,6 +396,8 @@ class PostgresModelConnectionRepository:
                 connection_id,
                 revision,
             )
+            if scan_key_ciphertext is None:
+                return True
             await conn.execute(
                 """
                 INSERT INTO agent_model_connection_scan_keys

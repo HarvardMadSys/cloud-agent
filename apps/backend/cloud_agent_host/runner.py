@@ -5,8 +5,9 @@ streams the member Agent CLI's output through the sandbox manager. Its shape
 follows from the adjudicated security model rather than convenience:
 
 - **Narrow credentials.** The enrolled host claims with its own identity. Only
-  a member-scoped inference grant, an attempt-fenced MCP token, and a GitHub
-  relay placeholder (``agh.``) that GitHub itself refuses enter the sandbox.
+  the member's model credential (its owner's key, or a model relay
+  placeholder), its residency's MCP credential, and a GitHub relay
+  placeholder (``agh.``) that GitHub itself refuses enter the sandbox.
   The read-only clone token, the owner's GitHub token, and worker-control,
   account and service credentials stay outside.
 - **The agent pushes, not the platform.** The runner never pushes. It clones
