@@ -237,7 +237,6 @@ services:
       # Opt-in operation profiling. All three values are inert by default;
       # they are explicit here because Compose does not otherwise pass a
       # shell/.env value into the container.
-      AGENT_OPERATION_PROFILING_ENABLED: ${AGENT_OPERATION_PROFILING_ENABLED:-false}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
       # Who may control collection at runtime. Unset means `admin`, unless

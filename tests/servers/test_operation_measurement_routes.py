@@ -120,7 +120,7 @@ async def _drain(writer: Any, count: int) -> None:
 @pytest.fixture(autouse=True)
 def _clean_measurement_state(monkeypatch, tmp_path):
     """Every test starts from a process that has never read the switch."""
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
+    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
@@ -162,7 +162,7 @@ def _enable(monkeypatch, **overrides: Any) -> dict[str, Any]:
         "max_operations": 10,
     }
     run.update(overrides)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
     operation_profiling.reset_cache()
     reset_selections()

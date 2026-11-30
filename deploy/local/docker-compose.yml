@@ -106,7 +106,6 @@ services:
       # stack would measure only the control plane's own file and terminal
       # requests: a startup record would arrive with no container or CLI
       # sub-stages, and the four startup paths could not be compared at all.
-      AGENT_OPERATION_PROFILING_ENABLED: ${AGENT_OPERATION_PROFILING_ENABLED:-false}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}

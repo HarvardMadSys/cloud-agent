@@ -85,6 +85,18 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts every column,
 index and table back, empty or at its default.
 
+## The profiling switch is no longer read
+
+`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch from
+before **Admin → Measurements**: with no `AGENT_OPERATION_PROFILING_MODE`,
+`true` put a process in environment mode. A process with no mode is now always
+under Admin control, and a static experiment needs
+`AGENT_OPERATION_PROFILING_MODE=environment` beside its
+`AGENT_OPERATION_PROFILING_RUN`, on the control plane, the runner and the
+sandbox manager alike. A deployment that still sets only the switch stops
+collecting its static run, and an administrator can start one from the page
+instead.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the

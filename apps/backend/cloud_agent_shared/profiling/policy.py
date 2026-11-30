@@ -10,9 +10,8 @@ from typing import Any, Protocol
 
 from .export import close_sink
 from .models import ControlState, ProfilingRun
-from .runs import _truthy, parse_run
+from .runs import parse_run
 from .schema import (
-    ENV_PROFILING_ENABLED,
     ENV_PROFILING_MODE,
     ENV_PROFILING_RUN,
     MODE_ADMIN,
@@ -348,10 +347,9 @@ def _read_mode() -> str:
     """
     raw = (os.environ.get(ENV_PROFILING_MODE) or "").strip().lower()
     if not raw:
-        # Keep deliberately enabled static experiments working. Otherwise the
-        # Admin button is available without deployment setup; the absence of
-        # an active persisted run, not the absence of this variable, means off.
-        return MODE_ENVIRONMENT if _truthy(os.environ.get(ENV_PROFILING_ENABLED)) else MODE_ADMIN
+        # The Admin button is available without deployment setup; the absence
+        # of an active persisted run, not the absence of this variable, means off.
+        return MODE_ADMIN
     global _INVALID_MODE
     if raw not in PROFILING_MODES:
         # Remembered rather than logged here: the caller reports it outside the
@@ -380,19 +378,18 @@ def _environment_run() -> ProfilingRun | None:
         if _ENV_RUN_READ:
             return _ENV_RUN
     run: ProfilingRun | None = None
-    if _truthy(os.environ.get(ENV_PROFILING_ENABLED)):
-        raw = os.environ.get(ENV_PROFILING_RUN) or ""
-        try:
-            run = parse_run(raw)
-        except ValueError as exc:
-            # A switch without a usable run is not an experiment. Keep the
-            # business path identical and say why once per process.
-            logger.warning(
-                "operation profiling is enabled but its run descriptor is unusable "
-                "(%s); continuing without profiling",
-                exc,
-            )
-            run = None
+    raw = os.environ.get(ENV_PROFILING_RUN) or ""
+    try:
+        run = parse_run(raw)
+    except ValueError as exc:
+        # Environment mode without a usable run is not an experiment. Keep the
+        # business path identical and say why once per process.
+        logger.warning(
+            "operation profiling is in environment mode but its run descriptor is "
+            "unusable (%s); continuing without profiling",
+            exc,
+        )
+        run = None
     with _MODE_LOCK:
         _ENV_RUN = run
         _ENV_RUN_READ = True

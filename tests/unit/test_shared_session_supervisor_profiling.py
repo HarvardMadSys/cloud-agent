@@ -430,7 +430,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
     monkeypatch, tmp_path
 ):
     """With the sandbox manager's switch on, the container work comes back as durations."""
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,
         json.dumps(
@@ -476,7 +476,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
 
 
 def _enable_sandbox_manager_profiling(monkeypatch) -> None:
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,
         json.dumps(

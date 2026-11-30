@@ -1448,7 +1448,7 @@ def _run_descriptor(monkeypatch, **overrides: Any) -> dict[str, Any]:
     from cloud_agent_shared import operation_profiling
 
     descriptor = {**_descriptor(), **overrides}
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
     operation_profiling.reset_cache()
     return descriptor
@@ -1559,7 +1559,7 @@ def test_profiling_off_hands_over_no_selection_and_writes_no_record(
     from cloud_agent_shared import operation_profiling
 
     _identity, backend, _released = service
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
+    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "startup.jsonl"
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
@@ -2019,7 +2019,7 @@ def _sink_with(monkeypatch: Any, tmp_path: Any, records: list[dict[str, Any]]) -
 
     sink = tmp_path / "records.jsonl"
     sink.write_text("".join(json.dumps(record) + "\n" for record in records))
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,
@@ -2652,7 +2652,7 @@ def test_profiling_off_sends_nothing_at_all(monkeypatch, tmp_path):
     """The switch is the promise: off means no request, no sink, no record."""
     from cloud_agent_shared import operation_profiling
 
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
+    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "records.jsonl"
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))

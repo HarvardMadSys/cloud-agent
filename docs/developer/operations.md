@@ -639,9 +639,8 @@ can override who controls it. The page uses
   can.
 - **No switch.** **Measurement set by deployment configuration** means the
   control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`, or
-  `AGENT_OPERATION_PROFILING_ENABLED=true` with no mode): a static run
-  descriptor decides, and the deployment may still be collecting. **Measurement
+  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
+  decides, and the deployment may still be collecting. **Measurement
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
