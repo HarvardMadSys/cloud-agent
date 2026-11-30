@@ -99,7 +99,7 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
                 "VALUES ($1, 'granted', 'named', CURRENT_DATE, 12)",
                 _ID,
             )
-        apply_migrations(config, "head")
+        apply_migrations(config, _THIS)
 
         async with pool.acquire() as conn:
             models = await conn.fetch(
@@ -137,8 +137,6 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
         async with pool.acquire() as conn:
             for table in (
                 "agent_operator_model_usage",
-                "agent_operator_model_user_access",
-                "agent_operator_model_user_limits",
                 "agent_operator_model_limits",
                 "agent_operator_model_connections",
             ):
@@ -148,16 +146,19 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
 @pytest.mark.asyncio
 async def test_a_downgrade_drops_what_was_added_and_an_upgrade_puts_it_back(pool) -> None:
     config = _db_config()
-    assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
-    downgrade_to(config, _BEFORE)
+    # A later revision drops most of what this one added; this one is what is tested.
+    downgrade_to(config, _THIS)
     try:
+        assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
+        downgrade_to(config, _BEFORE)
         assert await _added(pool) == (set(), {table: set() for table in _NEW_COLUMNS})
         async with pool.acquire() as conn:
             # The previous release's own tables are as it left them.
             assert await conn.fetchval("SELECT count(*) FROM agent_operator_model_user_limits") == 0
+        apply_migrations(config, _THIS)
+        assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
     finally:
         apply_migrations(config, "head")
-    assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
 
 
 class _Undo(Exception):
@@ -179,11 +180,6 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
                 async with conn.transaction():
                     await conn.execute(statement, *args)
 
-        await refused(
-            "UPDATE agent_operator_model_connections SET user_daily_budget_microusd = -1 "
-            "WHERE id = $1",
-            _ID,
-        )
         price = (
             "INSERT INTO agent_operator_model_limits "
             "(operator_connection_id, model, input_price, output_price, {column}) "
@@ -196,11 +192,6 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
         await refused(price.format(column="cache_write_price"), _ID, 1, 1, 0)
         # A model may be free.
         await conn.execute(price.format(column="cache_read_price"), _ID, 0, 0, None)
-        await refused(
-            "INSERT INTO agent_operator_user_budgets "
-            "(operator_connection_id, user_id, daily_budget_microusd) VALUES ($1, 'u', -1)",
-            _ID,
-        )
         for column in ("cost_microusd", "input_tokens", "output_tokens", "estimated_requests"):
             await refused(
                 "INSERT INTO agent_operator_model_usage "
@@ -208,12 +199,5 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
                 "VALUES ($1, 'u', 'open', CURRENT_DATE, -1)",
                 _ID,
             )
-        with pytest.raises(asyncpg.ForeignKeyViolationError):
-            async with conn.transaction():
-                await conn.execute(
-                    "INSERT INTO agent_operator_user_budgets "
-                    "(operator_connection_id, user_id, daily_budget_microusd) VALUES ($1, 'u', 1)",
-                    "oconn_" + "0" * 32,
-                )
         # Nothing of this is left for another test: the transaction is undone.
         raise _Undo

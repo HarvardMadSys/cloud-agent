@@ -67,6 +67,24 @@ control plane being replaced fills all three on every row, so it keeps
 recording actions while the migration runs. The downgrade makes the columns
 nullable again and restores the trigger as 0114 made it.
 
+### Provided models lose their retired limits and budgets
+
+`0125_drop_operator_allowances` drops what provided models kept for request
+limits, budgets and per-account access, none of which anything reads:
+`user_daily_requests`, `global_concurrency` and `named_only` from
+`agent_operator_model_limits`, which keeps each model's prices; `default_model`,
+`is_default` with its unique index, `end_user_header`, `user_concurrency` and
+`user_daily_budget_microusd` from `agent_operator_model_connections`; and the
+tables `agent_operator_model_user_limits`, `agent_operator_model_user_access`
+and `agent_operator_user_budgets`. Their contents are lost. Each drop changes
+only the catalog. The control plane being replaced writes
+`user_daily_requests` when it prices a model and deletes from two of the
+tables when a connection stops listing one, so until its replacement serves,
+adding a connection under **Admin → Settings → Models**, editing one or
+reading its models again fails; apply the migration with the writers stopped,
+or leave those connections alone during the deployment. The downgrade puts every column,
+index and table back, empty or at its default.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the

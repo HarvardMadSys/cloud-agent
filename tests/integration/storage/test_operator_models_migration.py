@@ -38,17 +38,19 @@ async def _present(pool: asyncpg.Pool) -> set[str]:
 @pytest.mark.asyncio
 async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool) -> None:
     config = _db_config()
-    assert await _present(pool) == set(_TABLES)
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO agent_operator_model_connections
-                (id, name, base_url, models, api_key_ciphertext)
-            VALUES ($1, 'Provider', 'https://provider.example/v1', ARRAY['m1'], 'ciphertext')
-            """,
-            _ID,
-        )
+    # A later revision drops one of these tables; this one's downgrade is what is tested.
+    downgrade_to(config, _THIS)
     try:
+        assert await _present(pool) == set(_TABLES)
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO agent_operator_model_connections
+                    (id, name, base_url, models, api_key_ciphertext)
+                VALUES ($1, 'Provider', 'https://provider.example/v1', ARRAY['m1'], 'ciphertext')
+                """,
+                _ID,
+            )
         with pytest.raises(Exception, match="provided model connections"):
             downgrade_to(config, _BEFORE)
         # Refused whole: nothing was dropped from under the connection.
@@ -68,46 +70,35 @@ async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool)
             await conn.execute("DELETE FROM agent_operator_model_connections WHERE id = $1", _ID)
         downgrade_to(config, _BEFORE)
         assert await _present(pool) == set()
+        apply_migrations(config, _THIS)
+        assert await _present(pool) == set(_TABLES)
     finally:
         apply_migrations(config, "head")
-    assert await _present(pool) == set(_TABLES)
 
 
 @pytest.mark.asyncio
 async def test_the_schema_holds_what_no_flow_may_write(pool) -> None:
     insert = """
         INSERT INTO agent_operator_model_connections
-            (id, name, base_url, models, api_key_ciphertext, enabled, is_default, deleted_at)
-        VALUES ($1, $2, 'https://provider.example/v1', ARRAY['m1'], $3, $4, $5, $6)
+            (id, name, base_url, models, api_key_ciphertext, enabled, deleted_at)
+        VALUES ($1, $2, 'https://provider.example/v1', ARRAY['m1'], $3, $4, $5)
     """
     async with pool.acquire() as conn:
         # An owner connection's id, a live connection without a key, an enabled tombstone.
         for values in (
-            ("mconn_" + "9" * 32, "A", "ciphertext", False, False, None),
-            (_ID, "A", None, False, False, None),
+            ("mconn_" + "9" * 32, "A", "ciphertext", False, None),
+            (_ID, "A", None, False, None),
         ):
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute(insert, *values)
         with pytest.raises(asyncpg.CheckViolationError):
-            await conn.execute(insert.replace("$6", "NOW()"), _ID, "A", None, True, False)
-        # Two defaults, and two live connections of one name.
+            await conn.execute(insert.replace("$5", "NOW()"), _ID, "A", None, True)
+        # Two live connections of one name.
         async with conn.transaction():
-            await conn.execute(insert, _ID, "Provider", "ciphertext", False, True, None)
+            await conn.execute(insert, _ID, "Provider", "ciphertext", False, None)
             with pytest.raises(asyncpg.UniqueViolationError):
                 async with conn.transaction():
                     await conn.execute(
-                        insert, "oconn_" + "8" * 32, "Other", "ciphertext", False, True, None
-                    )
-            with pytest.raises(asyncpg.UniqueViolationError):
-                async with conn.transaction():
-                    await conn.execute(
-                        insert, "oconn_" + "8" * 32, "PROVIDER", "ciphertext", False, False, None
-                    )
-            with pytest.raises(asyncpg.CheckViolationError):
-                async with conn.transaction():
-                    await conn.execute(
-                        "INSERT INTO agent_operator_model_limits "
-                        "(operator_connection_id, model, user_daily_requests) VALUES ($1, 'm1', -1)",
-                        _ID,
+                        insert, "oconn_" + "8" * 32, "PROVIDER", "ciphertext", False, None
                     )
             await conn.execute("DELETE FROM agent_operator_model_connections WHERE id = $1", _ID)
