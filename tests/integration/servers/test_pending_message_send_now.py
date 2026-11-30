@@ -103,8 +103,8 @@ async def _report(
 ) -> Any:
     """An event from the turn's stream, sent the way the runner sends it."""
     return await api.client.post(
-        f"/v1/agent/worker/jobs/{turn['job_id']}/events",
-        json={"event_type": event_type, "payload": payload, "event_seq": seq},
+        f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
+        json={"events": [{"event_type": event_type, "payload": payload, "event_seq": seq}]},
         headers={"Authorization": f"Bearer {turn['worker_token']}"},
     )
 
@@ -200,7 +200,7 @@ async def test_the_turn_takes_it_before_its_next_tool_call_and_it_is_not_sent_ag
     ]
     # The runner's retry of the same report records nothing more.
     again = await _report(api, running, "user_message", taken, seq=40)
-    assert again.json()["event_id"] == reported.json()["event_id"]
+    assert again.json()["event_ids"] == reported.json()["event_ids"]
     assert await _mid_turn_rows(api, job["id"]) == (events, rows)
 
     # The turn ends: the message was taken, so it is not a turn of its own.

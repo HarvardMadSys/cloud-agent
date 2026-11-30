@@ -6,9 +6,7 @@ order and the numbering, redaction before the event is queued, a bounded queue
 that still pushes back on the turn, a lost lease and an exhausted retry budget
 that still end it without losing the error it reports, a finish that never
 waits on a sender that could not start, and writes that end or interleave with
-the event log waiting for the events reported before them. They also pin the
-rolling-deploy fallback: a control plane without the batch endpoint is sent one
-event per request.
+the event log waiting for the events reported before them.
 """
 
 from __future__ import annotations
@@ -54,10 +52,8 @@ class _Plane:
         """The numbers each event upload carried, in the order they were sent."""
         return [
             [event["event_seq"] for event in body["events"]]
-            if endpoint == "events:batch"
-            else [body["event_seq"]]
             for endpoint, body in self.requests
-            if endpoint in {"events", "events:batch"}
+            if endpoint == "events:batch"
         ]
 
     def events(self) -> list[dict[str, Any]]:
@@ -65,8 +61,8 @@ class _Plane:
         return [
             event
             for endpoint, body in self.requests
-            if endpoint in {"events", "events:batch"}
-            for event in (body["events"] if endpoint == "events:batch" else [body])
+            if endpoint == "events:batch"
+            for event in body["events"]
         ]
 
 
@@ -199,25 +195,6 @@ def test_an_upload_carries_at_most_its_bytes_and_a_larger_event_goes_alone():
             json.dumps(event, ensure_ascii=False, separators=(",", ":")) for event in body["events"]
         ]
         assert sum(len(item.encode()) for item in encoded) <= 256 * 1024
-
-
-@pytest.mark.parametrize("status", [404, 405])
-def test_a_control_plane_without_batches_is_sent_one_event_per_request(status):
-    """A rolling deploy can pair this runner with a control plane that predates batches."""
-    plane = _Plane(lambda request: status if request.url.path.endswith(":batch") else None)
-    control = _control(plane)
-    try:
-        control.append_event(_event(0))
-        control.flush()
-        control.append_event(_event(1))
-        control.append_event(_event(2))
-        control.flush()
-    finally:
-        control.close()
-
-    # Asked once; nothing was stored by the refused batch, so its event is sent again.
-    assert plane.endpoints() == ["events:batch", "events", "events", "events"]
-    assert [event["event_seq"] for event in plane.events()][1:] == [1, 2, 3]
 
 
 def test_an_append_raises_what_the_sender_gave_up_on_once(monkeypatch):

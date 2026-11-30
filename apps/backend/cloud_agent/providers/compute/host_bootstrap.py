@@ -38,7 +38,6 @@ from cloud_agent.providers.compute.transfer_scripts import (
     _REVOKE_TRANSFER_TARGET,
     _TRANSFER_KEY,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_environment
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
@@ -848,10 +847,6 @@ class SshHostBootstrap:
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
 
-    async def preflight(self, node: NodeObservation, profile: DeploymentProfile) -> PreflightResult:
-        """Verify identity, prerequisites and selected storage without changing state."""
-        return await self._preflight(node, profile)
-
     async def _preflight(
         self,
         node: NodeObservation,
@@ -859,7 +854,10 @@ class SshHostBootstrap:
         *,
         deployment: dict[str, Any] | None = None,
     ) -> PreflightResult:
-        """Only an existing allocation may attest ownership of retained storage."""
+        """Verify identity, prerequisites and selected storage without changing state.
+
+        Only an existing allocation may attest ownership of retained storage.
+        """
         data_mount = profile.sandbox_storage_path or profile.data_mount
         parameters: dict[str, Any] = {
             "data_mount": data_mount,
@@ -972,7 +970,7 @@ class SshHostBootstrap:
             "deployment_sha": profile.deployment_sha,
         }.items():
             template = template.replace("{" + key + "}", value)
-        values = manager_environment(dotenv_values(stream=io.StringIO(template), interpolate=False))
+        values = dict(dotenv_values(stream=io.StringIO(template), interpolate=False))
         _check_host_environment(values)
         values.update(
             {
@@ -1322,8 +1320,7 @@ if subprocess.run(['systemctl', 'is-active', '--quiet', 'docker'], **quiet).retu
     # Then the sandbox manager, alone: its shutdown stops each running sandbox cleanly.
     # While lifecycle archives are enabled, the next node's sandbox manager quarantines
     # a sandbox that Docker stopped behind the sandbox manager's back.
-    # Retained source nodes may still run the service under its previous name.
-    sandbox_manager = service('sandbox-manager') + service('workspace-broker')
+    sandbox_manager = service('sandbox-manager')
     if sandbox_manager:
         drain = str(params['sandbox_manager_drain_seconds'])
         subprocess.run(['docker', 'stop', '-t', drain, *sandbox_manager], **quiet)

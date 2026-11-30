@@ -61,7 +61,6 @@ export const modelConnectionsEn = {
   'connections.addModel': 'Add',
   'connections.removeModel': 'Remove {model}',
   'connections.modelRefused': 'Not usable: {reason}',
-  'connections.modelRefusedNamed': '{model}: {reason}',
   'connections.edit': 'Edit',
   'connections.save': 'Save',
   'connections.verifySave': 'Verify and save',

@@ -25,7 +25,6 @@ from typing import Any
 import asyncpg
 import pytest
 import pytest_asyncio
-from scripts.convert_legacy_database_copy import migration_sql
 from tests.support.db import backdate_measurement_arrival, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -69,22 +68,14 @@ async def test_exact_sharded_counts_ignore_retries_and_rollback(store):
     assert await counts.count_stored_measurements(run_id="run-1") == 129
 
 
-@pytest.mark.parametrize("offline", [False, True])
-async def test_count_migration_backfills_without_changing_exact_history(store, offline):
+async def test_count_migration_backfills_without_changing_exact_history(store):
     for n in range(3):
         await store.record_operation_measurement(
             measurement=_measurement(measurement_id=f"old-{n}")
         )
     before = await store.summarize_operation_measurements(run_id="run-1")
     downgrade_to(_db_config(), "0092_targeted_work_wakes")
-    if offline:
-        # The legacy converter executes rendered SQL verbatim, without a
-        # driver parameter pass that could unescape doubled percent signs.
-        sql = migration_sql("0092_targeted_work_wakes:head")
-        async with store.pool.acquire() as conn, conn.transaction():
-            await conn.execute(sql)
-    else:
-        apply_migrations(_db_config())
+    apply_migrations(_db_config())
     counts = PostgresProfilingControlRepository(store.pool)
     assert await counts.count_stored_measurements(run_id="run-1") == 3
     assert await store.summarize_operation_measurements(run_id="run-1") == before

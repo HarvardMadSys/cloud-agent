@@ -5,11 +5,8 @@
 
 export const filesEn = {
   'files.title': 'File Activity',
-  'files.note':
-    'Recorded tool calls across this conversation’s turns. Counts are successful operations; line changes are cumulative recorded churn, not the current Git diff.',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
-  'files.churnPartial': 'some lines unknown',
   'files.churnUnknownTip':
     'At least one recorded write or patch did not carry enough to count its lines; those are unknown, not zero.',
   'files.unattributed': '{count} without a path',
@@ -37,7 +34,6 @@ export const filesEn = {
   'files.noneMatching': 'No file matches this search and filter.',
   'files.expand': 'Show operations on {name}',
   'files.collapse': 'Hide operations on {name}',
-  'files.typeLabelTip': 'From the file name only, never evidence of activity.',
   'files.row.failed': '{count} failed',
   'files.row.unsettled': '{count} without a result',
   'files.noTime': 'time not recorded',
@@ -72,8 +68,5 @@ export const filesEn = {
   'files.coverage.cappedShort': 'newest part of a long history',
   'files.coverage.detail':
     'Scanned {events} recorded events over {turns} turns and {attempts} attempts.',
-  'files.coverage.capped':
-    'This is the newest part of a long history; older operations are not included.',
-  'files.coverage.window': 'Activity from {from} to {to}.',
   'files.coverage.notGit': 'Net Git diff is not read here.',
 } as const;

@@ -16,8 +16,6 @@ export const accountsEn = {
   'signup.stepAccess': 'Get access',
   'account.loginDescription': 'Continue to your workspace.',
   'account.signup': 'Create account',
-  'account.signupDescription':
-    'Create an account, verify your email, then apply for Cloud Agent access.',
   'account.email': 'Email',
   'account.password': 'Password',
   'account.confirmPassword': 'Confirm password',

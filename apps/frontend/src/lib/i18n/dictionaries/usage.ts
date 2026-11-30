@@ -45,8 +45,6 @@ export const usageEn = {
   'settings.usage.stateCount.deleting': '{count} deleting',
   'settings.usage.stateCount.unavailable': '{count} unavailable',
   'settings.usage.history': 'History',
-  'settings.usage.period': 'Period',
-  'settings.usage.days': '{count} days',
   'settings.usage.cost': 'Model cost',
   'settings.usage.costProvider': 'Your provider',
   'settings.usage.costProviderDetail': 'Each connection’s provider bills and limits its use',

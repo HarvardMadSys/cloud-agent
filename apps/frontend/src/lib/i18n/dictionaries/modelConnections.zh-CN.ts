@@ -56,7 +56,6 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.addModel': '添加',
   'connections.removeModel': '移除 {model}',
   'connections.modelRefused': '无法使用：{reason}',
-  'connections.modelRefusedNamed': '{model}：{reason}',
   'connections.edit': '编辑',
   'connections.save': '保存',
   'connections.verifySave': '验证并保存',

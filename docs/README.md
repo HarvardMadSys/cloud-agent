@@ -27,17 +27,12 @@ own status line gives. Most are written in Chinese.
 
 ### Sandbox and security
 
-- [Sandbox security model](agents/specs/2026-09-01-agent-sandbox-security-model.zh.md): current security contract; known gaps in §17.
 - [Public egress and the accepted owner-key exposure](agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md): implemented; Kata acceptance on the target environment still gates release.
 
 ### Chats and agents
 
 - [Native sessions, Fork, and shared workspaces](agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md): implemented.
-- [Sandbox group lifecycle state](agents/specs/2026-11-05-group-lifecycle-state.zh-CN.md): implemented.
 - [Agent-opened pull requests and the GitHub relay](agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md): implemented.
-- [Computer use in the sandbox](agents/specs/2026-11-02-computer-use-base-capability.md): browser and in-sandbox MCP servers implemented; live view and takeover not built.
-- [Agent memory](agents/specs/2026-10-13-memory-redesign.zh-CN.md): core implemented; in-chat controls and instruction-file delivery not built.
-- [One-click agent CLI updates](agents/specs/2026-10-15-agent-cli-updates-design.zh-CN.md): implemented.
 
 ### Environments, teams and SSH
 
@@ -57,14 +52,3 @@ own status line gives. Most are written in Chinese.
 
 - [Independent accounts only (Gateway mode removed)](agents/specs/2026-10-30-independent-accounts-only.md): implemented.
 - [Account feature parity with HybridInference](agents/specs/2026-10-29-account-feature-parity.zh-CN.md): implemented.
-
-### Compute and hosts
-
-- [Compute resource lifecycle](agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md): implemented.
-- [CloudLab node rotation](agents/specs/2026-10-10-cloudlab-node-rotation-design.zh-CN.md): implemented; staging and two-week unattended acceptance pending.
-
-### Measurement and incidents
-
-- [Platform operation measurement](agents/specs/2026-09-14-platform-operation-measurement-inventory.zh-CN.md): implemented on the server; browser timing not built.
-- [Sandbox startup measurement](agents/specs/2026-09-14-sandbox-startup-measurement-design.zh-CN.md): implemented; browser timing and production baselines not done.
-- [Sandbox incidents](agents/specs/2026-11-04-sandbox-incidents.md): implemented.

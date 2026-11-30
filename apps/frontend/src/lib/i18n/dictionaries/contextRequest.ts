@@ -3,7 +3,6 @@
 // and stored content reconstructed in transcript order.
 
 export const contextRequestEn = {
-  'contextRequest.title': 'What this request carried',
   'contextRequest.loading': 'Reading this request…',
   'contextRequest.error': 'Could not read this request’s composition.',
   'contextRequest.noEvent': 'This request has no stored event to anchor its composition.',
@@ -35,10 +34,8 @@ export const contextRequestEn = {
     'pi answers questions about its context only over this conversation’s own channel, so the platform does not ask and a turn never waits for it. Only the reconstruction below is available.',
   'contextRequest.native.failed': 'The CLI’s account could not be read ({status}).',
   'contextRequest.native.omitted': '{count} smaller items are not listed; the totals include them.',
-  'contextRequest.reconstructed': 'Reconstructed from the stored conversation',
   'contextRequest.reconstructed.note':
     'Stored content in the order it was recorded, selected for this request. It is not the assembled request: what the CLI adds itself (system prompt, tool definitions, instructions) is not here, stored previews can be clipped, and sizes are estimates.',
-  'contextRequest.reconstructed.total': '≈{tokens} estimated from stored text',
   'contextRequest.reconstructed.boundary': 'Starts after the compaction in turn {turn}.',
   'contextRequest.reconstructed.preserve':
     'The CLI can keep some recent messages through a compaction; they are counted as compacted here, so this can show less than the request carried.',
@@ -50,7 +47,6 @@ export const contextRequestEn = {
   'contextRequest.copied':
     'Turns copied from the original conversation: {count}. The CLI carries them; they are stored with that conversation.',
   'contextRequest.capped': 'Only the most recent stored items were read.',
-  'contextRequest.filter': 'Show',
   'contextRequest.filter.all': 'All',
   'contextRequest.entry.prompt': 'Turn {turn} prompt',
   'contextRequest.entry.turn': 'turn {turn}',

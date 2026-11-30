@@ -16,6 +16,7 @@ import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from '@/lib/api/agents';
+import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -158,14 +159,7 @@ beforeEach(() => {
   api.params = '';
   api.user = 'alice';
   api.list.mockResolvedValue({ conversations: base, next_cursor: null });
-  api.projects.mockResolvedValue([
-    {
-      repo: 'owner/repo',
-      task_count: 2,
-      active_count: 0,
-      last_activity_at: '2026-09-01T00:00:00Z',
-    },
-  ]);
+  api.projects.mockImplementation(async () => [project()]);
   api.get.mockRejectedValue(new Error('not a task'));
   api.thread.mockResolvedValue(null);
   api.events.mockResolvedValue([]);
@@ -179,6 +173,18 @@ afterEach(() => {
   vi.resetAllMocks();
   vi.restoreAllMocks();
 });
+let projectReads = 0;
+/** A project as the server lists it, with a refresh token no earlier one had. */
+const project = (overrides: Partial<AgentProjectApi> = {}): AgentProjectApi => ({
+  repo: 'owner/repo',
+  task_count: 2,
+  active_count: 0,
+  last_activity_at: '2026-09-01T00:00:00Z',
+  refresh_token: `refresh-${(projectReads += 1)}`,
+  membership_token: 'members',
+  ...overrides,
+});
+
 describe('sidebar navigation interactions', () => {
   it.each([false, true])(
     'defers hidden-tab polling and pushed list refreshes, then refreshes once with push live %s',
@@ -186,8 +192,8 @@ describe('sidebar navigation interactions', () => {
       vi.useFakeTimers();
       const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       setAgentPushLive(pushLive);
-      api.projects.mockResolvedValue([
-        { repo: 'owner/repo', task_count: 2, active_count: 1, last_activity_at: null },
+      api.projects.mockImplementation(async () => [
+        project({ active_count: 1, last_activity_at: null }),
       ]);
       await act(async () => render(<AgentsSidebar />));
       expect(screen.getByText('Task a')).toBeInTheDocument();
@@ -240,7 +246,7 @@ describe('sidebar navigation interactions', () => {
     expect(screen.queryByRole('link', { name: /^Integrations?$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    api.pathname = '/integrations';
+    api.pathname = '/settings/my-settings';
     view.rerender(<AgentsSidebar />);
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalled();
@@ -790,7 +796,7 @@ describe('sidebar navigation interactions', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Task b' }));
     await waitFor(() => expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument());
     api.list.mockResolvedValue({ conversations: base, next_cursor: null });
-    api.pathname = '/integrations';
+    api.pathname = '/settings/integrations';
     rerender(<AgentsSidebar />);
     await waitFor(() => expect(screen.queryByLabelText('Running')).not.toBeInTheDocument());
     expect(screen.getAllByLabelText('Unread result')).toHaveLength(1);
@@ -820,10 +826,7 @@ describe('sidebar navigation interactions', () => {
 
   it('switches projects immediately for a known session without guessing unknown or other-owner routes', async () => {
     const other = conversation('c', 'owner/other');
-    api.projects.mockResolvedValue([
-      { repo: 'owner/repo', task_count: 2, active_count: 0 },
-      { repo: 'owner/other', task_count: 1, active_count: 0 },
-    ]);
+    api.projects.mockResolvedValue([project(), project({ repo: 'owner/other', task_count: 1 })]);
     api.list.mockImplementation(async ({ repo }: { repo?: string }) => ({
       conversations: repo === 'owner/other' ? [other] : base,
       next_cursor: null,
@@ -1146,13 +1149,8 @@ describe('sidebar navigation interactions', () => {
   it('supports drag ordering within a repository and refuses cross-repository drops', async () => {
     const other = conversation('other', 'second/repo');
     api.projects.mockResolvedValue([
-      {
-        repo: 'owner/repo',
-        task_count: 2,
-        active_count: 0,
-        last_activity_at: base[0].last_activity_at,
-      },
-      { repo: 'second/repo', task_count: 1, active_count: 0, last_activity_at: null },
+      project({ last_activity_at: base[0].last_activity_at }),
+      project({ repo: 'second/repo', task_count: 1, last_activity_at: null }),
     ]);
     api.list.mockImplementation(async ({ repo }: { repo?: string }) => ({
       conversations: repo === 'second/repo' ? [other] : base,

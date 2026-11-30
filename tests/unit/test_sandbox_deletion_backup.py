@@ -367,7 +367,7 @@ def test_complete_native_backup_keeps_container_until_verified_commit(archive_se
 
 
 def _whole_tar(manifest: bytes, rootfs) -> bytes:
-    """The archive as ``tarfile`` writes it whole, as prepare once did to ``archive.tar``."""
+    """The archive as ``tarfile`` writes it whole."""
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as bundle:
         info = tarfile.TarInfo("manifest.json")
@@ -465,27 +465,6 @@ def test_upload_leaves_the_checksum_to_s3_instead_of_hashing_again(archive_setup
     _calls, uploaded = _upload(service, identity, receipt, monkeypatch, handler=s3)
     assert uploaded["uploaded"]
     assert manager.removals == 0
-
-
-def test_a_whole_archive_an_earlier_version_prepared_still_uploads(archive_setup, monkeypatch):
-    _manager, _supervisor, service, identity, *_ = archive_setup
-    receipt = service.prepare(identity)
-    directory = service._directory(identity)
-    head = directory / "archive.head"
-    export = directory / "container-rootfs.tar"
-    with tarfile.open(fileobj=io.BytesIO(head.read_bytes()), mode="r|") as bundle:
-        manifest = bundle.extractfile(bundle.next()).read()
-    whole = _whole_tar(manifest, export)
-    (directory / "archive.tar").write_bytes(whole)
-    head.unlink()
-    export.unlink()
-
-    calls, uploaded = _upload(service, identity, receipt, monkeypatch)
-
-    assert uploaded["uploaded"]
-    assert calls[0].content == whole
-    service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
-    assert not (directory / "archive.tar").exists()
 
 
 @pytest.mark.parametrize("change", ["running", "generation", "container"])

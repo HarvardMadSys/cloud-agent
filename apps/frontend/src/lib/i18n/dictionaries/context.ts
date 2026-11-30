@@ -64,7 +64,6 @@ export const contextEn = {
   'contextInsights.turns': 'Turns in range: {count}',
   'contextInsights.lastTurn': 'last {when}',
   'contextInsights.partlyProfiled': '{profiled} of {attempts} runs read so far',
-  'contextInsights.openContext': 'Open context',
   'contextInsights.pending':
     'Still reading {count} runs; numbers and order can change. This page refreshes by itself.',
   'contextInsights.pendingCapped':

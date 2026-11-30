@@ -6,7 +6,6 @@
 
 export const commandExecutionsEn = {
   'executions.title': 'Command Executions',
-  'executions.note': 'What the agent ran, from its recorded calls and results.',
   'executions.search': 'Filter commands…',
   'executions.searchLabel': 'Filter commands by text, working directory or program',
   'executions.programSearch': 'Filter programs…',
@@ -20,7 +19,6 @@ export const commandExecutionsEn = {
   'executions.sort': 'Sort the list',
   'executions.sort.latest': 'Latest',
   'executions.sort.slowest': 'Slowest',
-  'executions.sortTip': 'Newest first, or by measured duration (slowest first).',
 
   'executions.rail.summary': 'Summary',
   'executions.rail.summaryTip':
@@ -44,14 +42,11 @@ export const commandExecutionsEn = {
   'executions.rail.failing': 'Failing',
   'executions.rail.repeats': 'Repeats',
   'executions.rail.bgRuns': 'Background',
-  'executions.rail.noAttention': 'Nothing stands out in these executions.',
 
   'executions.status.running': 'Running',
   'executions.status.completed': 'Completed',
   'executions.status.failed': 'Failed',
   'executions.status.unknown': 'Unknown',
-  'executions.status.unknownTip':
-    'No result was recorded and the attempt is no longer running; the outcome is not known.',
   'executions.exit': 'exit {code}',
   'executions.toolError': 'tool error',
   'executions.noExit': 'no exit code recorded',
@@ -59,8 +54,6 @@ export const commandExecutionsEn = {
   'executions.superseded': 'From an attempt a retry replaced',
   'executions.turnAttempt': 'T{turn} · A{attempt}',
   'executions.turnAttemptTip': 'Turn {turn}, attempt {attempt} (a retry is another attempt).',
-  'executions.duration.recorded': '{duration}',
-  'executions.duration.events': '{duration}',
   'executions.duration.eventsTip':
     'Call to result as the platform received them; includes harness lag and can overstate parallel calls.',
   'executions.duration.none': 'no timing recorded',

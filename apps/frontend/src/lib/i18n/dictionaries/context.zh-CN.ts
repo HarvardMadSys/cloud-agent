@@ -62,7 +62,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.turns': '范围内 {count} 轮',
   'contextInsights.lastTurn': '最近一轮 {when}',
   'contextInsights.partlyProfiled': '已读取 {attempts} 次运行中的 {profiled} 次',
-  'contextInsights.openContext': '查看上下文',
   'contextInsights.pending': '还有 {count} 次运行没读完，数字和排序可能还会变。页面会自动刷新。',
   'contextInsights.pendingCapped':
     '还有超过 {count} 次运行没读完，数字和排序可能还会变。页面会自动刷新。',

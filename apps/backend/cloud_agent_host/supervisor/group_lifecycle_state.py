@@ -5,9 +5,7 @@ the exclusive workspace, and a lifecycle check -- each with at most one
 holder, recorded as the :class:`Hold` its ``begin_*`` method returned. Next
 to them are records of what happened (the last start failed, the container
 was lost), the barriers that wait for unfinished archive work, and the label
-of the run the group is in. The A2 spec
-(``docs/agents/specs/2026-11-05-group-lifecycle-state.zh-CN.md``) derives
-which combinations are reachable and why.
+of the run the group is in.
 
 Every method ends in ``_locked``: the caller holds ``SharedSessionState.lock``,
 whose condition the state notifies when a transition another caller may wait

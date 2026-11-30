@@ -628,10 +628,8 @@ class _MutableProcess:
     exit_code: int | None = None
     observed_fork: bool = False
     observed_exec: bool = False
-    # The leader's own exit was seen. Linux lets a leader exit while its
-    # threads live on, so this is not the process's end; ``dead_seen`` is.
-    leader_exited: bool = False
-    # An exit record reported the group's live count at zero.
+    # An exit record reported the group's live count at zero. Linux lets a
+    # leader exit while its threads live on, so only this is the process's end.
     dead_seen: bool = False
     # Tasks whose exit was seen but whose final deschedule (``done``, where
     # the scheduler runtime is settled) has not. The group's counters are
@@ -1127,7 +1125,6 @@ class _Journal:
         group_dead = _group_dead(event)
         current.absorb(counters)
         current.pending_done.add(pid)
-        current.leader_exited = True
         current.exit_code = _decoded_exit_code(raw_exit)
         current.comm = comm or current.comm
         # A leader whose threads live on has not ended the process; the row

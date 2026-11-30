@@ -349,18 +349,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Keep the observer-only seam explicit for tests and call sites."""
         return self._kata_privileged_exec(spec, argv, **options)
 
-    def _guest_observer_snapshot(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        after_poll_seq: int | None = None,
-    ) -> guest_observer.GuestObserverSnapshot:
-        """Read an atomic status/size/guest-clock tuple from the root journal."""
-        try:
-            return self._guest_observer_controller(spec).snapshot(after_poll_seq=after_poll_seq)
-        except guest_observer.GuestObserverRuntimeError as exc:
-            raise SandboxError(str(exc)) from exc
-
     def member_window_journal_delta(
         self,
         spec: ChatSandboxSpec,

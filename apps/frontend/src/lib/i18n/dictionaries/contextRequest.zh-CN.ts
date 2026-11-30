@@ -4,7 +4,6 @@
 import type { contextRequestEn } from './contextRequest';
 
 export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> = {
-  'contextRequest.title': '这次请求带了什么',
   'contextRequest.loading': '正在读取这次请求…',
   'contextRequest.error': '无法读取这次请求的构成。',
   'contextRequest.noEvent': '这次请求没有可以对应的存储事件。',
@@ -34,10 +33,8 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
     'pi 只能通过这个对话自己的通道回答上下文问题，所以平台不询问，轮次也从不为此等待。只有下面的重建结果。',
   'contextRequest.native.failed': '无法读取 CLI 的统计（{status}）。',
   'contextRequest.native.omitted': '另有 {count} 个较小的项目没有列出，合计已包含它们。',
-  'contextRequest.reconstructed': '根据已存储的对话重建',
   'contextRequest.reconstructed.note':
     '按记录顺序挑出这次请求之前已存储的内容。这不是实际发出的请求：CLI 自己加入的内容（系统提示词、工具定义、指令）不在这里，存储的预览可能被截短，大小也是估算的。',
-  'contextRequest.reconstructed.total': '按存储文本估算约 {tokens}',
   'contextRequest.reconstructed.boundary': '从第 {turn} 轮的压缩之后开始。',
   'contextRequest.reconstructed.preserve':
     'CLI 压缩时可能保留最近的一些消息；这里把它们算作已压缩，所以显示的内容可能比请求实际带的少。',
@@ -48,7 +45,6 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
   'contextRequest.excluded.this_request_output': '这次请求自己回复的 {count} 项',
   'contextRequest.copied': '从原会话复制来的 {count} 轮由 CLI 带着，但存储在原会话里。',
   'contextRequest.capped': '只读取了最近存储的内容。',
-  'contextRequest.filter': '显示',
   'contextRequest.filter.all': '全部',
   'contextRequest.entry.prompt': '第 {turn} 轮的提问',
   'contextRequest.entry.turn': '第 {turn} 轮',

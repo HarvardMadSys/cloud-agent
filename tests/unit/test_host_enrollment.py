@@ -28,7 +28,7 @@ import pytest
 
 from cloud_agent.domain import host_pool
 from cloud_agent.schemas import HostHeartbeatRequest
-from cloud_agent_host.service import enrollment, host_capabilities, host_service
+from cloud_agent_host.service import enrollment
 from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
 
 
@@ -536,35 +536,6 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
     )
 
 
-def test_the_runner_watches_the_marker_the_deployment_publishes(monkeypatch) -> None:
-    """Both halves of the fence have to be wired to each other.
-
-    `sandbox_host.sh` publishing the marker is only one half; the runner has to
-    notice. A runner that mounts the marker and reads it on the beat alone
-    leaves the rollout fence waiting for the next scheduled heartbeat, which is
-    silent and is what the interval-sized wait above costs.
-
-    The other half is that the capabilities are recomputed. `HostHeartbeat`
-    accepts a static list as well as a callable, and the marker reaches the
-    control plane *through* that list: given a static one, waking early would
-    only send an answer computed once at startup, and the fence would wait out
-    the interval anyway — the optimization silently becoming nothing.
-    """
-    monkeypatch.setenv("AGENT_SHARED_LIVE_READY_FILE", "/run/cloud-agent/shared-live-ready")
-
-    assert host_capabilities._shared_live_ready_file() == "/run/cloud-agent/shared-live-ready"
-
-    source = pathlib.Path(host_service.__file__).read_text()
-    pool = source[source.index("pool = HostHeartbeat(") : source.index("pool.start()")]
-    assert "readiness_marker=_shared_live_ready_file()" in pool, (
-        "the runner builds its host heartbeat without the marker it was given"
-    )
-    assert "capabilities=lambda:" in pool, (
-        "the host heartbeat was given a static capability list, so a marker-driven beat "
-        "would report the capabilities this runner started with"
-    )
-
-
 def test_without_a_marker_the_heartbeat_cadence_is_unchanged(monkeypatch) -> None:
     """A deployment that mounts no marker keeps the interval it always had."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
@@ -911,12 +882,6 @@ def test_the_heartbeat_thread_survives_an_unexpected_exception(monkeypatch) -> N
 
     assert calls["n"] >= 2, "an unexpected exception ended the heartbeat thread"
     assert not beat.removed.is_set(), "an unexpected exception must not look like removal"
-
-
-def test_legacy_host_residency_client_is_removed() -> None:
-    """The host cannot bypass attempt-fenced worker residency coordination."""
-    assert not hasattr(enrollment, "establish_residency")
-    assert not hasattr(enrollment, "release_residency")
 
 
 def test_physical_server_is_reported_separately_from_enrolled_identity(monkeypatch):

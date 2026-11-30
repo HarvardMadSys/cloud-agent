@@ -39,15 +39,15 @@ describe('saved public site settings', () => {
     }
   });
 
-  it('reads a control plane that predates the documentation link as having none', () => {
-    const { docsUrl: _omitted, contactUrl: _alsoOmitted, ...olderBranding } = saved.branding;
-    const site = parseSavedSiteConfig({ ...saved, branding: olderBranding });
-    expect(site.branding.appName).toBe('Admin configured app');
-    expect(site.branding.docsUrl).toBe('');
-    expect(site.branding.contactUrl).toBe('');
+  it('refuses saved branding without its documentation or contact link', () => {
+    const { docsUrl: _omitted, ...withoutDocs } = saved.branding;
+    const { contactUrl: _alsoOmitted, ...withoutContact } = saved.branding;
+    for (const branding of [withoutDocs, withoutContact]) {
+      expect(parseSavedPublicAppearance({ ...saved, branding })).toBeNull();
+    }
   });
 
-  it("keeps the deployment's site content, and none from an older control plane", () => {
+  it("keeps the deployment's site content, and none when it has none", () => {
     expect(parseSavedSiteConfig(saved).content).toBeUndefined();
     const content = {
       sourceUrl: 'https://github.com/acme/agent',
@@ -100,7 +100,7 @@ describe('saved public site settings', () => {
       }),
     ).toEqual({ branding: saved.branding });
     expect(parseSavedPublicAppearance({})).toBeNull();
-    // An older control plane's retired fields are not carried into the page.
+    // Fields this page does not read are not carried into it.
     expect(
       parseSavedPublicAppearance({
         ...saved,

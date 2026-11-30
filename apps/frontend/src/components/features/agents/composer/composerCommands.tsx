@@ -45,7 +45,7 @@ function ContextIcon({ className }: { className?: string }) {
   );
 }
 
-export const COMPOSER_COMMANDS: readonly ComposerCommand[] = [
+const COMPOSER_COMMANDS: readonly ComposerCommand[] = [
   {
     name: 'goal',
     labelKey: 'commands.goal',
@@ -102,7 +102,7 @@ export function parseContextCommand(text: string): { rest: string } | null {
 }
 
 /** What a typed `/goal` holds: an objective, or nothing after the token. */
-export type GoalCommand = { kind: 'set'; objective: string } | { kind: 'empty' };
+type GoalCommand = { kind: 'set'; objective: string } | { kind: 'empty' };
 
 /**
  * The goal command, when this input *is* one.

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from cloud_agent.context.context_dashboard import session_tokens, step_durations
-from cloud_agent.context.context_dna import bands_for, item_key, prepare_rows
+from cloud_agent.context.context_dna import bands_for, prepare_rows
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import RequestScope, walk_composition
 from cloud_agent.context.context_running import POINT_CATEGORIES, bound_intervals, merge_intervals
@@ -353,7 +353,10 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
     walk = walk_composition(
         scope=scope, turns=prompts, events=annotated, superseded={}, tool_names={}
     )
-    expected = [(item_key(e), e.category, e.tokens) for e in walk.entries]
+    expected = [
+        (f"e{e.event_id}" if e.event_id is not None else f"p{e.job_id}", e.category, e.tokens)
+        for e in walk.entries
+    ]
 
     assert [tuple(item) for item in bands.items] == expected
     assert [key for key, _, _ in expected] == ["pj2", "e102", "e103", "e201", "e204"]

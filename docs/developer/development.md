@@ -236,9 +236,8 @@ directory, and `all` is the default.
   browser recovery tests.
 
 Logs go to a fresh gitignored `.local-ci/<tier>.XXXXXX` directory, or to
-`CI_LOG_DIR`. External regressions, rolling upgrades, mixed-version protocol
-checks, Gitleaks, release-image builds and Kata qualification run only in
-hosted CI.
+`CI_LOG_DIR`. External regressions, Gitleaks, release-image builds and Kata
+qualification run only in hosted CI.
 
 ### Continuous integration
 
@@ -351,7 +350,7 @@ the mypy and linter roots, Docker `COPY` paths, and the path classifier in
 its dependencies; CI builds and starts selected images, and its classifier
 tests derive shared package paths from the Dockerfiles.
 
-Schema changes are explicit additive Alembic revisions on the chain that starts
+Schema changes are explicit Alembic revisions on the chain that starts
 at `apps/backend/migrations/versions/0001_schema_baseline.py`
 ([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
 creates or alters the schema, and there is no SQLAlchemy model metadata to

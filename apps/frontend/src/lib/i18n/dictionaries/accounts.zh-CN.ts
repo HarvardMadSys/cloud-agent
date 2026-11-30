@@ -21,7 +21,6 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   'signup.stepAccess': '获得权限',
   'account.loginDescription': '登录后进入你的工作区。',
   'account.signup': '创建账号',
-  'account.signupDescription': '创建账号并验证邮箱后，即可申请使用 Cloud Agent。',
   'account.email': '邮箱',
   'account.password': '密码',
   'account.confirmPassword': '确认密码',

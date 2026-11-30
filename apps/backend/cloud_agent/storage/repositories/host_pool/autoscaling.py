@@ -16,10 +16,7 @@ from cloud_agent.storage._sql.hosts import HOST_CAPACITY_COLUMNS, HOST_COLUMNS
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -170,7 +167,7 @@ class AutoscalingMixin(HostPoolBase):
             )
             job_rows.extend(
                 await conn.fetch(
-                    "SELECT execution_profile, '[\"environment-v1\"]'::jsonb AS requires, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
+                    "SELECT execution_profile, '[]'::jsonb AS requires, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
                 )
             )
             rows = await conn.fetch(
@@ -242,11 +239,8 @@ class AutoscalingMixin(HostPoolBase):
                     archive_policy is not None
                     and (
                         not archive_policy.enabled
-                        or (
-                            SANDBOX_ARCHIVE_CAPABILITY in capabilities
-                            and host.get("sandbox_archive_settings_applied_revision")
-                            == archive_policy.revision
-                        )
+                        or host.get("sandbox_archive_settings_applied_revision")
+                        == archive_policy.revision
                     )
                 )
                 fresh = (
@@ -263,7 +257,6 @@ class AutoscalingMixin(HostPoolBase):
                     and fresh
                     and (policy is None or policy["active_host"] in (None, host["host"]))
                     and "shared-sandbox-v1" in capabilities
-                    and "native-fork-at-anchor-v1" in capabilities
                     and deployment_ready
                     and archive_ready
                 ):

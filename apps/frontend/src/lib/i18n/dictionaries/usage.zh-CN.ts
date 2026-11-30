@@ -44,8 +44,6 @@ export const usageZhCN: Record<keyof typeof usageEn, string> = {
   'settings.usage.stateCount.deleting': '{count} 个删除中',
   'settings.usage.stateCount.unavailable': '{count} 个不可用',
   'settings.usage.history': '历史用量',
-  'settings.usage.period': '时间范围',
-  'settings.usage.days': '{count} 天',
   'settings.usage.cost': '模型费用',
   'settings.usage.costProvider': '由服务商计费',
   'settings.usage.costProviderDetail': '每个连接的服务商负责计费和额度',

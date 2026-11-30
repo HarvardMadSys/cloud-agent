@@ -15,7 +15,7 @@
 const CHANNEL = 'cloud-agent:session';
 
 /** The account the browser's Agents session belongs to now, or null when signed out. */
-export interface SessionSyncMessage {
+interface SessionSyncMessage {
   userId: string | null;
 }
 

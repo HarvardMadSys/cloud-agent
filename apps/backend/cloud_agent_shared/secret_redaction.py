@@ -338,7 +338,3 @@ class SecretRedactor:
             )
             for key, item in value.items()
         }
-
-    def contains(self, value: bytes) -> bool:
-        """Inspect staged file bytes, including non-text files."""
-        return any(pattern.encode("utf-8") in value for pattern, _ in self._patterns)

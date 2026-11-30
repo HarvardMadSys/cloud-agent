@@ -92,9 +92,7 @@ def test_every_runtime_the_sandbox_labels_is_verified() -> None:
 
 def matching_labels(**overrides: str) -> dict[str, str]:
     labels = {
-        "org.opencontainers.image.source": (
-            "https://github.com/HarvardMadSys/hybridInference-cloud-agent"
-        ),
+        "org.opencontainers.image.source": ("https://github.com/HarvardMadSys/cloud-agent"),
         "org.opencontainers.image.revision": COMMIT,
         "io.hybridinference.artifact.role": "web",
         "io.hybridinference.artifact.base_path": "",

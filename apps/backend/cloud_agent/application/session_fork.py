@@ -226,8 +226,7 @@ async def materialize_session_fork(
             source_job["user_id"], source_job["environment_binding_id"]
         )
         if environment.required:
-            # The forked launch needs no snapshot fields; an older broker
-            # would refuse them.
+            # The forked launch needs no snapshot fields.
             launch_common["environment"] = environment_payload(environment, ())
             await sandbox_manager.prepare_environment(source_thread_id, environment)
     coordinator_token = secrets.token_urlsafe(32)

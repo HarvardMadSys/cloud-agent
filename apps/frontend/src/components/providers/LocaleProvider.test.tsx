@@ -2,12 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  LOCALE_CHOSEN_AT_KEY,
-  LOCALE_OWNER_KEY,
-  LOCALE_STORAGE_KEY,
-  LOCALE_STORED_KEY,
-} from '@/lib/i18n/locales';
+import { LOCALE_STORAGE_KEY, markLocaleChoice, writeStoredLocale } from '@/lib/i18n/locales';
 
 const auth = vi.hoisted(() => ({ user: null as Record<string, unknown> | null }));
 const api = vi.hoisted(() => ({ saveAccountLocale: vi.fn() }));
@@ -183,10 +178,9 @@ describe('LocaleProvider', () => {
 
 describe('a sign-in while the Chinese dictionary loads', () => {
   it('applies the account’s language over another account’s choice still loading', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    window.localStorage.setItem(LOCALE_CHOSEN_AT_KEY, '2026-10-29T08:00:00.000Z');
-    window.localStorage.setItem(LOCALE_OWNER_KEY, 'other');
-    window.localStorage.setItem(LOCALE_STORED_KEY, 'true');
+    // Another account's stored choice.
+    writeStoredLocale('zh-CN', window.localStorage, '2026-10-29T08:00:00.000Z');
+    markLocaleChoice({ owner: 'other', stored: true });
     const page = await mount();
     await page.signIn({
       id: 'B',
@@ -203,10 +197,8 @@ describe('a sign-in while the Chinese dictionary loads', () => {
   });
 
   it('carries a choice made signed out into the account before its strings arrive', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    window.localStorage.setItem(LOCALE_CHOSEN_AT_KEY, '2026-10-29T10:00:00.000Z');
-    window.localStorage.setItem(LOCALE_OWNER_KEY, '');
-    window.localStorage.setItem(LOCALE_STORED_KEY, 'false');
+    // A choice made signed out, nobody's yet.
+    writeStoredLocale('zh-CN', window.localStorage, '2026-10-29T10:00:00.000Z');
     const page = await mount();
     await page.signIn({
       id: 'B',

@@ -144,8 +144,3 @@ async def test_sign_out_with_no_session_still_clears_the_cookie(client: AsyncCli
 async def test_a_malformed_cookie_needs_no_store_to_sign_out(client: AsyncClient):
     client.cookies.set(LOCAL_SESSION_COOKIE, "not-a-session")
     assert (await client.post("/v1/session/logout")).status_code == 200
-
-
-@pytest.mark.parametrize("path", ["/v1/session/login", "/v1/session/callback"])
-async def test_gateway_sign_in_routes_are_gone(client: AsyncClient, path: str):
-    assert (await client.get(path)).status_code == 404

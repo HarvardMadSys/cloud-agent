@@ -68,6 +68,32 @@ Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agent
 [`catalog.py`](../../apps/backend/cloud_agent/api/catalog.py) and
 [`conversation_queries.py`](../../apps/backend/cloud_agent/storage/repositories/conversation_queries.py).
 
+### Conversation history API
+
+`GET /v1/agent/jobs/{job_id}/thread` answers with `history_version: 2`. The
+message and job arrays keep their chronological order but are a bounded page:
+at most 50 turn and message entries by default, `limit` up to 100, and at most
+512 KiB serialized. Small histories stay complete. `current_job_id` names the
+newest turn whatever the page, and `anchor=true` starts the page at the
+selected job.
+
+Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
+pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as
+`after` until it is null. This rereads the two mutable tail turns, so an
+in-flight write cannot hide behind a newly allocated ID. Merge messages by ID
+and jobs by ID and revision, keeping turn order with each opening prompt
+before its replies and mid-turn messages. Every request checks the cursor
+against the owner's undeleted conversation.
+
+A message longer than 4,096 Unicode characters carries `content_truncated` and
+`next_offset`. Read the rest through
+`GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
+16,384 characters per request, with offsets in Unicode characters rather than
+UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
+fields need the single-job detail read. A false `pending_messages_complete`
+means read the queue from `GET /v1/agent/threads/{thread_id}/messages`; an
+omitted queue snapshot is not an empty queue.
+
 ## Conversation view
 
 ### The turn rail
@@ -224,6 +250,42 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts)
 and [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts).
 
+### Prompt rewrite
+
+**Rewrite prompt** in the composer sends the draft to the model the composer
+has selected and replaces the draft with a fuller prompt for the owner to
+review. With **Ask clarification questions first**, the model returns two to
+four questions, and the rewrite uses the answers. Nothing is sent to an agent:
+no job or message is created, and the draft is not stored or logged. In a
+conversation, the control is behind the composer's options button.
+
+The control plane makes the call, on the selected model's connection and no
+other, with the rules a connection verification follows: the model must be
+listed and verified, the Base URL is guarded, no redirect is followed, and
+only the category of a failure is answered
+([design](../agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md)).
+A rewrite on the owner's own connection is billed by the owner's provider. One
+on a provided model is added to the owner's use of that model. Each owner may
+start 30 rewrites an hour and run one at a time, counted per control-plane
+process.
+
+`POST /v1/agent/prompts/rewrite` takes
+`{prompt, model, model_connection_id, clarify, answers}` and answers
+`{kind: "questions", questions}` or `{kind: "prompt", prompt}`. The draft is
+at most 32,000 characters, with at most four answers.
+
+Refusals: `model_not_available` (409: the model is not listed, verified or
+enabled on that connection), `rewrite_in_progress` (409), `rewrite_limit`
+(429), `rewrite_rate_limited` (429, the provider's own limit),
+`rewrite_provider_failed` (502, the owner's provider), `invalid_rewrite` (502,
+the model's answer was not a rewrite), `model_starting` and
+`rewrite_unavailable` (503), and `invalid_rewrite_request` (422, naming the
+fields). No response echoes the draft.
+
+Sources: [`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),
+[`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)
+and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py).
+
 ## Tool approvals
 
 The **Approvals** inbox lists pending MCP calls across the owner's
@@ -256,8 +318,7 @@ grants a permission. The relay side is in
 
 ## Memory, avatars and home suggestions
 
-Memory holds the lasting rules agents follow for an owner
-([design](../agents/specs/2026-10-13-memory-redesign.zh-CN.md)). Avatars and
+Memory holds the lasting rules agents follow for an owner. Avatars and
 home suggestions are worked out from recent requests on each read; they are
 not stored, not given to agents, and not affected by memory settings.
 

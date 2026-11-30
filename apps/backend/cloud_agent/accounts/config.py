@@ -50,12 +50,6 @@ def session_cookie_is_secure() -> bool:
     return raw not in ("0", "false", "no")
 
 
-#: A local session's default fixed lifetime (``accounts.session_ttl_days``). It
-#: is never extended on use; revocation (sign-out, password change or reset,
-#: suspension, deletion) ends it before then.
-LOCAL_SESSION_TTL_S = 30 * 24 * 60 * 60
-
-
 def local_session_ttl_s() -> int:
     """The configured lifetime of a new local session, in seconds."""
     from cloud_agent.settings import integer_setting
@@ -225,7 +219,6 @@ __all__ = [
     "ENV_WEB_BASE_URL",
     "LOCAL_SESSION_COOKIE",
     "LOCAL_SESSION_COOKIE_INSECURE",
-    "LOCAL_SESSION_TTL_S",
     "RESET_PASSWORD_TTL_S",
     "RETIRED_GATEWAY_VARIABLES",
     "VERIFY_EMAIL_TTL_S",

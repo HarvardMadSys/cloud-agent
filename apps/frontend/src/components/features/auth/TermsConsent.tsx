@@ -15,9 +15,9 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
 
-export type TermsConsentStatus = 'pending' | 'agreed' | 'declined' | 'changed';
+type TermsConsentStatus = 'pending' | 'agreed' | 'declined' | 'changed';
 
-export interface TermsConsentState {
+interface TermsConsentState {
   terms: ShownTerms;
   agreed: boolean;
   status: TermsConsentStatus;
