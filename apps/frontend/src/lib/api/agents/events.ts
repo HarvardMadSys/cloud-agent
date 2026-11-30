@@ -8,7 +8,9 @@ import {
   reportJobStreamOpened,
 } from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
 import { config } from '@/config/env';
+import { APIError } from '@/lib/utils/errors';
 
 const API_BASE = config.apiBase;
 
@@ -72,6 +74,11 @@ export async function listAllAgentThreadEvents(
 export interface StreamAgentJobOptions {
   onEvent: (event: AgentJobEventApi) => void;
   onFinished?: (info: { state: string; published_pr_url: string | null }) => void;
+  /**
+   * A connection that dropped, after which the stream reconnects by itself,
+   * or the failure it then returns on: a request that got no answer, or a
+   * `StreamRefusedError` with the server's status and `Retry-After`.
+   */
   onError?: (error: unknown) => void;
   /** Each connection the server accepts, before any of its frames. */
   onOpen?: () => void;
@@ -120,13 +127,16 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
   // Empty or repeatedly failing streams must not create a reconnect storm.
   // New event progress restores the short delay for the next dropped stream.
+  // Each wait is random in the upper half of a ceiling that doubles from 100 ms
+  // to 5 s (`reconnectDelay`), so streams that ended together do not return
+  // together.
   const waitToReconnect = () =>
     new Promise<void>((resolve) => {
       if (opts.signal?.aborted) {
         resolve();
         return;
       }
-      const delayMs = Math.min(100 * 2 ** reconnectAttempts, 5_000);
+      const delayMs = reconnectDelay(Math.min(100 * 2 ** reconnectAttempts, 5_000));
       reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
       const finish = () => {
         clearTimeout(timer);
@@ -154,7 +164,13 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     }
 
     if (!resp.ok || !resp.body) {
-      await jsonOrThrow(resp).catch((err) => opts.onError?.(err));
+      // Refused. Whoever opened the stream decides when to open it again, so
+      // the error says what the server answered and how long it asked for.
+      await jsonOrThrow(resp).catch((err: unknown) =>
+        opts.onError?.(
+          err instanceof APIError ? new StreamRefusedError(err, retryAfterMs(resp)) : err,
+        ),
+      );
       return;
     }
     opts.onOpen?.();

@@ -22,6 +22,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     build_backend_from_env,
 )
+from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_host.host_capacity import (
     HostCapacityCollector,
     build_storage_probe,
@@ -51,7 +52,6 @@ from cloud_agent_host.service.host_capabilities import (
 )
 from cloud_agent_host.service.host_control import (
     claim_payload,
-    keepalive_client,
     release_turn,
     wait_for_work,
 )

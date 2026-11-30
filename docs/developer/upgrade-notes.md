@@ -44,6 +44,35 @@ downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
 followed by `alembic upgrade head` repeats it. It updates, and locks, only the
 rows that name the capability.
 
+### Indexes for the MCP history and the tool counts
+
+`0123_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)`
+and `(thread_id, id)` on `agent_mcp_invocations`, and
+`(job_id) WHERE event_type = 'tool_use'` on `agent_job_events`. It changes no
+rows and blocks no reads or writes; the event index's build reads the whole
+event table, so it takes longer on a long history. The control plane being
+replaced keeps serving while they build. An interrupted build is dropped and
+retried, and the downgrade drops the three indexes concurrently.
+
+### Lease renewals update their rows in place
+
+`0124_hot_lease_renewals` lets lease renewals update their rows in place (HOT
+updates). It builds partial indexes concurrently on `agent_attempts (id)` for
+running attempts and on `agent_thread_sandbox_memberships (thread_id)` for hot
+residencies, then drops `idx_agent_attempts_expiry` and
+`idx_agent_memberships_hot_residency`, whose keys every renewal changed, and
+sets `fillfactor = 85` on both tables. It changes no rows and blocks no reads
+or writes: the builds, the drops and the fillfactor change take only
+`SHARE UPDATE EXCLUSIVE`. The fillfactor applies to pages written from now on
+and nothing rewrites the tables, so a live row on a full page moves once, by an
+ordinary update, before its renewals stay in place. The control plane being
+replaced keeps serving; with many hot residencies, its residency reaper may
+read every sandbox group on its 30-second pass until it is replaced (73 ms
+instead of 10 ms, measured with 10,000 hot residencies among 300,000 groups).
+An interrupted build is dropped and retried, and offline SQL builds the indexes
+plainly. The downgrade restores the expiry indexes concurrently and resets the
+fillfactor; pages already written keep their free space.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the

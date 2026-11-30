@@ -46,7 +46,7 @@
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1577 }] }
+      "rules": { "max-lines": ["error", { "max": 1382 }] }
     },
     {
       "files": ["src/app/(agents)/admin/measurements/page.test.tsx"],
@@ -63,10 +63,6 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],
       "rules": { "max-lines": ["error", { "max": 1264 }] }
-    },
-    {
-      "files": ["src/lib/api/__tests__/agents.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1212 }] }
     }
   ]
 }
