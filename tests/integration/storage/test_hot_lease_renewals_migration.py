@@ -153,13 +153,11 @@ async def test_lease_renewals_update_their_rows_in_place(
                 lease_ttl_seconds=60,
             )
             assert beat["ok"] is True
-            grant = await beats.residency.heartbeat_residency(
-                thread_id=job["thread_id"],
-                generation=residency["generation"],
-                ttl_seconds=60,
-                host="runner-a",
+            held = (job["thread_id"], residency["generation"])
+            extended = await beats.residency.heartbeat_residencies(
+                residencies=[held], ttl_seconds=60, host="runner-a"
             )
-            assert grant is not None
+            assert held in extended
         after = await _flushed_updates(renewing, db)
     finally:
         await renewing.close()
