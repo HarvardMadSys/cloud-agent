@@ -62,7 +62,7 @@ function ModelChip({
         aria-label={t('connections.removeModel', { model })}
         onClick={onRemove}
         // A small icon in a touch-sized target, kept inside the chip's height.
-        className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-gray-400 hover:text-gray-700 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-200"
+        className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
       >
         <RemoveIcon />
       </button>
