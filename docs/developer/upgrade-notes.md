@@ -44,6 +44,16 @@ downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
 followed by `alembic upgrade head` repeats it. It updates, and locks, only the
 rows that name the capability.
 
+### Indexes for the MCP history and the tool counts
+
+`0123_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)`
+and `(thread_id, id)` on `agent_mcp_invocations`, and
+`(job_id) WHERE event_type = 'tool_use'` on `agent_job_events`. It changes no
+rows and blocks no reads or writes; the event index's build reads the whole
+event table, so it takes longer on a long history. The control plane being
+replaced keeps serving while they build. An interrupted build is dropped and
+retried, and the downgrade drops the three indexes concurrently.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the
