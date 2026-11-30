@@ -20,10 +20,9 @@ export interface ModelConnectionOptionApi {
   model_runtimes: Record<string, string[]>;
   /**
    * For each model in `model_runtimes`, per agent: the reasoning levels a task
-   * may pick besides Auto, and whether the provider declared them. Absent on a
-   * control plane that predates it, which offers Auto alone.
+   * may pick besides Auto, and whether the provider declared them.
    */
-  model_efforts?: Record<string, Record<string, ModelEffortOfferApi>>;
+  model_efforts: Record<string, Record<string, ModelEffortOfferApi>>;
 }
 
 /**

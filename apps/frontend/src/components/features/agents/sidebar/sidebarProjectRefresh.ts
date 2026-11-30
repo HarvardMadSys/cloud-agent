@@ -66,17 +66,15 @@ export function createProjectRefreshTracker() {
       projects = new Map(next.map((project) => [project.repo, project]));
       for (const repo of new Set([...held.keys(), ...projects.keys()])) {
         const project = projects.get(repo);
-        const token = project ? project.refresh_token : 'empty';
-        if (token != null)
-          update(repo, token, project ? (project.membership_token ?? null) : 'empty');
+        update(
+          repo,
+          project?.refresh_token ?? 'empty',
+          project ? (project.membership_token ?? null) : 'empty',
+        );
       }
     },
     forRepo(repo: string): ProjectRefresh {
       const project = projects.get(repo);
-      // Old servers cannot prove that a folder is unchanged. Their full reads
-      // stay correct and run through the same bounded-concurrency read queue.
-      if (project && project.refresh_token == null)
-        return { refresh, activityMoved: reorder, managedRefresh: false };
       return {
         ...(held.get(repo) ??
           update(

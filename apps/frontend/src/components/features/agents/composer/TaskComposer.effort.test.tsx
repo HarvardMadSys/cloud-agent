@@ -15,6 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
+import { undeclaredEfforts } from '@/test/connectionConfig';
 
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
@@ -65,12 +66,17 @@ function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
         name: 'My provider',
         models: ['shared', 'mine'],
         model_runtimes: { shared: ['codex'], mine: ['codex'] },
+        model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
       },
       {
         id: OTHER,
         name: 'Other provider',
         models: ['shared', 'other-only'],
         model_runtimes: { shared: ['claude-code'], 'other-only': ['claude-code'] },
+        model_efforts: undeclaredEfforts({
+          shared: ['claude-code'],
+          'other-only': ['claude-code'],
+        }),
       },
     ],
     github_connected: true,

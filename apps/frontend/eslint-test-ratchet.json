@@ -54,7 +54,7 @@
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1350 }] }
+      "rules": { "max-lines": ["error", { "max": 1348 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/capacity.test.ts"],
@@ -66,7 +66,7 @@
     },
     {
       "files": ["src/lib/api/__tests__/agents.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1218 }] }
+      "rules": { "max-lines": ["error", { "max": 1212 }] }
     }
   ]
 }
