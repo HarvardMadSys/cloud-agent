@@ -105,6 +105,13 @@ class WorkerEventBatchRequest(BaseModel):
 
 
 class WorkerEventBatchResponse(BaseModel):
-    """The id of each event in the batch, in the order it was sent."""
+    """The id of each event in the batch, in the order it was sent, and whether to stop."""
 
     event_ids: list[int]
+    cancel_requested: bool = Field(
+        description=(
+            "Whether the job's owner has asked it to stop, as the append's own "
+            "transaction read it. The runner acts on it as on a heartbeat's answer, "
+            "so a Stop reaches a turn with its next upload instead of its next renewal."
+        )
+    )

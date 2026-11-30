@@ -1231,10 +1231,10 @@ msgstr "运行中的轮次"
 
 #: ../developer/local-accounts.md
 msgid ""
-"Asked to stop by the first pass; it stops at its host's next heartbeat "
-"(every 30 s), or when its 120 s attempt lease lapses if the host is "
-"silent"
-msgstr "首轮清理请求停止；在主机下次心跳时停止，心跳间隔为 30 秒；若主机无响应，则在 120 秒的 attempt 租约到期时停止"
+"Asked to stop by the first pass; it stops at its host's next event upload"
+" (while the turn reports output) or heartbeat (every 30 s), or when its "
+"120 s attempt lease lapses if the host is silent"
+msgstr "首轮清理请求停止；在主机下次上传事件（轮次有输出时）或下次心跳（每 30 秒一次）时停止；若主机无响应，则在 120 秒的 attempt 租约到期时停止"
 
 #: ../developer/local-accounts.md
 msgid "Resident member processes"
