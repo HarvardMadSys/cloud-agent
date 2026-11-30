@@ -38,7 +38,6 @@ from cloud_agent.providers.compute.transfer_scripts import (
     _REVOKE_TRANSFER_TARGET,
     _TRANSFER_KEY,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_environment
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
@@ -971,7 +970,7 @@ class SshHostBootstrap:
             "deployment_sha": profile.deployment_sha,
         }.items():
             template = template.replace("{" + key + "}", value)
-        values = manager_environment(dotenv_values(stream=io.StringIO(template), interpolate=False))
+        values = dict(dotenv_values(stream=io.StringIO(template), interpolate=False))
         _check_host_environment(values)
         values.update(
             {

@@ -1,4 +1,5 @@
 import { expect, test } from './network-change';
+import { offers } from './modelConnectionFixtures';
 
 // Rewrite prompt in the new-task composer: the draft goes to the selected
 // model on its own connection, the answer replaces the draft for review, and
@@ -23,7 +24,7 @@ test.beforeEach(async ({ page, request }) => {
             id: connection,
             name: 'Fixture provider',
             models: [model],
-            model_runtimes: { [model]: ['codex'] },
+            ...offers({ [model]: ['codex'] }),
           },
         ],
         github_connected: true,

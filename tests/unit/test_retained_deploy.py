@@ -35,7 +35,7 @@ def _host(
     credential: bool = True,
     configured_root: str = "/var/lib/docker",
     daemon_root: str = "/var/lib/docker",
-    capability: str = "shared-sandbox-v1,native-fork-at-anchor-v1",
+    capability: str = "shared-sandbox-v1",
     credential_rejected: bool = False,
     attest_exit: int = 0,
     sandbox_manager_running: bool = True,
@@ -101,7 +101,6 @@ def _host(
     _write_executable(
         fake_bin / "docker",
         "#!/bin/sh\n"
-        'if [ "$1" = compose ] && [ -n "${MANAGER_TOKEN_LOG:-}" ]; then printf \'%s\\n\' "${AGENT_SANDBOX_MANAGER_TOKEN:-}" >> "$MANAGER_TOKEN_LOG"; fi\n'
         'if [ -n "${DOCKER_CALL_LOG:-}" ]; then printf \'%s\\n\' "$*" >> "$DOCKER_CALL_LOG"; fi\n'
         'case " $* " in *" config --environment "*) cat >/dev/null; { if [ -f .env ]; then cat .env; fi; env; } | awk -F= \'{v[$1]=$0} END {for (k in v) print v[k]}\'; exit 0 ;; esac\n'
         'case "$*" in\n'
@@ -760,7 +759,6 @@ def test_shared_live_check_attests_every_runner_and_sandbox_manager(tmp_path: Pa
     assert result.returncode == 0, result.stderr
     assert "shared-live ready" in result.stdout
     assert "shared-sandbox-v1" in result.stdout
-    assert "native-fork-at-anchor-v1" in result.stdout
     assert "MCP-only relay" in result.stdout
     assert "turn processes start: declined no turn was delivered" in result.stdout
     assert "cannot run turns" not in result.stderr
@@ -838,13 +836,6 @@ def test_the_attestation_cleanup_belongs_to_the_shell_that_created_it() -> None:
         "the cleanup is registered outside check_shared_live_stack, where the subshell in "
         "cmd_up resets it and a failed `up` leaks its directory"
     )
-
-
-def test_shared_live_check_requires_historical_fork_attestation(tmp_path: Path) -> None:
-    result = _run(_host(tmp_path, capability="shared-sandbox-v1"), "check")
-
-    assert result.returncode != 0
-    assert "did not attest native-fork-at-anchor-v1" in result.stderr
 
 
 def test_shared_live_check_fails_for_a_rejected_host_credential(tmp_path: Path) -> None:
@@ -1321,7 +1312,7 @@ def _storage_host(
     storage_exit: int = 0,
     storage_hang: bool = False,
     storage_ignores_term: bool = False,
-    capability: str = "shared-sandbox-v1,native-fork-at-anchor-v1",
+    capability: str = "shared-sandbox-v1",
     probe: str | None = None,
     findmnt_fails: bool = False,
     df_upper_hangs: bool = False,

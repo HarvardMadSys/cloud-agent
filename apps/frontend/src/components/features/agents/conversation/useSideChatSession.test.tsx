@@ -69,16 +69,7 @@ async function flush() {
 }
 
 describe('native side chat session', () => {
-  it('uses a new tab’s pinned boundary and never migrates the original tab’s receipt', async () => {
-    sessionStorage.setItem(
-      `agent-side-chat:${userId}:main`,
-      JSON.stringify({
-        anchorJobId: anchor.id,
-        sandboxId: 'sandbox',
-        jobId: 'legacy-copy',
-        threadId: 'legacy-thread',
-      }),
-    );
+  it('uses a new tab’s pinned boundary and keeps its receipt apart from the original tab’s', async () => {
     const pinned = { ...anchor, id: 'source-1', turn_no: 1 };
     vi.mocked(getAgentJob).mockResolvedValue(pinned);
     vi.mocked(forkAgentJob).mockResolvedValue({ ...copied, fork_anchor_job_id: pinned.id });
@@ -93,7 +84,6 @@ describe('native side chat session', () => {
     expect(forkAgentJob).toHaveBeenCalledExactlyOnceWith(pinned.id, {
       requestId: expect.any(String),
     });
-    expect(sessionStorage.getItem(`agent-side-chat:${userId}:main`)).toContain('legacy-copy');
     expect(localStorage.getItem(sideChatKeys(userId, 'main', 'side-chat-new').session)).toContain(
       'side-copy',
     );
@@ -392,21 +382,6 @@ describe('side chat durable recovery', () => {
       await result.current.restart();
     });
     await waitFor(() => expect(result.current.status).toBe('ready'));
-  });
-  it('migrates an in-flight legacy key without changing operation identity', async () => {
-    const legacy = `agent-side-chat:${userId}:main`;
-    sessionStorage.setItem(
-      legacy,
-      JSON.stringify({ anchorJobId: anchor.id, sandboxId: 'sandbox', requestSent: true }),
-    );
-    sessionStorage.setItem(
-      `agent-native-fork-request-${legacy}:${anchor.id}`,
-      'original-operation',
-    );
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
-    await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(forkAgentJob).toHaveBeenCalledWith(anchor.id, { requestId: 'original-operation' });
-    expect(sessionStorage.getItem(legacy)).toBeNull();
   });
 });
 

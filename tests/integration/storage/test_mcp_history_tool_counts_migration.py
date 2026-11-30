@@ -16,11 +16,9 @@ from typing import Any
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool, store as store
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage
@@ -28,8 +26,8 @@ from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0120_operator_model_budgets"
-_THIS = "0121_mcp_history_tool_counts"
+_BEFORE = "0122_drop_goal_report_routing"
+_THIS = "0123_mcp_history_tool_counts"
 _JOB_PAGE = "idx_agent_mcp_invocations_job_page"
 _THREAD_PAGE = "idx_agent_mcp_invocations_thread_page"
 _TOOL_USE = "idx_agent_job_events_tool_use"
@@ -47,12 +45,6 @@ _CALLS = 20
 _EVENTS = 40
 #: Every fourth event is a tool call.
 _TOOL_CALLS = _EVENTS // 4
-
-
-def test_the_revision_extends_the_one_migration_line() -> None:
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
-    assert script.get_heads() == [_THIS]
 
 
 async def _index(pool: asyncpg.Pool, name: str) -> asyncpg.Record | None:

@@ -57,15 +57,10 @@ export function applyAgentLifecycleEvent(
   current: AgentJobApi,
   event: AgentJobEventApi,
 ): AgentJobApi {
-  const telemetryAttemptId =
-    current.telemetry_attempt_id === undefined
-      ? current.current_attempt_id
-      : current.telemetry_attempt_id;
   if (event.event_type === 'attempt_superseded') {
     if (current.current_attempt_id !== event.attempt_id) return current;
     return {
       ...current,
-      telemetry_attempt_id: telemetryAttemptId,
       state: 'queued',
       conversation_state: 'queued',
       current_attempt_id: null,
@@ -77,7 +72,6 @@ export function applyAgentLifecycleEvent(
   if (ACTIVE_ATTEMPT_PHASES.has(phase)) {
     return {
       ...current,
-      telemetry_attempt_id: telemetryAttemptId,
       state: 'running',
       conversation_state: 'running',
       current_attempt_id: event.attempt_id,
@@ -86,7 +80,6 @@ export function applyAgentLifecycleEvent(
   if (phase === 'publishing') {
     return {
       ...current,
-      telemetry_attempt_id: telemetryAttemptId,
       state: 'publishing',
       conversation_state: 'running',
       current_attempt_id: event.attempt_id,

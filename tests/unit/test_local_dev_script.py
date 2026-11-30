@@ -167,42 +167,15 @@ def test_a_fresh_local_env_is_private_with_its_own_account_and_settings_keys(
     assert all(first[name] != second[name] for name in _SECRET_NAMES)
 
 
-def test_an_upgraded_local_env_gains_its_account_keys_and_keeps_every_other(
-    tmp_path: Path,
-) -> None:
+def test_an_existing_local_env_is_used_as_it_is(tmp_path: Path) -> None:
+    """Credentials are written once: a later run neither rotates nor adds to them."""
     script, fake_bin = _local_checkout(tmp_path)
-    dotenv = script.parent / ".env.local"
-    dotenv.write_text(_RETAINED_LOCAL_ENV)
-    dotenv.chmod(0o600)
-    before = _env_values(dotenv)
-
-    result = _local_config(script, fake_bin)
-
-    assert result.returncode == 0, result.stderr
-    after = _env_values(dotenv)
-    assert {name: after[name] for name in before} == before
-    session, settings = after["AGENT_LOCAL_SESSION_SECRET"], after["AGENT_SETTINGS_ENCRYPTION_KEY"]
-    assert re.fullmatch(r"[0-9a-f]{64}", session) and re.fullmatch(r"[0-9a-f]{64}", settings)
-    assert session != settings
-    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o600
-    # Run again: what was generated is kept, never rotated.
     assert _local_config(script, fake_bin).returncode == 0
-    assert _env_values(dotenv) == after
-
-
-def test_an_upgraded_local_env_on_the_legacy_settings_root_gets_no_settings_key(
-    tmp_path: Path,
-) -> None:
-    """Its settings were saved under AGENT_SESSION_SECRET; a new key would orphan them."""
-    script, fake_bin = _local_checkout(tmp_path)
     dotenv = script.parent / ".env.local"
-    dotenv.write_text(_RETAINED_LOCAL_ENV + "AGENT_SESSION_SECRET=legacy-local-settings-root\n")
-    dotenv.chmod(0o600)
+    generated = dotenv.read_text()
 
     result = _local_config(script, fake_bin)
 
     assert result.returncode == 0, result.stderr
-    after = _env_values(dotenv)
-    assert "AGENT_SETTINGS_ENCRYPTION_KEY" not in after
-    assert after["AGENT_SESSION_SECRET"] == "legacy-local-settings-root"
-    assert re.fullmatch(r"[0-9a-f]{64}", after["AGENT_LOCAL_SESSION_SECRET"])
+    assert dotenv.read_text() == generated
+    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o600

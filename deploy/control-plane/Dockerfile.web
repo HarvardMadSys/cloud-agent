@@ -87,7 +87,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 ARG SOURCE_COMMIT=unknown
 # The base path label stays, always empty: a distribution's resolver checks it
 # against the manifest's web artifact, which is the root image.
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="web" \
       io.hybridinference.artifact.base_path=""

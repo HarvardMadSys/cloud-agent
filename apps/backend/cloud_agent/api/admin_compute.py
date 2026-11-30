@@ -15,7 +15,7 @@ from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
     compute_storage_error_message,
 )
-from cloud_agent.api.deps import get_client_ip, get_storage, log_admin_action, verify_admin_access
+from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
 from cloud_agent.application.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
 )
@@ -67,7 +67,7 @@ async def _audit(request: Request, actor: str, action: str, **identifiers: str) 
     # Only changes are audited: the Servers page polls the reads below every
     # 30 seconds, and recording each one buried every change on the Audit log.
     await log_admin_action(
-        get_storage(request),
+        app_storage(request),
         get_client_ip(request),
         f"agent.compute.{action}",
         details=identifiers,

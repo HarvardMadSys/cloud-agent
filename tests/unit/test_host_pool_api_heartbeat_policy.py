@@ -33,7 +33,7 @@ async def test_a_heartbeat_answers_from_the_policy_its_own_write_read(client, mo
     to switch one.
     """
     async_client, store = client
-    credential = await _enroll(async_client, store, capabilities=["sandbox-checkpoints-v1"])
+    credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=False)
     store.global_settings = {"agent_timeout_s": 5400}
     store.runtime_upgrades["codex"] = {**_TARGET, "version": "0.162.1", "activated_at": "x"}

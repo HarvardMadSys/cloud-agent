@@ -77,7 +77,7 @@ class WorkerClaimAttestation(BaseModel):
     host_kernel: str | None = Field(None, max_length=256)
     guest_kernel: str | None = Field(None, max_length=256)
     #: The writable-layer quota, in MiB, a group this claim creates would get;
-    #: 0 is none. ``None`` is a runner from before it was reported.
+    #: 0 is none. ``None`` is a claim that did not report it.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=16777216)
 
 
@@ -284,8 +284,7 @@ class WorkerClaimResponse(BaseModel):
     runtime: str
     model: str
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null is Auto. A runner too old to read it simply runs at the CLI's
-    #: default, which is what the field means anyway.
+    #: Null is Auto: the CLI's own default.
     reasoning_effort: str | None = None
     #: The CLI version this attempt was stamped with, resolved at claim from
     #: the thread's pin, the deployment's selection, or the host's default.
@@ -297,8 +296,7 @@ class WorkerClaimResponse(BaseModel):
     #: silently false record is worse than a refused claim, and nothing in the
     #: job's own output contradicts it.
     #:
-    #: Null means the image default, which is what a runner too old to read it
-    #: runs anyway.
+    #: Null means the image default.
     runtime_version: str | None = Field(None, max_length=128)
     thread_sandbox: WorkerThreadSandbox | None = Field(
         None,

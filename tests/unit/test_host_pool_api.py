@@ -1462,25 +1462,17 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
 
 
-async def test_explicit_null_archive_revision_clears_stale_state_but_omission_does_not(client):
+async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
 
-    assert (
-        await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 9
-
-    assert (
-        await async_client.post(
-            "/v1/agent/host/heartbeat",
-            json={"sandbox_archive_settings_applied_revision": None},
-            headers=auth,
-        )
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
+    for beat in ({"sandbox_archive_settings_applied_revision": None}, {}):
+        store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
+        assert (
+            await async_client.post("/v1/agent/host/heartbeat", json=beat, headers=auth)
+        ).status_code == 200
+        assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
 
     invalid = await async_client.post(
         "/v1/agent/host/heartbeat",
@@ -2653,14 +2645,11 @@ def test_an_origin_allowlist_entry_pins_the_scheme_and_port(monkeypatch) -> None
             validate_sandbox_manager_url(refused)
 
     # A bare name still admits that host on any port, as it always did.
-    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "workspace-broker, http://172.30.0.1:19092")
+    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "sandbox-manager, http://172.30.0.1:19092")
     assert (
-        validate_sandbox_manager_url("http://workspace-broker:8092")
-        == "http://workspace-broker:8092"
+        validate_sandbox_manager_url("http://sandbox-manager:8092") == "http://sandbox-manager:8092"
     )
-    assert (
-        validate_sandbox_manager_url("https://Workspace-Broker:1") == "https://Workspace-Broker:1"
-    )
+    assert validate_sandbox_manager_url("https://Sandbox-Manager:1") == "https://Sandbox-Manager:1"
 
 
 # ── removed host-level residency control plane ─────────────────────────
@@ -3124,28 +3113,21 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("capable", [True, False])
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_only_a_capable_host_is_sent_a_checkpoint_opt_out(client, capable, opted_out):
+async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
-    capabilities = ["sandbox-archive-settings-v1"]
-    if capable:
-        capabilities.append("sandbox-checkpoints-v1")
 
     response = await async_client.post(
-        "/v1/agent/host/heartbeat",
-        json={"capabilities": capabilities},
-        headers={"Authorization": f"Bearer {credential}"},
+        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
     )
 
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key, which every manager
-    # parses. An older manager rejects the key, so it never sees the opt-out.
-    if capable and opted_out:
+    # The default (checkpoints on) is the absent key.
+    if opted_out:
         assert delivered["checkpoints_enabled"] is False
     else:
         assert "checkpoints_enabled" not in delivered

@@ -394,7 +394,7 @@ def _callback_redirect(provider: str, *, ok: bool, message: str) -> Response:
     result = {"mcp_authorized": "1" if ok else "0", "mcp_connection": provider}
     if message:
         result["mcp_message"] = message
-    target = f"{base}/integrations?{urlencode(result)}"
+    target = f"{base}/settings/plugins?{urlencode(result)}"
     return RedirectResponse(url=target, status_code=302)
 
 

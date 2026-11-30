@@ -216,7 +216,6 @@ from cloud_agent.schemas.events import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
     WorkerEventRequest,
-    WorkerEventResponse,
 )
 from cloud_agent.schemas.goals import (
     GoalClearedResponse,
@@ -752,7 +751,6 @@ __all__ = [
     "WorkerEventBatchRequest",
     "WorkerEventBatchResponse",
     "WorkerEventRequest",
-    "WorkerEventResponse",
     "WorkerFinishRequest",
     "WorkerHeartbeatRequest",
     "WorkerHeartbeatResponse",

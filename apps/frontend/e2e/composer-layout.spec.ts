@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
+import { offers } from './modelConnectionFixtures';
 
 // The new-task composer's two rows of controls under the task box: where the
 // task runs, then how it runs and Run. Long names must wrap the rows by the
@@ -26,7 +27,7 @@ test.beforeEach(async ({ page, request }) => {
             id: connection,
             name: 'Fixture provider',
             models: [model],
-            model_runtimes: { [model]: ['claude-code', 'codex'] },
+            ...offers({ [model]: ['claude-code', 'codex'] }),
           },
         ],
         github_connected: true,

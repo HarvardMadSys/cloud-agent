@@ -30,7 +30,6 @@ vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 import { FirstRunProvider } from '../firstRun';
 import { requestGitHubAccess } from '../githubReturn';
 import { TaskComposer } from './TaskComposer';
-import { composerDraftStorageKey } from './useComposerDraft';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 const account = vi.hoisted(() => ({ id: undefined as string | undefined }));
@@ -278,7 +277,7 @@ function disconnected(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return config({
     repos: [],
     github_connected: false,
-    github_install_url: '/agents/integrations',
+    github_install_url: '/settings/integrations',
     ...overrides,
   });
 }
@@ -813,7 +812,13 @@ describe('TaskComposer source-control onboarding', () => {
     sessionStorage.setItem(
       'agents.composer.draft',
       JSON.stringify({
-        value: { task: 'Fix the flaky test', repo: '', runtime: '', model: '' },
+        value: {
+          task: 'Fix the flaky test',
+          repo: '',
+          runtime: '',
+          chosenModel: '',
+          chosenModelConnectionId: '',
+        },
         savedAt: Date.now(),
       }),
     );
@@ -951,7 +956,7 @@ describe('TaskComposer source-control onboarding', () => {
   // meanwhile, and the trip to GitHub keeps what was typed.
   it('asks for repository access, not a second connection, when none came with it', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ repos: [], github_install_url: '/agents/integrations' }),
+      config({ repos: [], github_install_url: '/settings/integrations' }),
     );
     vi.mocked(githubAccessUrl).mockResolvedValue(
       'https://github.test/apps/agent/installations/new',
@@ -1064,7 +1069,13 @@ describe('TaskComposer source-control onboarding', () => {
     sessionStorage.setItem(
       'agents.composer.draft',
       JSON.stringify({
-        value: { task: 'Old idea', repo: 'owner/repository', runtime: '', model: '' },
+        value: {
+          task: 'Old idea',
+          repo: 'owner/repository',
+          runtime: '',
+          chosenModel: '',
+          chosenModelConnectionId: '',
+        },
         savedAt: Date.now() - 31 * 60 * 1000,
       }),
     );
@@ -1078,7 +1089,7 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('adds repositories on GitHub from the repository list', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ github_install_url: '/agents/integrations' }),
+      config({ github_install_url: '/settings/integrations' }),
     );
     vi.mocked(githubAccessUrl).mockResolvedValue(
       'https://github.test/apps/agent/installations/new',
@@ -2462,33 +2473,6 @@ describe('durable new-task drafts', () => {
     first.unmount();
     render(<TaskComposer />);
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('model-b'));
-  });
-
-  it('ignores the model in a draft written before picks were told apart', async () => {
-    // The previous composer saved whatever the control showed, the server's
-    // own fill-in included, so that model cannot be read as the owner's pick.
-    localStorage.setItem(
-      composerDraftStorageKey('alice', 'new-task'),
-      JSON.stringify({
-        version: 1,
-        revision: 1,
-        value: JSON.stringify({
-          task: 'Keep this text',
-          repo: '',
-          runtime: '',
-          model: 'model-a',
-          effort: '',
-          branch: '',
-          plugins: [],
-        }),
-      }),
-    );
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ ...offering(['model-a', 'model-b']), default_model: 'model-b' }),
-    );
-    render(<TaskComposer />);
-    expect(await screen.findByRole('textbox')).toHaveValue('Keep this text');
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('model-b'));
   });
 

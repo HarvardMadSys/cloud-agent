@@ -104,37 +104,20 @@ Host sandbox and workspace settings have their own precedence
 ([Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages)),
 and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-archives)).
 
-### Sandbox Manager naming compatibility
+### Sandbox Manager naming
 
 The service is **Sandbox Manager** (`sandbox-manager` in Compose,
-`cloud_agent_host.sandbox_manager` in Python); use the `AGENT_SANDBOX_MANAGER_*`
-names. The previous names still work until 2026-12-31. The deploy scripts warn
-when one supplies a value and a Python service logs `sandbox_manager_legacy_env`,
-but the fallbacks inside the Compose files, the control plane's included, are
-silent. Check each deployment's `.env` for:
-
-| Current name | Previous name |
-| --- | --- |
-| `AGENT_SANDBOX_MANAGER_TOKEN` | `AGENT_WORKSPACE_BROKER_TOKEN` |
-| `AGENT_SANDBOX_MANAGER_URL` | `AGENT_WORKSPACE_BROKER_URL` |
-| `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` | `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` |
-| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | `AGENT_BROKER_URL_ALLOWED_HOSTS` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` | `AGENT_BROKER_REVERSE_BIND` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | `AGENT_BROKER_REVERSE_PORT` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` | `AGENT_BROKER_REVERSE_TARGET_HOST` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` | `AGENT_BROKER_REVERSE_TARGET_PORT` |
-| `AGENT_SANDBOX_MANAGER_STOP_GRACE` | `AGENT_BROKER_STOP_GRACE` |
-
-A direct `docker compose` run must set `AGENT_SANDBOX_MANAGER_TOKEN`; only the
-host and local deploy scripts map the old token name. The `sandbox-manager`
-service keeps `workspace-broker` as a network alias, and the old
-`cloud_agent_host.workspace_broker` entry point no longer exists. The rename
-needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` database column (the API takes a host's address only as
-`sandbox_manager_url`), the telemetry producer ID, and the paths
+`cloud_agent_host.sandbox_manager` in Python), configured by the
+`AGENT_SANDBOX_MANAGER_*` variables. Its former names, the
+`AGENT_WORKSPACE_BROKER_*` and `AGENT_BROKER_*` variables and the
+`workspace-broker` network alias, are no longer read
+([upgrade notes](docs/developer/upgrade-notes.md#the-former-sandbox-manager-names-are-no-longer-read)).
+A few old names stay on purpose: the `broker_url` database column (the API
+takes a host's address only as `sandbox_manager_url`), the storage keys of the
+two saved settings, the telemetry producer ID, and the paths
 `/var/lib/freeinference-broker` (in retained sandboxes) and
-`/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
-fences and pending deletion receipts.
+`/var/lib/hybridinference/broker-archives` (in the manager), which hold
+lifecycle fences and pending deletion receipts.
 
 ## The one rule
 
@@ -377,7 +360,7 @@ listener restarts. The MCP tunnel is a host setting
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_MCP_PUBLIC_BASE_URL` | *Optional override* of the public API base for MCP OAuth callbacks, including the API prefix, for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`, after which the browser returns to `<AGENT_WEB_BASE_URL>/integrations`. Unset, `AGENT_PUBLIC_API_URL` is used; never derived from request headers. With neither, browser authorization is unavailable and static credentials still work. |
+| `AGENT_MCP_PUBLIC_BASE_URL` | *Optional override* of the public API base for MCP OAuth callbacks, including the API prefix, for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`, after which the browser returns to `<AGENT_WEB_BASE_URL>/settings/plugins`. Unset, `AGENT_PUBLIC_API_URL` is used; never derived from request headers. With neither, browser authorization is unavailable and static credentials still work. |
 | `AGENT_MCP_GITHUB_CLIENT_ID` / `AGENT_MCP_GITHUB_CLIENT_SECRET` | *Optional legacy import* for GitHub MCP browser sign-in. Register a service-owned GitHub OAuth App or GitHub App with callback `<public API base>/v1/agent/mcp/oauth/callback/github`. With both values and a public callback base, the preset defaults to browser sign-in and each user authorizes their own account. The client secret stays in encrypted settings; user tokens stay in their MCP connections. Prefer a GitHub App limited to the needed repositories and permissions (Contents and Pull requests read and write when agents publish changes); an OAuth App requests `repo` and `read:org`, and `repo` permits writes. A personal access token remains an option for narrower access. |
 | `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | Whether a user-added MCP connection may dial private and loopback addresses. Off by default: a connection that reaches loopback reaches **this** service. Turn it on only for MCP servers on a private network you trust. The ranges the platform never dials, such as the cloud metadata service, stay refused. |
 | `AGENT_MCP_ALLOW_PLAIN_HTTP` | Whether a user-added MCP connection may use `http://`. Off by default, because the credential would travel in the clear; it is separate from the private-target switch because it is a separate risk. |
@@ -534,7 +517,7 @@ Compose: they name the stack rather than configure it.
 | `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group, default 1800 seconds. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The admin pages override it. |
 | `AGENT_ENROLL_TOKEN` | One-time enrollment token, minted at `POST /admin/agent/runner-hosts/enroll-token` for a named `host` and redeemed once at `POST /v1/agent/host/register` for the host credential. It lasts 15 minutes, is hashed at rest and is shown once: if you lose it, issue another. Registration under any other host name is refused without spending it, so a typo cannot revoke a live machine's credential. |
 | `AGENT_HOST_CREDENTIAL_FILE` | Where the host credential persists, written mode 0600. The code default is `/var/lib/hybridinference/agent-host-credential`, but host Compose sets `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host it lives under `AGENT_HOST_STATE_ROOT`**; name that path when rebuilding or re-enrolling. `AGENT_HOST_CREDENTIAL` in the environment wins over the file. |
-| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete, which also protects the previous API during a parallel rollout. |
+| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete. |
 | `AGENT_HOST_SLOTS` | How many turns this host runs at once until an admin sets a number on the Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`); default 3, accepted 2 to 128 (a fork runs beside its parent). The runner claims only while under the limit and starts one process per turn. A new number arrives on the heartbeat answer and applies without restarting anything; running turns are never interrupted. Lowering applies at once, raising once the host confirms. |
 | `AGENT_RUNNER_VERSION` | Free-text version for the pool listing; never a compatibility gate. |
 | `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |

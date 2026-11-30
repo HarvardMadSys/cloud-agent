@@ -34,12 +34,20 @@ function superseded(attemptId: number): AgentJobEventApi {
 }
 
 describe('applyAgentLifecycleEvent', () => {
-  it('keeps legacy telemetry on the fetched attempt across supersede and replacement events', () => {
+  it('keeps telemetry on the attempt it was recorded for across supersede and replacement events', () => {
     const snapshot = {
       ...JOB,
       task_prompt: 'test',
-      duration_ms: 3_000,
-      context_status: 'lost' as const,
+      telemetry_attempt_id: 10,
+      attempt_telemetry: [
+        {
+          attempt_id: 10,
+          attempt_no: 1,
+          continuity_mode: null,
+          context_status: 'lost' as const,
+          duration_ms: 3_000,
+        },
+      ],
     };
     const requeued = applyAgentLifecycleEvent(snapshot, superseded(10));
     const replacement = applyAgentLifecycleEvent(requeued, lifecycle(11, 'started'));

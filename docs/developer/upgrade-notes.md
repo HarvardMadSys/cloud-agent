@@ -1,28 +1,95 @@
 # Upgrade notes
 
-What an operator upgrading an existing deployment needs to know. A deployment
-upgrades from the previous release only, and a new installation starts from an
-empty database and can skip this page. The deployment order and rollback are
-in [rolling deployment order](operations.md#rolling-deployment-order) and
+What an operator upgrading an existing deployment needs to know. A new
+installation starts from an empty database and can skip this page. The
+deployment order and rollback are in
+[rolling deployment order](operations.md#rolling-deployment-order) and
 [deployment reliability](deployment-reliability.md).
 
 ## Before starting this release
 
 Before starting this release, run `alembic upgrade head`. The supported
-deployment scripts migrate before replacing the API. Every migration is
-additive and safe under the running previous release unless this page says
-otherwise; one that needs stopped writers is applied as
+deployment scripts migrate before replacing the API, so the control plane being
+replaced serves on the new schema until then. A migration it cannot serve on is
+listed below, and is applied with the writers stopped, as
 [applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
 describes. After migrating, start the main control-plane listener with its
 complete existing environment, so it imports newly registered settings once
 ([Admin Settings](operations.md#admin-settings)).
 
-`0121_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)` and
-`(thread_id, id)` on `agent_mcp_invocations`, and `(job_id) WHERE event_type = 'tool_use'`
-on `agent_job_events`. It changes no rows and blocks no reads or writes; the event
-index's build reads the whole event table, so it takes longer on a long history. The
-previous release keeps running beside it. An interrupted build is dropped and retried,
-and the downgrade drops the three indexes concurrently.
+### The MCP revocation endpoints are dropped
+
+`0121_drop_mcp_revocation` drops `revocation_endpoint` from
+`agent_mcp_connections` and `agent_mcp_oauth_flows`. Nothing has read or written
+them since [#1198](https://github.com/HarvardMadSys/cloud-agent/pull/1198), but
+a control plane from before it selects and writes both: if one is still serving
+when the migration runs, its MCP connection reads and authorization flows fail
+until it is replaced, and with them MCP tools. Apply it with the writers
+stopped, or accept those failures for the length of the deployment. Each drop
+changes only the catalog: it rewrites no row and holds its table's lock only
+for that change. The downgrade adds both columns back, empty.
+
+### Goal rounds no longer wait for `goal_report_v1`
+
+`0122_drop_goal_report_routing` removes `goal_report_v1` from every turn's
+`metadata.requires`, and removes `requires` where nothing else is left in it.
+Goal rounds wrote the requirement, and every later turn of their conversation
+copied it. Hosts of this release no longer advertise the capability, so a
+queued turn that still named it would wait for a host that never comes; a host
+of the previous release still advertises it, and runs the rewritten turns as
+it would any other. Until its replacement serves, the control plane being
+replaced still writes the requirement into each goal round it queues, so apply
+the migration with the writers stopped, or apply it once more afterwards. Its
+downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
+followed by `alembic upgrade head` repeats it. It updates, and locks, only the
+rows that name the capability.
+
+### Indexes for the MCP history and the tool counts
+
+`0123_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)`
+and `(thread_id, id)` on `agent_mcp_invocations`, and
+`(job_id) WHERE event_type = 'tool_use'` on `agent_job_events`. It changes no
+rows and blocks no reads or writes; the event index's build reads the whole
+event table, so it takes longer on a long history. The control plane being
+replaced keeps serving while they build. An interrupted build is dropped and
+retried, and the downgrade drops the three indexes concurrently.
+
+## The former Sandbox Manager names are no longer read
+
+Hosts, the control plane, the local stack and automatic setup read only the
+`AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no longer
+answers as `workspace-broker`. Before upgrading, rename any former name left in
+a deploy root's `.env`, in `deploy/local/.env.local`, or in the environment of
+a stored compute deployment profile:
+
+| Former name | Name |
+| --- | --- |
+| `AGENT_WORKSPACE_BROKER_TOKEN` | `AGENT_SANDBOX_MANAGER_TOKEN` |
+| `AGENT_WORKSPACE_BROKER_URL` | `AGENT_SANDBOX_MANAGER_URL` |
+| `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` | `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` |
+| `AGENT_BROKER_URL_ALLOWED_HOSTS` | `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` |
+| `AGENT_BROKER_REVERSE_BIND` | `AGENT_SANDBOX_MANAGER_REVERSE_BIND` |
+| `AGENT_BROKER_REVERSE_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_PORT` |
+| `AGENT_BROKER_REVERSE_TARGET_HOST` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` |
+| `AGENT_BROKER_REVERSE_TARGET_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` |
+| `AGENT_BROKER_STOP_GRACE` | `AGENT_SANDBOX_MANAGER_STOP_GRACE` |
+
+A host that still uses one stops at the preflight of `sandbox_host.sh`, which
+names the variable it misses, and automatic setup refuses such a profile as
+missing its sandbox manager settings. A Sandbox manager host allowlist that
+names `workspace-broker` no longer admits `sandbox-manager`.
+
+## The old web addresses are gone
+
+`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
+that had moved, and the web app no longer serves them. An MCP authorization
+now returns straight to `/settings/plugins`, and `GET /v1/agent/config`
+reports `/settings/integrations` as its `github_install_url`. A bookmark of an
+old address, or a link to one in mail sent before the pages moved, now gets
+the web app's 404 page: use **Settings** and **Admin → Users** instead. If a
+GitHub App's optional Setup URL points at `/integrations`, point it at
+`/settings/integrations`; its Callback URL, `/connected?provider=github`, does
+not change.
 
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 
@@ -79,11 +146,10 @@ things from that era are refused:
 Describe it here in the same pull request:
 
 - a migration: which existing rows it changes, how long it can lock, whether
-  the previous release keeps running beside it, and whether its downgrade
-  refuses;
+  the control plane being replaced can serve on it until its replacement, and
+  whether its downgrade refuses;
 - a `.env` line an upgraded deployment can then delete;
 - a new pinned Postgres or nginx image, which the next deploy restarts that
   service on.
 
-A note stays only while an upgrade from the previous release can still cross
-it.
+A note stays until every deployment has upgraded past it.

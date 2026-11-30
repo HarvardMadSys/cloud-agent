@@ -692,8 +692,7 @@ def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch,
     try:
         settings.apply_settings(1, {"repository_environments_enabled": False})
         assert (
-            AgentConfigResponse(github_load_status="ready").environment_limits["capability"]
-            == "environment-v1"
+            AgentConfigResponse(github_load_status="ready").environment_limits["variables"] == 100
         )
         assert "repository_environments_enabled" not in settings.SETTINGS_BY_KEY
         assert all(

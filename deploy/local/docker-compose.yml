@@ -114,9 +114,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - local-upload-receipts:/var/lib/freeinference/upload-receipts
-    networks:
-      control-plane:
-        aliases: [workspace-broker]
+    networks: [control-plane]
 
   runner:
     build:

@@ -1,7 +1,7 @@
 """Index MCP history pages and the admin runs list's tool-call counts.
 
-Revision ID: 0121_mcp_history_tool_counts
-Revises: 0120_operator_model_budgets
+Revision ID: 0123_mcp_history_tool_counts
+Revises: 0122_drop_goal_report_routing
 
 An MCP history page names a job or a conversation and reads newest first by
 ``id``. Nothing indexed either column, so every page scanned the whole
@@ -26,8 +26,8 @@ plain build. No row changes.
 
 from alembic import context, op
 
-revision = "0121_mcp_history_tool_counts"
-down_revision = "0120_operator_model_budgets"
+revision = "0123_mcp_history_tool_counts"
+down_revision = "0122_drop_goal_report_routing"
 branch_labels = None
 depends_on = None
 

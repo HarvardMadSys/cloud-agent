@@ -4,7 +4,7 @@ Setup, the agent and every fork member use one routable bridge named from the
 group's identity. The host's rules (``cloud_agent_shared.egress``) decide what
 it reaches; this lifecycle keeps the bridge, its relay and the host's
 per-bridge relay exceptions consistent through create, wake, stop, relay
-rollouts and pruning, and refuses the per-phase topology it replaced.
+rollouts and pruning, and refuses a chat on any other bridge.
 
 The Docker model below answers the commands the manager actually sends, so the
 real reconciliation code runs end to end. Behaviour the model cannot show (a
@@ -715,7 +715,7 @@ def test_a_running_sandbox_is_never_rewired_underneath_it(monkeypatch):
     assert "sandbox-container" in docker.network("some-bridge")["endpoints"]
 
 
-def test_a_sandbox_left_on_the_old_per_phase_topology_is_refused_not_adopted(monkeypatch):
+def test_a_sandbox_on_another_labelled_bridge_is_refused_not_adopted(monkeypatch):
     manager, docker, _ = _world(monkeypatch)
     spec = _spec()
     docker.add_sandbox(spec)
@@ -732,9 +732,9 @@ def test_a_sandbox_left_on_the_old_per_phase_topology_is_refused_not_adopted(mon
     )
     docker.connect(legacy["Id"], "sandbox-container", [])
 
-    with pytest.raises(SandboxError, match="one-time cleanup"):
+    with pytest.raises(SandboxError, match="not its group bridge"):
         manager._network_lifecycle._require_group_network(spec, manager.exact.require(spec))
-    with pytest.raises(SandboxError, match="one-time cleanup"):
+    with pytest.raises(SandboxError, match="not its group bridge"):
         manager.stop(spec)
     assert docker.network("freeinference-chat-net-oldphase") is not None
 

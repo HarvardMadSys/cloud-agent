@@ -14,8 +14,7 @@ and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**
 opens an account's actions, note and sign-in history. **Teams** lists every
-team ([Teams](operations.md#teams)). The old `/admin/accounts` and
-`/admin/teams` addresses open these pages. The account pages follow the
+team ([Teams](operations.md#teams)). The account pages follow the
 administrator's language (English or Simplified Chinese); most other admin
 pages are English only.
 

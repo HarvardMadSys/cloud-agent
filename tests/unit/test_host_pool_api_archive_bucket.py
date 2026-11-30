@@ -23,7 +23,7 @@ async def test_a_host_is_sent_the_saved_bucket(client, enabled):
 
     response = await async_client.post(
         "/v1/agent/host/heartbeat",
-        json={"capabilities": ["sandbox-checkpoints-v1"]},
+        json={},
         headers={"Authorization": f"Bearer {credential}"},
     )
 
