@@ -32,7 +32,7 @@ and run one at a time (:class:`RewriteLimiter`). The count is kept per process:
 with several replicas an owner may reach that number on each. It bounds a
 runaway client; the provider's own limits on the key bound spending.
 
-See ``docs/agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md``.
+See "Prompt rewrite" in ``docs/developer/web-app.md``.
 """
 
 from __future__ import annotations

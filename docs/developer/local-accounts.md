@@ -3,13 +3,7 @@
 Cloud Agent has one account system, its own. People sign up with an email
 address and password, or a phone number and code, verify it, sign in, and
 apply for Agent use through a waiting list that administrators review. There
-is no other sign-in and no mode to choose: HybridInference Gateway sign-in,
-admission and inference were removed
-([cutover](upgrade-notes.md#independent-accounts-cutover)).
-
-Designs:
-[independent accounts only](../agents/specs/2026-10-30-independent-accounts-only.md)
-and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity.zh-CN.md).
+is no other sign-in and no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**

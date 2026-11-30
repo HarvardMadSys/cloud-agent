@@ -48,4 +48,3 @@ own status line gives. Most are written in Chinese.
 ### Accounts
 
 - [Independent accounts only (Gateway mode removed)](agents/specs/2026-10-30-independent-accounts-only.md): implemented.
-- [Account feature parity with HybridInference](agents/specs/2026-10-29-account-feature-parity.zh-CN.md): implemented.

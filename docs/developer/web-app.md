@@ -261,8 +261,8 @@ conversation, the control is behind the composer's options button.
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
 listed and verified, the Base URL is guarded, no redirect is followed, and
-only the category of a failure is answered
-([design](../agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md)).
+only the category of a failure is answered. The owner's key, or a provided
+connection's, is decrypted in the control plane for that one call.
 A rewrite on the owner's own connection is billed by the owner's provider. One
 on a provided model is added to the owner's use of that model. Each owner may
 start 30 rewrites an hour and run one at a time, counted per control-plane
