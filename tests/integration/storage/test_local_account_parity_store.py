@@ -15,6 +15,7 @@ import asyncio
 import asyncpg
 import pytest
 import pytest_asyncio
+from tests.support.db import live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
@@ -314,7 +315,7 @@ async def test_a_binding_link_for_a_taken_address_changes_nothing_and_stays_usab
 # ── Changing the password ────────────────────────────────────────────────
 
 
-async def test_a_password_change_keeps_this_session_and_ends_every_other(storage):
+async def test_a_password_change_keeps_this_session_and_ends_every_other(storage, pool):
     account_id = await make_account(storage, "change@example.edu")
     current = await _hash(storage, account_id)
     kept_token, kept_id, _ = await _session(storage, account_id, password_hash=current)
@@ -329,8 +330,8 @@ async def test_a_password_change_keeps_this_session_and_ends_every_other(storage
     assert await storage.local_accounts.change_password(
         account_id=account_id, expected_hash=current, new_hash=new_hash, keep_session_id=kept_id
     )
-    assert await storage.local_accounts.session_owner(tokens.session_hash(kept_token)) is not None
-    assert await storage.local_accounts.session_owner(tokens.session_hash(other_token)) is None
+    assert await live_session_account(pool, tokens.session_hash(kept_token)) == account_id
+    assert await live_session_account(pool, tokens.session_hash(other_token)) is None
     assert await _hash(storage, account_id) == new_hash
 
 
@@ -415,7 +416,7 @@ async def test_deleting_ends_sessions_browsers_and_links_and_opens_the_terminati
         "revoked",
         True,
     )
-    assert await storage.local_accounts.session_owner(tokens.session_hash(token)) is None
+    assert await live_session_account(pool, tokens.session_hash(token)) is None
     browser = await storage.local_accounts.browser_state(tokens.browser_hash(browser_token))
     assert browser is not None and browser.accounts == [] and browser.active_account_id is None
     assert await _termination_open(storage, account_id)

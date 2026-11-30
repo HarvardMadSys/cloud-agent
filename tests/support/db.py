@@ -203,3 +203,13 @@ async def heartbeat_one(
         residencies=[(thread_id, generation)], ttl_seconds=ttl_seconds, host=host
     )
     return extended.get((thread_id, generation))
+
+
+async def live_session_account(pool: Any, token_hash: bytes) -> str | None:
+    """The account a live, unrevoked session row belongs to, or ``None``."""
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT account_id FROM agent_local_sessions "
+            "WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()",
+            token_hash,
+        )
