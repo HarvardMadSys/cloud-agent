@@ -1438,6 +1438,26 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             ),
             key=lambda item: item["turn_no"],
         )
+        messages = [m for m in self.messages if m["thread_id"] == thread_id]
+        # The real read's page: one entry per turn and per message, newest
+        # first, keyed by (turn, phase, id) as ``thread_history`` keys them.
+        entries = sorted(
+            [
+                {"job_id": item["id"], "turn_no": item["turn_no"], "phase": -1, "id": 0}
+                for item in jobs
+            ]
+            + [
+                {
+                    "job_id": m["job_id"],
+                    "turn_no": self.jobs[m["job_id"]]["turn_no"],
+                    "phase": 0 if m["role"] == "user" and not m.get("mid_turn") else 1,
+                    "id": m["id"],
+                }
+                for m in messages
+            ],
+            key=lambda entry: (entry["turn_no"], entry["phase"], entry["id"]),
+            reverse=True,
+        )
         return {
             "id": thread_id,
             "repo": job["repo"],
@@ -1445,17 +1465,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "archived_at": self.archived_threads.get(thread_id),
             "created_at": None,
             "updated_at": None,
-            "messages": sorted(
-                (m for m in self.messages if m["thread_id"] == thread_id),
-                key=lambda m: (
-                    self.jobs[m["job_id"]]["turn_no"],
-                    0 if m["role"] == "user" else 1,
-                    m["id"],
-                ),
-            ),
+            "current_turn_no": jobs[-1]["turn_no"],
+            "messages": messages,
             "jobs": jobs,
-            "pending_messages": [dict(row) for row in self._waiting(thread_id)],
-            "queue_paused_reason": self.queue_paused.get(thread_id),
+            "_entries": entries,
+            "_has_more": False,
         }
 
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:

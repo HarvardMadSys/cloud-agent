@@ -8272,11 +8272,6 @@
             ],
             "title": "Current Job Id"
           },
-          "history_version": {
-            "default": 2,
-            "title": "History Version",
-            "type": "integer"
-          },
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/AgentJobResponse"
@@ -8301,34 +8296,6 @@
               }
             ],
             "title": "Next Cursor"
-          },
-          "pending_messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentPendingMessageResponse"
-            },
-            "title": "Pending Messages",
-            "type": "array"
-          },
-          "pending_messages_complete": {
-            "default": true,
-            "title": "Pending Messages Complete",
-            "type": "boolean"
-          },
-          "queue_paused_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stopped",
-                  "failed",
-                  "archived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Paused Reason"
           },
           "repo": {
             "anyOf": [
