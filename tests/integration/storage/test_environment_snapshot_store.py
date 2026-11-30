@@ -63,7 +63,7 @@ async def _enable_archives(store) -> None:
 
 
 async def _host(store, slots: int = 4) -> None:
-    capabilities = [*_SHARED_HOST_CAPABILITIES, "environment-v1", "environment-snapshot-v1"]
+    capabilities = [*_SHARED_HOST_CAPABILITIES, "environment-snapshot-v1"]
     await store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",

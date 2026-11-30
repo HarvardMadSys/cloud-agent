@@ -1470,11 +1470,11 @@ to keep a process alive.
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs `native-fork-at-anchor-v1`, and either the host's current image
-is the group's own, or the group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) is the reviewed one and the host's image
-still ships the CLI version the container runs. A group with an older or unknown
-helper needs the exact image.
+point also needs the host's current image to be the group's own, or else the
+group's recorded `claude-session-fork` helper
+(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
+image to still ship the CLI version the container runs. A group with an older or
+unknown helper needs the exact image.
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -1717,7 +1717,7 @@ restores it. A `cold` group does not block **Forget** on its old host, and once
 that host is gone, **Delete without archive** deletes it at once.
 
 The next turn of any chat in a `cold` group can be claimed by any host that
-advertises `sandbox-restore-v1` with archives enabled, except the one still
+advertises `shared-sandbox-v1` with archives enabled, except the one still
 holding the group's container (container names carry no generation). The claim
 moves the group and advances its generation (`restoring`), and the new host's
 Sandbox Manager:

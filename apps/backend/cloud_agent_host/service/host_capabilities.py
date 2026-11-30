@@ -17,8 +17,6 @@ from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import _sandbox_resource_setting
-from cloud_agent_shared import sandbox_archive_settings
-from cloud_agent_shared.environment import ENVIRONMENT_INFERENCE_CAPABILITY
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.model_connections import (
     HOST_MODEL_CONNECTION_CAPABILITIES,
@@ -26,11 +24,8 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_OWNER_CAPABILITY,
     MODEL_RELAY_URL_ENV,
 )
-from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     GOAL_REPORT_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
-    PROFILING_CONTROL_CAPABILITY,
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -128,7 +123,6 @@ def _shared_live_host_capabilities(
         return []
     capabilities = [
         SHARED_SANDBOX_CAPABILITY,
-        NATIVE_FORK_AT_ANCHOR_CAPABILITY,
         # A live resident session is also what makes a turn's final message
         # readable: the settle path that ends the turn is the one that reports
         # it whole, before anything bounds it. This host therefore never
@@ -137,12 +131,6 @@ def _shared_live_host_capabilities(
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,
-        # The same-deployment sandbox manager understands the policy's
-        # checkpoint switch and reports checkpoint receipts.
-        sandbox_archive_settings.SANDBOX_CHECKPOINT_CAPABILITY,
-        # It also recreates a group another host left behind from its
-        # checkpoint, so a claim may hand this replica a cold group.
-        SANDBOX_RESTORE_CAPABILITY,
         *([SANDBOX_BROWSER_CAPABILITY] if helpers.get("cloud-agent-browser") else []),
     ]
     deployment_sha = (os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip()
@@ -158,13 +146,15 @@ def _shared_live_host_capabilities(
 
 
 def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
-    """Advertise environments and model connections only beside proven shared-live support."""
+    """What this host advertises, at enrollment, on every heartbeat and in every claim.
+
+    Environments and model connections only beside proven shared-live support.
+    """
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if not capabilities:
         return []
     return [
         *capabilities,
-        ENVIRONMENT_INFERENCE_CAPABILITY,
         ENVIRONMENT_SNAPSHOT_CAPABILITY,
         *HOST_MODEL_CONNECTION_CAPABILITIES,
         # Only a host whose sandboxes reach the model relay runs a turn on a
@@ -176,16 +166,6 @@ def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any
             else []
         ),
     ]
-
-
-def _advertised_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
-    """What this host advertises, at enrollment and on every heartbeat alike.
-
-    The profiling-control capability says this runner applies a runtime
-    profiling configuration. It is advertised beside the shared-live
-    capabilities, never instead of them.
-    """
-    return [*_environment_host_capabilities(backend, stamp), PROFILING_CONTROL_CAPABILITY]
 
 
 def _shared_live_deployment_ready(

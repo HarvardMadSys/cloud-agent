@@ -28,11 +28,11 @@ BASELINE: dict[str, int] = {}
 #: first behavior-focused splits. Unlike the older production baseline, these
 #: entries become stale on any shrink so they can only move downward.
 TEST_BASELINE = {
-    "tests/integration/servers/test_pending_message_queue.py": 2122,
-    "tests/integration/storage/test_agent_job_store.py": 5274,
-    "tests/integration/storage/test_compute_resources.py": 3862,
+    "tests/integration/servers/test_pending_message_queue.py": 2120,
+    "tests/integration/storage/test_agent_job_store.py": 5270,
+    "tests/integration/storage/test_compute_resources.py": 3860,
     "tests/integration/storage/test_goal_store.py": 2133,
-    "tests/integration/storage/test_host_pool_store.py": 3173,
+    "tests/integration/storage/test_host_pool_store.py": 3162,
     "tests/integration/storage/test_mcp_connection_store.py": 2989,
     "tests/servers/test_admin_compute.py": 2026,
     "tests/servers/test_agent_jobs_api.py": 5928,
@@ -40,10 +40,10 @@ TEST_BASELINE = {
     "tests/unit/test_agent_sandbox_manager.py": 3437,
     "tests/unit/test_chat_sandbox.py": 3110,
     "tests/unit/test_deploy_config.py": 2010,
-    "tests/unit/test_host_pool_api.py": 3311,
+    "tests/unit/test_host_pool_api.py": 3304,
     "tests/unit/test_mcp_connections_api.py": 2849,
-    "tests/unit/test_retained_deploy.py": 2064,
-    "tests/unit/test_runner_host_service.py": 2668,
+    "tests/unit/test_retained_deploy.py": 2056,
+    "tests/unit/test_runner_host_service.py": 2667,
     "tests/unit/test_shared_session_supervisor.py": 5146,
 }
 

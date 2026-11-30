@@ -175,10 +175,10 @@ Docker 客户端名单放在 `cloud_agent_shared`，控制面和 host 共用，�
 
 ### 7.1 能力门控
 
-`cloud_agent_shared` 定义 `ENVIRONMENT_CAPABILITY = "environment-v1"`，表示完整支持绑定版本、阶段变量、准备流程、测试和操作。控制面现在不再检查它：能通过 claim 版本校验的 runner，以及同一部署的 Sandbox Manager，都完整支持这些。runner、Sandbox Manager 的 health 和环境测试的领取请求都不再声明它；它只留在 `/config` 的 `environment_limits` 里。
+环境没有自己的能力名：能通过 claim 版本校验的 runner，以及同一部署的 Sandbox Manager，都完整支持绑定版本、阶段变量、准备流程、测试和操作。
 
 - claim 返回固定的 `binding_id`、解析后的脚本和操作、分阶段变量。带值字段 `repr=False`，不参与普通事件序列化。每次 claim 解密同一份安装绑定和显式选择的运行期快照，未点击更新就不读最新配置。
-- 绑定需要并非每个 host 都支持的能力时（目前只有 §11 的 `environment-inference-v1`），能力要验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明。领取方不支持时，归还 claim 并短暂退避，不消耗重试预算，不缺变量继续运行。终端和操作直接返回可重试的能力错误，不把带值配置发给旧版本。
+- 绑定需要并非每个 host 都支持的能力时（目前只有安装快照，`environment-snapshot-v1`，取决于 Sandbox Manager 的归档配置），能力要验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明。不支持快照的一方收到的绑定里没有快照字段。
 - 解密失败按环境不可用处理，有界退避，不持续占用执行槽位。
 
 ### 7.2 准备步骤与恢复
@@ -275,8 +275,6 @@ runtime 适配器用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 等标准名字把�
 - 安装、启动、验证脚本、终端和快捷操作不经过 CLI，直接按阶段注入用户的值。
 
 这依赖各 CLI 用 bash 执行命令。`tests/external/test_cli_inference_variables.py` 用真实 CLI 和假网关验证：CLI 发往网关的请求只带平台 grant，命令看到的是用户的值。升级 CLI 时重跑它。
-
-执行这样的绑定需要 `environment-inference-v1` 能力，旧 host 会拒绝这些名字。领取任务、控制面直连 Sandbox Manager 和 runner 准备环境前都检查该能力，缺少时按 §7.1 退回等待，不把带值配置发给旧版本。
 
 用户的值照常参与脱敏和发布扫描，风险同 §10。本设计不含用用户自己的 key 为 coding agent 付费，也不开放 `CLAUDE_*`、`CODEX_*`、`ANTHROPIC_MODEL` 等配置 CLI 本身的名字。
 

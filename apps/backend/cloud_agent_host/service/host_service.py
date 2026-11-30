@@ -43,7 +43,7 @@ from cloud_agent_host.sandbox_manager_client import (
 from cloud_agent_host.service import incident_relay
 from cloud_agent_host.service.enrollment import HostHeartbeat, ensure_enrolled
 from cloud_agent_host.service.host_capabilities import (
-    _advertised_host_capabilities,
+    _environment_host_capabilities,
     _shared_live_deployment_ready,
     _shared_live_host_capabilities,
     _shared_live_ready_file,
@@ -617,7 +617,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         host=host,
         sandbox_manager_url=_sandbox_manager_url_from_env(),
         slots_total=host_default,
-        capabilities=_advertised_host_capabilities(backend, stamp),
+        capabilities=_environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
     )
     if identity is None:
@@ -769,7 +769,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         launch_error=lambda: qualification_error or turns.launch_error,
         # Read per beat: the claim loop replaces ``stamp`` when a qualification
         # refresh changes what this host can run.
-        capabilities=lambda: _advertised_host_capabilities(backend, stamp),
+        capabilities=lambda: _environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
         sandbox_runtime=stamp.get("sandbox_runtime"),
         sandbox_image_digest=stamp.get("sandbox_image_digest"),

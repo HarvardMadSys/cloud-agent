@@ -26,12 +26,9 @@ def test_shared_live_is_the_only_capability_without_feature_switches(monkeypatch
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "native-fork-at-anchor-v1",
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-checkpoints-v1",
-        "sandbox-restore-v1",
     ]
 
 
@@ -46,12 +43,9 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "native-fork-at-anchor-v1",
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-checkpoints-v1",
-        "sandbox-restore-v1",
     ]
 
     ready_file.write_text("different-sha\n")
@@ -59,12 +53,9 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "native-fork-at-anchor-v1",
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-checkpoints-v1",
-        "sandbox-restore-v1",
     ]
 
     ready_file.write_text("target-sha\n")
@@ -72,12 +63,9 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "native-fork-at-anchor-v1",
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-checkpoints-v1",
-        "sandbox-restore-v1",
         "shared-sandbox-deployment:target-sha",
     ]
 
@@ -89,13 +77,9 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
 
     assert host_capabilities.claim_attestation(backend)["runner_capabilities"] == [
         "shared-sandbox-v1",
-        "native-fork-at-anchor-v1",
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-checkpoints-v1",
-        "sandbox-restore-v1",
-        "environment-inference-v1",
         "environment-snapshot-v1",
         "model-connections-v1",
         # It also installs and runs the model protocol compatibility helper.
@@ -106,7 +90,7 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
 def test_environment_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
     _configure_host(monkeypatch)
     backend = ContainerBackend(image="img")
-    assert "environment-inference-v1" in host_capabilities._environment_host_capabilities(
+    assert "environment-snapshot-v1" in host_capabilities._environment_host_capabilities(
         backend, _stamp()
     )
     monkeypatch.delenv("AGENT_SANDBOX_MANAGER_TOKEN")

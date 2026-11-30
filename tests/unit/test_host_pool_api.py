@@ -3113,28 +3113,21 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("capable", [True, False])
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_only_a_capable_host_is_sent_a_checkpoint_opt_out(client, capable, opted_out):
+async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
-    capabilities: list[str] = []
-    if capable:
-        capabilities.append("sandbox-checkpoints-v1")
 
     response = await async_client.post(
-        "/v1/agent/host/heartbeat",
-        json={"capabilities": capabilities},
-        headers={"Authorization": f"Bearer {credential}"},
+        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
     )
 
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key, which every manager
-    # parses. An older manager rejects the key, so it never sees the opt-out.
-    if capable and opted_out:
+    # The default (checkpoints on) is the absent key.
+    if opted_out:
         assert delivered["checkpoints_enabled"] is False
     else:
         assert "checkpoints_enabled" not in delivered

@@ -62,7 +62,6 @@ class _Connection:
             "capabilities": json.dumps(
                 [
                     "shared-sandbox-v1",
-                    "native-fork-at-anchor-v1",
                     "shared-sandbox-deployment:test-deployment",
                 ]
             ),

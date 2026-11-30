@@ -46,7 +46,6 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
-from cloud_agent_shared.shared_protocol import PROFILING_CONTROL_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -673,7 +672,7 @@ def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypa
     beat = FakeHeartbeat.last
     assert beat is not None
     assert enrolled["capabilities"] == beat.kwargs["capabilities"]()
-    assert PROFILING_CONTROL_CAPABILITY in enrolled["capabilities"]
+    assert shared_protocol.SHARED_SANDBOX_CAPABILITY in enrolled["capabilities"]
 
 
 def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, monkeypatch):

@@ -62,9 +62,7 @@ from cloud_agent.source_control.entitlement import (
 )
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
@@ -430,7 +428,7 @@ async def claim_environment(
         )
         if not environment.required:
             return None, None
-        await _require_environment_host(store, claim, environment, capabilities)
+        await _require_environment_host(store, claim)
     except (SandboxManagerError, EnvironmentEncryptionError):
         raise await _hand_back(
             store,
@@ -452,28 +450,21 @@ async def claim_environment(
     )
 
 
-async def _require_environment_host(
-    store: ClaimStorage,
-    claim: dict[str, Any],
-    environment: BoundEnvironment,
-    capabilities: Sequence[str],
-) -> None:
-    """Require a runner and a sandbox manager that can both apply ``environment``.
+async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) -> None:
+    """Require the claim's sandbox manager to answer before the turn gets its Secrets.
 
     Raises:
-        SandboxManagerError: when either of them cannot.
+        SandboxManagerError: when it cannot be reached or gives no answer.
     """
-    if uses_inference_names(environment) and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities:
-        raise SandboxManagerError(503, "Host cannot isolate inference variables")
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
     try:
         broker = await sandbox_manager_for_job(store.host_pool, claim["id"])
         if broker is None:
             raise SandboxManagerError(503, "Sandbox manager is unavailable")
-        await broker.require_environment_capability(environment)
+        await broker.require_environment_capability()
     except (SandboxManagerError, httpx.HTTPError):
-        raise SandboxManagerError(503, "Sandbox manager must be upgraded") from None
+        raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
 
 
 async def _environment_snapshot(

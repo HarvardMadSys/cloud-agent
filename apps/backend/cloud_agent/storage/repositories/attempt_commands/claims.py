@@ -59,8 +59,8 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyErro
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_FAILED_RELEASE_REASON,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 
 class ClaimsMixin(AttemptCommandsBase):
@@ -208,16 +208,14 @@ class ClaimsMixin(AttemptCommandsBase):
                 return None
             # A cold group lives only in its checkpoint, which this replica's
             # sandbox manager must be able to download (archives on) and turn
-            # back into the group (it attests restore). The host row and the
-            # replica both say so: during a rolling deploy the row describes
-            # whichever replica beat last. Restoring creates the group's only
-            # container here, so the machine must also still take new groups:
-            # not one whose lease is about to end, or that a hold keeps empty.
+            # back into the group (every shared-live replica restores, and this
+            # one attested the contract). The host row must say so too: during
+            # a rolling deploy the row describes whichever replica beat last.
+            # Restoring creates the group's only container here, so the machine
+            # must also still take new groups: not one whose lease is about to
+            # end, or that a hold keeps empty.
             restore_capable = bool(
-                resource_new
-                and archive_required
-                and SANDBOX_RESTORE_CAPABILITY in capabilities
-                and SANDBOX_RESTORE_CAPABILITY in runner_capabilities
+                resource_new and archive_required and SHARED_SANDBOX_CAPABILITY in capabilities
             )
             credential_matches = bool(host_row["credential_matches"])
             secure_attestation = bool(

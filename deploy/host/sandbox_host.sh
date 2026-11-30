@@ -734,10 +734,6 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
       *,shared-sandbox-v1,*) ;;
       *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration") ;;
     esac
-    case ",${capability}," in
-      *,native-fork-at-anchor-v1,*) ;;
-      *) verdicts+=("runner $id did not attest native-fork-at-anchor-v1 (reported '${capability:-no capability}'); historical Fork/Edit & rewind is not deployment-ready") ;;
-    esac
   done
   if [[ "${#verdicts[@]}" -gt 0 ]]; then
     # The tail of stderr, not the head: the exception and its message are the
@@ -836,7 +832,7 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
   verify_storage_probe "$ATTEST_DIR" "$runner_ids" "$deadline" "$fenced"
   cleanup_attest_dir
 
-  log "host-local shared-live ready: the runner attests shared-sandbox-v1 and native-fork-at-anchor-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
+  log "host-local shared-live ready: the runner attests shared-sandbox-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
 }
 
 # ── Isolation ─────────────────────────────────────────────────────────

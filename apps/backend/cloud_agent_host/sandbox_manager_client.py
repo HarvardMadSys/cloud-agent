@@ -26,9 +26,7 @@ from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,
 )
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.errors import SandboxError
 
@@ -185,17 +183,10 @@ class SandboxManagerClient:
         activation_owner: str | None = None,
         cancelled: Any = None,
     ) -> dict[str, Any]:
-        """Verify broker capability and prepare the exact bound workspace."""
+        """Prepare the exact bound workspace, with the fields this sandbox manager reads."""
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
         capabilities = [str(c) for c in health.json().get("capabilities", [])]
-        if (
-            uses_inference_names(environment)
-            and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities
-        ):
-            raise SandboxManagerError(
-                503, "Sandbox manager does not support environment configuration"
-            )
         stop = threading.Event()
 
         def monitor() -> None:
@@ -215,7 +206,7 @@ class SandboxManagerClient:
             response = self._client.post(
                 f"{self._base_url}/workspaces/{quote(thread_id, safe='')}/environment/prepare",
                 json={
-                    # A sandbox manager a release behind refuses fields it lacks.
+                    # Snapshot fields only for one that can start from a snapshot.
                     "environment": environment_payload(environment, capabilities),
                     "activation_owner": activation_owner,
                 },

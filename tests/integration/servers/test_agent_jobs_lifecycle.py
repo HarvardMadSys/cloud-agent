@@ -45,7 +45,6 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -68,7 +67,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
                 "sandbox_image_digest": "sha256:lifecycle-test-image",
                 "runner_capabilities": [
                     SHARED_SANDBOX_CAPABILITY,
-                    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                     shared_deployment_capability("test-deployment"),
                 ],
                 "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),

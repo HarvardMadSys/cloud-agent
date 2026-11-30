@@ -52,7 +52,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent.tokens import InvalidHostToken, mint_host_token, parse_host_token
 from cloud_agent_shared.host_settings import merge_admin_values, reported_values
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_CHECKPOINT_CAPABILITY
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 
 if TYPE_CHECKING:
@@ -359,10 +358,7 @@ async def heartbeat_host(
         # The whole set every time: this server's values over global values
         # and built-in defaults, so clearing an override never revives its .env.
         settings=merge_admin_values(host_settings, updated.get("settings_desired")),
-        sandbox_archive_settings=_host_archive_settings(
-            archive,
-            updated.get("capabilities") or body.capabilities or [],
-        ),
+        sandbox_archive_settings=HostSandboxArchiveSettings.model_validate(archive),
         runtime_downloads=runtime_downloads,
         # The saved registry, so every host downloads from the one the
         # Settings page lists versions from (runtime_upgrades.registry_url).
@@ -591,22 +587,6 @@ async def _record_checkpoints(
                 },
                 exc_info=True,
             )
-
-
-def _host_archive_settings(
-    values: dict[str, Any],
-    capabilities: list[str],
-) -> HostSandboxArchiveSettings:
-    """Return the policy one host applies, bucket included.
-
-    A host whose sandbox manager predates checkpoints rejects the unknown key,
-    so an opt-out is reduced to the default (which serializes to nothing) for
-    it. It receives the same revision and keeps archiving without checkpoints.
-    """
-    settings = HostSandboxArchiveSettings.model_validate(values)
-    if SANDBOX_CHECKPOINT_CAPABILITY not in capabilities:
-        settings = settings.model_copy(update={"checkpoints_enabled": settings.enabled})
-    return settings
 
 
 async def _probed_sandbox_manager_error(

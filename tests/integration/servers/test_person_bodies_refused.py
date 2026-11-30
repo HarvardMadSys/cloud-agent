@@ -38,7 +38,6 @@ from cloud_agent.api.worker import verify_claiming_host
 from cloud_agent.app import create_app
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
 )
 
@@ -64,7 +63,7 @@ async def http(pool, monkeypatch):
     )
     await store.host_pool.record_host_heartbeat(
         host=_HOST,
-        capabilities=[SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY],
+        capabilities=[SHARED_SANDBOX_CAPABILITY],
         sandbox_image_digest=_IMAGE_DIGEST,
     )
 

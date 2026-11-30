@@ -44,7 +44,6 @@ from cloud_agent.storage.repositories.environment_snapshots import (
 )
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_CHECKPOINT_CAPABILITY,
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
 )
@@ -260,7 +259,6 @@ async def test_queue_health_counts_a_host_only_under_a_policy_it_can_read(
 
 async def test_move_out_starts_only_under_a_policy_it_can_read(stored: _Stored) -> None:
     leaving = {
-        "capabilities": json.dumps([SANDBOX_CHECKPOINT_CAPABILITY]),
         "sandbox_archive_settings_applied_revision": _POLICY.revision,
         "enrolled": True,
         "alive": True,
