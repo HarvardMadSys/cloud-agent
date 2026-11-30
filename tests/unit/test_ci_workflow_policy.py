@@ -397,9 +397,18 @@ def test_checkouts_leave_no_token_in_the_unreviewed_repository() -> None:
                     assert step.get("with", {}).get("persist-credentials") is False, name
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push"])
+@pytest.mark.parametrize(
+    ("event", "environment"),
+    [
+        ("pull_request", "github-hosted"),
+        ("push", "self-hosted"),
+        # A trusted event that fell back to a hosted VM: its runner name has
+        # spaces, which buildx refuses, and the VM is discarded anyway.
+        ("push", "github-hosted"),
+    ],
+)
 def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
-    tmp_path: Path, event: str
+    tmp_path: Path, event: str, environment: str
 ) -> None:
     """Execute both branches without contacting a daemon or a registry."""
     steps = _document()["jobs"]["artifacts"]["steps"]
@@ -429,13 +438,18 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
         "GITHUB_ENV": str(github_env),
         "RUNNER_TEMP": str(runner_temp),
         "RUNNER_WORKSPACE": str(runner_workspace),
-        "RUNNER_NAME": "trusted-runner",
+        "RUNNER_NAME": "GitHub Actions 1000050955"
+        if environment == "github-hosted"
+        else "trusted-runner",
+        "RUNNER_ENVIRONMENT": environment,
     }
     subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, check=True)
     outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
-    if event == "pull_request":
+    if environment == "github-hosted":
         assert outputs["BUILDX_CONFIG"] == str(runner_temp / "buildx")
-        assert outputs["BUILDER"] == "ci-pr-harvardmadsys-cloud-agent-trusted-runner-123-2-sandbox"
+        assert outputs["BUILDER"] == (
+            "ci-pr-harvardmadsys-cloud-agent-github-actions-1000050955-123-2-sandbox"
+        )
         assert not runner_workspace.parent.exists()
     else:
         assert outputs["BUILDX_CONFIG"] == str(
@@ -493,6 +507,7 @@ def test_a_persistent_builder_caps_its_cache_and_is_recreated_when_the_cap_chang
         "RUNNER_TEMP": str(tmp_path / "job-temp"),
         "RUNNER_WORKSPACE": str(runner_workspace),
         "RUNNER_NAME": "trusted-runner",
+        "RUNNER_ENVIRONMENT": "self-hosted",
         "REMOVAL_FAILS": str(tmp_path / "removal-fails"),
     }
     config = runner_workspace.parent / "buildx" / "trusted-runner" / "buildkitd.toml"
