@@ -239,8 +239,8 @@ class AttemptCommands(Protocol):
         Each event is stored as :meth:`append_event` stores it, side effects
         included, under one fence check. Returns their ids in the order given,
         with whether the job has been asked to stop, or ``None`` when the
-        caller lost the lease, and then stores none. Both of a runner's upload
-        routes come here, a single event being a batch of one.
+        caller lost the lease, and then stores none. A runner's event uploads
+        come here.
         """
         ...
 
