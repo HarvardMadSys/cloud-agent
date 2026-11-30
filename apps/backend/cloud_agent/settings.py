@@ -24,6 +24,7 @@ from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, boot
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
+    InvalidSetting as InvalidSetting,
     Setting,
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
@@ -312,6 +313,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITHUB_APP_INSTALL_URL",
         url=True,
         check=_github_install_url,
+        hint="Use an https://github.com address.",
         description="An https://github.com URL, normally https://github.com/apps/<app-slug>/installations/new.",
     ),
     Setting(
@@ -345,6 +347,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITLAB_OAUTH_REDIRECT_URI",
         url=True,
         check=_gitlab_redirect_uri,
+        hint="Use an https:// address, or http://localhost for development.",
         description="The exact callback registered with GitLab. HTTPS, except http://localhost for development.",
     ),
     Setting(

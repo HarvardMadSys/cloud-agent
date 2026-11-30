@@ -1043,6 +1043,75 @@ describe('application settings', () => {
     expect(editField('Product name')).toHaveValue('My draft');
   });
 
+  it('keeps a refused save in its review, then at the field it names, through refreshes', async () => {
+    vi.useFakeTimers();
+    const refusal = 'Invalid value for Product name (title). Use at most 20 characters.';
+    write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'title' }));
+    render(<ApplicationSettings />);
+    await act(async () => {});
+    fireEvent.change(editField('Product name'), { target: { value: 'status page please' } });
+    fireEvent.click(reviewButton('Product name'));
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    });
+    // Said once, by the review, and nothing offers to read the settings again.
+    expect(screen.getAllByRole('alert')).toEqual([within(dialog).getByRole('alert')]);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    const field = editField('Product name');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal));
+    // The page reads the settings every 30 seconds, and a successful read keeps it.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+    // The next edit answers it.
+    fireEvent.change(field, { target: { value: 'Status' } });
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a refusal that names no field above its group, and offers Retry only for a failed read', async () => {
+    const refusal = 'Files per request cannot exceed Files per upload';
+    write.mockRejectedValue(new APIError('UNKNOWN_ERROR', refusal, 422));
+    render(<ApplicationSettings />);
+    await loadedField('Product name');
+    selectCategory('Limits');
+    fireEvent.change(editField('Files per request'), { target: { value: '70' } });
+    saveField('Files per request');
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    const group = screen.getByRole('form', { name: 'Limits' });
+    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
+    expect(editField('Files per request')).toHaveAttribute('aria-invalid', 'false');
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+
+    // A read that fails is the page's to say, and only it offers to read again.
+    read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    const retry = await screen.findByRole('button', { name: 'Retry application settings' });
+    expect(retry.closest('[role="alert"]')).toHaveTextContent('Settings temporarily unavailable');
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
   it('hides fields and stops reading after admin access is revoked', async () => {
     vi.useFakeTimers();
     const denied = vi.fn();
