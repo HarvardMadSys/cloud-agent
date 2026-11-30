@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.unit.test_agent_runner_capabilities import _configure_host, _stamp
 
 from cloud_agent_host.claimed_job import (
@@ -74,6 +75,7 @@ def _body(**changes: Any) -> SharedResidentLaunchConfig:
 def test_a_relayed_claim_puts_no_key_on_the_host() -> None:
     job = ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "ajob_1",
             "thread_id": "athr_1",
             "attempt_id": 1,

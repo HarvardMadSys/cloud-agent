@@ -1426,7 +1426,6 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     accepted — which is what this walks on real rows.
     """
     from cloud_agent.goals.controller import consume_wakeup, continue_after_finish
-    from cloud_agent.goals.models import GOAL_REPORT_PROTOCOL
 
     # The consumer checks the repository's entitlement before it schedules, so
     # this deployment has to allow the repository the case runs against.
@@ -1478,8 +1477,8 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     # The round inherits the count the owner's message left, which is what lets
     # a completion it reports be accepted later.
     assert rounds[0]["input_seq_at_create"] == 1
-    # And it asks for a host that can deliver that report.
-    assert GOAL_REPORT_PROTOCOL in (rounds[0]["metadata"] or {}).get("requires", [])
+    # Any shared-live host can run it: it asks for no capability of its own.
+    assert "requires" not in (rounds[0]["metadata"] or {})
 
 
 async def test_a_finish_drains_its_own_conversation_and_leaves_the_others(

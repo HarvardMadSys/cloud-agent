@@ -44,15 +44,14 @@ export interface AdminRun {
   created_at: string;
   updated_at: string;
   hosts: string[];
-  /** Display names; older control planes only return runner IDs in hosts. */
-  physical_hosts?: string[];
+  /** Each distinct physical host's label, or its runner ID where it reported none. */
+  physical_hosts: string[];
   tool_calls: number;
   /**
    * Compact whole-turn member execution window, or null when no attempt of
-   * this run has one. Optional because older control planes do not send it;
-   * null and absent both mean "not collected", never zero.
+   * this run has one: "not collected", never zero.
    */
-  resource_summary?: RunResourceSummaryApi | null;
+  resource_summary: RunResourceSummaryApi | null;
 }
 
 export interface AdminRunFilters {
@@ -98,8 +97,8 @@ export interface AdminRunDetail {
   run: AdminRun;
   attempts: AdminAttempt[];
   usage: AgentJobUsageApi;
-  /** Older control planes do not include session statistics. */
-  session_statistics?: AdminSessionStatistics | null;
+  /** Null when the run recorded no activity to estimate from. */
+  session_statistics: AdminSessionStatistics | null;
 }
 
 function query(values: Record<string, string | number | undefined>): string {

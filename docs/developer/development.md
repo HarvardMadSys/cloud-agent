@@ -236,9 +236,8 @@ directory, and `all` is the default.
   browser recovery tests.
 
 Logs go to a fresh gitignored `.local-ci/<tier>.XXXXXX` directory, or to
-`CI_LOG_DIR`. External regressions, rolling upgrades, mixed-version protocol
-checks, Gitleaks, release-image builds and Kata qualification run only in
-hosted CI.
+`CI_LOG_DIR`. External regressions, Gitleaks, release-image builds and Kata
+qualification run only in hosted CI.
 
 ### Continuous integration
 
@@ -256,8 +255,8 @@ session and MCP flows. Pull-request image jobs build and smoke-test without
 publishing. Real-Kata qualification runs only for trusted `dev` events, after
 review. [Releases](releases.md) cover publication.
 
-A pull request splits the default tier, the PostgreSQL tier and the frontend
-unit tests over two hosted VMs each (`Tests (1/2)` and so on).
+Every run splits the default tier, the PostgreSQL tier and the frontend unit
+tests over two hosted VMs each (`Tests (1/2)` and so on).
 `scripts/ci_shard.py` deals whole test files to the pytest shards; vitest uses
 `--shard`. To run one shard locally:
 
@@ -279,10 +278,13 @@ Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches, publication and synchronization use the self-hosted pools, except
-CI's classifier, Publish's `commit` job and `pr-caches.yml`, which run on
-`ubuntu-24.04`. Each
-publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
+dispatches, publication and synchronization prefer the self-hosted pools: the
+first job of each workflow asks the API whether a `ci-general` or
+`image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or
+`ubuntu-24.04-arm` when none is. Listing runners needs the
+`RUNNER_POOLS_TOKEN` secret (Administration: read); without it every such job
+runs hosted. The x64 image cells and Real-Kata qualification use
+`image-verify-x64` only. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
 layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.
@@ -351,7 +353,7 @@ the mypy and linter roots, Docker `COPY` paths, and the path classifier in
 its dependencies; CI builds and starts selected images, and its classifier
 tests derive shared package paths from the Dockerfiles.
 
-Schema changes are explicit additive Alembic revisions on the chain that starts
+Schema changes are explicit Alembic revisions on the chain that starts
 at `apps/backend/migrations/versions/0001_schema_baseline.py`
 ([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
 creates or alters the schema, and there is no SQLAlchemy model metadata to

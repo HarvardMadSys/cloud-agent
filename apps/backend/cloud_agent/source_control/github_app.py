@@ -1078,48 +1078,6 @@ class GitHubAppCredentials:
                 page += 1
         return [item for item in out if isinstance(item["installation_id"], int)]
 
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        """List ``owner/name`` for every repository one installation covers.
-
-        Read with the installation's own token, so the answer is the App's
-        actual reach rather than anything the caller supplied.
-
-        **Not an entitlement.** It was one, and that was the hole: an
-        organization's installation covers repositories a given member or
-        collaborator was never given. What a user may work on is asked as the
-        user — :meth:`writable_repositories_for_user`.
-        """
-        token = await self._installation_token(installation_id)
-        repos: list[str] = []
-        page = 1
-        async with self._http() as client:
-            while page <= 10:  # bounded: 1000 repositories is plenty
-                response = await client.get(
-                    f"{self._config.api_base}/installation/repositories",
-                    params={"per_page": 100, "page": page},
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
-                )
-                if response.status_code >= 400:
-                    raise GitHubAppError(
-                        f"could not list repositories for installation {installation_id} "
-                        f"({response.status_code})"
-                    )
-                body = response.json()
-                names = [
-                    item.get("full_name")
-                    for item in body.get("repositories", [])
-                    if item.get("full_name")
-                ]
-                repos.extend(names)
-                if len(names) < 100:
-                    break
-                page += 1
-        return repos
-
     async def branches_for_repo(self, repo: str) -> dict[str, Any]:
         """Return ``{"default": name, "branches": [...]}`` for one repository.
 
@@ -1291,24 +1249,6 @@ class GitHubAppCredentials:
                 token=token,
                 max_response_bytes=max_response_bytes,
             )
-
-    async def _installation_token(self, installation_id: int) -> str:
-        """Return a plain installation token for a known installation id.
-
-        This is byte-for-byte the request :meth:`token_for` makes when it is
-        asked to narrow nothing, so it belongs in that same unnarrowed cache
-        slot — and it was not using it. When repository entitlement still
-        resolved through :meth:`repositories_for_installation`, which starts
-        here, on every workspace file read, file write and terminal
-        create/list/stream, the omission put a token mint on the interactive
-        path and kept it there.
-
-        Sharing the slot is correct rather than merely convenient: the scope
-        key is derived from the same values that shape the request, so an
-        unnarrowed token can only ever satisfy an unnarrowed caller.
-        """
-        token, _ = await self._token_in_scope(installation_id)
-        return token
 
     def forget(self, repo: str) -> None:
         """Drop cached state for a repo, e.g. after the App is uninstalled."""

@@ -1,4 +1,4 @@
-"""Erasing an account takes its use of provided models with it, and what earlier releases kept."""
+"""Erasing an account takes its use of provided models with it."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _ID = "oconn_" + "f" * 32
 
 
-async def test_an_erased_account_leaves_no_usage_row_or_older_one_of_its_own(storage, pool) -> None:  # noqa: F811
+async def test_an_erased_account_leaves_no_usage_row_of_its_own(storage, pool) -> None:  # noqa: F811
     models = storage.operator_models
     await models.create_operator_connection(
         values={
@@ -46,28 +46,6 @@ async def test_an_erased_account_leaves_no_usage_row_or_older_one_of_its_own(sto
             output_tokens=10,
             estimated=False,
         )
-    async with pool.acquire() as conn:
-        # What earlier releases kept of an account, which nothing reads now.
-        for account in (gone, stays):
-            await conn.execute(
-                "INSERT INTO agent_operator_user_budgets "
-                "(operator_connection_id, user_id, daily_budget_microusd) VALUES ($1, $2, 5)",
-                _ID,
-                account,
-            )
-            await conn.execute(
-                "INSERT INTO agent_operator_model_user_access "
-                "(operator_connection_id, user_id, model, offered) VALUES ($1, $2, 'm1', TRUE)",
-                _ID,
-                account,
-            )
-            await conn.execute(
-                "INSERT INTO agent_operator_model_user_limits "
-                "(operator_connection_id, user_id, model, daily_requests) VALUES ($1, $2, 'm1', 5)",
-                _ID,
-                account,
-            )
-
     await act(storage, gone, "delete")
     await _stopped(storage, gone)
     await storage.local_accounts.erase_account(
@@ -75,14 +53,8 @@ async def test_an_erased_account_leaves_no_usage_row_or_older_one_of_its_own(sto
     )
 
     async with pool.acquire() as conn:
-        for table in (
-            "agent_operator_user_budgets",
-            "agent_operator_model_user_access",
-            "agent_operator_model_usage",
-            "agent_operator_model_user_limits",
-        ):
-            owners = await conn.fetch(f"SELECT user_id FROM {table}")
-            assert [row["user_id"] for row in owners] == [stays], table
+        owners = await conn.fetch("SELECT user_id FROM agent_operator_model_usage")
+    assert [row["user_id"] for row in owners] == [stays]
     # The connection and the model's prices are the deployment's, and stay.
     assert [row["id"] for row in await models.list_operator_connections()] == [_ID]
     assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {"m1": prices}

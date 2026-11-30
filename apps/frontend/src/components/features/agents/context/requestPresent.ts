@@ -17,7 +17,7 @@ import type {
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 /** Display order of the categories, from what the CLI adds to the conversation. */
-export const CATEGORY_KEYS = [
+const CATEGORY_KEYS = [
   'system_prompt',
   'tool_definitions',
   'mcp_tools',
@@ -96,7 +96,7 @@ export function nativeCategories(snapshot: NativeSnapshotApi): {
   };
 }
 
-export type NativeState =
+type NativeState =
   | { kind: 'snapshot'; snapshot: NativeSnapshotApi }
   | { kind: 'not_collected' }
   | { kind: 'not_offered' }

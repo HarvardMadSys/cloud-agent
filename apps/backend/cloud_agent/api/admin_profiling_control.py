@@ -116,7 +116,6 @@ def _service(store: _ControlStorage) -> ProfilingControlService:
     return ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
 
 

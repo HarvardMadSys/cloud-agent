@@ -26,8 +26,6 @@ import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/Too
 
 import type { ToolTab } from './trajectoryInspectorTabs';
 
-export { TOOL_TABS, type ToolTab } from './trajectoryInspectorTabs';
-
 /** The sandbox's own measurement of one call, when the attempt recorded it. */
 export interface ToolCallTelemetry {
   timingSource: 'exact' | 'message';

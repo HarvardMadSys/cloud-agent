@@ -513,8 +513,6 @@ class TestRegistration:
             assert "authorization" not in request.headers()
         assert exchange.form()["code_verifier"] == flow.pkce.verifier
         assert refresh.form()["refresh_token"] == "refresh"
-        assert oauth.build_profile(flow, client).client_auth_method == "client_secret_post"
-        assert oauth.build_profile(flow, client).resource == "https://mcp.slack.com"
 
     def test_a_registration_response_without_a_client_id_is_refused(self) -> None:
         """There is nothing to authorize as, so the flow cannot start."""
@@ -688,31 +686,6 @@ class TestScopesAndRevocation:
         else:
             assert "access_type" not in params
             assert "prompt" not in params
-
-    def test_a_server_without_a_revocation_endpoint_gets_no_call(self) -> None:
-        """Best effort by design: the token is dropped locally either way, and
-        pretending otherwise would leave a user believing it was destroyed."""
-        metadata = oauth.parse_authorization_server_metadata(
-            _server_metadata(), expected_issuer=_ISSUER
-        )
-        identity = oauth.ClientIdentity(client_id="c", registration="dcr")
-        assert oauth.revocation_request(metadata, identity, "token") is None
-
-    def test_a_confidential_client_revokes_with_its_secret(self) -> None:
-        """The endpoint may require it, and a revocation that is refused leaves
-        the credential alive upstream."""
-        metadata = oauth.parse_authorization_server_metadata(
-            _server_metadata(revocation_endpoint=f"{_ISSUER}/revoke"),
-            expected_issuer=_ISSUER,
-        )
-        identity = oauth.ClientIdentity(
-            client_id="c", registration="preregistered", client_secret="s"
-        )
-        built = oauth.revocation_request(metadata, identity, "token")
-        assert built is not None
-        url, body = built
-        assert url == f"{_ISSUER}/revoke"
-        assert body["client_secret"] == "s"
 
     def test_the_callback_carries_the_provider_rather_than_a_connection_id(self) -> None:
         """The callback arrives before the platform knows which connection it

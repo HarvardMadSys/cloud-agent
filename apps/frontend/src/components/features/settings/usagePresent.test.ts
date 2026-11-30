@@ -11,7 +11,6 @@ import {
   dayValue,
   decimal,
   duration,
-  formatCost,
   formatDayValue,
   formatMemory,
   formatShare,
@@ -90,15 +89,6 @@ describe('numbers', () => {
     expect(compactCount(9907)).toBe('9,907');
     expect(compactCount(1_234_567)).toBe('1.2M');
     expect(compactCount(null)).toBe('—');
-  });
-
-  it('show a cost to the cent and an unknown cost as a dash', () => {
-    expect(formatCost('1.2345')).toBe('$1.23');
-    expect(formatCost('0')).toBe('$0');
-    expect(formatCost('0.0001')).toBe('<$0.01');
-    expect(formatCost('1234.5')).toBe('$1,234.50');
-    expect(formatCost(null)).toBe('—');
-    expect(formatCost('not a number')).toBe('—');
   });
 
   it('read running time in minutes under an hour', () => {

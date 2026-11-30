@@ -15,10 +15,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxBackend
 from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
-from cloud_agent_host.service.host_runtime import HOST_CONCURRENCY_CAPABILITY, default_slots
+from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import _sandbox_resource_setting
-from cloud_agent_shared import sandbox_archive_settings
-from cloud_agent_shared.environment import ENVIRONMENT_CAPABILITY, ENVIRONMENT_INFERENCE_CAPABILITY
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.model_connections import (
     HOST_MODEL_CONNECTION_CAPABILITIES,
@@ -26,13 +24,7 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_OWNER_CAPABILITY,
     MODEL_RELAY_URL_ENV,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_env
-from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
-    GOAL_REPORT_CAPABILITY,
-    HOST_SETTINGS_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
-    PROFILING_CONTROL_CAPABILITY,
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -40,7 +32,6 @@ from cloud_agent_shared.shared_protocol import (
     mid_turn_input_capability,
     shared_deployment_capability,
 )
-from cloud_agent_shared.ssh_access import SSH_ACCESS_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -107,9 +98,9 @@ def _shared_live_host_capabilities(
     # a bootstrap, an unusable one falls back to the default
     # (local_settings.local_shared_resident_capacity), and an admin's value is validated
     # before it is saved and again when it arrives.
-    if not (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip():
+    if not (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip():
         return []
-    if not (manager_env("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip():
+    if not (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip():
         return []
     digest = stamp.get("sandbox_image_digest")
     if not isinstance(digest, str) or not digest.strip():
@@ -130,28 +121,13 @@ def _shared_live_host_capabilities(
     if steerable is None:
         return []
     capabilities = [
-        SHARED_SANDBOX_CAPABILITY,
-        NATIVE_FORK_AT_ANCHOR_CAPABILITY,
         # A live resident session is also what makes a turn's final message
-        # readable: the settle path that ends the turn is the one that reports
-        # it whole, before anything bounds it. This host therefore never
-        # advertises the goal report without the contract it rides on.
-        GOAL_REPORT_CAPABILITY,
+        # readable for a goal report: the settle path that ends the turn is
+        # the one that reports it whole, before anything bounds it.
+        SHARED_SANDBOX_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,
-        # This exact replica can accept the deployment-wide DB archive policy
-        # over its authenticated sandbox manager channel. A claim also attests the
-        # exact revision that sandbox manager confirmed.
-        sandbox_archive_settings.SANDBOX_ARCHIVE_CAPABILITY,
-        # The same-deployment sandbox manager understands the policy's
-        # checkpoint switch and reports checkpoint receipts.
-        sandbox_archive_settings.SANDBOX_CHECKPOINT_CAPABILITY,
-        # ... and archives to whichever bucket the policy names.
-        sandbox_archive_settings.SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-        # ... and recreates a group another host left behind from its
-        # checkpoint, so a claim may hand this replica a cold group.
-        SANDBOX_RESTORE_CAPABILITY,
         *([SANDBOX_BROWSER_CAPABILITY] if helpers.get("cloud-agent-browser") else []),
     ]
     deployment_sha = (os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip()
@@ -167,16 +143,16 @@ def _shared_live_host_capabilities(
 
 
 def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
-    """Advertise environment execution and SSH access only beside proven shared-live support."""
+    """What this host advertises, at enrollment, on every heartbeat and in every claim.
+
+    Environments and model connections only beside proven shared-live support.
+    """
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if not capabilities:
         return []
     return [
         *capabilities,
-        ENVIRONMENT_CAPABILITY,
-        ENVIRONMENT_INFERENCE_CAPABILITY,
         ENVIRONMENT_SNAPSHOT_CAPABILITY,
-        SSH_ACCESS_CAPABILITY,
         *HOST_MODEL_CONNECTION_CAPABILITIES,
         # Only a host whose sandboxes reach the model relay runs a turn on a
         # relayed connection: one the deployment provides, or an owner's that
@@ -186,23 +162,6 @@ def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any
             if (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip()
             else []
         ),
-    ]
-
-
-def _advertised_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
-    """What this host advertises, at enrollment and on every heartbeat alike.
-
-    The concurrency, profiling-control and host-settings capabilities say this
-    runner applies ``slots_desired``, a runtime profiling configuration and the
-    admin's host settings. They let the admin page tell a host that will pick
-    up a new value from one that needs a redeploy. They are advertised beside
-    the shared-live capabilities, never instead of them.
-    """
-    return [
-        *_environment_host_capabilities(backend, stamp),
-        HOST_CONCURRENCY_CAPABILITY,
-        PROFILING_CONTROL_CAPABILITY,
-        HOST_SETTINGS_CAPABILITY,
     ]
 
 

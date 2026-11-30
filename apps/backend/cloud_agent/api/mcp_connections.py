@@ -892,14 +892,6 @@ def _answered() -> Iterator[None]:
         raise as_http_exception(exc) from exc
 
 
-def _build_auth(
-    auth_kind: str, header_name: str | None, header_scheme: str | None
-) -> tuple[AuthKind, dict[str, Any]]:
-    """Validate an authentication choice and render its non-secret settings."""
-    with _answered():
-        return inputs.build_auth(auth_kind, header_name, header_scheme)
-
-
 async def _store_static_secret(
     store: _McpConnectionsStorage,
     *,

@@ -10,9 +10,8 @@ from typing import Any, Protocol
 
 from .export import close_sink
 from .models import ControlState, ProfilingRun
-from .runs import _truthy, parse_run
+from .runs import parse_run
 from .schema import (
-    ENV_PROFILING_ENABLED,
     ENV_PROFILING_MODE,
     ENV_PROFILING_RUN,
     MODE_ADMIN,
@@ -130,26 +129,6 @@ class RuntimePolicyStore:
             if self._state is None:
                 return ControlState()
             return self._state.state
-
-    def admits(self, run_id: str, *, operations: frozenset[str] | None = None) -> bool:
-        """Whether an inherited selection is still one this process may collect for.
-
-        This is how a downstream producer answers "may I collect for this
-        selection". The caller names the run it inherited; this process answers
-        only if that is the run the configuration still names and that run still
-        selects one of the operations in play. A selection from a previous
-        experiment is refused rather than reported as if this experiment had
-        made it.
-
-        A running measurement is deliberately *not* checked against this: an
-        operation that already started finishes and delivers under the
-        configuration that selected it. This gate is only about *new* work.
-        """
-        with self._lock:
-            state = self._state
-        if state is None or state.run is None or state.run.run_id != run_id:
-            return False
-        return not operations or bool(state.run.operations & operations)
 
 
 class PolicyProvider(Protocol):
@@ -368,10 +347,9 @@ def _read_mode() -> str:
     """
     raw = (os.environ.get(ENV_PROFILING_MODE) or "").strip().lower()
     if not raw:
-        # Keep deliberately enabled static experiments working. Otherwise the
-        # Admin button is available without deployment setup; the absence of
-        # an active persisted run, not the absence of this variable, means off.
-        return MODE_ENVIRONMENT if _truthy(os.environ.get(ENV_PROFILING_ENABLED)) else MODE_ADMIN
+        # The Admin button is available without deployment setup; the absence
+        # of an active persisted run, not the absence of this variable, means off.
+        return MODE_ADMIN
     global _INVALID_MODE
     if raw not in PROFILING_MODES:
         # Remembered rather than logged here: the caller reports it outside the
@@ -400,19 +378,20 @@ def _environment_run() -> ProfilingRun | None:
         if _ENV_RUN_READ:
             return _ENV_RUN
     run: ProfilingRun | None = None
-    if _truthy(os.environ.get(ENV_PROFILING_ENABLED)):
-        raw = os.environ.get(ENV_PROFILING_RUN) or ""
+    # Blank is no experiment: Compose passes the variable to every producer,
+    # set or not, and clearing it is how an operator ends a static run.
+    raw = (os.environ.get(ENV_PROFILING_RUN) or "").strip()
+    if raw:
         try:
             run = parse_run(raw)
         except ValueError as exc:
-            # A switch without a usable run is not an experiment. Keep the
+            # A descriptor that cannot be used is not an experiment. Keep the
             # business path identical and say why once per process.
             logger.warning(
-                "operation profiling is enabled but its run descriptor is unusable "
-                "(%s); continuing without profiling",
+                "operation profiling is in environment mode but its run descriptor is "
+                "unusable (%s); continuing without profiling",
                 exc,
             )
-            run = None
     with _MODE_LOCK:
         _ENV_RUN = run
         _ENV_RUN_READ = True

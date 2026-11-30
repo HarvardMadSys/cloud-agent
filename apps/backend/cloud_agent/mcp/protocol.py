@@ -31,7 +31,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -56,24 +56,14 @@ RESOURCES_READ = "resources/read"
 RESOURCES_TEMPLATES_LIST = "resources/templates/list"
 PROMPTS_LIST = "prompts/list"
 PROMPTS_GET = "prompts/get"
-RESOURCES_SUBSCRIBE = "resources/subscribe"
-RESOURCES_UNSUBSCRIBE = "resources/unsubscribe"
 #: Mandatory for a stateless-era server, and the only way to read its
 #: capabilities: there is no handshake to declare them in.
 SERVER_DISCOVER = "server/discover"
-#: The stateless era's replacement for the GET stream and for
-#: ``resources/subscribe``.
-SUBSCRIPTIONS_LISTEN = "subscriptions/listen"
-PROGRESS = "notifications/progress"
 CANCELLED = "notifications/cancelled"
 MESSAGE = "notifications/message"
-TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
-RESOURCES_LIST_CHANGED = "notifications/resources/list_changed"
-PROMPTS_LIST_CHANGED = "notifications/prompts/list_changed"
 
 #: The client-side methods a server may call on us in the handshake era.
 SAMPLING_CREATE_MESSAGE = "sampling/createMessage"
-ELICITATION_CREATE = "elicitation/create"
 ROOTS_LIST = "roots/list"
 
 #: ``_meta`` keys the stateless era reserves. The version and the client's
@@ -807,26 +797,8 @@ def presenting(identity: Mapping[str, Any], presented: str) -> dict[str, Any]:
     return {**identity, "mcp_bindings": narrowed}
 
 
-def build_namespace(
-    alias: str,
-    capabilities: Sequence[Capability],
-) -> dict[str, str]:
-    """Map presented names to the server's own names, for one binding.
-
-    Returned as presented -> original. The reverse direction is what a call
-    needs and is built by inverting this; keeping one direction as the stored
-    artefact means a duplicate can never silently overwrite an entry.
-    """
-    mapping: dict[str, str] = {}
-    for capability in capabilities:
-        name = presented_name(alias, capability.name)
-        mapping[name] = capability.name
-    return mapping
-
-
 __all__ = [
     "CANCELLED",
-    "ELICITATION_CREATE",
     "INITIALIZE",
     "INITIALIZED",
     "MAX_PAGES",
@@ -840,27 +812,22 @@ __all__ = [
     "OPTIONAL_CAPABILITY_HANDLERS",
     "PING",
     "PROFILES",
-    "PROGRESS",
     "PROMPTS_GET",
     "PROMPTS_LIST",
     "RESOURCES_LIST",
     "RESOURCES_READ",
-    "RESOURCES_SUBSCRIBE",
     "RESOURCES_TEMPLATES_LIST",
-    "RESOURCES_UNSUBSCRIBE",
     "RESULT_TYPE_COMPLETE",
     "RESULT_TYPE_INPUT_REQUIRED",
     "ROOTS_LIST",
     "SAMPLING_CREATE_MESSAGE",
     "SERVER_DISCOVER",
-    "SUBSCRIPTIONS_LISTEN",
     "TOOLS_CALL",
     "TOOLS_LIST",
     "Handshake",
     "ProtocolError",
     "ProtocolProfile",
     "ProtocolTransport",
-    "build_namespace",
     "client_capabilities",
     "continuation_params",
     "discover",

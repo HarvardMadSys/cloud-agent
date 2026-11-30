@@ -25,9 +25,9 @@ import { isActiveConversationState, isActiveJobState } from '../conversationJob'
 import type { AgentJob } from '../types';
 
 /** How often a running conversation's view is read again. */
-export const CONTEXT_REFRESH_MS = 5_000;
+const CONTEXT_REFRESH_MS = 5_000;
 
-export interface ThreadContextData {
+interface ThreadContextData {
   /** The conversation this data belongs to. */
   key: string;
   view: ThreadContextApi | null;
@@ -48,7 +48,7 @@ const ThreadContextStore = createContext<Store | null>(null);
 type ContextJob = Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'>;
 
 /** The conversation a job belongs to, as this page keys it. */
-export function threadContextKey(job: Pick<AgentJob, 'id' | 'threadId'>): string {
+function threadContextKey(job: Pick<AgentJob, 'id' | 'threadId'>): string {
   return job.threadId ?? job.id;
 }
 

@@ -81,7 +81,6 @@ class _FlakyProvider(_FakeProvider):
 @pytest.fixture(autouse=True)
 def _clean_profiling_state(monkeypatch):
     """Every test starts from a process that never read a control source."""
-    monkeypatch.delenv(profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
@@ -166,7 +165,7 @@ def _admin(monkeypatch, state: profiling.ControlState | None = None) -> _FakePro
 
 
 def _enable_environment(monkeypatch, **overrides) -> dict:
-    """Turn the legacy switch on with a valid static run descriptor."""
+    """Put this process in environment mode with a valid static run descriptor."""
     run = {
         "run_id": ENV_RUN_ID,
         "operations": ["attempt.startup"],
@@ -174,7 +173,7 @@ def _enable_environment(monkeypatch, **overrides) -> dict:
         "max_operations": 10,
     }
     run.update(overrides)
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
     profiling.reset_cache()
     return run
@@ -197,21 +196,34 @@ def _records(caplog) -> list[dict]:
 
 
 @pytest.mark.parametrize("mode", [None, "", "  "])
-@pytest.mark.parametrize("enabled", [None, "false"])
-def test_default_admin_control_does_not_start_collection(monkeypatch, mode, enabled):
+def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
     """Unset and Compose's blank mode expose control without selecting work."""
     if mode is not None:
         monkeypatch.setenv(profiling.ENV_PROFILING_MODE, mode)
-    if enabled is not None:
-        monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, enabled)
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
     assert profiling.reason() == "not_enabled"
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
-def test_no_mode_still_honours_the_legacy_switch(monkeypatch):
-    """The pre-existing ENABLED + RUN pair must behave exactly as it did."""
+@pytest.mark.parametrize("run", ["", "  "])
+def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
+    monkeypatch, caplog, run
+):
+    """Compose passes a blank RUN when none is set: no experiment, and no warning."""
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
+    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, run)
+    profiling.reset_cache()
+
+    assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
+    assert profiling.active_run() is None
+    assert profiling.reason() == "not_enabled"
+    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert "continuing without profiling" not in caplog.text
+
+
+def test_environment_mode_collects_for_its_static_run(monkeypatch):
+    """The descriptor is the experiment: nothing published it or can withdraw it."""
     _enable_environment(monkeypatch)
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
@@ -253,11 +265,9 @@ def test_environment_mode_ignores_the_published_control_state(monkeypatch):
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is not None
 
 
-@pytest.mark.parametrize("enabled", ["true", "false"])
-def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch, enabled):
+def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
     """A leftover RUN must not resurrect an experiment after an Admin Stop."""
     _enable_environment(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, enabled)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
     profiling.reset_cache()
 
@@ -912,7 +922,6 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
     _measurement, context = _admin_context(monkeypatch)
 
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     profiling.install_policy_provider(None)
     profiling.reset_cache()
@@ -932,7 +941,6 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
 
     # No static experiment configured: the deployment collects nothing.
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.delenv(profiling.ENV_PROFILING_ENABLED, raising=False)
     profiling.reset_cache()
     assert profiling.attach_selection(context) is None
     assert profiling.start_stage_recording(context, producer="broker") is None
@@ -1093,20 +1101,6 @@ def test_budget_state_for_an_unselected_run_invents_no_allowance(monkeypatch):
     assert state["max_operations"] is None
     assert state["used"] == 0
     assert state["exhausted"] is False
-
-
-def test_admits_answers_only_for_the_configuration_in_force(monkeypatch):
-    """A sandbox manager's inherited selection is checked against the current configuration."""
-    run = _run(run_id=RUN_A, operations=("terminal.open",))
-    _admin(monkeypatch, _state(run=run, revision=1))
-    store = profiling.policy_store()
-    assert store.admits(RUN_A, operations=frozenset({"terminal.open"})) is True
-    # An operation this run does not select is not collectable under it.
-    assert store.admits(RUN_A, operations=frozenset({"files.open"})) is False
-    # A selection from another experiment is refused rather than reported.
-    assert store.admits(RUN_B, operations=frozenset({"terminal.open"})) is False
-    profiling.policy_store().publish(_stopped(revision=2))
-    assert store.admits(RUN_A, operations=frozenset({"terminal.open"})) is False
 
 
 # ---------------------------------------------------------------------------

@@ -15,16 +15,11 @@ from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL, UNDELETED_GROUP_SQL
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import member_turn_running
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SANDBOX_CHECKPOINT_CAPABILITY,
-)
 from cloud_agent_shared.sandbox_restore import (
     PULLABLE_IMAGE_PATTERN,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 #: A leaving Host must have beaten this recently to stop and capture its groups.
 _LIVE_HEARTBEAT_SECONDS = 120
@@ -64,7 +59,7 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
     if not archive.checkpoints_enabled:
         return "checkpoints_disabled"
     hosts = await conn.fetch(
-        """SELECT capabilities, sandbox_archive_settings_applied_revision,
+        """SELECT sandbox_archive_settings_applied_revision,
                   credential_hash IS NOT NULL AS enrolled,
                   last_heartbeat_at > NOW() - make_interval(secs => $2) AS alive
            FROM agent_runner_hosts WHERE host = ANY($1::text[])""",
@@ -75,11 +70,6 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
         not host["enrolled"] or not host["alive"] for host in hosts
     ):
         return "host_offline"
-    if any(
-        SANDBOX_CHECKPOINT_CAPABILITY not in (load_json(host["capabilities"]) or [])
-        for host in hosts
-    ):
-        return "host_without_checkpoints"
     if any(host["sandbox_archive_settings_applied_revision"] != archive.revision for host in hosts):
         return "archive_settings_not_applied"
     if not need_target:
@@ -102,7 +92,7 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
              AND (NOT $4::boolean OR sandbox_runtime = $5)
            ORDER BY host""",
         leaving,
-        json.dumps([SANDBOX_RESTORE_CAPABILITY, SANDBOX_ARCHIVE_CAPABILITY]),
+        json.dumps([SHARED_SANDBOX_CAPABILITY]),
         archive.revision,
         untrusted,
         KATA_RUNTIME,

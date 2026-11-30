@@ -9,6 +9,7 @@ from tests.integration.storage.test_sandbox_restore_store import (
     _ARCHIVE_HOST,
     _BASE,
     _RESTORE_HOST,
+    _ROW_NOT_SHARED_LIVE,
     _claim,
     _covered,
     _host,
@@ -74,7 +75,7 @@ async def test_a_silent_host_with_no_other_host_continues_with_its_group_on_retu
     follow_up = await _follow_up(pool, job)
     await _silent_for(pool, 7200)
     # A host that cannot restore takes nothing.
-    await _host(store, "runner-b", _ARCHIVE_HOST)
+    await _host(store, "runner-b", _ROW_NOT_SHARED_LIVE)
     assert await _claim(store, "runner-b", _ARCHIVE_HOST) is None
 
     await _silent_for(pool, 0)

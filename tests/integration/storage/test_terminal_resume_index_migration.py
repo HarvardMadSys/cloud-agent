@@ -141,8 +141,7 @@ def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
     return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
 
 
-@pytest.mark.parametrize("routing", [False, True])
-async def test_the_resume_replay_reads_only_the_marked_turns(store, pool, routing):
+async def test_the_resume_replay_reads_only_the_marked_turns(store, pool):
     """The replay walks the marked turns oldest first, and reads nothing else."""
     await _seed_history(pool)
     captured: list[Any] = []
@@ -155,11 +154,7 @@ async def test_the_resume_replay_reads_only_the_marked_turns(store, pool, routin
     )
     try:
         sandbox = Storage(replay_pool).sandbox
-        pending = (
-            [row["id"] for row in await sandbox.terminal_resume_page()]
-            if routing
-            else await sandbox.list_terminal_resumes_pending()
-        )
+        pending = [row["id"] for row in await sandbox.terminal_resume_page()]
     finally:
         await replay_pool.close()
     assert pending == _MARKED

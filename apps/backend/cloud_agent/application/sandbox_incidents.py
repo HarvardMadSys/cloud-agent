@@ -5,7 +5,7 @@ A host reports what went wrong in its sandboxes with each heartbeat
 shows the ones that break a turn in the running turns they concern, and turns
 what a chat has not been told into the note its next prompt carries. The
 browser note is here too: it is the same kind of statement about the sandbox
-the agent runs in. See ``docs/agents/specs/2026-11-04-sandbox-incidents.md``.
+the agent runs in. See "Sandbox incidents" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

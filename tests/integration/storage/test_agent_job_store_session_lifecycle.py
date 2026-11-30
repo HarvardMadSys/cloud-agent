@@ -20,6 +20,7 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
+from tests.support.db import heartbeat_one
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -64,8 +65,11 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
         **fence, residency_generation=first, job_id=job["id"]
     )
     assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=first, host="shared-runner", ttl_seconds=120
+        await heartbeat_one(
+            store.residency,
+            thread_id=job["thread_id"],
+            generation=first,
+            host="shared-runner",
         )
         is None
     )

@@ -11,6 +11,7 @@ import {
   type RepoBranchesApi,
 } from '@/lib/api/agents';
 import { CreateRepositoryDialog } from './CreateRepositoryDialog';
+import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
@@ -22,12 +23,13 @@ vi.mock('@/components/providers', async () => {
   return { useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key) };
 });
 
-const config = (repos: string[] = []): AgentConfigApi => ({
-  repos,
-  github_connected: true,
-  github_install_url: null,
-  runtimes: [],
-});
+const config = (repos: string[] = []): AgentConfigApi =>
+  agentConfig({
+    repos,
+    github_connected: true,
+    github_install_url: null,
+    runtimes: [],
+  });
 const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',

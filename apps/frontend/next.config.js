@@ -1,17 +1,9 @@
 /** @type {import('next').NextConfig} */
 
-// The source repo's config proxied a dozen gateway paths through Next's
-// rewrites because the browser and the API shared an origin by way of this
-// process. Here the control plane is addressed directly by
-// NEXT_PUBLIC_AGENT_API_URL, and the shipped topology puts it on the same host
-// under /api — nothing to rewrite. Deployments that split the two must arrange
-// CORS with credentials on the control plane rather than proxy through here.
-//
-// The app is served at the root of its own hostname, with the control plane
-// under `/api` on the same origin, so the session cookie needs no CORS.
-// Mounting it under a path prefix inside another site's origin is no longer
-// supported (the FreeInference distribution moved to its own hostname on
-// 2026-09-11).
+// The app is served at the root of its own hostname, and the browser addresses
+// the control plane directly by NEXT_PUBLIC_AGENT_API_URL: on the same origin
+// under `/api`, so the session cookie needs no CORS and nothing is rewritten or
+// proxied through this process.
 //
 // A relative API prefix can only be `/api`: anything else sends every request
 // somewhere the edge does not route, starting with sign-in, and the app looks

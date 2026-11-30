@@ -15,11 +15,12 @@ import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
 // chosen, keeps it in a draft, and never swaps an unavailable level for another.
-// The regression it replaces: `offeredEfforts` answered `[]` for every model.
+// The regression it replaces: the offered levels were `[]` for every model.
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -52,7 +53,7 @@ const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
 /** Two connections both list `shared`; only the first speaks to Codex. */
 function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
     runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
@@ -65,18 +66,23 @@ function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
         name: 'My provider',
         models: ['shared', 'mine'],
         model_runtimes: { shared: ['codex'], mine: ['codex'] },
+        model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
       },
       {
         id: OTHER,
         name: 'Other provider',
         models: ['shared', 'other-only'],
         model_runtimes: { shared: ['claude-code'], 'other-only': ['claude-code'] },
+        model_efforts: undeclaredEfforts({
+          shared: ['claude-code'],
+          'other-only': ['claude-code'],
+        }),
       },
     ],
     github_connected: true,
     github_install_url: null,
     ...overrides,
-  };
+  });
 }
 
 function choose(label: string, option: string) {
@@ -107,7 +113,16 @@ function storeDraft(fields: Record<string, unknown>) {
     JSON.stringify({
       version: 1,
       revision: 1,
-      value: JSON.stringify({ task: 'Kept', repo: '', effort: '', branch: '', ...fields }),
+      value: JSON.stringify({
+        task: 'Kept',
+        repo: '',
+        runtime: '',
+        chosenModel: '',
+        chosenModelConnectionId: '',
+        effort: '',
+        branch: '',
+        ...fields,
+      }),
     }),
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { chatOnly, connectionView } from './modelConnectionFixtures';
+import { agentConfig, chatOnly, connectionView, offers } from './modelConnectionFixtures';
 
 const id = `mconn_${'b'.repeat(32)}`;
 
@@ -10,7 +10,7 @@ function composerConnections(connection: ReturnType<typeof connectionView> | nul
       id,
       name: connection.name,
       models: connection.models,
-      model_runtimes: { 'fixture-model': ['codex'] },
+      ...offers({ 'fixture-model': ['codex'] }),
     },
   ];
 }
@@ -100,11 +100,11 @@ for (const text of variants) {
     let saved: ReturnType<typeof connectionView> | null = null;
     const retiredCalls: string[] = [];
     context.on('request', (request) => {
-      if (/model-preference|prompt-rewrite/.test(request.url())) retiredCalls.push(request.url());
+      if (/model-preference/.test(request.url())) retiredCalls.push(request.url());
     });
     await context.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({
-        json: {
+        json: agentConfig({
           repos: ['fixture/repository'],
           runtimes: ['codex'],
           default_model: null,
@@ -113,7 +113,7 @@ for (const text of variants) {
           model_connection_required: !saved?.enabled,
           model_connections_enabled: true,
           model_connections: composerConnections(saved),
-        },
+        }),
       }),
     );
     await context.route('**/api/v1/agent/model-connections', async (route) => {
@@ -203,7 +203,7 @@ for (const text of variants) {
     );
     await context.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({
-        json: {
+        json: agentConfig({
           repos: [],
           runtimes: ['codex'],
           default_model: null,
@@ -212,7 +212,7 @@ for (const text of variants) {
           model_connection_required: true,
           model_connections_enabled: false,
           model_connections: [],
-        },
+        }),
       }),
     );
     await page.goto('/');

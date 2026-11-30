@@ -25,7 +25,7 @@ import type {
 } from '../types';
 
 /** One tool call's derived window, paired from the event stream. */
-export interface ToolTiming {
+interface ToolTiming {
   tool: string;
   detail: string;
   ms: number | null;

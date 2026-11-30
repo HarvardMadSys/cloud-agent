@@ -274,7 +274,7 @@ interface PoolSnapshot {
   activeHost: string | null;
   /** Runtime settings set for every server. */
   hostSettings: HostSettingValues;
-  /** Every runtime setting an admin may set; empty from an older control plane. */
+  /** Every runtime setting an admin may set. */
   hostSettingDefinitions: HostSettingDefinition[];
   observedAt: string | null;
   /** A monotonic reading taken when this snapshot was applied. */
@@ -378,10 +378,10 @@ function HostsView() {
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
     setPool({
       hosts,
-      executionProfile: next.execution_profile ?? DEFAULT_EXECUTION_PROFILE,
+      executionProfile: next.execution_profile,
       activeHost: next.active_host,
-      hostSettings: next.host_settings ?? {},
-      hostSettingDefinitions: next.host_setting_definitions ?? [],
+      hostSettings: next.host_settings,
+      hostSettingDefinitions: next.host_setting_definitions,
       observedAt: next.observed_at,
       appliedAtMs: monotonicNow(),
     });
@@ -893,9 +893,8 @@ function HostsView() {
                                 Saving is not applying, and the cell's own note
                                 says which happened — "applying 8" until the
                                 host confirms, "not applied" for an offline
-                                host, "redeploy to change" for a runner that
-                                predates remote limits — with the longer reason
-                                on hover. Nothing else is written under the
+                                host — with the longer reason on hover.
+                                Nothing else is written under the
                                 field: the number is the host's number, and an
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (

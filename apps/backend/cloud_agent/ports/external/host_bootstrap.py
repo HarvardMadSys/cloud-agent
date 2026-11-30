@@ -226,10 +226,6 @@ class SshTransport(Protocol):
 class HostBootstrap(Protocol):
     """Shared host deployment and verification independent of the cloud vendor."""
 
-    async def preflight(self, node: NodeObservation, profile: DeploymentProfile) -> PreflightResult:
-        """Verify machine identity and prerequisites without installing software."""
-        ...
-
     async def deploy(
         self,
         node: NodeObservation,

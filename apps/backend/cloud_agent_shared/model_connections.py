@@ -91,8 +91,6 @@ COMPAT_UPSTREAMS: dict[str, str] = {
 DIRECT = "direct"
 TRANSLATED = "translated"
 
-#: An owner's own connection.
-OWNER_CONNECTION_ID = re.compile(r"mconn_[0-9a-f]{32}")
 #: A connection the deployment provides to every admitted owner. Its key stays
 #: in the control plane: a turn on one is *relayed*.
 OPERATOR_CONNECTION_ID = re.compile(r"oconn_[0-9a-f]{32}")
@@ -372,7 +370,6 @@ __all__ = [
     "MODEL_RELAY_OWNER_CAPABILITY",
     "MODEL_RELAY_URL_ENV",
     "OPERATOR_CONNECTION_ID",
-    "OWNER_CONNECTION_ID",
     "PROTOCOLS",
     "RESPONSES",
     "RUNTIME_PROTOCOLS",

@@ -309,15 +309,12 @@ class ResidentTransport(Generic[_RuntimeT_co]):
     def compatible_with(self, launch: ResidentLaunch) -> bool:
         """Whether a new activation may borrow this exact process.
 
-        The caller normally carries a fresh attempt credential, while the
-        resident process intentionally keeps its renewable residency grant.
-        The inference grant therefore does not participate in equality. Nor
-        does a residency MCP credential, for the same reason: it follows the
-        residency, which the supervisor checks beside this, so a probe that
-        carries none may borrow the process holding one. Everything else the
-        CLI fixes at process start still participates, including model,
-        effort, the MCP servers and relay, a per-attempt MCP token, the
-        non-renewable GitHub token and the model connection's source. A fresh
+        A residency MCP credential does not participate in equality: it
+        follows the residency, which the supervisor checks beside this, so a
+        probe that carries none may borrow the process holding one.
+        Everything else the CLI fixes at process start still participates,
+        including model, effort, the MCP servers and relay, the non-renewable
+        GitHub token and the model connection's source. A fresh
         GitHub token requires native resume in a replacement process, and so
         does a connection whose key, endpoint or protocols changed: its source
         names the credential revision, so the old key never serves a new turn.

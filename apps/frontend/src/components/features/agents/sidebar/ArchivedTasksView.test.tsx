@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentSessionApi, AgentSessionListOptions } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -17,9 +18,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
 
+// jsdom never prefetches, so the anchor shows the prefetch the link asked for.
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...props }: React.ComponentProps<'a'>) => (
-    <a href={typeof href === 'string' ? href : ''} {...props}>
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
       {children}
     </a>
   ),
@@ -41,6 +48,11 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
 
 import { ArchivedTasksView } from './ArchivedTasksView';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 function session(
   id: string,
@@ -210,6 +222,13 @@ describe('archived session management', () => {
       expect.any(AbortSignal),
     );
     expect(mocks.setArchived).not.toHaveBeenCalled();
+  });
+
+  it('links archived history without prefetching it', async () => {
+    render(<ArchivedTasksView />);
+    const title = await screen.findByRole('link', { name: /Session one/ });
+    expect(title).toHaveAttribute('href', '/job-one');
+    expect(title).toHaveAttribute('data-prefetch', 'false');
   });
 
   it('marks an archived live session waiting for an answer beside its activity and archive date', async () => {

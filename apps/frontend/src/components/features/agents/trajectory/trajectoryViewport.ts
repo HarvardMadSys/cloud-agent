@@ -15,7 +15,7 @@ export type TimelineViewport = DomainRange | null;
  * Wheel delta to zoom factor, the constant the desktop harness uses, so a notch
  * feels the same in both: `exp(0.0015 * 100)` is about 1.16x.
  */
-export const ZOOM_SENSITIVITY = 0.0015;
+const ZOOM_SENSITIVITY = 0.0015;
 
 export function clampFraction(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -26,11 +26,7 @@ export function windowDuration(window: DomainRange): number {
 }
 
 /** A window no wider than the domain and no narrower than the reader may zoom. */
-export function clampWindow(
-  window: DomainRange,
-  domain: DomainRange,
-  minimumWindow: number,
-): DomainRange {
+function clampWindow(window: DomainRange, domain: DomainRange, minimumWindow: number): DomainRange {
   const full = windowDuration(domain);
   const floor = Math.min(Math.max(minimumWindow, Number.EPSILON), full);
   const duration = Math.min(full, Math.max(floor, windowDuration(window)));
@@ -57,7 +53,7 @@ export function valueAtFraction(window: DomainRange, fraction: number): number {
  * allows. A positive delta is a wheel-down: the window grows and the picture
  * zooms out, which is the direction the desktop harness uses.
  */
-export function zoomedWindowDuration(
+function zoomedWindowDuration(
   viewport: TimelineViewport,
   deltaY: number,
   domain: DomainRange,
@@ -70,7 +66,7 @@ export function zoomedWindowDuration(
 }
 
 /** The window of `duration` that keeps `anchorValue` under `anchorFraction`. */
-export function anchoredWindow(
+function anchoredWindow(
   duration: number,
   anchorValue: number,
   anchorFraction: number,

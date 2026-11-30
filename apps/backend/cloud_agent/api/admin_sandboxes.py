@@ -61,13 +61,13 @@ class _AdminSandboxesStorage(Protocol):
 async def _refresh_terminal_activity(
     detail: AdminSandboxDetail, storage: _AdminSandboxesStorage
 ) -> str | None:
-    """Read a fenced sandbox manager census before trusting heartbeat terminal data.
+    """Record the owning sandbox manager's current terminal census of the group.
 
-    Older runners omit terminal counts even though their sandbox manager knows them.
-    Older sandbox managers count only the origin member, so even a fresh zero must be
-    checked against the group's activity flag before closing admission.
-    Keep this recovery independent of the optional Docker resource collector.
-    A failed probe leaves terminal activity unknown and stopping disabled.
+    The heartbeat's census can be missing, or up to 90 seconds old; this reads
+    the group's count, every member's terminals together, from the sandbox
+    manager itself and records it under the container's fence. Keep this
+    recovery independent of the optional Docker resource collector. A failed
+    probe leaves terminal activity unknown and stopping disabled.
     """
     sandbox = detail.sandbox
     host = await storage.host_pool.get_host(host=sandbox.host)
@@ -88,7 +88,7 @@ async def _refresh_terminal_activity(
         row is None
         or row.get("container_id") != sandbox.container_id
         or row.get("generation") != sandbox.generation
-        or row.get("origin_thread_id", row.get("thread_id")) != sandbox.origin_thread_id
+        or row.get("origin_thread_id") != sandbox.origin_thread_id
         or row.get("running") is not True
         or row.get("shared_live") is not True
     ):
@@ -96,10 +96,6 @@ async def _refresh_terminal_activity(
     count = row.get("terminal_count")
     if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 4096:
         return "The host cannot report terminal activity. Update its sandbox manager and refresh details."
-    # Older sandbox managers count only the origin member's terminals. Their group
-    # activity flag still prevents a sibling's terminal from looking idle.
-    if count == 0 and row.get("group_busy") is not False:
-        return "The host reports active sandbox work. Wait until it is idle and refresh details."
     recorded = await storage.sandbox.record_terminal_observation(
         sandbox_id=sandbox.id,
         host=sandbox.host,
@@ -113,12 +109,11 @@ async def _refresh_terminal_activity(
 
 
 def _terminal_activity_needs_refresh(detail: AdminSandboxDetail) -> bool:
-    """Recheck idle counts and use the stop command's database freshness clock."""
+    """Whether a running group's census is missing or older than the stop command accepts."""
     sandbox = detail.sandbox
     observed = sandbox.terminal_count_observed_at
     return sandbox.state == "running" and (
         sandbox.terminal_count is None
-        or sandbox.terminal_count == 0
         or observed is None
         or (detail.observed_at - observed).total_seconds() > 90
     )
@@ -431,9 +426,9 @@ async def stop_admin_sandbox(
             and sandbox.container_id == payload.container_id
             and sandbox.last_activity_at == payload.last_activity_at
         ):
-            # A legacy sandbox manager can heartbeat a fresh origin-only zero while a
-            # sibling has an open terminal. Check the whole group before the
-            # database closes admission, retaining every original stop fence.
+            # A terminal opened since the last heartbeat is not in its census.
+            # Read the group's current one before the database closes admission,
+            # retaining every original stop fence.
             error = await _refresh_terminal_activity(reviewed, storage)
             if error is not None:
                 raise HTTPException(status_code=409, detail=error)
@@ -446,8 +441,9 @@ async def stop_admin_sandbox(
         admin_ip=get_client_ip(request),
     )
     if result == "activity_unknown":
-        # A legacy runner heartbeat can clear the report between review and
-        # submission. Probe once more, then repeat every original stop fence.
+        # The census is missing or too old: the check above did not run, or
+        # it has aged past what the stop command accepts. Probe once more,
+        # then repeat every original stop fence.
         current = await storage.admin_sandboxes.detail(sandbox_id)
         if current is not None:
             error = await _refresh_terminal_activity(
