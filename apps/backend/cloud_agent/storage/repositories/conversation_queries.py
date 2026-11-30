@@ -1,10 +1,7 @@
 """Postgres implementation of the conversation-reads port.
 
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed. Since then each owner's list
-read runs in a read-only transaction of its own, which plans it for that owner
-(``_CUSTOM_PLANS_SQL``).
+Each owner's list read runs in a read-only transaction of its own, which plans
+it for that owner (``_CUSTOM_PLANS_SQL``).
 """
 
 from __future__ import annotations
