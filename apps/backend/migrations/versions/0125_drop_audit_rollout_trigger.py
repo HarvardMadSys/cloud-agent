@@ -21,21 +21,21 @@ row once to check them. The control plane being replaced writes all three on
 every row, so it keeps recording actions throughout.
 
 The downgrade makes the columns nullable again and puts the trigger back as
-0114 made it, with 0114's own builder, so the schema is 0123's again: a
-database taken back to 0123 or earlier upgrades through this revision once
+0114 made it, with 0114's own builder, so the schema is 0124's again: a
+database taken back to 0124 or earlier upgrades through this revision once
 more. Every release since 0114 attributes its own rows, so the trigger leaves
 them alone again.
 
-Revision ID: 0124_drop_audit_rollout_trigger
-Revises: 0123_mcp_history_tool_counts
+Revision ID: 0125_drop_audit_rollout_trigger
+Revises: 0124_hot_lease_renewals
 """
 
 from __future__ import annotations
 
 from alembic import context, op
 
-revision = "0124_drop_audit_rollout_trigger"
-down_revision = "0123_mcp_history_tool_counts"
+revision = "0125_drop_audit_rollout_trigger"
+down_revision = "0124_hot_lease_renewals"
 branch_labels = None
 depends_on = None
 

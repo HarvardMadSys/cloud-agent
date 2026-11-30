@@ -1,4 +1,4 @@
-"""``0125_drop_operator_allowances`` against a real database.
+"""``0126_drop_operator_allowances`` against a real database.
 
 It drops the provided models' retired request limits, budgets and access
 answers, and the connections' retired choices. A connection, its prices and
@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0124_drop_audit_rollout_trigger"
-_THIS = "0125_drop_operator_allowances"
+_BEFORE = "0125_drop_audit_rollout_trigger"
+_THIS = "0126_drop_operator_allowances"
 _ID = "oconn_" + "6" * 32
 _TABLES = (
     "agent_operator_model_user_limits",

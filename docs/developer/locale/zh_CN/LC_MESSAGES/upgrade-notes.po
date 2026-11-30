@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 07:19+0000\n"
+"POT-Creation-Date: 2026-11-30 13:03+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -123,12 +123,47 @@ msgstr ""
 "'tool_use'`。它不修改任何行，也不阻塞读写；事件索引的构建会读取整张事件表，因此历史越长耗时越久。被替换的控制平面在索引构建期间继续提供服务。中断的构建会被删除并重试，降级会以并发方式删除这三个索引。"
 
 #: ../developer/upgrade-notes.md:57
-msgid "The audit trail's rollout trigger is dropped"
-msgstr "审计记录的升级期触发器已删除"
+msgid "Lease renewals update their rows in place"
+msgstr "租约续期原地更新行"
 
 #: ../developer/upgrade-notes.md:59
 msgid ""
-"`0124_drop_audit_rollout_trigger` drops "
+"`0124_hot_lease_renewals` lets lease renewals update their rows in place "
+"(HOT updates). It builds partial indexes concurrently on `agent_attempts "
+"(id)` for running attempts and on `agent_thread_sandbox_memberships "
+"(thread_id)` for hot residencies, then drops `idx_agent_attempts_expiry` "
+"and `idx_agent_memberships_hot_residency`, whose keys every renewal "
+"changed, and sets `fillfactor = 85` on both tables. It changes no rows "
+"and blocks no reads or writes: the builds, the drops and the fillfactor "
+"change take only `SHARE UPDATE EXCLUSIVE`. The fillfactor applies to "
+"pages written from now on and nothing rewrites the tables, so a live row "
+"on a full page moves once, by an ordinary update, before its renewals "
+"stay in place. The control plane being replaced keeps serving; with many "
+"hot residencies, its residency reaper may read every sandbox group on its"
+" 30-second pass until it is replaced (73 ms instead of 10 ms, measured "
+"with 10,000 hot residencies among 300,000 groups). An interrupted build "
+"is dropped and retried, and offline SQL builds the indexes plainly. The "
+"downgrade restores the expiry indexes concurrently and resets the "
+"fillfactor; pages already written keep their free space."
+msgstr ""
+"`0124_hot_lease_renewals` 让租约续期原地更新行（HOT 更新）。它先并发建立两个部分索引：`agent_attempts"
+" (id)` 只收录运行中的 attempt，`agent_thread_sandbox_memberships (thread_id)` 只收录"
+" hot 状态的 residency；再删除 `idx_agent_attempts_expiry` 和 "
+"`idx_agent_memberships_hot_residency`，每次续期都会改动这两个索引的键；最后给两张表设置 "
+"`fillfactor = 85`。它不改动任何行，也不阻塞读写：建索引、删索引和修改 fillfactor 都只取 `SHARE UPDATE "
+"EXCLUSIVE` 锁。fillfactor "
+"只作用于此后写入的页，表不会被重写，所以满页上的活跃行要先经过一次普通更新，挪到有空间的页，之后的续期才会原地完成。被替换的控制平面会继续提供服务；不过"
+" hot residency 很多时，在它被替换之前，它每 30 秒回收一次过期的 residency，每一轮都可能读遍所有沙箱组（实测：30 "
+"万个组中有 1 万个 hot residency 时，每轮 73 ms，原先是 10 ms）。中断的构建会被删除后重试，离线 SQL "
+"则直接普通构建这些索引。降级会并发恢复两个过期时间索引并重置 fillfactor；已经写入的页保留各自的空闲空间。"
+
+#: ../developer/upgrade-notes.md:76
+msgid "The audit trail's rollout trigger is dropped"
+msgstr "审计记录的升级期触发器已删除"
+
+#: ../developer/upgrade-notes.md:78
+msgid ""
+"`0125_drop_audit_rollout_trigger` drops "
 "`agent_admin_audit_attribute_legacy`, the trigger "
 "`0114_admin_audit_attribution` added to fill in the target and outcome of"
 " audit rows written by the release before it. Every release since writes "
@@ -141,7 +176,7 @@ msgid ""
 "downgrade makes the columns nullable again and restores the trigger as "
 "0114 made it."
 msgstr ""
-"`0124_drop_audit_rollout_trigger` 删除 "
+"`0125_drop_audit_rollout_trigger` 删除 "
 "`agent_admin_audit_attribute_legacy`，即 `0114_admin_audit_attribution` "
 "为补全上一个版本写入的审计行的目标和结果而添加的触发器。此后的每个版本都自己写入这些列。触发器处理失败而留空的行，目标记为 "
 "`unknown`（或它影响的用户），结果按其是否成功确定；之后 `target_type`、`target_id` 和 `outcome` 改为"
@@ -149,13 +184,13 @@ msgstr ""
 "的排他锁，并把整张表读一遍。被替换的控制平面在每一行都会写入这三列，所以迁移运行期间它仍能照常记录操作。降级会让这些列重新可为空，并按 0114 "
 "的原样恢复触发器。"
 
-#: ../developer/upgrade-notes.md:70
+#: ../developer/upgrade-notes.md:89
 msgid "Provided models lose their retired limits and budgets"
 msgstr "提供的模型删除已废弃的额度和预算"
 
-#: ../developer/upgrade-notes.md:72
+#: ../developer/upgrade-notes.md:91
 msgid ""
-"`0125_drop_operator_allowances` drops what provided models kept for "
+"`0126_drop_operator_allowances` drops what provided models kept for "
 "request limits, budgets and per-account access, none of which anything "
 "reads: `user_daily_requests`, `global_concurrency` and `named_only` from "
 "`agent_operator_model_limits`, which keeps each model's prices; "
@@ -173,7 +208,7 @@ msgid ""
 "The downgrade puts every column, index and table back, empty or at its "
 "default."
 msgstr ""
-"`0125_drop_operator_allowances` "
+"`0126_drop_operator_allowances` "
 "删除提供的模型为请求额度、预算和按账号的访问设置保存的数据，这些都已没有任何代码读取：`agent_operator_model_limits` "
 "中的 `user_daily_requests`、`global_concurrency` 和 "
 "`named_only`（该表保留每个模型的价格）；`agent_operator_model_connections` 中的 "
@@ -185,11 +220,11 @@ msgstr ""
 "Settings → Models** "
 "中添加连接、编辑连接或重新读取它的模型都会失败；请在停止写入方的情况下应用迁移，或在部署期间不要改动这些连接。降级会恢复所有列、索引和表，内容为空或取默认值。"
 
-#: ../developer/upgrade-notes.md:88
+#: ../developer/upgrade-notes.md:107
 msgid "The profiling switch is no longer read"
 msgstr "不再读取性能采集开关"
 
-#: ../developer/upgrade-notes.md:90
+#: ../developer/upgrade-notes.md:109
 msgid ""
 "`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch "
 "from before **Admin → Measurements**: with no "
@@ -207,11 +242,11 @@ msgstr ""
 " 上同样设置 `AGENT_OPERATION_PROFILING_MODE=environment`，并配上它的 "
 "`AGENT_OPERATION_PROFILING_RUN`。仍然只设置这个开关的部署会停止采集它的静态运行，管理员可以改从页面上开始一次运行。"
 
-#: ../developer/upgrade-notes.md:100
+#: ../developer/upgrade-notes.md:119
 msgid "The former Sandbox Manager names are no longer read"
 msgstr "Sandbox Manager 的旧名称不再读取"
 
-#: ../developer/upgrade-notes.md:102
+#: ../developer/upgrade-notes.md:121
 msgid ""
 "Hosts, the control plane, the local stack and automatic setup read only "
 "the `AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no"
@@ -303,7 +338,7 @@ msgstr ""
 msgid "`AGENT_SANDBOX_MANAGER_STOP_GRACE`"
 msgstr ""
 
-#: ../developer/upgrade-notes.md:120
+#: ../developer/upgrade-notes.md:139
 msgid ""
 "A host that still uses one stops at the preflight of `sandbox_host.sh`, "
 "which names the variable it misses, and automatic setup refuses such a "
@@ -315,11 +350,11 @@ msgstr ""
 "设置为由拒绝这样的配置。Sandbox manager 主机允许列表里写的如果是 `workspace-broker`，它不再放行 "
 "`sandbox-manager`。"
 
-#: ../developer/upgrade-notes.md:125
+#: ../developer/upgrade-notes.md:144
 msgid "The old web addresses are gone"
 msgstr "旧的网页地址已移除"
 
-#: ../developer/upgrade-notes.md:127
+#: ../developer/upgrade-notes.md:146
 msgid ""
 "`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to "
 "pages that had moved, and the web app no longer serves them. An MCP "
@@ -340,11 +375,11 @@ msgstr ""
 "`/integrations`，请把它改为 `/settings/integrations`；它的 Callback URL "
 "`/connected?provider=github` 不变。"
 
-#: ../developer/upgrade-notes.md:137
+#: ../developer/upgrade-notes.md:156
 msgid "The bundled database is the one `AGENT_POSTGRES_DB` names"
 msgstr "自带数据库就是 `AGENT_POSTGRES_DB` 指定的那个"
 
-#: ../developer/upgrade-notes.md:139
+#: ../developer/upgrade-notes.md:158
 msgid ""
 "The bundled `postgres` service's healthcheck, pgAdmin's bundled server "
 "and the documented backup, drain and undrain commands open the database "
@@ -362,7 +397,7 @@ msgstr ""
 "指向那里的新数据库，而没有设置 `AGENT_POSTGRES_DB`，那么上述这些仍然指向已归档的旧数据库：pgAdmin 和 `psql` "
 "显示的是旧状态，文档中的备份导出的也是它。两者不一致时，`keys` 服务每次启动都会发出警告。修复方法："
 
-#: ../developer/upgrade-notes.md:148
+#: ../developer/upgrade-notes.md:167
 msgid ""
 "Set `AGENT_POSTGRES_DB` in `.env` to the database `AGENT_DATABASE_URL` "
 "uses, and deploy. Postgres restarts with its healthcheck on that "
@@ -373,17 +408,17 @@ msgstr ""
 "使用的数据库，然后部署。Postgres "
 "重启后，健康检查指向该数据库。两个数据库都会保留，因为在已有数据库的数据目录中，`POSTGRES_DB` 不会创建任何东西。"
 
-#: ../developer/upgrade-notes.md:152
+#: ../developer/upgrade-notes.md:171
 msgid ""
 "In pgAdmin, edit the server it imported at its first setup and set its "
 "maintenance database to the same name."
 msgstr "在 pgAdmin 中编辑它首次设置时导入的服务器，把维护数据库设为同一个名称。"
 
-#: ../developer/upgrade-notes.md:154
+#: ../developer/upgrade-notes.md:173
 msgid "Take a new backup. Every dump taken before step 1 is of the archive."
 msgstr "重新做一次备份。第 1 步之前做的每一份转储，转储的都是归档数据库。"
 
-#: ../developer/upgrade-notes.md:155
+#: ../developer/upgrade-notes.md:174
 msgid ""
 "Optionally, rename the archive so nothing opens it by default, for "
 "example `ALTER DATABASE cloudagent RENAME TO cloudagent_archive`, run "
@@ -393,11 +428,11 @@ msgstr ""
 "也可以给归档数据库改名，让任何东西都不会默认打开它，例如在另一个数据库中、且没有会话连接归档库时运行 `ALTER DATABASE "
 "cloudagent RENAME TO cloudagent_archive`。把新名称与它的导出文件和密钥记录在一起。"
 
-#: ../developer/upgrade-notes.md:160
+#: ../developer/upgrade-notes.md:179
 msgid "Independent accounts cutover"
 msgstr "独立账号切换"
 
-#: ../developer/upgrade-notes.md:162
+#: ../developer/upgrade-notes.md:181
 msgid ""
 "Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, "
 "admission and inference are gone ([decision](../agents/specs/2026-10-30"
@@ -408,7 +443,7 @@ msgstr ""
 "的登录、准入和推理都已移除（[决定](../agents/specs/2026-10-30-independent-accounts-"
 "only.md)），那个时期留下的两样东西会被拒绝："
 
-#: ../developer/upgrade-notes.md:167
+#: ../developer/upgrade-notes.md:186
 msgid ""
 "**A Gateway variable.** The control plane stops at startup, and `deploy"
 "/control-plane/deploy.sh` before it pulls anything, when the environment "
@@ -422,7 +457,7 @@ msgstr ""
 "也会在拉取任何东西之前停止。删除这个变量即可。`AGENT_SESSION_REDIRECT_URI` 还兼作本 API 的公开地址：把 "
 "`AGENT_PUBLIC_API_URL` 设为它去掉 `/v1/session/callback` 之后的值。"
 
-#: ../developer/upgrade-notes.md:173
+#: ../developer/upgrade-notes.md:192
 msgid ""
 "**A Gateway-era database**, whose owners are Gateway user IDs that no "
 "account holds. It is not upgraded, converted or mapped. Keep it untouched"
@@ -437,36 +472,36 @@ msgstr ""
 "指向一个新的空数据库，用户在那里重新注册、申请并添加模型连接。`deploy.sh` "
 "会在迁移前以只读方式检查数据库，遇到这样的数据库就停止；要自己检查某个数据库："
 
-#: ../developer/upgrade-notes.md:185
+#: ../developer/upgrade-notes.md:204
 msgid "It exits non-zero on a Gateway-era database and changes nothing."
 msgstr "遇到 Gateway 时代的数据库时，它以非零状态退出，并且不做任何改动。"
 
-#: ../developer/upgrade-notes.md:187
+#: ../developer/upgrade-notes.md:206
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:189
+#: ../developer/upgrade-notes.md:208
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:191
+#: ../developer/upgrade-notes.md:210
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:194
+#: ../developer/upgrade-notes.md:213
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:195
+#: ../developer/upgrade-notes.md:214
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:198
+#: ../developer/upgrade-notes.md:217
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 
