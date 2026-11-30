@@ -137,7 +137,10 @@ function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // What the Sandbox and Agent versions banner says, and whether a read
+  // failed: only then does it offer Retry, which reads again. A refused save
+  // is that save's answer, and reading again would not change it.
+  const [error, setError] = useState<{ message: string; retry: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
@@ -157,7 +160,7 @@ function SettingsView() {
     [selectUrlTab],
   );
 
-  const fail = useCallback((cause: unknown) => {
+  const fail = useCallback((cause: unknown, retry = true) => {
     if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
       revoked.current = true;
       request.current?.abort();
@@ -168,7 +171,7 @@ function SettingsView() {
       setError(null);
       setDenied(true);
     } else {
-      setError(getErrorMessage(cause));
+      setError({ message: getErrorMessage(cause), retry });
     }
   }, []);
 
@@ -248,7 +251,8 @@ function SettingsView() {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
-      setError(null);
+      // A refused save stays until the next save; a later read does not answer it.
+      setError((current) => (current?.retry === false ? current : null));
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       fail(cause);
@@ -315,7 +319,7 @@ function SettingsView() {
       apply(next);
       setNotice(message);
     } catch (cause) {
-      if (mounted.current) fail(cause);
+      if (mounted.current) fail(cause, false);
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -462,15 +466,17 @@ function SettingsView() {
               role="alert"
               className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
             >
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => void load()}
-                disabled={busy}
-                className="shrink-0 font-medium underline disabled:opacity-40"
-              >
-                Retry
-              </button>
+              <span>{error.message}</span>
+              {error.retry ? (
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  disabled={busy}
+                  className="shrink-0 font-medium underline disabled:opacity-40"
+                >
+                  Retry
+                </button>
+              ) : null}
             </div>
           )}
           {showHostStatus && notice && (
