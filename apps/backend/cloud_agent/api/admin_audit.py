@@ -22,7 +22,6 @@ from cloud_agent.domain.audit import (
     AuditCategory,
     actions_in,
     actor_account_id,
-    attribute,
     audit_action,
 )
 from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
@@ -63,16 +62,6 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
     details = row.get("details")
     details = details if isinstance(details, dict) else None
     declared = audit_action(row["action"])
-    # Every row has its attribution stored: the migration backfilled the old
-    # ones and its trigger fills those the previous release writes during the
-    # rollout. This covers only a row that trigger could not fill, which no
-    # filter finds but the unfiltered page still shows.
-    fallback = attribute(
-        row["action"],
-        details=details,
-        subject_user_id=row.get("target_user_id"),
-        success=row["success"],
-    )
     return AdminAuditLogEntry(
         id=row["id"],
         action=row["action"],
@@ -87,12 +76,12 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         target_user_id=row.get("target_user_id"),
         subject_label=row.get("subject_label"),
         subject_deleted=bool(row.get("subject_deleted")),
-        target_type=row.get("target_type") or fallback.target_type,
-        target_id=row.get("target_id") or fallback.target_id,
+        target_type=row["target_type"],
+        target_id=row["target_id"],
         target_label=row.get("target_label"),
         details=details,
         success=row["success"],
-        outcome=row.get("outcome") or fallback.outcome,
+        outcome=row["outcome"],
         result=row.get("result"),
         result_at=row.get("result_at"),
         reason=row.get("reason"),

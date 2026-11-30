@@ -518,8 +518,9 @@ async def test_counters_are_shared_by_separate_pools(storage):
 async def test_owner_data_without_a_binding_refuses_local_mode(pool):
     async with pool.acquire() as conn:
         await conn.execute(
-            "INSERT INTO agent_admin_audit_log (action, actor_id, admin_ip, target_user_id) "
-            "VALUES ('x', 'a', 'ip', 'someone')"
+            "INSERT INTO agent_admin_audit_log "
+            "(action, actor_id, admin_ip, target_user_id, target_type, target_id, outcome) "
+            "VALUES ('x', 'a', 'ip', 'someone', 'unknown', 'someone', 'applied')"
         )
     with pytest.raises(IdentityNamespaceError):
         await ensure_local_namespace(pool)

@@ -54,6 +54,19 @@ event table, so it takes longer on a long history. The control plane being
 replaced keeps serving while they build. An interrupted build is dropped and
 retried, and the downgrade drops the three indexes concurrently.
 
+### The audit trail's rollout trigger is dropped
+
+`0124_drop_audit_rollout_trigger` drops `agent_admin_audit_attribute_legacy`,
+the trigger `0114_admin_audit_attribution` added to fill in the target and
+outcome of audit rows written by the release before it. Every release since
+writes them itself. A row the trigger failed on and left without them gets the
+target `unknown` (or the user it affected) and an outcome from its success,
+and `target_type`, `target_id` and `outcome` become `NOT NULL`. That step holds
+`agent_admin_audit_log`'s exclusive lock while it reads the table once. The
+control plane being replaced fills all three on every row, so it keeps
+recording actions while the migration runs. The downgrade makes the columns
+nullable again and restores the trigger as 0114 made it.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the

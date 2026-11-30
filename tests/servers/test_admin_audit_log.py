@@ -227,39 +227,28 @@ async def test_a_requested_row_carries_its_final_result(audit_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_row_the_previous_release_wrote_reads_like_a_new_one(audit_api) -> None:
-    """During the rollout a row can arrive without its attribution columns."""
+async def test_a_row_of_an_undeclared_action_reads_as_stored(audit_api) -> None:
+    """No declaration files it, so it has no category; its attribution is the stored one."""
     client, trail, _ = audit_api
     trail.rows = [
-        _row(
-            2,
-            "agent.sandbox.delete.requested",
-            target_user_id="acct-7",
-            target_type=None,
-            target_id=None,
-            outcome=None,
-            details={"sandbox_id": "asbx_9", "request_id": "req-9"},
-        ),
         _row(
             1,
             "agent.something.new",
             details=None,
             success=False,
-            target_type=None,
-            target_id=None,
-            outcome=None,
+            target_type="unknown",
+            target_id="unknown",
+            outcome="failed",
         ),
     ]
 
     entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
 
-    assert (entries[0]["target_type"], entries[0]["target_id"]) == ("sandbox", "asbx_9")
-    assert entries[0]["outcome"] == "requested"
-    assert entries[1]["category"] is None
-    assert entries[1]["kind"] is None
-    assert entries[1]["target_type"] == "unknown"
-    assert entries[1]["outcome"] == "failed"
-    assert entries[1]["details"] is None
+    assert entries[0]["category"] is None
+    assert entries[0]["kind"] is None
+    assert (entries[0]["target_type"], entries[0]["target_id"]) == ("unknown", "unknown")
+    assert entries[0]["outcome"] == "failed"
+    assert entries[0]["details"] is None
 
 
 @pytest.mark.asyncio
