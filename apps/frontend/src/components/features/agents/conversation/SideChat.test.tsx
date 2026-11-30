@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 import { installSideChatLocks } from './sideChatTestSupport';
 import '@testing-library/jest-dom/vitest';
@@ -23,7 +23,6 @@ import {
   getAgentJobThread,
   listAllAgentThreadEvents,
   streamAgentJob,
-  type AgentConfigApi,
   type AgentJobApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
@@ -122,7 +121,7 @@ const next: AgentJobApi = {
   conversation_state: 'running',
   current_attempt_id: 12,
 };
-const config = { ...offering(['model-a', 'model-b']) } as AgentConfigApi;
+const config = agentConfig({ ...offering(['model-a', 'model-b']) });
 let jobs: AgentJobApi[];
 let events: AgentThreadEventApi[];
 let waiting: PendingMessageApi[];

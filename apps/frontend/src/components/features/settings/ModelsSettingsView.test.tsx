@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { listModelConnections, type ModelConnection } from '@/lib/api/modelConnections';
-import { providedSource } from '@/test/connectionConfig';
+import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { ModelConnectionsLink } from './ModelConnectionsLink';
 import { ModelsSettingsView } from './ModelsSettingsView';
@@ -19,14 +19,14 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
 }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['codex'],
     github_connected: true,
     github_install_url: null,
     model_connections_enabled: true,
     ...overrides,
-  };
+  });
 }
 
 const own: ModelConnection = {

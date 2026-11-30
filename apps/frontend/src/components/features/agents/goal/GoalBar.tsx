@@ -9,7 +9,7 @@ import { GoalIcon } from '../composer/ComposerPlusMenu';
 import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
 import { GoalActionsMenu } from './GoalActionsMenu';
-import { DEFAULT_GOAL_LIMITS, type GoalLimits } from '@/lib/goalLimits';
+import type { GoalLimitsApi } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 
 /** What the band needs that the goal row does not carry. */
@@ -29,7 +29,7 @@ interface GoalBandState {
 export function GoalBar({
   threadId,
   goal,
-  limits = DEFAULT_GOAL_LIMITS,
+  limits,
   state,
   onChanged,
   onCleared,
@@ -37,7 +37,8 @@ export function GoalBar({
 }: {
   threadId: string;
   goal: AgentGoal;
-  limits?: GoalLimits;
+  /** What /config advertises; until it answers, only the server bounds the objective. */
+  limits?: GoalLimitsApi;
   state: GoalBandState;
   /** Re-read the authoritative thread goal after a write or revision conflict. */
   onChanged: () => void;
@@ -275,7 +276,7 @@ function GoalEditor({
   onCancel,
 }: {
   initial: string;
-  limits: GoalLimits;
+  limits: GoalLimitsApi | undefined;
   busy: boolean;
   error: string | null;
   onSave: (objective: string) => void;
@@ -295,7 +296,8 @@ function GoalEditor({
   }, []);
 
   const trimmed = draft.trim();
-  const tooLong = draft.length > limits.max_objective_chars;
+  const maxChars = limits?.max_objective_chars;
+  const tooLong = maxChars !== undefined && draft.length > maxChars;
   const canSave = trimmed.length > 0 && !tooLong && !busy;
 
   return (
@@ -319,7 +321,7 @@ function GoalEditor({
         rows={2}
         value={draft}
         readOnly={busy}
-        maxLength={limits.max_objective_chars}
+        maxLength={maxChars}
         aria-invalid={tooLong || undefined}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -354,7 +356,7 @@ function GoalEditor({
         </button>
         {tooLong ? (
           <span role="alert" className="w-full text-xs text-red-600 dark:text-red-400">
-            {t('goal.objectiveTooLong', { max: limits.max_objective_chars })}
+            {t('goal.objectiveTooLong', { max: maxChars })}
           </span>
         ) : null}
         {error ? (

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -223,14 +223,12 @@ vi.mock('@/lib/api/agents', () => ({
   writeAgentTerminalInput: vi.fn(),
 }));
 
-const AGENT_CONFIG = {
-  environment_limits: {},
+const AGENT_CONFIG = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['claude-code'],
   ...offering(['qwen-test', 'glm-test']),
   github_connected: true,
-  github_install_url: null,
-};
+});
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {

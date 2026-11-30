@@ -1,6 +1,7 @@
 import { expect, test } from './network-change';
 
 import {
+  agentConfig,
   chatOnly,
   connectionView,
   messagesOnly,
@@ -240,7 +241,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const jobs: Record<string, unknown>[] = [];
       await page.route('**/api/v1/agent/config*', (route) =>
         route.fulfill({
-          json: {
+          json: agentConfig({
             repos: ['fixture/repository'],
             runtimes: ['claude-code', 'codex'],
             default_model: null,
@@ -258,7 +259,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
                 }),
               },
             ],
-          },
+          }),
         }),
       );
       await page.route('**/api/v1/agent/jobs', async (route) => {

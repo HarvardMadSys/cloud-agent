@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { providedSource } from '@/test/connectionConfig';
+import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { leaveFor } from '../githubAccess';
 import { takeReturnPath } from '../githubReturn';
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['codex'],
     github_connected: true,
@@ -32,7 +32,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     model_connections_enabled: true,
     model_connections: [],
     ...overrides,
-  };
+  });
 }
 
 afterEach(cleanup);

@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { chatOnly, connectionView, offers } from './modelConnectionFixtures';
+import { agentConfig, chatOnly, connectionView, offers } from './modelConnectionFixtures';
 
 const id = `mconn_${'b'.repeat(32)}`;
 
@@ -104,7 +104,7 @@ for (const text of variants) {
     });
     await context.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({
-        json: {
+        json: agentConfig({
           repos: ['fixture/repository'],
           runtimes: ['codex'],
           default_model: null,
@@ -113,7 +113,7 @@ for (const text of variants) {
           model_connection_required: !saved?.enabled,
           model_connections_enabled: true,
           model_connections: composerConnections(saved),
-        },
+        }),
       }),
     );
     await context.route('**/api/v1/agent/model-connections', async (route) => {
@@ -203,7 +203,7 @@ for (const text of variants) {
     );
     await context.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({
-        json: {
+        json: agentConfig({
           repos: [],
           runtimes: ['codex'],
           default_model: null,
@@ -212,7 +212,7 @@ for (const text of variants) {
           model_connection_required: true,
           model_connections_enabled: false,
           model_connections: [],
-        },
+        }),
       }),
     );
     await page.goto('/');

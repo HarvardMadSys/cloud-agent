@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { providedSource, TEST_PROVIDED, undeclaredEfforts } from '@/test/connectionConfig';
+import {
+  agentConfig,
+  providedSource,
+  TEST_PROVIDED,
+  undeclaredEfforts,
+} from '@/test/connectionConfig';
 import {
   findSource,
   hasRunnableProvidedModel,
@@ -12,14 +17,14 @@ import {
 } from './providedModels';
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['codex'],
     github_connected: true,
     github_install_url: null,
     model_connections_enabled: true,
     ...overrides,
-  };
+  });
 }
 
 describe('provided sources in the configuration', () => {

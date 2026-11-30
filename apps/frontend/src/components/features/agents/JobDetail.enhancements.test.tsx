@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -136,13 +136,15 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.clearAllMocks();
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    ...offering(['qwen-test']),
-    github_connected: true,
-    github_install_url: null,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      ...offering(['qwen-test']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(getThreadQueue)
     .mockReset()
     .mockImplementation(async (threadId) => queue(threadId));
@@ -427,23 +429,25 @@ describe('visible send modes', () => {
 
   it('queues, never steers, a draft that chose another model or source', async () => {
     const mine = 'mconn_0123456789abcdef0123456789abcdef';
-    vi.mocked(getAgentConfig).mockResolvedValue({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      model_connections_enabled: true,
-      model_connections: [
-        ...(offering(['qwen-test']).model_connections ?? []),
-        {
-          id: mine,
-          name: 'Other',
-          models: ['qwen-test'],
-          model_runtimes: { 'qwen-test': ['claude-code'] },
-          model_efforts: undeclaredEfforts({ 'qwen-test': ['claude-code'] }),
-        },
-      ],
-      github_connected: true,
-      github_install_url: null,
-    });
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      agentConfig({
+        repos: ['owner/repository'],
+        runtimes: ['claude-code'],
+        model_connections_enabled: true,
+        model_connections: [
+          ...(offering(['qwen-test']).model_connections ?? []),
+          {
+            id: mine,
+            name: 'Other',
+            models: ['qwen-test'],
+            model_runtimes: { 'qwen-test': ['claude-code'] },
+            model_efforts: undeclaredEfforts({ 'qwen-test': ['claude-code'] }),
+          },
+        ],
+        github_connected: true,
+        github_install_url: null,
+      }),
+    );
     vi.mocked(submitThreadMessage).mockResolvedValue({
       pending: pending('Use my key', { model: 'qwen-test', model_connection_id: mine }),
       job: null,

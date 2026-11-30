@@ -16,7 +16,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { TaskComposer } from './TaskComposer';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
 import { composerDraftStorageKey } from './useComposerDraft';
-import { undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 // A model is chosen together with the source it runs on. These cover the new
 // task composer's half of that: what it offers, what it sends, what it keeps
@@ -53,7 +53,7 @@ const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
 /** Two connections both list `shared`; only the first speaks to Codex. */
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
     runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
@@ -82,7 +82,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     github_connected: true,
     github_install_url: null,
     ...overrides,
-  };
+  });
 }
 
 function choose(label: string, option: string | RegExp) {

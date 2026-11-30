@@ -33,7 +33,7 @@ function providedSource(
   config: AgentConfigApi | null,
   id: string | null | undefined,
 ): ProvidedModelSourceApi | undefined {
-  return id ? config?.provided_sources?.find((source) => source.id === id) : undefined;
+  return id ? config?.provided_sources.find((source) => source.id === id) : undefined;
 }
 
 /** A source by id: a provided one, or one of the owner's own connections. */
@@ -42,13 +42,13 @@ export function findSource(
   id: string | null | undefined,
 ): ModelConnectionOptionApi | undefined {
   if (!id) return undefined;
-  return providedSource(config, id) ?? config?.model_connections?.find((entry) => entry.id === id);
+  return providedSource(config, id) ?? config?.model_connections.find((entry) => entry.id === id);
 }
 
 /** Whether any provided source has a model some agent can run for this owner. */
 export function hasRunnableProvidedModel(config: AgentConfigApi | null): boolean {
   return providedSources(config).some((source) =>
-    source.models.some((model) => (source.model_runtimes?.[model]?.length ?? 0) > 0),
+    source.models.some((model) => (source.model_runtimes[model]?.length ?? 0) > 0),
   );
 }
 

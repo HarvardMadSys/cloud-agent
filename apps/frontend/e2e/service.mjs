@@ -156,16 +156,41 @@ export function createFixture() {
         agent_access: { allowed: true, permissions: ['agent.use'] },
       });
     else if (api === '/v1/agent/config')
+      // All of it: the control plane always sends every field.
       json(res, {
+        environment_limits: {},
+        skill_limits: {
+          max_selected: 16,
+          max_selection_bytes: 128 * 1024,
+          max_skill_bytes: 64 * 1024,
+          max_name_length: 80,
+          max_description_length: 1024,
+        },
+        goal_limits: { max_objective_chars: 4000 },
+        attachment_limits: {
+          max_files: 50,
+          max_file_bytes: 5 * 1024 * 1024,
+          max_total_bytes: 20 * 1024 * 1024,
+          max_path_length: 512,
+          max_thread_files: 200,
+          max_thread_bytes: 60 * 1024 * 1024,
+        },
         repos: ['fixture/repository'],
         runtimes: ['codex'],
+        mcp_runtimes: ['codex'],
+        plugin_runtimes: [],
+        runtime_reasoning_efforts: {},
+        mcp_connections: [],
         default_model: 'fixture-model',
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
         model_connection_required: false,
         model_connections: [connection],
+        provided_sources: [],
+        model_sign_in: null,
         github_connected: true,
         github_install_url: null,
+        github_load_status: 'ready',
       });
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
       // A local account's language: keep whatever the page chose.

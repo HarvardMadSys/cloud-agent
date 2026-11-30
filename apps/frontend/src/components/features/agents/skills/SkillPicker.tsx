@@ -1,6 +1,6 @@
 'use client';
 
-import { DEFAULT_SKILL_LIMITS, type SkillLimits } from '@/lib/skillLimits';
+import type { SkillLimits } from '@/lib/skillLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -25,8 +25,9 @@ export function SkillSelectionDialog({
   selected,
   onApply,
   onClose,
-  limits = DEFAULT_SKILL_LIMITS,
+  limits,
 }: {
+  /** What /config advertises; until it answers, only the server bounds a selection. */
   limits?: SkillLimits;
   selected: SelectedSkillApi[];
   onApply: (skills: SelectedSkillApi[]) => void;
@@ -62,7 +63,9 @@ export function SkillSelectionDialog({
     (total, skill) => total + (checked.has(skill.id) ? (skill.instruction_bytes ?? 0) : 0),
     0,
   );
-  const oversized = selectedBytes > limits.max_selection_bytes;
+  const oversized = limits !== undefined && selectedBytes > limits.max_selection_bytes;
+  const maxSelected = limits?.max_selected;
+  const tooMany = maxSelected !== undefined && checked.size > maxSelected;
   const invalid = missing.some((skill) => checked.has(skill.id));
   return (
     <SkillDialog
@@ -84,9 +87,7 @@ export function SkillSelectionDialog({
           </button>
           <button
             type="button"
-            disabled={
-              loading || !!error || invalid || oversized || checked.size > limits.max_selected
-            }
+            disabled={loading || !!error || invalid || oversized || tooMany}
             onClick={() => onApply(skills.filter((skill) => checked.has(skill.id)))}
             className={SKILL_PRIMARY}
           >
@@ -146,9 +147,7 @@ export function SkillSelectionDialog({
           ) : null}
         </div>
       )}
-      {checked.size > limits.max_selected ? (
-        <SkillErrorMessage message={t('skills.atMost', { limit: limits.max_selected })} />
-      ) : null}
+      {tooMany ? <SkillErrorMessage message={t('skills.atMost', { limit: maxSelected })} /> : null}
       {oversized ? <SkillErrorMessage message={t('skills.oversized')} /> : null}
       <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('skills.appliesNext')}</p>
     </SkillDialog>

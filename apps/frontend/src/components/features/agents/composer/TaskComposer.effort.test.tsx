@@ -15,7 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
-import { undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
@@ -53,7 +53,7 @@ const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
 /** Two connections both list `shared`; only the first speaks to Codex. */
 function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
     runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
@@ -82,7 +82,7 @@ function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     github_connected: true,
     github_install_url: null,
     ...overrides,
-  };
+  });
 }
 
 function choose(label: string, option: string) {

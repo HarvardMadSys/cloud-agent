@@ -4087,7 +4087,7 @@
             "type": "array"
           },
           "provided_sources": {
-            "description": "Connections this deployment provides to every admitted owner, each with this owner's daily budget on its models and what they spent of it today. A model chosen from one is submitted with the source's id as `model_connection_id`.",
+            "description": "Connections this deployment provides to every admitted owner. A model chosen from one is submitted with the source's id as `model_connection_id`.",
             "items": {
               "$ref": "#/components/schemas/ProvidedModelSource"
             },

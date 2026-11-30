@@ -57,6 +57,7 @@ vi.mock('@/lib/api/mcp', () => ({
 
 import { getAgentConfig, getAgentIntegrations } from '@/lib/api/agents';
 import { listMcpConnections, testMcpConnection } from '@/lib/api/mcp';
+import { agentConfig } from '@/test/connectionConfig';
 
 const connection: McpConnectionApi = {
   id: 3,
@@ -92,12 +93,14 @@ beforeEach(() => {
   vi.mocked(getMemoryProjects).mockResolvedValue([]);
   vi.mocked(listSkills).mockResolvedValue([]);
   navigation.search = '';
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: ['codex'],
-    github_connected: false,
-    github_install_url: null,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: ['codex'],
+      github_connected: false,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(getAgentIntegrations).mockResolvedValue({ providers: [] });
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [connection], templates: [] });
   vi.mocked(getInsights).mockResolvedValue({
