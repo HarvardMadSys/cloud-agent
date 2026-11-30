@@ -339,7 +339,6 @@ class CredentialsMixin(McpRepositoryBase):
                 "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1 AND consumed_at IS NULL",
                 connection_id,
             )
-            # COMPAT(remove-after=2026-12-31): the previous release writes agent_mcp_oauth_flows.revocation_endpoint; drop the column in a migration then.
             await conn.execute(
                 """
                 INSERT INTO agent_mcp_oauth_flows

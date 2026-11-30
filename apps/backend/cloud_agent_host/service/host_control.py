@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from cloud_agent_host.claimed_job import ClaimUnreachable, WorkWaitUnsupported
+from cloud_agent_host.claimed_job import ClaimUnreachable
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.logging_utils import get_logger
 
@@ -101,10 +101,9 @@ def wait_for_work(
     """Wait until the control plane says there may be work, and return its token.
 
     Answers at once when ``since`` is stale and at the latest after
-    ``timeout_s``; the host claims after either. Raises
-    :class:`WorkWaitUnsupported` for a control plane without the endpoint.
-    ``client`` is the one the claims use, so the claim after a wait goes out
-    on the connection the wait held open.
+    ``timeout_s``; the host claims after either. ``client`` is the one the
+    claims use, so the claim after a wait goes out on the connection the wait
+    held open.
     """
     try:
         response = _post(
@@ -116,8 +115,6 @@ def wait_for_work(
         )
     except httpx.TransportError as exc:
         raise ClaimUnreachable(str(exc)) from exc
-    if response.status_code == 404:
-        raise WorkWaitUnsupported(response.text[:200])
     response.raise_for_status()
     return str(response.json()["token"])
 

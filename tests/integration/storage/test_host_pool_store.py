@@ -36,7 +36,6 @@ from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepositor
 from cloud_agent_shared.runtime_downloads import MAX_TARGETS_PER_RUNTIME
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_S3_URI
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
     shared_deployment_capability,
@@ -199,7 +198,6 @@ def _kata_attestation(**overrides) -> dict:
         "sandbox_image_digest": "sandbox@sha256:claim",
         "runner_capabilities": [
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("test-deployment"),
         ],
         "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -218,7 +216,6 @@ def _shared_attestation(**overrides) -> dict:
         "sandbox_image_digest": "sandbox@sha256:shared",
         "runner_capabilities": [
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("test-deployment"),
         ],
         "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -1023,12 +1020,6 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
     [
         {},
         _shared_attestation(runner_capabilities=[]),
-        _shared_attestation(
-            runner_capabilities=[
-                "shared-sandbox-v1",
-                shared_deployment_capability("test-deployment"),
-            ]
-        ),
         _shared_attestation(sandbox_image_digest=""),
         _shared_attestation(
             helper_versions={**SHARED_SANDBOX_HELPER_PINS, "claude-session-fork": "1"}
@@ -1091,7 +1082,6 @@ async def test_new_group_claim_requires_the_control_planes_exact_deployment(stor
     stale = _shared_attestation(
         runner_capabilities=[
             "shared-sandbox-v1",
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("previous-deployment"),
         ]
     )
@@ -1112,7 +1102,6 @@ async def test_new_group_claim_requires_the_control_planes_exact_deployment(stor
         claim_attestation=_shared_attestation(
             runner_capabilities=[
                 "shared-sandbox-v1",
-                NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                 shared_deployment_capability("target-deployment"),
             ]
         ),
@@ -2232,7 +2221,7 @@ async def _resident_chat(
     job, claim = await _running_claim(store, host)
     await hosts.record_host_heartbeat(
         host=host,
-        capabilities=["shared-sandbox-v1", "native-fork-at-anchor-v1"],
+        capabilities=["shared-sandbox-v1"],
         sandbox_image_digest="sha256:shared-image",
     )
     sandbox = await store.sandbox.reserve_thread_sandbox(

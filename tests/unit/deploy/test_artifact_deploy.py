@@ -143,7 +143,7 @@ elif a[:1] == ["inspect"]:
 elif a[:1] == ["exec"]:
     command = " ".join(a)
     if "_shared_live_host_capabilities" in command:
-        print("shared-sandbox-v1,native-fork-at-anchor-v1")
+        print("shared-sandbox-v1")
     elif "--turn" in command:
         print("declined no turn was delivered")
     elif "retained_docker_data_root" in command: print("/var/lib/docker")

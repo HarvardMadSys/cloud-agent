@@ -1466,8 +1466,13 @@ def _recorded_events(monkeypatch, h) -> list:
     ("report", "reason"),
     [
         (
-            {"moving": False, "blocker": "host_without_checkpoints", "unmoved": 2, "unmovable": 2},
-            "host_without_checkpoints; 2 groups would stay",
+            {
+                "moving": False,
+                "blocker": "archive_settings_not_applied",
+                "unmoved": 2,
+                "unmovable": 2,
+            },
+            "archive_settings_not_applied; 2 groups would stay",
         ),
         (
             {"moving": True, "blocker": None, "unmoved": 3, "unmovable": 1},

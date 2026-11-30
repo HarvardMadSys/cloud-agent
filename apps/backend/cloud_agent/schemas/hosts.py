@@ -208,7 +208,7 @@ class RetainedSandboxBeat(BaseModel):
     terminal_count: StrictInt | None = Field(None, ge=0, le=4096)
     checkpoint: SandboxCheckpointBeat | None = None
     #: What went wrong in this sandbox since the host's rows were last confirmed
-    #: (``cloud_agent_shared.sandbox_incidents``). An older host sends none.
+    #: (``cloud_agent_shared.sandbox_incidents``).
     incidents: list[SandboxIncident] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -371,8 +371,7 @@ class HostHeartbeatRequest(BaseModel):
         ge=0,
         description=(
             "The archive-policy revision the authenticated sandbox manager confirmed. "
-            "Explicit null clears a stale confirmation after restart; omitting the field "
-            "keeps the last observation for compatibility with older runners."
+            "Null, or a beat without the field, clears a stale confirmation after a restart."
         ),
     )
     config_reports: dict[str, str] | None = Field(
@@ -416,9 +415,8 @@ class HostHeartbeatRequest(BaseModel):
     def _drop_unusable_runtime_downloads(cls, data: Any) -> Any:
         """Keep only download reports this control plane can read.
 
-        Optional in the same way as capacity: a host from another release may
-        report a runtime or a shape unknown here, and that must cost it the
-        entry, never the heartbeat.
+        Optional in the same way as capacity: a report this control plane
+        cannot read costs the host that entry, never the heartbeat.
         """
         if not isinstance(data, dict) or data.get("runtime_downloads") is None:
             return data
@@ -434,12 +432,12 @@ class HostHeartbeatRequest(BaseModel):
     def _drop_unusable_capacity(cls, data: Any) -> Any:
         """Turn an unusable capacity block into an absent one.
 
-        The block is optional, and its absence is a first-class answer: an
-        older runner sends none, and a newer one may send a version or a shape
-        this control plane does not know. Refusing the whole heartbeat over it
-        would trade a gap in a graph for a host that reads as dead — so the
-        block is dropped here, before validation, and the liveness fields are
-        validated exactly as strictly as they were.
+        The block is optional, and its absence is a first-class answer: a host
+        sends none until its collector has a sample. A block this control plane
+        cannot read is a diagnostic gone wrong, and refusing the whole heartbeat
+        over it would trade a gap in a graph for a host that reads as dead — so
+        the block is dropped here, before validation, and the liveness fields
+        are validated exactly as strictly as they were.
         """
         if (
             isinstance(data, dict)
@@ -532,8 +530,7 @@ class HostHeartbeatResponse(BaseModel):
         max_length=2048,
         description=(
             "The npm registry this deployment downloads agent versions from; empty is "
-            "the public registry. Absent from a control plane that does not manage it, "
-            "in which case the host keeps its own environment value."
+            "the public registry."
         ),
     )
     runtime_downloads: list[dict[str, str]] = Field(
@@ -582,7 +579,6 @@ class HostHeartbeatResponse(BaseModel):
         None,
         description=(
             "`accepted` when every sandbox incident this beat carried is stored: "
-            "the host forgets those rows only then. Absent from a control plane "
-            "that does not store incidents, or when one could not be stored."
+            "the host forgets those rows only then. Null when one could not be stored."
         ),
     )

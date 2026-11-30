@@ -45,7 +45,6 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -68,7 +67,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
                 "sandbox_image_digest": "sha256:lifecycle-test-image",
                 "runner_capabilities": [
                     SHARED_SANDBOX_CAPABILITY,
-                    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                     shared_deployment_capability("test-deployment"),
                 ],
                 "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -209,7 +207,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     # Every remaining worker write path of the zombie is now rejected.
     for path, payload in (
         (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
-        (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        (
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            {"events": [{"event_type": "message", "event_seq": 1}]},
+        ),
         (f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
     ):
         response = await client.post(path, json=payload, headers=zombie_auth)
@@ -221,8 +222,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     live_auth = {"Authorization": f"Bearer {retry.json()['worker_token']}"}
     assert (
         await client.post(
-            f"/v1/agent/worker/jobs/{job_id}/events",
-            json={"event_type": "message", "payload": {"text": "retry"}},
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            json={
+                "events": [{"event_type": "message", "payload": {"text": "retry"}, "event_seq": 1}]
+            },
             headers=live_auth,
         )
     ).status_code == 201

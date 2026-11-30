@@ -144,21 +144,15 @@ describe('agents api', () => {
     );
   });
 
-  it('pins legacy telemetry identity when fetching a snapshot', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ current_attempt_id: 10 }));
+  it('fetches a snapshot without its resources, telemetry attempt as the server names it', async () => {
+    fetchWithAuth.mockResolvedValue(
+      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: 10 }),
+    );
     expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBe(10);
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/jobs/ajob_1?include_resources=false',
     );
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: 10 }),
-    );
-    expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBe(10);
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: null }),
-    );
-    expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBeNull();
   });
 
   it('fetches one selected attempt with an abortable owner-scoped request', async () => {

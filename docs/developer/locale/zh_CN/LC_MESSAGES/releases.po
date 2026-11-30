@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 23:13+0000\n"
+"POT-Creation-Date: 2026-11-30 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -577,36 +577,37 @@ msgstr "依次部署两台机器"
 
 #: ../../deploy/release/README.md:228
 msgid ""
-"Run the phases in this order, with the environment above set on each "
-"machine:"
-msgstr "在每台机器上设置好上面的环境变量后，按以下顺序运行各阶段："
+"Both machines take the same release in one rollout: until the first "
+"release, neither side supports the other's previous release. Run the "
+"phases in this order, with the environment above set on each machine:"
+msgstr "两台机器在同一次上线中换到同一个版本：在第一次发布之前，哪一边都不支持对方的上一个版本。在每台机器上设置好上面的环境变量后，按以下顺序运行各阶段："
 
-#: ../../deploy/release/README.md:230
+#: ../../deploy/release/README.md:232
 msgid ""
 "Prepare both sides. They may run in parallel and replace no serving "
 "service."
 msgstr "准备两边。它们可以并行运行，不会替换任何正在服务的组件。"
 
-#: ../../deploy/release/README.md:240
+#: ../../deploy/release/README.md:242
 msgid ""
 "Prepare the database on the control-plane machine. This migrates and "
 "checks the identity namespace; on a cold machine it also starts the API "
 "and MCP listener that the host readiness probes need."
 msgstr "在控制平面机器上准备数据库。这一步执行迁移并检查身份命名空间；在冷启动的机器上，它还会启动主机就绪探测需要的 API 和 MCP 监听器。"
 
-#: ../../deploy/release/README.md:248
+#: ../../deploy/release/README.md:250
 msgid ""
 "Activate the execution host. It drains and replaces runners, checks the "
 "replacement, records the deployment and publishes its generation."
 msgstr "激活执行主机。它排空并替换 runner，检查替换结果，记录部署并发布其 generation。"
 
-#: ../../deploy/release/README.md:255
+#: ../../deploy/release/README.md:257
 msgid ""
 "Activate the control plane. The readiness fence must pass before public "
 "services switch."
 msgstr "激活控制平面：必须先通过就绪栅栏，对外的服务才会切换过去。"
 
-#: ../../deploy/release/README.md:262
+#: ../../deploy/release/README.md:264
 msgid ""
 "Without `--phase`, a script runs all its phases, which cannot express "
 "this cross-machine order. Phases can be retried: database preparation "
@@ -619,7 +620,7 @@ msgstr ""
 "不带 `--phase` "
 "时，脚本会运行它的所有阶段，这样无法表达跨机器的顺序。各阶段可以重试：数据库准备会记住它启动过的监听器，激活会重新启动上次失败尝试停掉的监听器，让它们能接收栅栏需要的心跳。如果另一台机器失败而你放弃了这次部署，请删除仅为这次冷部署启动的监听器；正在服务的监听器不受影响："
 
-#: ../../deploy/release/README.md:273
+#: ../../deploy/release/README.md:275
 msgid ""
 "Image pulls and host Kata checks run before runners drain. A failed "
 "readiness check keeps the replacement control-plane stack from "
@@ -631,23 +632,23 @@ msgstr ""
 "镜像拉取和主机 Kata 检查在排空 runner 之前进行。就绪检查失败时，替换用的控制平面不会被激活。脚本测试会运行解压出的配方，记录 "
 "Docker 调用并注入故障；它们不能证明某台具体主机、实际运行的 Kata 或镜像仓库中的发布是否可用，所以切换环境时要核实这些。"
 
-#: ../../deploy/release/README.md:279
+#: ../../deploy/release/README.md:281
 msgid "What a downstream deployment still owns"
 msgstr "下游部署仍要自己负责的事"
 
-#: ../../deploy/release/README.md:281
+#: ../../deploy/release/README.md:283
 msgid ""
 "This repository publishes artifacts and deploys nothing. A consuming "
 "distribution must:"
 msgstr "本仓库只发布产物，不部署任何东西。使用它的发行版必须："
 
-#: ../../deploy/release/README.md:284
+#: ../../deploy/release/README.md:286
 msgid ""
 "pin the exact manifest bytes in a reviewed lock and verify the schema, "
 "recipe hash, registry digests, image labels and platforms;"
 msgstr "在经过审查的锁文件中固定清单的原始字节，并核实 schema、配方哈希、镜像仓库 digest、镜像标签和平台；"
 
-#: ../../deploy/release/README.md:286
+#: ../../deploy/release/README.md:288
 msgid ""
 "check protocol compatibility and the manifest's `verified_upgrade_from` "
 "and `verified_rollback_to` records, where an empty list means the path "
@@ -656,17 +657,17 @@ msgstr ""
 "检查协议兼容性以及清单中的 `verified_upgrade_from` 和 `verified_rollback_to` "
 "记录，空列表表示该路径未经验证；"
 
-#: ../../deploy/release/README.md:289
+#: ../../deploy/release/README.md:291
 msgid "run preparation, Kata checks and environment acceptance on its own hosts;"
 msgstr "在自己的主机上运行准备、Kata 检查和环境验收；"
 
-#: ../../deploy/release/README.md:290
+#: ../../deploy/release/README.md:292
 msgid ""
 "keep environment configuration, deployment records and recovery material "
 "outside this repository."
 msgstr "把环境配置、部署记录和恢复材料保存在本仓库之外。"
 
-#: ../../deploy/release/README.md:293
+#: ../../deploy/release/README.md:295
 msgid ""
 "Keep previous verified manifests, recipes, hashes and digest-addressed "
 "images apart from the deployment roots. An artifact-mode host rollout "

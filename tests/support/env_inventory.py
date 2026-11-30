@@ -668,22 +668,6 @@ FAMILIES: tuple[Family, ...] = (
     # -- retired ----------------------------------------------------------
     Family(
         "retired",
-        "Former Workspace Broker names (LEGACY_ENV_NAMES), still accepted by manager_env "
-        "and the Compose fallbacks until the COMPAT marker on LEGACY_ENV_NAMES expires.",
-        names=(
-            "AGENT_WORKSPACE_BROKER_TOKEN",
-            "AGENT_WORKSPACE_BROKER_URL",
-            "AGENT_WORKSPACE_BROKER_ADVERTISE_URL",
-            "AGENT_BROKER_URL_ALLOWED_HOSTS",
-            "AGENT_BROKER_REVERSE_BIND",
-            "AGENT_BROKER_REVERSE_PORT",
-            "AGENT_BROKER_REVERSE_TARGET_HOST",
-            "AGENT_BROKER_REVERSE_TARGET_PORT",
-            "AGENT_BROKER_STOP_GRACE",
-        ),
-    ),
-    Family(
-        "retired",
         "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
         "startup can refuse them (accounts.config.refuse_retired_configuration, the "
         "host's retired_configuration and deploy.sh): a deployment that still sets one "
@@ -728,10 +712,6 @@ FAMILIES: tuple[Family, ...] = (
         "Repository scripts, preflight checks, CI and browser tests; "
         "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh.",
         names=(
-            "TEST_DB_HOST",
-            "TEST_DB_PORT",
-            "TEST_DB_USER",
-            "TEST_DB_PASSWORD",
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
             "CLOUD_AGENT_E2E_PORT",
@@ -761,9 +741,6 @@ RESOLVER_MODULES: dict[str, str] = {
         "the settings registry: imports each registered variable into the first settings "
         "row (and missing MIGRATED_SETTINGS later), and serves setting_env and "
         "settings_environment from the adopted snapshot"
-    ),
-    "apps/backend/cloud_agent_shared/sandbox_manager_compat.py": (
-        "manager_env and manager_environment: a canonical name or its former spelling"
     ),
 }
 

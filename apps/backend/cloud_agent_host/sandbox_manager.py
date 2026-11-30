@@ -78,7 +78,6 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -322,7 +321,9 @@ def create_app(
     """Create the internal sandbox manager app with injectable dependencies for tests."""
     sandbox = backend or build_backend_from_env(keep_network_helper=True)
     environment_preparation = EnvironmentPreparation()
-    expected_token = token if token is not None else manager_env("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    expected_token = (
+        token if token is not None else os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    )
     idle_ttl_s = (
         terminal_idle_ttl_s
         if terminal_idle_ttl_s is not None

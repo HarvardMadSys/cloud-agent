@@ -1,4 +1,5 @@
 import { expect, test } from './network-change';
+import { offers } from './modelConnectionFixtures';
 
 // The shared menu surfaces, exercised through the real specialty controls:
 // the composer's model and agent pickers, the repository menu with its search
@@ -342,11 +343,13 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
             id: `mconn_${'c'.repeat(32)}`,
             name: 'Fixture provider',
             models: ['model-a', 'model-b', 'model-c', 'model-d', 'model-e'],
-            model_runtimes: Object.fromEntries(
-              ['model-a', 'model-b', 'model-c', 'model-d', 'model-e'].map((model) => [
-                model,
-                ['codex'],
-              ]),
+            ...offers(
+              Object.fromEntries(
+                ['model-a', 'model-b', 'model-c', 'model-d', 'model-e'].map((model) => [
+                  model,
+                  ['codex'],
+                ]),
+              ),
             ),
           },
         ],
@@ -418,8 +421,10 @@ test('hovering one model and arrowing to another highlights only the active row'
             id: `mconn_${'c'.repeat(32)}`,
             name: 'Fixture provider',
             models: ['model-a', 'model-b', 'model-c', 'model-d'],
-            model_runtimes: Object.fromEntries(
-              ['model-a', 'model-b', 'model-c', 'model-d'].map((model) => [model, ['codex']]),
+            ...offers(
+              Object.fromEntries(
+                ['model-a', 'model-b', 'model-c', 'model-d'].map((model) => [model, ['codex']]),
+              ),
             ),
           },
         ],
