@@ -44,7 +44,6 @@ from cloud_agent.storage.repositories.environment_snapshots import (
 )
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
     SANDBOX_CHECKPOINT_CAPABILITY,
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
@@ -67,7 +66,7 @@ _SETTINGS = {
 #: The policy it stored, at the revision every Host here has applied.
 _POLICY = SandboxArchivePolicy.from_mapping({**_SETTINGS, "revision": 3})
 #: What a Host and the replica asking for its work declare.
-_CLAIMING = ["shared-sandbox-v1", SANDBOX_ARCHIVE_CAPABILITY]
+_CLAIMING = ["shared-sandbox-v1"]
 
 
 class _Stored(NamedTuple):

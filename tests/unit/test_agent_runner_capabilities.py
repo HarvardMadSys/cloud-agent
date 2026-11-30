@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _configure_host,
     _reset_profiling_cache,
@@ -28,9 +30,7 @@ def test_shared_live_is_the_only_capability_without_feature_switches(monkeypatch
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-archive-settings-v1",
         "sandbox-checkpoints-v1",
-        "sandbox-archive-destination-v1",
         "sandbox-restore-v1",
     ]
 
@@ -50,9 +50,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-archive-settings-v1",
         "sandbox-checkpoints-v1",
-        "sandbox-archive-destination-v1",
         "sandbox-restore-v1",
     ]
 
@@ -65,9 +63,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-archive-settings-v1",
         "sandbox-checkpoints-v1",
-        "sandbox-archive-destination-v1",
         "sandbox-restore-v1",
     ]
 
@@ -80,9 +76,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-archive-settings-v1",
         "sandbox-checkpoints-v1",
-        "sandbox-archive-destination-v1",
         "sandbox-restore-v1",
         "shared-sandbox-deployment:target-sha",
     ]
@@ -99,15 +93,22 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
         "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "sandbox-archive-settings-v1",
         "sandbox-checkpoints-v1",
-        "sandbox-archive-destination-v1",
         "sandbox-restore-v1",
-        "environment-v1",
         "environment-inference-v1",
         "environment-snapshot-v1",
-        "ssh-access-v1",
         "model-connections-v1",
         # It also installs and runs the model protocol compatibility helper.
         "model-protocol-translation-v1",
     ]
+
+
+def test_environment_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
+    _configure_host(monkeypatch)
+    backend = ContainerBackend(image="img")
+    assert "environment-inference-v1" in host_capabilities._environment_host_capabilities(
+        backend, _stamp()
+    )
+    monkeypatch.delenv("AGENT_SANDBOX_MANAGER_TOKEN")
+    assert host_capabilities._environment_host_capabilities(backend, _stamp()) == []
+    assert host_capabilities._environment_host_capabilities(SimpleNamespace(), _stamp()) == []

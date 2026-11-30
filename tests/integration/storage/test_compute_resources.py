@@ -3724,7 +3724,7 @@ _MOVE_OUT_ARCHIVES = {
     "multipart_threshold_bytes": 8 * 1024**2,
     "multipart_part_bytes": 8 * 1024**2,
 }
-_CAPTURES = ["sandbox-archive-settings-v1", "sandbox-checkpoints-v1"]
+_CAPTURES = ["sandbox-checkpoints-v1"]
 _RESTORES = [*_CAPTURES, "sandbox-restore-v1"]
 
 
@@ -3792,7 +3792,7 @@ async def test_a_host_without_working_checkpoints_never_stops_serving(store, hos
     # Archives on, but the leaving Host does not capture checkpoints.
     await _archives_on(hosts)
     await _applies(hosts, "target", _RESTORES)
-    await _applies(hosts, "leaving", ["sandbox-archive-settings-v1"])
+    await _applies(hosts, "leaving", [])
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
 
     await _applies(hosts, "leaving", _CAPTURES)

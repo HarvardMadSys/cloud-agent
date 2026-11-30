@@ -27,7 +27,6 @@ from cloud_agent.storage.repositories import (
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent_shared.environment import EnvironmentScripts
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -134,7 +133,7 @@ async def _claim_task(store, pool, worker_id: str):
         revision = await conn.fetchval(
             "SELECT sandbox_archive_revision FROM agent_runner_policy WHERE id"
         )
-    capabilities = [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
+    capabilities = [*_SHARED_HOST_CAPABILITIES]
     if await store.host_pool.get_host(host="runner-a") is None:
         await store.host_pool.register_host(
             host="runner-a",

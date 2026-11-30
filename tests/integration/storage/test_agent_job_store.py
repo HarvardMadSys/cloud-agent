@@ -24,7 +24,6 @@ from tests.support.migrations import apply_migrations
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     GOAL_REPORT_CAPABILITY,
@@ -2475,7 +2474,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     await store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
@@ -2483,7 +2482,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert await _claim(store, worker_id="old-replica", lease_ttl_seconds=60) is None
     replica = {
         **_shared_claim_attestation(),
-        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES],
     }
     for revision in (None, 0, 2):
         assert (

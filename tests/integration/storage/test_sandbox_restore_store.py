@@ -19,7 +19,6 @@ from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
@@ -41,7 +40,7 @@ _ARCHIVES = {
     "multipart_threshold_bytes": 8 * 1024**2,
     "multipart_part_bytes": 8 * 1024**2,
 }
-_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
+_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES]
 _RESTORE_HOST = [*_ARCHIVE_HOST, SANDBOX_RESTORE_CAPABILITY]
 
 

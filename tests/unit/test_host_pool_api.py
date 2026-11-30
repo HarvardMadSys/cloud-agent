@@ -3127,7 +3127,7 @@ async def test_only_a_capable_host_is_sent_a_checkpoint_opt_out(client, capable,
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
-    capabilities = ["sandbox-archive-settings-v1"]
+    capabilities: list[str] = []
     if capable:
         capabilities.append("sandbox-checkpoints-v1")
 

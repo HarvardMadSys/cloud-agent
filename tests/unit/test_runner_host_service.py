@@ -37,7 +37,6 @@ from cloud_agent_host.service import (
 )
 from cloud_agent_host.service.enrollment import HostIdentity
 from cloud_agent_host.service.host_runtime import (
-    HOST_CONCURRENCY_CAPABILITY,
     LAUNCH_NOT_STARTED,
     LAUNCH_STARTED,
     LAUNCH_UNCERTAIN,
@@ -46,10 +45,7 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
-from cloud_agent_shared.shared_protocol import (
-    HOST_SETTINGS_CAPABILITY,
-    PROFILING_CONTROL_CAPABILITY,
-)
+from cloud_agent_shared.shared_protocol import PROFILING_CONTROL_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -652,10 +648,8 @@ def test_a_saved_limit_is_taken_up_and_reported_back(service, monkeypatch):
     assert len(live) == 5
     beat = FakeHeartbeat.last
     assert beat is not None
-    # Reported as the limit this host is serving, read fresh per beat, and
-    # advertised beside shared-live so the page can tell it will apply one.
+    # Reported as the limit this host is serving, read fresh per beat.
     assert beat.kwargs["slots_total"]() == 5
-    assert HOST_CONCURRENCY_CAPABILITY in beat.kwargs["capabilities"]()
     assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
 
 
@@ -704,7 +698,6 @@ def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, mo
         "the sandbox manager's, not a turn's"
     )
     beat = FakeHeartbeat.last
-    assert HOST_SETTINGS_CAPABILITY in beat.kwargs["capabilities"]()
     applied, local = beat.kwargs["settings_report"]()
     assert (applied["agent_timeout_s"], local["agent_timeout_s"]) == (
         900,

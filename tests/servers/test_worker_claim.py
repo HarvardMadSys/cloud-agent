@@ -733,7 +733,7 @@ async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
             "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}],
         }
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["ssh-access-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -788,7 +788,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
             "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}, *forks],
         }
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["ssh-access-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
