@@ -121,8 +121,8 @@ second, or five seconds while an environment test holds one of its slots.
 After an empty claim, the host calls `/v1/agent/worker/wait`, which returns when
 Postgres reports queued, requeued or ended work, or after five seconds; the host
 then claims again. Changes the triggers cannot see, such as a moved placement
-pin or a finished Fork, are still found within five seconds. If the endpoint
-answers 404, the host polls and retries the endpoint after five minutes.
+pin or a finished Fork, are still found within five seconds. A wait that fails
+costs the host five seconds before it claims again.
 
 CI runs the candidate check on the real Kata host for reviewed `dev` commits
 before `CI Gate` permits a release, using uniquely tagged images and never the

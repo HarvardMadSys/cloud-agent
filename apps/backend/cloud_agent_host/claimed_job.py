@@ -31,10 +31,6 @@ class ClaimUnreachable(Exception):
     """
 
 
-class WorkWaitUnsupported(Exception):
-    """The control plane has no wait endpoint, so an idle host polls instead."""
-
-
 def _snapshot_ref(raw: Any) -> EnvironmentSnapshotRef | None:
     """A snapshot only saves time: one this host cannot read is simply not used."""
     if not isinstance(raw, dict):

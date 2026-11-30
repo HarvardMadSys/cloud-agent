@@ -15,7 +15,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable, WorkWaitUnsupported
+from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     SandboxBackend,
@@ -98,11 +98,6 @@ logger = get_logger("cloud_agent_host.runner")
 FIRST_SETTINGS_WAIT_S = 30.0
 
 
-#: How long a host polls before asking again for the wait endpoint a control
-#: plane did not have. Hosts deploy first, so this is the rest of a rollout.
-WORK_WAIT_RETRY_S = 300.0
-
-
 #: The root profiling operation covering one attempt's startup chain, from the
 #: claim request to the moment the prompt is handed to the resident CLI. It is
 #: the name an experiment lists in its run descriptor's `operations`.
@@ -115,10 +110,8 @@ class _WorkWaiter:
     Each wait passes the token the previous one returned, which predates the
     claim that just found nothing; anything queued since has advanced it, so
     nothing that claim missed waits out an interval. Waits no longer than the
-    poll it replaces, so what the control plane cannot signal is found as soon
-    as before. Sleeps that same interval instead when the control plane has no
-    wait endpoint, asking again after :data:`WORK_WAIT_RETRY_S`, or when a
-    wait fails.
+    interval, so what the control plane cannot signal is found at the next
+    claim. Sleeps that same interval instead when a wait fails.
     """
 
     def __init__(
@@ -128,11 +121,10 @@ class _WorkWaiter:
         self._interval_s = interval_s
         self._client = client
         self._token: str | None = None
-        self._poll_until = 0.0
 
     def wait(self, host_credential: str) -> None:
         """Return when the host should claim again."""
-        if self._interval_s <= 0 or time.monotonic() < self._poll_until:
+        if self._interval_s <= 0:
             time.sleep(self._interval_s)
             return
         try:
@@ -143,9 +135,6 @@ class _WorkWaiter:
                 timeout_s=self._interval_s,
                 client=self._client,
             )
-        except WorkWaitUnsupported:
-            self._poll_until = time.monotonic() + WORK_WAIT_RETRY_S
-            time.sleep(self._interval_s)
         except Exception as exc:
             self._token = None
             logger.warning(

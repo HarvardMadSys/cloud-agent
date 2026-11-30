@@ -129,8 +129,9 @@ class FakeHeartbeat:
         self.wakes += 1
 
 
-def _no_wait_endpoint(**_kwargs: Any) -> str:
-    raise claimed_job.WorkWaitUnsupported("404")
+def _wait_times_out(**kwargs: Any) -> str:
+    time.sleep(kwargs["timeout_s"])
+    return "token"
 
 
 class _SettingsSandboxManager:
@@ -186,9 +187,9 @@ def service(monkeypatch):
     # A wait at capacity ends early only when a slot comes free; these fakes free
     # none, so it is one more scripted sleep (see test_runner_host_slot_wait).
     monkeypatch.setattr(host_service.TurnPool, "wait_for_slot", lambda _p, s: time.sleep(s))
-    # A control plane without the wait endpoint, so an idle host sleeps its
-    # interval as these tests expect. The waiting itself is tested below.
-    monkeypatch.setattr(host_service, "wait_for_work", _no_wait_endpoint)
+    # A wait that nothing ends early, so an idle host sleeps its interval as
+    # these tests expect. The waiting itself is tested below.
+    monkeypatch.setattr(host_service, "wait_for_work", _wait_times_out)
     backend = ProcessBackend(acknowledged_unsafe=True)
     monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
 
@@ -1193,31 +1194,6 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
     assert len(built) == len(sent) == 2, "one proof a pass"
     assert [credential for credential, _proof in polled] == ["host-cred", "host-cred"]
     assert all(proof is claimed for (_credential, proof), claimed in zip(polled, sent, strict=True))
-
-
-def test_a_control_plane_without_the_wait_is_polled_and_asked_again_later(monkeypatch):
-    clock = {"now": 1000.0}
-    sleeps: list[float] = []
-    asked: list[str | None] = []
-
-    def unsupported(**kwargs: Any) -> str:
-        asked.append(kwargs["since"])
-        raise claimed_job.WorkWaitUnsupported("404")
-
-    monkeypatch.setattr(time, "monotonic", lambda: clock["now"])
-    monkeypatch.setattr(time, "sleep", sleeps.append)
-    monkeypatch.setattr(host_service, "wait_for_work", unsupported)
-    waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0)
-
-    for _ in range(3):
-        waiter.wait("cred")
-        clock["now"] += 5.0
-    assert asked == [None], "a rolling deploy does not cost a 404 per poll"
-    assert sleeps == [5.0] * 3
-
-    clock["now"] += host_service.WORK_WAIT_RETRY_S
-    waiter.wait("cred")
-    assert asked == [None, None], "the endpoint is tried again once the control plane may have it"
 
 
 def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
