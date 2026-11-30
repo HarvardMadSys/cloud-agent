@@ -35,14 +35,12 @@ own status line gives. Most are written in Chinese.
 
 ### Environments, teams and SSH
 
-- [Reusable cloud environments](agents/specs/2026-10-12-repository-environment-design.zh-CN.md): implemented.
 - [Teams and team environments](agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md): implemented; admin recovery when a team's owner loses admission not built.
 - [Owner SSH servers](agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md): implemented.
 
 ### Models
 
 - [Owner model connections (bring your own key)](agents/specs/2026-10-27-user-model-connections.zh-CN.md): implemented.
-- [Model protocol compatibility](agents/specs/2026-10-28-model-protocol-compatibility.zh-CN.md): implemented; no end-to-end acceptance on real providers or Kata hosts.
 - [Provided models and the model relay](agents/specs/2026-11-12-platform-model-relay.zh-CN.md): implemented.
 - [Signing in at a model provider for a key](agents/specs/2026-11-28-model-provider-sign-in.md): implemented.
 - [A secret for the sign-in provider, kept out of the sandbox](agents/specs/2026-11-29-sign-in-provider-secret.md): implemented.

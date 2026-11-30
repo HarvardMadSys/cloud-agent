@@ -296,7 +296,7 @@ member credential boundaries still apply. An owner's `OPENAI_*` or
 `ANTHROPIC_*` variables never replace an agent CLI's own inference
 credentials; a member-private `BASH_ENV` script gives them to the commands the
 CLI runs
-([design](docs/agents/specs/2026-10-12-repository-environment-design.zh-CN.md)).
+([operations](docs/developer/operations.md#reusable-cloud-environments)).
 
 ### Team environments
 
@@ -377,7 +377,7 @@ service refuses, rather than drops, what Chat Completions cannot carry.
 Nothing else is translated, nothing falls back to another connection, model or
 API, and a claim and its residency must agree on both the credential revision
 and the plan
-([design](docs/agents/specs/2026-10-28-model-protocol-compatibility.zh-CN.md)).
+([operations](docs/developer/operations.md#owner-model-connections)).
 
 **Request meter.** A direct plan's CLI starts behind the same launcher, its
 loopback service in passthrough: bound to the connection's one upstream origin,

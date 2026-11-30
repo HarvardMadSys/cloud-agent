@@ -2,7 +2,7 @@
 
 状态：已实现。AGENTS.md §6–§7 描述了对应的安全边界，运维说明见 `docs/developer/operations.md` 的 "SSH servers" 一节。
 
-相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[可复用云端环境](2026-10-12-repository-environment-design.zh-CN.md)（Secret 脱敏）。
+相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[可复用云端环境](../../developer/operations.md#reusable-cloud-environments)（Secret 脱敏）。
 
 ## 概览
 

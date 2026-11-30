@@ -39,4 +39,4 @@ messages, since a tool message holds text only). The
 member-private launcher and loopback service, which do the I/O, are the host's
 `cloud_agent_host/protocol_translator.py`; the helper zipapp carries it with
 this package. See
-`docs/agents/specs/2026-10-28-model-protocol-compatibility.zh-CN.md`.
+"Owner model connections" in `docs/developer/operations.md`.
