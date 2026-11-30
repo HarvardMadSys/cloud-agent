@@ -3174,6 +3174,35 @@ async def test_config_without_a_usable_connection_asks_for_one(
     assert body["default_model"] is None
 
 
+async def test_config_counts_a_disabled_connection_that_could_run(
+    client: AsyncClient, store: FakeStorage, monkeypatch
+):
+    """An owner whose only connection is disabled is asked to enable it, not to add one."""
+
+    async def disabled(*, user_id):
+        return [connection_row(user_id, enabled=False)]
+
+    monkeypatch.setattr(store, "list_model_connections", disabled)
+    body = (await client.get("/v1/agent/config")).json()
+    assert body["model_connections"] == []
+    assert body["model_connection_required"] is True
+    assert body["disabled_model_connections"] == 1
+
+    # Enabling a connection with no verified model would not let anything run.
+    async def unverified(*, user_id):
+        return [{**connection_row(user_id, enabled=False), "model_checks": {}}]
+
+    monkeypatch.setattr(store, "list_model_connections", unverified)
+    body = (await client.get("/v1/agent/config")).json()
+    assert body["model_connection_required"] is True
+    assert body["disabled_model_connections"] == 0
+
+    # Nor is one counted while the deployment has switched connections off.
+    monkeypatch.setattr(store, "list_model_connections", disabled)
+    monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "0")
+    assert (await client.get("/v1/agent/config")).json()["disabled_model_connections"] == 0
+
+
 async def test_config_reports_where_a_new_task_should_start(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
