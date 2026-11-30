@@ -76,6 +76,19 @@ def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
     ).encode("utf-8")
 
 
+def _answers_stop(response: httpx.Response) -> bool:
+    """Whether a stored upload's answer says the owner asked the turn to stop.
+
+    Only an explicit ``true`` is a Stop. A body that is not a JSON object says
+    nothing, and the turn learns of a Stop from its next heartbeat instead.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("cancel_requested") is True
+
+
 def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     """Keep a diagnosable failure without logging tokens or arbitrary response bodies.
 
@@ -112,6 +125,8 @@ class ControlPlane:
         # the queue's order are only the same order while it holds this.
         self._appending = threading.Lock()
         self._events = OrderedSender(self._deliver_events)
+        # Set by the sender once an upload's answer carries the owner's Stop.
+        self._cancel_requested = False
 
     @property
     def lease_lost(self) -> bool:
@@ -121,6 +136,18 @@ class ControlPlane:
         heartbeat's own flag, and a lost lease ends the turn there.
         """
         return self._events.lease_lost
+
+    @property
+    def cancel_requested(self) -> bool:
+        """Whether an event upload's answer said the owner asked this turn to stop.
+
+        Events are uploaded every few hundred milliseconds while the turn's
+        output flows, so this usually brings a Stop long before the next
+        heartbeat, which reads it beside its own flag
+        (:attr:`~cloud_agent_host.service.attempt_lease.Heartbeater.cancel_requested`).
+        Once set it stays set: a later answer without it takes nothing back.
+        """
+        return self._cancel_requested
 
     def add_secrets(self, values: Mapping[str, str]) -> None:
         """Mask ``values`` too, from the next write on.
@@ -275,6 +302,9 @@ class ControlPlane:
         are retried for a bounded time instead, well inside the lease the
         heartbeat keeps renewing meanwhile; a lost lease (409) is not retried,
         and neither is anything once the client is closed.
+
+        A stored upload's answer also says whether the owner has asked the
+        turn to stop, which is kept for :attr:`cancel_requested`.
         """
         url = f"{self._base}/v1/agent/worker/jobs/{self.job_id}/{endpoint}"
         give_up_at = time.monotonic() + _EVENT_RETRY_BUDGET_S
@@ -285,6 +315,8 @@ class ControlPlane:
                 if response.status_code == 409:
                     raise LeaseLost(response.text[:200])
                 response.raise_for_status()
+                if _answers_stop(response):
+                    self._cancel_requested = True
                 return
             except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                 if (

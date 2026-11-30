@@ -4,6 +4,11 @@ Part of the worker surface (:mod:`cloud_agent.api.worker`), fenced the same
 way: the worker token names the attempt and its lease generation, and an
 attempt that lost its lease is answered 409. A runner sends its events in
 batches, one transaction each.
+
+The answer also says whether the job's owner has asked it to stop, read in the
+append's own transaction. A runner uploads every few hundred milliseconds while
+its turn's output flows, so it learns of a Stop from this answer well before
+its next heartbeat.
 """
 
 from __future__ import annotations
@@ -59,18 +64,20 @@ async def worker_append_events(
     job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
-    event_ids = await job_store.attempt_commands.append_events(
+    appended = await job_store.attempt_commands.append_events(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
         events=[(event.event_type, event.payload, event.event_seq) for event in body.events],
     )
-    if event_ids is None:
+    if appended is None:
         raise _lease_lost()
     # After the commit and in the batch's order: the receipt has its own
     # fenced transaction, which locks the job.
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
-    return WorkerEventBatchResponse(event_ids=event_ids)
+    return WorkerEventBatchResponse(
+        event_ids=appended.event_ids, cancel_requested=appended.cancel_requested
+    )
 
 
 async def _record_environment_preparation(
