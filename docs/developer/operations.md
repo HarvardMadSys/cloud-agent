@@ -674,9 +674,8 @@ can override who controls it. The page uses
   can.
 - **No switch.** **Measurement set by deployment configuration** means the
   control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`, or
-  `AGENT_OPERATION_PROFILING_ENABLED=true` with no mode): a static run
-  descriptor decides, and the deployment may still be collecting. **Measurement
+  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
+  decides, and the deployment may still be collecting. **Measurement
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
@@ -1182,7 +1181,12 @@ AGENT_GITHUB_APP_INSTALL_URL=https://github.com/apps/<app-slug>/installations/ne
 Set the App's Callback URL to the **agent web's own origin**, where the callback
 page and session cookie live. The authorize link sends no `redirect_uri`, so
 GitHub uses the App's first Callback URL. Move it whenever the web origin moves:
-a stale callback breaks the connect flow without any error from GitHub. The
+a stale callback breaks the connect flow without any error from GitHub. Leave
+the App's Setup URL empty: GitHub sends a browser there after an installation
+with `installation_id` and `setup_action`, and no page of the web app reads
+either, so an App created from the dashboard has none. If one is set, point it
+at `<agent web origin>/settings/integrations`, which shows the user's GitHub
+connection and repositories. The
 Connect link is built from `AGENT_GITHUB_APP_CLIENT_ID` and GitHub's OAuth
 endpoint, and `AGENT_GITHUB_APP_INSTALL_URL` (`/apps/<slug>/installations/new`)
 is offered after connecting and behind **Configure repositories**. Keep the two

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 07:03+0000\n"
+"POT-Creation-Date: 2026-11-30 14:46+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1583,11 +1583,12 @@ msgstr ""
 msgid ""
 "The GitHub App used for repository access. Setting it turns on key "
 "loading; an unreadable key makes GitHub unavailable and is retried every "
-"30 seconds. Configure the App's callback and setup URLs for this "
-"deployment ([credentials](docs/developer/operations.md#2-credentials))."
+"30 seconds. Set the App's Callback URL for this deployment; it needs no "
+"Setup URL ([credentials](docs/developer/operations.md#2-credentials))."
 msgstr ""
-"用于访问仓库的 GitHub App。设置它会开启密钥加载；密钥无法读取时 GitHub 不可用，每 30 秒重试一次。请为这个部署配置 App "
-"的回调 URL 和安装后设置 URL（见[凭据](docs/developer/operations.md#2-credentials)）。"
+"用于访问仓库的 GitHub App。设置它会开启密钥加载；密钥无法读取时 GitHub 不可用，每 30 秒重试一次。请为这个部署设置 App "
+"的 Callback URL；它不需要 Setup "
+"URL（见[凭据](docs/developer/operations.md#2-credentials)）。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_CLIENT_ID`"
@@ -2924,41 +2925,26 @@ msgstr ""
 "日志，把 `docker logs …` 通过管道交给 `jq`。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_OPERATION_PROFILING_ENABLED`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"Legacy static switch. With no `MODE`, `true` selects environment mode, "
-"which needs a valid `RUN`; unset or `false` leaves control to Admin, with"
-" collection off until an administrator starts a run. Ignored under "
-"`MODE=admin`. In environment mode every producer (control plane, runner, "
-"sandbox manager) needs the same descriptor. Read once per process."
-msgstr ""
-"旧的静态开关。没有设置 `MODE` 时，`true` 选择环境变量模式，此时需要有效的 `RUN`；未设置或 `false` 则交给 Admin"
-" 控制，在管理员开始一次运行之前不采集。`MODE=admin` 时忽略它。环境变量模式下，每个生产者（控制平面、runner、sandbox "
-"manager）都需要同一份描述。每个进程只读取一次。"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_OPERATION_PROFILING_RUN`"
 msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"JSON descriptor of a static run: `run_id`, a non-empty `operations` list,"
-" an absolute UTC `expires_at`, a positive `max_operations` and an "
-"optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. "
-"The operations are `attempt.startup`, which the runner roots, and "
-"`files.list`, `files.open` and `terminal.open`, which the control plane "
-"roots. An invalid descriptor leaves profiling off with one warning. A run"
-" cannot outlast `expires_at`, even across restarts; at expiry its record "
-"is emitted as partial (`profiling_stopped: \"expired\"`). "
-"`max_operations` is a per-process budget, not a fleet-wide one."
+"The static run environment mode collects for, as a JSON descriptor: "
+"`run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a "
+"positive `max_operations` and an optional `target` naming `host`, "
+"`job_id`, `thread_id` or `sandbox_id`. The operations are "
+"`attempt.startup`, which the runner roots, and `files.list`, `files.open`"
+" and `terminal.open`, which the control plane roots. An invalid "
+"descriptor leaves profiling off with one warning. A run cannot outlast "
+"`expires_at`, even across restarts; at expiry its record is emitted as "
+"partial (`profiling_stopped: \"expired\"`). `max_operations` is a per-"
+"process budget, not a fleet-wide one."
 msgstr ""
-"静态运行的 JSON 描述：`run_id`、非空的 `operations` 列表、绝对 UTC 时间 `expires_at`、正数 "
-"`max_operations`，以及可选的 `target`（指定 `host`、`job_id`、`thread_id` 或 "
-"`sandbox_id`）。可测量的操作有 `attempt.startup`（由 runner 发起）以及 "
-"`files.list`、`files.open` 和 "
+"环境变量模式所采集的静态运行，以 JSON 描述：`run_id`、非空的 `operations` 列表、绝对 UTC 时间 "
+"`expires_at`、正数 `max_operations`，以及可选的 `target`（指定 "
+"`host`、`job_id`、`thread_id` 或 `sandbox_id`）。可测量的操作有 `attempt.startup`（由 "
+"runner 发起）以及 `files.list`、`files.open` 和 "
 "`terminal.open`（由控制平面发起）。描述无效时不开启采集，只记一条警告。运行时间不会超过 "
 "`expires_at`，重启也不例外；到期时记录以不完整状态输出（`profiling_stopped: "
 "\"expired\"`）。`max_operations` 是每个进程的额度，不是全体共享的额度。"
@@ -2980,9 +2966,9 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Optional override of who controls collection: `admin`, `environment` or "
-"`disabled`. Unset or blank means Admin, except that legacy `ENABLED=true`"
-" keeps environment mode. `admin` ignores `ENABLED` and `RUN`; "
-"`environment` collects only for `ENABLED=true` with a valid `RUN`. "
+"`disabled`. Unset or blank means Admin. `admin` ignores `RUN`; "
+"`environment` collects only for a valid `RUN`, and every producer "
+"(control plane, runner, sandbox manager) needs the same descriptor. "
 "`disabled`, or an invalid value (which warns), forbids collection in that"
 " process, even for work another process already selected; on the control "
 "plane it also makes the Admin switch unavailable. Read once per process; "
@@ -2992,9 +2978,9 @@ msgid ""
 " to its sandbox manager. Turning collection off stops new selection while"
 " in-flight work keeps its deadline."
 msgstr ""
-"可选，覆盖由谁控制采集：`admin`、`environment` 或 `disabled`。未设置或为空表示由 Admin 控制，但旧的 "
-"`ENABLED=true` 仍保持环境变量模式。`admin` 忽略 `ENABLED` 和 `RUN`；`environment` 只在 "
-"`ENABLED=true` 且 `RUN` 有效时采集。`disabled` "
+"可选，覆盖由谁控制采集：`admin`、`environment` 或 `disabled`。未设置或为空表示由 Admin 控制。`admin`"
+" 忽略 `RUN`；`environment` 只在 `RUN` 有效时采集，每个产生方（控制平面、runner、sandbox "
+"manager）都需要同一份描述。`disabled` "
 "或无效值（会产生警告）禁止该进程采集，即使是其他进程已经选中的工作也不例外；在控制平面上，它还会让 Admin "
 "中的开关不可用。每个进程只读取一次；在 Admin 中开启或关闭采集无需重启。控制平面和 runner 在后台同步（间隔约为：空闲时 30 "
 "秒，活跃时 5 秒，读取失败后 10 秒），runner 再把策略传给它的 sandbox "
@@ -3016,7 +3002,7 @@ msgstr ""
 "`default`。多个部署共用一个数据库时（比如预发布和生产）要设置它，这样谁也看不到、停不了对方的实验。它来自配置，永远不来自请求；格式错误的值会回落到"
 " `default` 并记录警告。"
 
-#: ../../ENVIRONMENT.md:552
+#: ../../ENVIRONMENT.md:551
 msgid ""
 "The Compose files pass these through to each producer. Collection starts "
 "disabled on a fresh database. The **Turn on**/**Turn off** switch on "
@@ -3035,11 +3021,11 @@ msgstr ""
 " Admin API 开始的限时运行，每个进程最多测量 `max_operations` "
 "个操作（`budget_scope=producer_instance`）。"
 
-#: ../../ENVIRONMENT.md:563
+#: ../../ENVIRONMENT.md:562
 msgid "Tunnels and relays"
 msgstr "隧道与中继"
 
-#: ../../ENVIRONMENT.md:565
+#: ../../ENVIRONMENT.md:564
 msgid ""
 "A host reaches the control plane only through SSH tunnels, each with its "
 "own narrowly restricted key."
@@ -3211,11 +3197,11 @@ msgstr ""
 "会在控制平面机器上为它创建单独的账号和单独的密钥，并用 `permitopen` 只放行那个端口；只有不是由 Add server "
 "配置的主机才需要手动设置这些值。"
 
-#: ../../ENVIRONMENT.md:580
+#: ../../ENVIRONMENT.md:579
 msgid "Physical servers and execution environments"
 msgstr "物理服务器和执行环境"
 
-#: ../../ENVIRONMENT.md:582
+#: ../../ENVIRONMENT.md:581
 msgid ""
 "`AGENT_RUNNER_HOST` identifies one enrolled execution environment. Two "
 "stacks on one physical server that talk to one control plane need "
@@ -3227,7 +3213,7 @@ msgstr ""
 "标识一个已注册的执行环境。同一台物理服务器上连接同一个控制平面的两套服务，需要不同的名称、凭据、状态根目录和 sandbox manager "
 "URL。不要为了把保留的对话合并到另一个环境而给现有环境改名或重新注册。"
 
-#: ../../ENVIRONMENT.md:587
+#: ../../ENVIRONMENT.md:586
 msgid ""
 "`AGENT_PHYSICAL_HOST` names the physical server in the admin inventory: "
 "give every environment on it the same name, unique within the control "
@@ -3243,7 +3229,7 @@ msgstr ""
 "在注册和每次心跳时发送它（`labels.physical_host`）。请在主机激活之前设置，并按[滚动部署顺序](docs/developer/operations.md"
 "#rolling-deployment-order)操作。"
 
-#: ../../ENVIRONMENT.md:594
+#: ../../ENVIRONMENT.md:593
 msgid ""
 "The Servers table shows, for each physical server, the executor that "
 "matches the new-chat execution policy. Keep one placement executor per "
@@ -3256,7 +3242,7 @@ msgstr ""
 "表为每台物理服务器显示符合新对话执行策略的执行器。每台物理服务器只保留一个用于放置的执行器，多余的旧部署在其保留对话不再需要后退役。槽位是一个环境的并发上限，不是"
 " GPU 数量。全局沙箱位置见[计算资源](docs/developer/operations-compute.md)。"
 
-#: ../../ENVIRONMENT.md:601
+#: ../../ENVIRONMENT.md:600
 msgid "Sandbox isolation (host agent reads, sandbox inherits)"
 msgstr "沙箱隔离（由主机 agent 读取，沙箱沿用）"
 
@@ -3587,11 +3573,11 @@ msgstr ""
 "*内部使用。* sandbox manager "
 "传给运行单个仓库环境脚本的包装程序（`environment_process.py`）的两个值：要运行的脚本，以及把退出状态记在哪里。脚本开始运行之前，包装程序会把这两个值从环境里删掉。运维人员不要设置。"
 
-#: ../../ENVIRONMENT.md:627
+#: ../../ENVIRONMENT.md:626
 msgid "Kata runtime qualification generation"
 msgstr "Kata 运行时资格验证的代次"
 
-#: ../../ENVIRONMENT.md:629
+#: ../../ENVIRONMENT.md:628
 #, python-brace-format
 msgid ""
 "The supported host deployment mounts `/var/lib/freeinference/kata-"
@@ -3612,7 +3598,7 @@ msgstr ""
 "`updating`，安装和验证都成功之后才发布新的 ready 代号。更新失败会停在 "
 "`updating`；重新运行安装程序即可修复。`--check` 只做验证。同一台主机上的所有部署看到的是同一个代号。"
 
-#: ../../ENVIRONMENT.md:639
+#: ../../ENVIRONMENT.md:638
 msgid ""
 "On an existing host, deployment verifies Kata and creates only a missing "
 "marker; it never replaces a generation or clears an incomplete update. A "
@@ -3625,11 +3611,11 @@ msgstr ""
 "意味着要做完整探测，格式错误或处于 `updating` 的 epoch 会以安全方式失败。只通过官方安装程序修改运行时或其配置，这样每个 "
 "runner 都会在第一个文件被改动之前让资格判定失效。"
 
-#: ../../ENVIRONMENT.md:645
+#: ../../ENVIRONMENT.md:644
 msgid "Complete local stack database recovery"
 msgstr "完整本地环境的数据库恢复"
 
-#: ../../ENVIRONMENT.md:647
+#: ../../ENVIRONMENT.md:646
 msgid ""
 "`deploy/local/dev.sh` keeps the local Postgres password and matching "
 "`AGENT_DATABASE_URL` in the gitignored `deploy/local/.env.local`; back it"
@@ -3647,7 +3633,7 @@ msgstr ""
 "`POSTGRES_PASSWORD`，新值打不开旧卷。请恢复原来的 `AGENT_POSTGRES_PASSWORD` 和 "
 "`AGENT_DATABASE_URL`；脚本永远不会删除卷或重置其密码。"
 
-#: ../../ENVIRONMENT.md:656
+#: ../../ENVIRONMENT.md:655
 msgid ""
 "`up` builds the images first. `up` and `start` then start Postgres alone,"
 " wait for it, check the DSN from the control-plane image and run Alembic "
@@ -3656,11 +3642,11 @@ msgstr ""
 "`up` 会先构建镜像。随后 `up` 和 `start` 先单独启动 Postgres，等它就绪，用控制平面镜像检查 DSN 并运行 "
 "Alembic，然后才启动其余服务。"
 
-#: ../../ENVIRONMENT.md:660
+#: ../../ENVIRONMENT.md:659
 msgid "Claude inference retry policy"
 msgstr "Claude 推理请求的重试策略"
 
-#: ../../ENVIRONMENT.md:662
+#: ../../ENVIRONMENT.md:661
 msgid ""
 "For each resident Claude Code process the runtime adapter sets "
 "`CLAUDE_CODE_MAX_RETRIES=15` and `CLAUDE_CODE_RETRY_WATCHDOG=0`. These "
@@ -3676,11 +3662,11 @@ msgstr ""
 "限制，重试用尽时轮次失败，但保留其原生上下文。见[运行时边界](docs/developer/operations.md#runtime-"
 "boundaries)。"
 
-#: ../../ENVIRONMENT.md:670
+#: ../../ENVIRONMENT.md:669
 msgid "Agent CLI version pins (image build)"
 msgstr "Agent CLI 的版本固定（构建镜像时）"
 
-#: ../../ENVIRONMENT.md:672
+#: ../../ENVIRONMENT.md:671
 msgid ""
 "The five default versions are pinned in both `deploy/sandbox/Dockerfile"
 ".agent-sandbox` and `apps/backend/cloud_agent_shared/shared_protocol.py`."
@@ -3698,7 +3684,7 @@ msgstr ""
 "循环一致性测试。Dockerfile 会逐个核对安装的二进制文件是否为指定的确切版本；dist-"
 "tag（`latest`）或版本范围（`^2.1`）会让构建失败。"
 
-#: ../../ENVIRONMENT.md:681
+#: ../../ENVIRONMENT.md:680
 msgid ""
 "**Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and"
 " pi can be updated from the admin Settings page (_Agent versions_ → "
@@ -3736,7 +3722,7 @@ msgstr ""
 "下载这一步运行在哪个 Docker 网络上，默认 `bridge`。那里只运行 "
 "npm，并且禁用了安装脚本；软件包自己的脚本和检查，之后在没有网络的环境里运行。只有主机默认的网桥访问不到 npm 仓库时，才需要指定别的网络。"
 
-#: ../../ENVIRONMENT.md:695
+#: ../../ENVIRONMENT.md:694
 msgid ""
 "Changing a pin claims that the new version's event stream still fits its "
 "adapter in `cloud_agent_host/runtimes/`. "
@@ -3752,17 +3738,17 @@ msgstr ""
 "code` 检验这一点；另外四个运行时只有契约测试数据和适配器单元测试，所以修改它们的固定版本需要仔细审查。这套测试从 Dockerfile 的 "
 "`ARG` 行读取候选版本，用 `npx` 针对一个模拟的模型服务商运行这个确切版本，所以先**把版本写到 `ARG` 行上**："
 
-#: ../../ENVIRONMENT.md:711
+#: ../../ENVIRONMENT.md:710
 msgid ""
 "A pass shows that the normalizer understands the version's events. It "
 "does not exercise the deployed image, the sandbox or the dropdown."
 msgstr "通过只说明规整程序能理解这个版本的事件。它不会测试已部署的镜像、沙箱或下拉菜单。"
 
-#: ../../ENVIRONMENT.md:714
+#: ../../ENVIRONMENT.md:713
 msgid "Web (`apps/frontend/`)"
 msgstr "Web（`apps/frontend/`）"
 
-#: ../../ENVIRONMENT.md:716
+#: ../../ENVIRONMENT.md:715
 msgid ""
 "Frontend configuration is public and may not contain secrets. Build-time "
 "routing settings are baked into the bundle and need a rebuild. Appearance"
@@ -3772,11 +3758,11 @@ msgstr ""
 "前端配置是公开的，不能包含 secret。构建时的路由设置会打包进 bundle，修改需要重新构建。外观设置保存在 Admin → "
 "Settings 中，Web 服务器每次请求时读取。部署时间和版本标识是运行时元数据。"
 
-#: ../../ENVIRONMENT.md:721
+#: ../../ENVIRONMENT.md:720
 msgid "Build-time: the image variant"
 msgstr "构建时决定：镜像变体"
 
-#: ../../ENVIRONMENT.md:723
+#: ../../ENVIRONMENT.md:722
 msgid ""
 "A `NEXT_PUBLIC_*` variable is substituted into the bundle at `next "
 "build`, so it must be an `ARG` in `deploy/control-plane/Dockerfile.web` "
@@ -3788,7 +3774,7 @@ msgstr ""
 "plane/Dockerfile.web` 中的 `ARG`，*又*是 `web` 服务 `build.args` 下的键，否则 "
 "`test_web_build_arguments_are_wired` 会失败。修改它就要重新构建。"
 
-#: ../../ENVIRONMENT.md:728
+#: ../../ENVIRONMENT.md:727
 msgid ""
 "The web app is served at the root of its own hostname and calls the "
 "control plane at `/api` on the same origin, which the edge routes. Path-"
@@ -3843,11 +3829,11 @@ msgstr ""
 msgid "Optional build identity."
 msgstr "可选的构建版本信息。"
 
-#: ../../ENVIRONMENT.md:739
+#: ../../ENVIRONMENT.md:738
 msgid "Runtime: the deployment's identity"
 msgstr "运行时决定：部署的身份信息"
 
-#: ../../ENVIRONMENT.md:741
+#: ../../ENVIRONMENT.md:740
 msgid ""
 "The main control plane imports the first six variables below into Admin →"
 " Settings when it first initializes its settings: set them before the "
@@ -3932,7 +3918,7 @@ msgstr ""
 "页脚显示的部署时间，带时区的 ISO 时间戳。控制平面部署脚本在健康检查通过后把激活时间以 UTC 设置，并记录在 `.deployed-at` "
 "中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 `Not available`。"
 
-#: ../../ENVIRONMENT.md:758
+#: ../../ENVIRONMENT.md:757
 msgid ""
 "The web service also receives `AGENT_DEPLOYMENT_SHA` for the footer, "
 "which shows the first seven characters with the full commit in a tooltip."
@@ -3942,11 +3928,11 @@ msgstr ""
 "Web 服务还会收到 `AGENT_DEPLOYMENT_SHA`，用于页脚：显示 commit 的前七个字符，完整的 commit "
 "在提示框中。已保存的 URL 和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
 
-#: ../../ENVIRONMENT.md:763
+#: ../../ENVIRONMENT.md:762
 msgid "Site content files"
 msgstr "站点内容文件"
 
-#: ../../ENVIRONMENT.md:765
+#: ../../ENVIRONMENT.md:764
 msgid ""
 "A deployment's Terms of Service, Team page and source link are files in "
 "the deployment's own repository, not environment variables or Admin "
@@ -3995,7 +3981,7 @@ msgstr ""
 msgid "`source_url`, the GitHub link in the footer, and `members`, the Team page."
 msgstr "`source_url` 是页脚的 GitHub 链接，`members` 是 Team 页的成员。"
 
-#: ../../ENVIRONMENT.md:778
+#: ../../ENVIRONMENT.md:777
 msgid ""
 "Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and "
 "`AGENT_LOCAL_TERMS_TEXT` settings, which Admin then shows read-only. "
@@ -4004,7 +3990,7 @@ msgstr ""
 "只要有任何一个条款文件，`AGENT_LOCAL_TERMS_URL` 和 `AGENT_LOCAL_TERMS_TEXT` "
 "这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，页脚不显示 Team 和 GitHub 链接。"
 
-#: ../../ENVIRONMENT.md:793
+#: ../../ENVIRONMENT.md:792
 msgid ""
 "A label is either text or a mapping of `en` and `zh-CN` to text. URLs "
 "must be absolute http(s). An unknown key, an invalid value or a file over"
@@ -4014,15 +4000,15 @@ msgstr ""
 "标签可以是一段文本，也可以是 `en`、`zh-CN` 到文本的映射。URL 必须是绝对的 http(s) 地址。遇到未知的键、无效的值或超过 "
 "256 KiB 的文件，会记一条 `site_content_ignored` 日志，并把这个文件当作不存在，所以部署前要先检查这些文件。"
 
-#: ../../ENVIRONMENT.md:798
+#: ../../ENVIRONMENT.md:797
 msgid "Infrastructure (not environment variables)"
 msgstr "基础设施（不是环境变量）"
 
-#: ../../ENVIRONMENT.md:800
+#: ../../ENVIRONMENT.md:799
 msgid "Decide these per deployment; record the answers in the private overlay."
 msgstr "这些需要每个部署自行决定；把结论记录在私有 overlay 中。"
 
-#: ../../ENVIRONMENT.md:802
+#: ../../ENVIRONMENT.md:801
 msgid ""
 "**Domains**: one host for the web app and the control-plane API, the API "
 "under `/api`, for example `agents.example.org` and a staging sibling. The"
@@ -4031,7 +4017,7 @@ msgstr ""
 "**域名**：Web 应用和控制平面 API 共用一个主机名，API 在 `/api` 下，例如 `agents.example.org` "
 "和对应的预发布域名。这些名称填进 `AGENT_WEB_BASE_URL` 和 `AGENT_PUBLIC_API_URL`。"
 
-#: ../../ENVIRONMENT.md:805
+#: ../../ENVIRONMENT.md:804
 msgid ""
 "**What a sandbox reaches**: its MCP relay, the resolver in "
 "`AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during "
@@ -4046,27 +4032,27 @@ msgstr ""
 "监听进程。沙箱在运行轮次期间持有所有者的服务商密钥；这种暴露是[已接受的](docs/agents/specs/2026-09-23-agent-"
 "public-egress-design.zh-CN.md)，范围仅限所有者自己的密钥和额度。"
 
-#: ../../ENVIRONMENT.md:812
+#: ../../ENVIRONMENT.md:811
 msgid "**Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from."
 msgstr "**沙箱镜像 registry**：主机从哪里拉取 `AGENT_SANDBOX_IMAGE`。"
 
-#: ../../ENVIRONMENT.md:814
+#: ../../ENVIRONMENT.md:813
 msgid "Adding a variable"
 msgstr "新增变量时"
 
-#: ../../ENVIRONMENT.md:816
+#: ../../ENVIRONMENT.md:815
 msgid "Add a row here, in the right section, marked NEW."
 msgstr "在本页合适的小节中添加一行，并标记 NEW。"
 
-#: ../../ENVIRONMENT.md:817
+#: ../../ENVIRONMENT.md:816
 msgid "Say who provisions it and whether it differs per environment."
 msgstr "说明由谁提供，以及不同环境的取值是否不同。"
 
-#: ../../ENVIRONMENT.md:818
+#: ../../ENVIRONMENT.md:817
 msgid "For a secret, say where it is stored, never the value."
 msgstr "如果是 secret，写明它存放在哪里，绝不写值本身。"
 
-#: ../../ENVIRONMENT.md:819
+#: ../../ENVIRONMENT.md:818
 msgid ""
 "Classify it in `tests/support/env_inventory.py`. "
 "`tests/unit/test_environment_inventory.py` and "

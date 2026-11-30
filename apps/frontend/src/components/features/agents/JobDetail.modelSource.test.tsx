@@ -9,7 +9,7 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
-import { undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 // A follow-up inherits its model *and* that model's source, and a switch
 // between two sources of the same model name is a switch. Gateway-only
@@ -54,7 +54,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
-const CONFIG: AgentConfigApi = {
+const CONFIG: AgentConfigApi = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['codex'],
   runtime_reasoning_efforts: { codex: ['high'] },
@@ -77,7 +77,7 @@ const CONFIG: AgentConfigApi = {
   ],
   github_connected: true,
   github_install_url: null,
-};
+});
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {

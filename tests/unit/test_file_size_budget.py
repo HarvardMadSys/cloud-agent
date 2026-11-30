@@ -32,7 +32,7 @@ TEST_BASELINE = {
     "tests/integration/storage/test_agent_job_store.py": 5264,
     "tests/integration/storage/test_compute_resources.py": 3860,
     "tests/integration/storage/test_goal_store.py": 2132,
-    "tests/integration/storage/test_host_pool_store.py": 3162,
+    "tests/integration/storage/test_host_pool_store.py": 3138,
     "tests/integration/storage/test_mcp_connection_store.py": 2989,
     "tests/servers/test_admin_compute.py": 2026,
     "tests/servers/test_agent_jobs_api.py": 5927,

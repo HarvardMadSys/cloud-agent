@@ -157,7 +157,7 @@ async def chain(monkeypatch, tmp_path, expires_at):
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "acceptance-credential-key-of-32-bytes"
     )
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,

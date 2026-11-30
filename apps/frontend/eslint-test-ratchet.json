@@ -18,7 +18,7 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 6055 }] }
+      "rules": { "max-lines": ["error", { "max": 6042 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
@@ -34,7 +34,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1875 }] }
+      "rules": { "max-lines": ["error", { "max": 1855 }] }
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
@@ -50,7 +50,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/measurements/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1376 }] }
+      "rules": { "max-lines": ["error", { "max": 1373 }] }
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
@@ -58,7 +58,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/capacity.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1338 }] }
+      "rules": { "max-lines": ["error", { "max": 1331 }] }
     },
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],

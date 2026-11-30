@@ -223,8 +223,7 @@ class RunnerPoolMixin(HostPoolBase):
                 WITH waiting AS (
                     SELECT g.host AS owner, t.execution_profile,
                            COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained,
-                           COALESCE(j.metadata->'requires', '[]'::jsonb) AS requires
+                           g.container_id IS NULL AS uncontained
                     FROM agent_jobs j
                     JOIN agent_threads t ON t.id = j.thread_id
                     LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
@@ -247,8 +246,7 @@ class RunnerPoolMixin(HostPoolBase):
                 SELECT COUNT(*) AS queued,
                        COUNT(*) FILTER (WHERE NOT EXISTS (
                            SELECT 1 FROM serving h
-                           WHERE waiting.requires <@ h.capabilities
-                             AND (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
+                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)

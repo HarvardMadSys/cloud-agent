@@ -7,19 +7,16 @@ import re
 import socket
 import uuid
 
-#: Legacy static-experiment switch. Absent or false leaves control to Admin.
-ENV_PROFILING_ENABLED = "AGENT_OPERATION_PROFILING_ENABLED"
-
-
-#: JSON descriptor for the current profiling run. See :class:`ProfilingRun`.
+#: JSON descriptor of the static run environment mode collects for. See
+#: :class:`ProfilingRun`.
 ENV_PROFILING_RUN = "AGENT_OPERATION_PROFILING_RUN"
 
 
 #: Which control source this deployment allows. One of :data:`PROFILING_MODES`.
 #: Absent or blank defaults to Admin control, with collection off until an
-#: administrator enables a run. An explicitly enabled legacy static experiment
-#: keeps its environment mode. This optional override is read once per process;
-#: it selects the control source, never the per-experiment switch itself.
+#: administrator enables a run. This optional override is read once per
+#: process; it selects the control source, never the per-experiment switch
+#: itself.
 ENV_PROFILING_MODE = "AGENT_OPERATION_PROFILING_MODE"
 
 
@@ -31,15 +28,14 @@ ENV_PROFILING_SINK = "AGENT_OPERATION_PROFILING_SINK"
 #:
 #: ``disabled``  -- nobody does. Admin shows the control as unavailable rather
 #:                  than offering a Start that would do nothing.
-#: ``environment`` -- only the static ``ENABLED``/``RUN`` pair does, re-read
-#:                  only when the process restarts. Admin says the deployment
-#:                  is managed by configuration and offers no fake Stop.
-#: ``admin``     -- only the persisted control state does. ``ENABLED=false``
-#:                  no longer vetoes an Admin Start, and no old ``RUN`` may be
-#:                  used as a fallback after an Admin Stop: a Stop has to mean
-#:                  stopped, and a leftover descriptor silently re-enabling a
-#:                  lapsed experiment is exactly the "off that is not off" the
-#:                  design forbids.
+#: ``environment`` -- only the static ``RUN`` descriptor does, re-read only
+#:                  when the process restarts. Admin says the deployment is
+#:                  managed by configuration and offers no fake Stop.
+#: ``admin``     -- only the persisted control state does. No old ``RUN`` may
+#:                  be used as a fallback after an Admin Stop: a Stop has to
+#:                  mean stopped, and a leftover descriptor silently
+#:                  re-enabling a lapsed experiment is exactly the "off that is
+#:                  not off" the design forbids.
 MODE_DISABLED = "disabled"
 
 
@@ -226,9 +222,6 @@ TARGET_KEYS = frozenset({"host", "job_id", "thread_id", "sandbox_id"})
 #: Sub-stages another producer may contribute to one local stage. Bounded
 #: because the list crosses a process boundary and is not trusted.
 MAX_REMOTE_STAGES = 32
-
-
-_TRUTHY = {"1", "true", "yes", "on"}
 
 
 #: Every outcome a root operation may report. The runner's startup outcomes are

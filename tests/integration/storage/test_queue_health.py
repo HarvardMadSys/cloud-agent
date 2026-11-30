@@ -470,12 +470,8 @@ async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(pool, stor
 
 
 async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["special-runtime"]},
-    )
-    await _host(store, slots=3)
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _host(store, slots=3, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
@@ -520,28 +516,11 @@ async def test_autoscaling_matches_capacity_not_just_host_presence(store):
 
 
 async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_work(store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["common-runtime"]},
-    )
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["common-runtime", "special-runtime"]},
-    )
-    await _host(
-        store,
-        host="flexible",
-        slots=1,
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "common-runtime", "special-runtime"],
-    )
-    await _host(
-        store,
-        host="common-only",
-        slots=1,
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "common-runtime"],
-    )
+    # The trusted turn runs anywhere; the Kata one only on the Kata host.
+    await _create_job(store, execution_profile="trusted-v1")
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _host(store, host="flexible", slots=1, sandbox_runtime=KATA_RUNTIME)
+    await _host(store, host="runc-only", slots=1, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
@@ -553,12 +532,8 @@ async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_wor
 
 
 async def test_owned_template_filters_demand_that_identical_nodes_cannot_run(pool, store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["special-runtime"]},
-    )
-    await _owned_host(pool, store)
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _owned_host(pool, store, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"

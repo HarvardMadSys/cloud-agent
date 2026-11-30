@@ -14,10 +14,7 @@
 //     the same namespace reported twice must not double, and two Docker hosts
 //     behind one physical name must not merge;
 //   * an age advances with local monotonic time, never with the browser's wall
-//     clock, so a clock adjustment cannot make an hour-old reading look new;
-//   * a field this client has no schema for is missing, not zero — the storage
-//     block arrived after the page did, so a control plane older than it sends
-//     neither the numbers nor a reason, and both must read as "not measured".
+//     clock, so a clock adjustment cannot make an hour-old reading look new.
 //
 // The server's contract is in `cloud_agent/schemas/capacity_protocol.py`; where a name
 // here differs from that module it is deliberate (the chart's `value` is the
@@ -391,19 +388,6 @@ export function formatStoragePair(
 }
 
 /**
- * One optional storage field, with absence and null collapsed into "missing".
- *
- * The DTO's storage fields are optional because the page ships on its own
- * schedule; a control plane older than this client omits them rather than
- * sending nulls. Every read below goes through here, so "not measured" has one
- * spelling instead of two, and the null checks stay honest without a `?? null`
- * on each of them.
- */
-function optionalBytes(value: number | null | undefined): number | null {
-  return value === undefined ? null : value;
-}
-
-/**
  * Storage load: `74% · 742 / 1000 GiB` and how much room is still writable.
  *
  * Deliberately not the memory cell with different field names. Both figures
@@ -427,23 +411,23 @@ export function storageCell(capacity: AgentHostCapacity | null): CapacityCell {
       title: 'No capacity observation has arrived from this host.',
     };
   }
-  const percent = formatPercentCeil(optionalBytes(capacity.storage_used_percent));
+  const percent = formatPercentCeil(capacity.storage_used_percent);
   if (percent === null) {
     return {
-      text: missingReasonLabel(capacity.storage_missing_reason ?? null),
+      text: missingReasonLabel(capacity.storage_missing_reason),
       note: null,
       title: `Storage is not measured: ${
         capacity.storage_missing_reason ?? 'reason not reported'
       }.${unverifiedNote(capacity)}`,
     };
   }
-  const total = optionalBytes(capacity.storage_total_bytes);
-  const used = optionalBytes(capacity.storage_used_bytes);
+  const total = capacity.storage_total_bytes;
+  const used = capacity.storage_used_bytes;
   const pair = formatStoragePair(used, total);
   // The available figure is fitted with its own unit rather than the pair's:
   // on a 2 TiB disk with 40 GiB left, "0 TiB available" is a number nobody can
   // act on and reading it as zero would be worse than the number itself.
-  const available = formatStorageSize(optionalBytes(capacity.storage_available_bytes));
+  const available = formatStorageSize(capacity.storage_available_bytes);
   return {
     text: pair === null ? percent : `${percent} · ${pair}`,
     note: available === null ? null : `${available} available`,
@@ -723,9 +707,9 @@ function sourceLine(report: InventoryReport): SandboxSourceLine {
  *   * a report with no boot id cannot be proven to describe the same Docker
  *     host as another, so the per-environment counts are listed instead of a
  *     sum that might be double;
- *   * a report with no measurement at all — an older runner, a host that has
- *     only just enrolled — leaves the total a lower bound rather than letting
- *     the machines that did report look like the whole server;
+ *   * a reporting host with no observation yet — one that has only just
+ *     enrolled — leaves the total a lower bound rather than letting the
+ *     machines that did report look like the whole server;
  *   * any partial, unavailable or unscoped contributor makes the whole a
  *     lower bound, and the reasons travel with it;
  *   * a stale report is not part of the current count at all. It describes a
@@ -748,19 +732,18 @@ export function summarizeSandboxes(
   const reports: InventoryReport[] = [];
   for (const member of members) {
     const capacity = member.capacity;
-    const inventory = capacity?.inventory;
-    if (capacity && inventory) reports.push({ host: member.host, capacity, inventory });
+    if (capacity) reports.push({ host: member.host, capacity, inventory: capacity.inventory });
   }
   // Enrollments that hold containers this server cannot see, so their silence
   // bounds the total from below.
   //
-  // A *reporting* enrollment that sends no inventory is one of those: a runner
-  // running code older than the collector, alive on this machine and unable to
-  // describe it. A row that is neither reporting nor ever sent an observation
-  // is not: it is a record of a machine that used to answer under this name —
-  // what a rename leaves behind — and it holds nothing this page can be short
-  // of. Counting it made every server that had ever been renamed report a
-  // lower bound forever, which is a claim about coverage that nobody made.
+  // A *reporting* enrollment that has sent no observation yet is one of those:
+  // a runner alive on this machine that has not described it. A row that is
+  // neither reporting nor ever sent an observation is not: it is a record of a
+  // machine that used to answer under this name — what a rename leaves behind
+  // — and it holds nothing this page can be short of. Counting it made every
+  // server that had ever been renamed report a lower bound forever, which is a
+  // claim about coverage that nobody made.
   const observed = members.filter((member) => member.capacity !== null || isReporting(member));
   const unreported = observed.length - reports.length;
   const perSource = [...reports]
@@ -773,14 +756,11 @@ export function summarizeSandboxes(
   const stale = reports.filter((report) => staleHosts.has(report.host));
 
   if (reports.length === 0) {
-    const measured = members.some((member) => member.capacity !== null);
     return {
-      text: measured ? 'Unavailable' : 'Not measured',
-      partial: measured,
+      text: 'Not measured',
+      partial: false,
       reasons: [],
-      explanation: measured
-        ? 'A capacity observation arrived without a container inventory.'
-        : 'No capacity observation has arrived from this server.',
+      explanation: 'No capacity observation has arrived from this server.',
       perSource,
       contributingHosts: [],
       staleOnly: false,

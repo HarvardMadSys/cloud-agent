@@ -48,7 +48,7 @@ def _deployment(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
     monkeypatch.setenv("ADMIN_TOKEN", "admin-e2e-test")
     use_session_secret(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,
         json.dumps(

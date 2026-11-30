@@ -330,8 +330,8 @@ def test_the_local_stack_can_switch_profiling_on_for_every_producer(local_compos
     services = local_compose["services"]
     for name in ("runner", "sandbox-manager"):
         environment = services[name]["environment"]
-        assert environment["AGENT_OPERATION_PROFILING_ENABLED"] == (
-            "${AGENT_OPERATION_PROFILING_ENABLED:-false}"
+        assert (
+            environment["AGENT_OPERATION_PROFILING_MODE"] == "${AGENT_OPERATION_PROFILING_MODE:-}"
         )
         # Passed through rather than defaulted to a literal: the experiment's
         # run descriptor and sink path come from the operator's env file.

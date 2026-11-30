@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any
 
@@ -115,10 +114,9 @@ class ClaimsMixin(AttemptCommandsBase):
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
-        of its reported executor count and the size an operator asked for, and the job it
-        takes must require nothing the host did not declare. All three refusals
-        return ``None`` — the same "nothing for you" a drained or unpinned
-        runner already gets — because a runner has no useful different
+        of its reported executor count and the size an operator asked for. Both
+        refusals return ``None`` — the same "nothing for you" a drained or
+        unpinned runner already gets — because a runner has no useful different
         behaviour for "the queue is empty" and "the queue has work you cannot
         run". Capacity and capability are operator-visible on the admin
         surface, which is where the question is answerable.
@@ -243,17 +241,16 @@ class ClaimsMixin(AttemptCommandsBase):
                 -- An automatic round is re-checked against the goal it was
                 -- created for here, immediately before it is handed out.
                 WHERE {runnable_queued_turn("j")}
-                  AND COALESCE(j.metadata->'requires', '[]'::jsonb) <@ $1::jsonb
                   AND (
                         t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
                         OR (
                             t.execution_profile = '{ExecutionProfile.UNTRUSTED_KATA_V1.value}'
-                            AND $3::boolean
+                            AND $2::boolean
                         )
                   )
                   AND (
                         (
-                            s.thread_id IS NULL AND $5::boolean AND $4::boolean
+                            s.thread_id IS NULL AND $4::boolean AND $3::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_jobs parent
                                 WHERE parent.id = j.parent_job_id
@@ -261,8 +258,8 @@ class ClaimsMixin(AttemptCommandsBase):
                             )
                         )
                         OR (
-                            s.host = $2
-                            AND $6::boolean
+                            s.host = $1
+                            AND $5::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_sandboxes deleting
                                 WHERE deleting.id = s.sandbox_id
@@ -288,9 +285,9 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- and may be retried where it ran, after the wait
                             -- that follows each failed try.
                             s.state = {GroupState.COLD.sql}
-                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $2)
-                            AND $7::boolean
+                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $1)
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.restore_attempts < {MAX_RESTORE_ATTEMPTS}
                             AND {restore_claim_due("s.restore_attempts", "s.group_last_activity_at")}
                             AND NOT EXISTS (
@@ -310,9 +307,9 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- over and rehomes it. Until then it stays, so a
                             -- Host that returns continues with it.
                             s.state = {GroupState.STOPPED.sql}
-                            AND s.host IS DISTINCT FROM $2
-                            AND $7::boolean
+                            AND s.host IS DISTINCT FROM $1
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
@@ -327,7 +324,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 LIMIT 1
                 FOR UPDATE OF j SKIP LOCKED
                 """,
-                json.dumps(capabilities),
                 host,
                 secure_attestation,
                 shared_attestation,

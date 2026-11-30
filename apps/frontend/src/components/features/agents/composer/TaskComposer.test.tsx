@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -117,7 +117,7 @@ import { githubAccessUrl, leaveFor } from '../githubAccess';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code'],
     ...offering(['model-a']),
@@ -128,7 +128,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     github_connected: true,
     github_install_url: null,
     ...overrides,
-  };
+  });
 }
 
 function conversation(archived = false): AgentConversationApi {

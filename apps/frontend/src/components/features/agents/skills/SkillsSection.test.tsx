@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/skills';
 import { getAgentConfig } from '@/lib/api/agents';
-import { DEFAULT_SKILL_LIMITS } from '@/lib/skillLimits';
 import { SkillsSection } from './SkillsSection';
 import { SkillSelectionDialog } from './SkillPicker';
 import { SkillImportDialog } from './SkillImportDialog';
+import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/skills', () => ({
   listSkills: vi.fn(),
@@ -33,25 +33,28 @@ const skill: api.SkillApi = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 beforeEach(() => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: DEFAULT_SKILL_LIMITS,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(api.listSkills).mockResolvedValue([skill]);
   vi.mocked(api.getSkill).mockResolvedValue(skill);
 });
 
 it('advertises and checks the current server skill size in the editor', async () => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: { ...DEFAULT_SKILL_LIMITS, max_skill_bytes: 8 },
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+      skill_limits: { ...agentConfig().skill_limits, max_skill_bytes: 8 },
+    }),
+  );
   render(<SkillsSection />);
   await screen.findByRole('button', { name: 'Manage Code review' });
   fireEvent.click(screen.getByRole('button', { name: 'Create skill' }));
@@ -66,13 +69,15 @@ it('advertises and checks the current server skill size in the editor', async ()
 });
 
 it('checks the current server upload limit before reading a skill document', async () => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: { ...DEFAULT_SKILL_LIMITS, max_skill_bytes: 4 },
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+      skill_limits: { ...agentConfig().skill_limits, max_skill_bytes: 4 },
+    }),
+  );
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
   await screen.findByText(/Up to 4 B/);
@@ -299,7 +304,14 @@ it('blocks oversized combinations and allows a selection at the limit', async ()
     { ...skill, id: 2, name: 'Large two', instruction_bytes: 64 * 1024 },
     { ...skill, id: 3, name: 'Large three', instruction_bytes: 1 },
   ]);
-  render(<SkillSelectionDialog selected={[]} onApply={changed} onClose={vi.fn()} />);
+  render(
+    <SkillSelectionDialog
+      limits={agentConfig().skill_limits}
+      selected={[]}
+      onApply={changed}
+      onClose={vi.fn()}
+    />,
+  );
   const checkboxes = await screen.findAllByRole('switch');
   for (const checkbox of checkboxes) fireEvent.click(checkbox);
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();

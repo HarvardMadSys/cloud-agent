@@ -482,11 +482,10 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "deployment",
         "Operation profiling: MODE is the deployment's ceiling (disabled refuses even the "
-        "Admin control); ENABLED/RUN are the static environment experiment every producer "
-        "parses alike; SINK is a file path.",
+        "Admin control); RUN is the static experiment of environment mode, which every "
+        "producer parses alike; SINK is a file path.",
         names=(
             "AGENT_OPERATION_PROFILING_MODE",
-            "AGENT_OPERATION_PROFILING_ENABLED",
             "AGENT_OPERATION_PROFILING_RUN",
             "AGENT_OPERATION_PROFILING_SINK",
         ),

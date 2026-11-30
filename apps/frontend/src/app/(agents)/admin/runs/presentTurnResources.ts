@@ -408,9 +408,7 @@ export interface TurnResourceCells {
  * cells are derived only from the summary they are given, so a cell can never
  * carry a previous row's value.
  */
-export function runResourceCells(
-  summary: RunResourceSummaryApi | null | undefined,
-): TurnResourceCells {
+export function runResourceCells(summary: RunResourceSummaryApi | null): TurnResourceCells {
   if (!summary) {
     return {
       completeness: 'unavailable',

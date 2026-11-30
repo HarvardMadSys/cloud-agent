@@ -84,6 +84,37 @@ marker for each write. What the admin inventory reads is unchanged. Only the
 function changes, and the control plane being replaced keeps serving under it.
 The downgrade restores the 0097 function.
 
+### The audit trail's rollout trigger is dropped
+
+`0126_drop_audit_rollout_trigger` drops `agent_admin_audit_attribute_legacy`,
+the trigger `0114_admin_audit_attribution` added to fill in the target and
+outcome of audit rows written by the release before it. Every release since
+writes them itself. A row the trigger failed on and left without them gets the
+target `unknown` (or the user it affected) and an outcome from its success,
+and `target_type`, `target_id` and `outcome` become `NOT NULL`. That step holds
+`agent_admin_audit_log`'s exclusive lock while it reads the table once. The
+control plane being replaced fills all three on every row, so it keeps
+recording actions while the migration runs. The downgrade makes the columns
+nullable again and restores the trigger as 0114 made it.
+
+### Provided models lose their retired limits and budgets
+
+`0127_drop_operator_allowances` drops what provided models kept for request
+limits, budgets and per-account access, none of which anything reads:
+`user_daily_requests`, `global_concurrency` and `named_only` from
+`agent_operator_model_limits`, which keeps each model's prices; `default_model`,
+`is_default` with its unique index, `end_user_header`, `user_concurrency` and
+`user_daily_budget_microusd` from `agent_operator_model_connections`; and the
+tables `agent_operator_model_user_limits`, `agent_operator_model_user_access`
+and `agent_operator_user_budgets`. Their contents are lost; no row of what
+stays is rewritten. The control plane being replaced writes
+`user_daily_requests` when it prices a model and deletes from two of the
+tables when a connection stops listing one, so until its replacement serves,
+adding a connection under **Admin → Settings → Models**, editing one or
+reading its models again fails; apply the migration with the writers stopped,
+or leave those connections alone during the deployment. The downgrade puts
+every column, index and table back, empty or at its default.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock
@@ -152,6 +183,18 @@ those sizes for each service in your Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
 services log to json-file at the sizes above. A different driver replaces the
 rotation options.
+
+## The profiling switch is no longer read
+
+`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch from
+before **Admin → Measurements**: with no `AGENT_OPERATION_PROFILING_MODE`,
+`true` put a process in environment mode. A process with no mode is now always
+under Admin control, and a static experiment needs
+`AGENT_OPERATION_PROFILING_MODE=environment` beside its
+`AGENT_OPERATION_PROFILING_RUN`, on the control plane, the runner and the
+sandbox manager alike. A deployment that still sets only the switch stops
+collecting its static run, and an administrator can start one from the page
+instead.
 
 ## The former Sandbox Manager names are no longer read
 

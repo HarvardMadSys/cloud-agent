@@ -172,7 +172,7 @@ export function JobDetail({
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
   const mcpBlockedReason =
-    config?.mcp_runtimes && !config.mcp_runtimes.includes(job.runtime)
+    config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
   const [submitting, setSubmitting] = useState(false);

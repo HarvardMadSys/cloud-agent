@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { offers } from './modelConnectionFixtures';
+import { agentConfig, offers } from './modelConnectionFixtures';
 
 // The shared menu surfaces, exercised through the real specialty controls:
 // the composer's model and agent pickers, the repository menu with its search
@@ -244,13 +244,13 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   const repos = Array.from({ length: 50 }, (_, index) => `owner/repository-${index}`);
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
-      json: {
+      json: agentConfig({
         repos,
         runtimes: ['codex'],
         default_model: 'fixture-model',
         github_connected: true,
         github_install_url: null,
-      },
+      }),
     }),
   );
   await page.setViewportSize({ width: 390, height: 480 });
@@ -332,7 +332,7 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
-      json: {
+      json: agentConfig({
         repos: ['fixture/repository'],
         runtimes: ['codex'],
         default_model: 'model-a',
@@ -355,7 +355,7 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
         ],
         github_connected: true,
         github_install_url: null,
-      },
+      }),
     }),
   );
   await page.goto('/');
@@ -410,7 +410,7 @@ test('hovering one model and arrowing to another highlights only the active row'
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
-      json: {
+      json: agentConfig({
         repos: ['fixture/repository'],
         runtimes: ['codex'],
         default_model: 'model-a',
@@ -430,7 +430,7 @@ test('hovering one model and arrowing to another highlights only the active row'
         ],
         github_connected: true,
         github_install_url: null,
-      },
+      }),
     }),
   );
   await page.goto('/');

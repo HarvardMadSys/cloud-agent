@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
-import { offers } from './modelConnectionFixtures';
+import { agentConfig, offers } from './modelConnectionFixtures';
 
 // The new-task composer's two rows of controls under the task box: where the
 // task runs, then how it runs and Run. Long names must wrap the rows by the
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
-      json: {
+      json: agentConfig({
         repos: [repo, 'fixture/repository'],
         runtimes: ['claude-code', 'codex'],
         default_model: model,
@@ -32,7 +32,7 @@ test.beforeEach(async ({ page, request }) => {
         ],
         github_connected: true,
         github_install_url: null,
-      },
+      }),
     }),
   );
   await page.route('**/api/v1/agent/branches*', (route) =>

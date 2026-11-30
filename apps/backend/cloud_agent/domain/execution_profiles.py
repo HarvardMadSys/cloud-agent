@@ -31,6 +31,9 @@ ENV_DEFAULT_EXECUTION_PROFILE = "AGENT_DEFAULT_EXECUTION_PROFILE"
 KATA_RUNTIME = "io.containerd.kata.v2"
 RESERVED_EXECUTION_METADATA_KEYS = frozenset(
     {
+        # A turn's routing requirement once. Nothing routes by it now, but a
+        # caller's copy must not read as one, and the control plane a deploy
+        # replaces still routes by it until its replacement serves.
         "requires",
         "execution_profile",
         "_agent_execution_profile",
@@ -104,12 +107,11 @@ def compatible_shared_sandbox_followup_attested(attestation: Mapping[str, object
     """Whether a replica may continue a retained group it already owns.
 
     A follow-up needs neither the completed target deployment nor the fork
-    helper. During a rolling deployment a host that owns groups may stay on the
-    previous release for ordinary follow-ups, and a release from before the
-    fork helper had a label reports no version for it; an ordinary turn never
-    runs it. Every Agent CLI and every other helper must still match exactly,
-    so a replica whose turn-time contract changed stays refused until its
-    compatibility is reviewed here.
+    helper: during a deploy, a host that owns groups keeps serving their
+    ordinary follow-ups from the commit it runs until it is replaced, and an
+    ordinary turn never runs the fork helper. Every Agent CLI and every other
+    helper must still match exactly, so a replica whose turn-time contract
+    changed stays refused until its compatibility is reviewed here.
     """
     return _shared_sandbox_claim_attested(attestation, creates_group=False)
 

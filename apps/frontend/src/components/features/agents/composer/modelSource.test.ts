@@ -15,14 +15,14 @@ import {
   turnChoice,
   turnModelPicker,
 } from './modelSource';
-import { undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 const A = 'mconn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const B = 'mconn_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 
-const config = {
+const config = agentConfig({
   repos: [],
   runtimes: ['claude-code', 'codex', 'opencode'],
   model_connections: [
@@ -43,7 +43,7 @@ const config = {
   ],
   github_connected: true,
   github_install_url: null,
-} as AgentConfigApi;
+});
 
 describe('model choices', () => {
   it('gives every source of one model name its own identity', () => {

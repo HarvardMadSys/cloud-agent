@@ -265,7 +265,6 @@ def _control_app(storage: _FakeStorage) -> FastAPI:
 def _default_admin_mode(monkeypatch):
     """Admin control works without a profiling mode or static experiment."""
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")

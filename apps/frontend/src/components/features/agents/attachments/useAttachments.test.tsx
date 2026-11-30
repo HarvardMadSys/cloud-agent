@@ -4,7 +4,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
-import { DEFAULT_ATTACHMENT_LIMITS } from '@/lib/attachmentLimits';
+import { agentConfig } from '@/test/connectionConfig';
 import type { Translator } from '@/lib/i18n/translate';
 import { useAttachments } from './useAttachments';
 
@@ -14,7 +14,7 @@ vi.mock('@/lib/api/attachments', () => ({
 }));
 
 const t: Translator = (key) => key;
-const limits = { ...DEFAULT_ATTACHMENT_LIMITS, max_files: 1 };
+const limits = { ...agentConfig().attachment_limits, max_files: 1 };
 const wrapper = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
 
 function deferredUpload() {

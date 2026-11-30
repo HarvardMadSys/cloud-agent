@@ -174,7 +174,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
   useEffect(() => {
     const controller = new AbortController();
     getAgentRunnerHosts(controller.signal)
-      .then((pool) => setDefinitions(pool.host_setting_definitions ?? []))
+      .then((pool) => setDefinitions(pool.host_setting_definitions))
       .catch(() => undefined);
     return () => controller.abort();
   }, []);

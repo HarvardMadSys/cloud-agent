@@ -211,6 +211,8 @@ function pool(
     runtime_versions: runtimeVersions,
     execution_profile: 'untrusted-kata-v1',
     observed_at: '2026-09-11T12:34:31Z',
+    host_settings: {},
+    host_setting_definitions: [],
   };
 }
 
@@ -771,25 +773,6 @@ describe('capacity columns', () => {
     expect(document.querySelector('td[colspan]')).toHaveAttribute('colspan', '8');
   });
 
-  it('reads a control plane older than the storage block as not measured', async () => {
-    // The page may ship before the collector does. An older control plane
-    // omits the storage keys entirely, and the column has to say so rather
-    // than print the 0% an undefined percentage would round to.
-    const legacy = capacity();
-    for (const key of Object.keys(legacy)) {
-      if (key.startsWith('storage_')) delete (legacy as Record<string, unknown>)[key];
-    }
-    mocked.list.mockResolvedValue(pool([host({ capacity: legacy })]));
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    // CPU and memory are still measured; only Storage is missing.
-    expect(within(row).getByText('33% · 42 / 128 GiB')).toBeInTheDocument();
-    expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(1);
-    expect(within(row).queryByText(/^0%/)).not.toBeInTheDocument();
-    expect(within(row).queryByText('0 GiB available')).not.toBeInTheDocument();
-  });
-
   it('asks a host for a number of turns and shows it as applying until the host confirms', async () => {
     mocked.list.mockResolvedValue(pool([host({ slots_total: 4, slots_used: 1 })]));
     mocked.slots.mockResolvedValue(
@@ -992,22 +975,19 @@ describe('capacity columns', () => {
     expect(within(row).queryByText('11 running · 9 stopped')).not.toBeInTheDocument();
   });
 
-  it('renders a control plane that has never sent a capacity block', async () => {
-    // The UI half can ship before the collector does. An older control plane
-    // omits the keys entirely rather than sending nulls, and the page an
-    // operator uses to fix a bad host must not be the page that breaks on it.
-    const legacy = host({ host: 'legacy' });
-    delete (legacy as Record<string, unknown>).capacity;
-    delete (legacy as Record<string, unknown>).capacity_epoch;
+  it('renders a host that has never sent a capacity block', async () => {
+    // The page an operator uses to fix a bad host must not be the page that
+    // breaks on it.
+    const silent = host({ host: 'silent', capacity: null });
     mocked.list.mockResolvedValue({
-      hosts: [legacy],
+      hosts: [silent],
       active_host: null,
       runtime_versions: {},
       execution_profile: 'untrusted-kata-v1',
     });
     renderPage();
 
-    const row = (await screen.findByRole('rowheader', { name: 'legacy' })).closest('tr')!;
+    const row = (await screen.findByRole('rowheader', { name: 'silent' })).closest('tr')!;
     // Both load cells say they have nothing, and neither says zero.
     expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
     expect(within(row).queryByText('0%')).not.toBeInTheDocument();

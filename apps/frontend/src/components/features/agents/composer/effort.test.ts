@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentConfigApi } from '@/lib/api/agents';
+import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import { composerOverrides } from './ConversationComposer';
 import { effortFits, effortOffer, effortOverride } from './effort';
+import { agentConfig } from '@/test/connectionConfig';
 
 const CONNECTION = 'mconn_test';
 
 function config(efforts: Record<string, Record<string, unknown>>): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['claude-code', 'pi'],
     github_connected: true,
@@ -17,10 +18,11 @@ function config(efforts: Record<string, Record<string, unknown>>): AgentConfigAp
         name: 'Mine',
         models: ['deepseek-like', 'plain'],
         model_runtimes: { 'deepseek-like': ['claude-code', 'pi'], plain: ['claude-code'] },
-        model_efforts: efforts,
+        // Some cases send what no provider declares, to see it refused.
+        model_efforts: efforts as Record<string, Record<string, ModelEffortOfferApi>>,
       },
     ],
-  } as AgentConfigApi;
+  });
 }
 
 const declared = config({

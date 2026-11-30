@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { offers } from './modelConnectionFixtures';
+import { agentConfig, offers } from './modelConnectionFixtures';
 
 // One model id on two of the owner's connections: the picker must keep the
 // two sources apart, and a turn names the connection it was given.
@@ -32,7 +32,7 @@ for (const unavailable of [false, true]) {
     const submitted: Record<string, unknown>[] = [];
     await page.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({
-        json: {
+        json: agentConfig({
           repos: ['fixture/repository'],
           runtimes: ['codex'],
           default_model: 'fixture-model',
@@ -41,7 +41,7 @@ for (const unavailable of [false, true]) {
           github_install_url: null,
           model_connections_enabled: true,
           model_connections: enabled ? [personal, other] : [other],
-        },
+        }),
       }),
     );
     await page.route('**/api/v1/agent/jobs', async (route) => {

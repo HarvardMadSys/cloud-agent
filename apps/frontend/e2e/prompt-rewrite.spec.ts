@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { offers } from './modelConnectionFixtures';
+import { agentConfig, offers } from './modelConnectionFixtures';
 
 // Rewrite prompt in the new-task composer: the draft goes to the selected
 // model on its own connection, the answer replaces the draft for review, and
@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
-      json: {
+      json: agentConfig({
         repos: ['fixture/repository'],
         runtimes: ['codex'],
         default_model: model,
@@ -29,7 +29,7 @@ test.beforeEach(async ({ page, request }) => {
         ],
         github_connected: true,
         github_install_url: null,
-      },
+      }),
     }),
   );
   await page.route('**/api/v1/agent/branches*', (route) =>

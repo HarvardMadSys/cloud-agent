@@ -93,7 +93,7 @@ class _Connection:
 
     async def fetch(self, query: str, *_args: Any) -> list[dict[str, Any]]:
         if "SELECT t.execution_profile" in query:
-            return [{"execution_profile": "trusted-v1", "requires": "[]", "claimable": True}]
+            return [{"execution_profile": "trusted-v1", "claimable": True}]
         if "FROM agent_runner_hosts h" in query:
             return [self.host_row]
         # No environment run is queued, holds a slot, or blocks the Host.
