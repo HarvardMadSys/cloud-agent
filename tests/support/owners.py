@@ -178,11 +178,6 @@ class SessionAccounts:
 SESSIONS = SessionAccounts()
 
 
-def bearer(user_id: str, **record: Any) -> dict[str, str]:
-    """An ``Authorization`` header carrying a live session for ``user_id``."""
-    return {"Authorization": f"Bearer {SESSIONS.sign_in(user_id, **record)}"}
-
-
 def connection_row(
     user_id: str,
     *,
@@ -297,25 +292,3 @@ def connection_claim(body: dict[str, Any]) -> dict[str, Any]:
     if MODEL_CONNECTION_CAPABILITY not in capabilities:
         capabilities.append(MODEL_CONNECTION_CAPABILITY)
     return {**body, "attestation": {**attestation, "runner_capabilities": capabilities}}
-
-
-__all__ = [
-    "CONNECTION_ID",
-    "CONNECTION_MODEL",
-    "CONNECTION_MODELS",
-    "SESSIONS",
-    "SESSION_SECRET",
-    "TEST_PROVIDER_KEY",
-    "FakeConnections",
-    "FakeOwners",
-    "SessionAccounts",
-    "account_record",
-    "bearer",
-    "connection_access",
-    "connection_claim",
-    "connection_row",
-    "launch_connection",
-    "on_connection",
-    "residency_connection",
-    "use_session_secret",
-]
