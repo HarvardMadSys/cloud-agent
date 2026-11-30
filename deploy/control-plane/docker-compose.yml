@@ -234,13 +234,13 @@ services:
       AGENT_MAX_STREAMS_PER_USER: ${AGENT_MAX_STREAMS_PER_USER:-24}
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
-      # Opt-in operation profiling. All three values are inert by default;
-      # they are explicit here because Compose does not otherwise pass a
+      # Opt-in operation profiling. Both values are inert by default; they
+      # are explicit here because Compose does not otherwise pass a
       # shell/.env value into the container.
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
-      # Who may control collection at runtime. Unset means `admin`, unless
-      # ENABLED=true above keeps a static experiment in `environment` mode.
+      # Who may control collection at runtime. Unset means `admin`; only
+      # `environment` mode reads a static experiment's RUN above.
       # `admin` is what makes the Admin page's Turn on and Turn off take effect
       # without a redeploy, and it is the only mode in which the control row
       # below is consulted.

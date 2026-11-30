@@ -378,18 +378,20 @@ def _environment_run() -> ProfilingRun | None:
         if _ENV_RUN_READ:
             return _ENV_RUN
     run: ProfilingRun | None = None
-    raw = os.environ.get(ENV_PROFILING_RUN) or ""
-    try:
-        run = parse_run(raw)
-    except ValueError as exc:
-        # Environment mode without a usable run is not an experiment. Keep the
-        # business path identical and say why once per process.
-        logger.warning(
-            "operation profiling is in environment mode but its run descriptor is "
-            "unusable (%s); continuing without profiling",
-            exc,
-        )
-        run = None
+    # Blank is no experiment: Compose passes the variable to every producer,
+    # set or not, and clearing it is how an operator ends a static run.
+    raw = (os.environ.get(ENV_PROFILING_RUN) or "").strip()
+    if raw:
+        try:
+            run = parse_run(raw)
+        except ValueError as exc:
+            # A descriptor that cannot be used is not an experiment. Keep the
+            # business path identical and say why once per process.
+            logger.warning(
+                "operation profiling is in environment mode but its run descriptor is "
+                "unusable (%s); continuing without profiling",
+                exc,
+            )
     with _MODE_LOCK:
         _ENV_RUN = run
         _ENV_RUN_READ = True

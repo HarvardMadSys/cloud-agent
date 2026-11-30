@@ -206,6 +206,22 @@ def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
+@pytest.mark.parametrize("run", ["", "  "])
+def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
+    monkeypatch, caplog, run
+):
+    """Compose passes a blank RUN when none is set: no experiment, and no warning."""
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
+    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, run)
+    profiling.reset_cache()
+
+    assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
+    assert profiling.active_run() is None
+    assert profiling.reason() == "not_enabled"
+    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert "continuing without profiling" not in caplog.text
+
+
 def test_environment_mode_collects_for_its_static_run(monkeypatch):
     """The descriptor is the experiment: nothing published it or can withdraw it."""
     _enable_environment(monkeypatch)

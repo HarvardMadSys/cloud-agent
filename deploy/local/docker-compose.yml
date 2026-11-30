@@ -102,7 +102,7 @@ services:
       AGENT_EGRESS_DNS_SERVER: ${LOCAL_EGRESS_DNS_SERVER:?detected by deploy/local/dev.sh}
       AGENT_EGRESS_PROTECTED_CIDRS: ${LOCAL_EGRESS_PROTECTED_CIDRS:-}
       # The runner, the sandbox manager and the control plane are separate processes and
-      # each reads the profiling switch itself. Without these three the local
+      # each reads the profiling settings itself. Without these the local
       # stack would measure only the control plane's own file and terminal
       # requests: a startup record would arrive with no container or CLI
       # sub-stages, and the four startup paths could not be compared at all.
