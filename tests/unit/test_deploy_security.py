@@ -41,20 +41,24 @@ def _mounts(service: dict) -> list[str]:
 
 
 def test_ci_runner_routing_isolates_every_pull_request() -> None:
-    """Every PR, fork or branch, selects a hosted runner; only image cells and Kata stay local."""
+    """Every PR, fork or branch, selects a hosted runner; trusted events may use the local pools."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
+    hosted = ["ubuntu-24.04"]
+    # Where a trusted event goes: a fixed pool, or the one `changes` picked.
     special_runners = {
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
         "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": "needs.changes.outputs.arm64",
     }
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
-        # No runner carries `ci-general`: everything that is not an image cell or
-        # Kata runs on a hosted VM, whatever the event.
-        expected = special_runners.get(name, ["ubuntu-24.04"])
+        expected = special_runners.get(name, "needs.changes.outputs.general")
         if isinstance(expected, list):
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
@@ -63,6 +67,18 @@ def test_ci_runner_routing_isolates_every_pull_request() -> None:
         assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
         assert "ubuntu-24.04" in routing, name
         assert expected in routing, f"{name} left its pool"
+
+
+def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
+    """A PR's `changes` job runs PR code and has no secrets: it must not pick pools."""
+    workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
+    (step,) = [
+        step
+        for step in workflow["jobs"]["changes"]["steps"]
+        if step.get("uses") == "./.github/actions/runner-pools"
+    ]
+    assert step["if"] == "github.event_name != 'pull_request'"
+    assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
 
 
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
