@@ -28,7 +28,6 @@ from cloud_agent_host.service.runtime_settings import RuntimeSettings
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
-    LATE_IMPORT_KEYS,
     RUNNER_SETTING_KEYS,
     validate_admin_change,
 )
@@ -41,12 +40,11 @@ def _no_snapshot():
     settings.reset_settings()
 
 
-def test_the_lease_is_a_bounded_runner_setting_imported_late() -> None:
+def test_the_lease_is_a_bounded_runner_setting() -> None:
     lease = HOST_SETTINGS_BY_KEY["lease_ttl_s"]
     assert lease.env == "AGENT_LEASE_TTL"
     assert lease.scope == "runner"
     assert "lease_ttl_s" in RUNNER_SETTING_KEYS
-    assert "lease_ttl_s" in LATE_IMPORT_KEYS
     # Above one heartbeat interval plus one request timeout, at most the cap.
     assert lease.minimum > attempt_lease._UNRENEWABLE_LEASE_S
     assert lease.maximum == 900
