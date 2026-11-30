@@ -21,7 +21,7 @@ interface CapabilityCounts {
   prompt_count: number;
 }
 
-export function capabilitySummary(counts: CapabilityCounts): string {
+function capabilitySummary(counts: CapabilityCounts): string {
   const parts: string[] = [];
   if (counts.tool_count)
     parts.push(`${counts.tool_count} ${counts.tool_count === 1 ? 'tool' : 'tools'}`);
@@ -35,7 +35,7 @@ export function capabilitySummary(counts: CapabilityCounts): string {
 }
 
 /** What kind of server this is, in the owner's words: never where it is placed. */
-export function connectionKind(location: string): string {
+function connectionKind(location: string): string {
   return location === 'remote' ? 'Online service' : 'Program';
 }
 

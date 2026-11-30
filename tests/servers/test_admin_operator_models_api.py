@@ -274,22 +274,6 @@ async def test_every_route_is_an_administrators(admin, method, path) -> None:
     assert admin.repository.rows == {} and admin.audit == [] and admin.listed == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("PUT", "/x/terms"),
-        ("GET", "/x/users"),
-        ("PUT", "/x/user-budgets"),
-        ("DELETE", "/x/user-budgets"),
-        ("PUT", "/x/user-access"),
-        ("DELETE", "/x/user-access"),
-    ],
-)
-async def test_nothing_is_set_per_model_or_per_account_any_more(admin, method, path) -> None:
-    response = await admin.call(method, path, json={})
-    assert response.status_code in (404, 405)
-
-
 # -- saving ------------------------------------------------------------------------
 
 

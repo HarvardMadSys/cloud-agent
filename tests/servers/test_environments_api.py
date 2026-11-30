@@ -135,7 +135,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         response = await http.post(
             "/v1/agent/worker/environment-runs/claim",
-            json={"capabilities": ["environment-v1"], "attestation": {}},
+            json={"capabilities": [], "attestation": {}},
         )
     assert response.status_code == 503
     entitlement.assert_not_awaited()

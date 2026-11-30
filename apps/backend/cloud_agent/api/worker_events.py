@@ -1,16 +1,14 @@
-"""The runner's event uploads: a batch of events, or a single one.
+"""The runner's event uploads, in batches.
 
 Part of the worker surface (:mod:`cloud_agent.api.worker`), fenced the same
 way: the worker token names the attempt and its lease generation, and an
 attempt that lost its lease is answered 409. A runner sends its events in
-batches, one transaction each. The single upload stays for runners from before
-batches, which keep posting through a rolling deploy, and for a runner whose
-control plane answers the batch route with 404 because it predates it.
+batches, one transaction each.
 
-Both answers also say whether the job's owner has asked it to stop, read in the
+The answer also says whether the job's owner has asked it to stop, read in the
 append's own transaction. A runner uploads every few hundred milliseconds while
 its turn's output flows, so it learns of a Stop from this answer well before
-its next heartbeat; a runner from before the field ignores it.
+its next heartbeat.
 """
 
 from __future__ import annotations
@@ -26,7 +24,6 @@ from cloud_agent.schemas import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
     WorkerEventRequest,
-    WorkerEventResponse,
 )
 
 if TYPE_CHECKING:
@@ -47,34 +44,6 @@ class _EventStorage(Protocol):
         ...
 
 
-@router.post("/worker/jobs/{job_id}/events", response_model=WorkerEventResponse, status_code=201)
-async def worker_append_event(
-    job_id: str,
-    body: WorkerEventRequest,
-    authorization: str | None = Header(None),
-    store: _EventStorage | None = Depends(get_storage),
-) -> WorkerEventResponse:
-    """Append one normalized event to the job's append-only log.
-
-    Stored as a batch of one, so its answer says whether the job has been
-    asked to stop, as the batch's does.
-    """
-    job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
-    appended = await job_store.attempt_commands.append_events(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
-        events=[(body.event_type, body.payload, body.event_seq)],
-    )
-    if appended is None:
-        raise _lease_lost()
-    await _record_environment_preparation(job_store, job_id, claims, body)
-    return WorkerEventResponse(
-        event_id=appended.event_ids[0], cancel_requested=appended.cancel_requested
-    )
-
-
 @router.post(
     "/worker/jobs/{job_id}/events:batch",
     response_model=WorkerEventBatchResponse,
@@ -86,13 +55,11 @@ async def worker_append_events(
     authorization: str | None = Header(None),
     store: _EventStorage | None = Depends(get_storage),
 ) -> WorkerEventBatchResponse:
-    """Append several normalized events, oldest first, in one fenced transaction.
+    """Append normalized events, oldest first, in one fenced transaction.
 
-    What a runner sends instead of one request per event: one token check, one
-    lease check and one commit for the batch. Every event is stored or none
-    is, and a replayed ``event_seq`` answers with the stored event's id, so a
-    batch whose answer was lost is sent again whole. A control plane without
-    this route answers 404, and the runner then posts each event on its own.
+    One token check, one lease check and one commit for the batch. Every event
+    is stored or none is, and a replayed ``event_seq`` answers with the stored
+    event's id, so a batch whose answer was lost is sent again whole.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization)
@@ -104,8 +71,8 @@ async def worker_append_events(
     )
     if appended is None:
         raise _lease_lost()
-    # After the commit and in the batch's order, as the single append runs it:
-    # the receipt has its own fenced transaction, which locks the job.
+    # After the commit and in the batch's order: the receipt has its own
+    # fenced transaction, which locks the job.
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
     return WorkerEventBatchResponse(

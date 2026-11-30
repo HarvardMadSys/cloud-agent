@@ -1,8 +1,8 @@
 """An owner's Stop, answered to a runner's event uploads.
 
-Both upload routes say whether the job has been asked to stop, so a runner
+The upload route says whether the job has been asked to stop, so a runner
 whose turn is producing output learns of a Stop with its next upload rather
-than its next heartbeat. The answer adds to what the routes already did and
+than its next heartbeat. The answer adds to what the route already did and
 changes none of it: a replay is still answered with the stored ids, a lost
 lease is still a 409, and a Stop does not refuse the events the runner still
 reports while it stops. These cases reuse the route suite's in-memory store.
@@ -30,18 +30,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.asyncio
 
-#: Each upload route, and the body it takes for one numbered event.
-ROUTES = {
-    "events": lambda seq, text: {
-        "event_type": "message",
-        "payload": {"text": text},
-        "event_seq": seq,
-    },
-    "events:batch": lambda seq, text: {
-        "events": [{"event_type": "message", "payload": {"text": text}, "event_seq": seq}]
-    },
-}
-
 
 async def _claimed(client: AsyncClient) -> tuple[str, dict[str, str]]:
     """Create a job, claim it as a worker, and return its id and the worker's header."""
@@ -51,10 +39,12 @@ async def _claimed(client: AsyncClient) -> tuple[str, dict[str, str]]:
 
 
 async def _upload(
-    client: AsyncClient, route: str, job_id: str, auth: dict[str, str], seq: int, text: str
+    client: AsyncClient, job_id: str, auth: dict[str, str], seq: int, text: str
 ) -> Response:
+    """Upload one numbered message event."""
+    event = {"event_type": "message", "payload": {"text": text}, "event_seq": seq}
     return await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/{route}", json=ROUTES[route](seq, text), headers=auth
+        f"/v1/agent/worker/jobs/{job_id}/events:batch", json={"events": [event]}, headers=auth
     )
 
 
@@ -66,15 +56,14 @@ async def _stop(client: AsyncClient, job_id: str) -> None:
     assert response.json()["cancel_requested"] is True
 
 
-@pytest.mark.parametrize("route", ROUTES)
 async def test_an_upload_answers_whether_the_owner_asked_to_stop(
-    client: AsyncClient, store: FakeStorage, route: str
+    client: AsyncClient, store: FakeStorage
 ):
     job_id, auth = await _claimed(client)
 
-    before = await _upload(client, route, job_id, auth, 1, "working")
+    before = await _upload(client, job_id, auth, 1, "working")
     await _stop(client, job_id)
-    after = await _upload(client, route, job_id, auth, 2, "stopping")
+    after = await _upload(client, job_id, auth, 2, "stopping")
 
     assert before.status_code == after.status_code == 201
     assert before.json()["cancel_requested"] is False
@@ -87,34 +76,31 @@ async def test_an_upload_answers_whether_the_owner_asked_to_stop(
     assert heartbeat.json()["cancel_requested"] is True, "the same flag the heartbeat answers"
 
 
-@pytest.mark.parametrize("route", ROUTES)
 async def test_a_replay_is_answered_with_its_stored_ids_and_the_stop_as_it_is_now(
-    client: AsyncClient, store: FakeStorage, route: str
+    client: AsyncClient, store: FakeStorage
 ):
     """An answer lost on the wire is sent again whole; the Stop it reports is current."""
     job_id, auth = await _claimed(client)
 
-    first = await _upload(client, route, job_id, auth, 1, "working")
+    first = await _upload(client, job_id, auth, 1, "working")
     await _stop(client, job_id)
-    replay = await _upload(client, route, job_id, auth, 1, "working")
+    replay = await _upload(client, job_id, auth, 1, "working")
 
     assert first.status_code == replay.status_code == 201
-    ids = "event_id" if route == "events" else "event_ids"
-    assert replay.json()[ids] == first.json()[ids]
+    assert replay.json()["event_ids"] == first.json()["event_ids"]
     assert (first.json()["cancel_requested"], replay.json()["cancel_requested"]) == (False, True)
     assert [event["client_seq"] for event in store.events] == [1], "nothing stored twice"
 
 
-@pytest.mark.parametrize("route", ROUTES)
 async def test_a_lost_lease_is_still_refused_once_the_owner_asked_to_stop(
-    client: AsyncClient, store: FakeStorage, route: str
+    client: AsyncClient, store: FakeStorage
 ):
     job_id, auth = await _claimed(client)
     await _stop(client, job_id)
     # The reaper hands ownership to a new attempt/generation.
     store.live_fence = (101, 2)
 
-    response = await _upload(client, route, job_id, auth, 1, "late")
+    response = await _upload(client, job_id, auth, 1, "late")
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "lease_lost"

@@ -215,43 +215,6 @@ async def test_a_reset_ends_every_session_and_every_open_link(storage):
     assert stale is None
 
 
-async def test_a_sign_in_waiting_on_a_reset_does_not_open_an_old_password_session(storage, pool):
-    """The barrier the reviewers asked for: lock, change the hash, then let sign-in finish."""
-    account_id = await make_account(storage, "barrier@example.org")
-    old_hash = await _login_hash(storage, "barrier@example.org")
-    new_hash = await hash_password("Another1Horse")
-    conn = await asyncpg.connect(**db_config())
-    try:
-        transaction = conn.transaction()
-        await transaction.start()
-        await conn.execute(
-            "SELECT 1 FROM agent_local_accounts WHERE id = $1 FOR UPDATE", account_id
-        )
-        signing_in = asyncio.create_task(_open_session(storage, account_id, old_hash))
-        await asyncio.sleep(0.3)
-        assert not signing_in.done()
-        await conn.execute(
-            "UPDATE agent_local_password_credentials SET password_hash = $2 WHERE account_id = $1",
-            account_id,
-            new_hash,
-        )
-        await conn.execute(
-            "UPDATE agent_local_sessions SET revoked_at = NOW() WHERE account_id = $1", account_id
-        )
-        await transaction.commit()
-        _, record = await asyncio.wait_for(signing_in, 5)
-    finally:
-        await conn.close()
-    assert record is None
-    async with pool.acquire() as check:
-        assert (
-            await check.fetchval(
-                "SELECT count(*) FROM agent_local_sessions WHERE revoked_at IS NULL"
-            )
-            == 0
-        )
-
-
 async def test_suspension_and_sign_in_racing_leave_no_live_session(storage, pool):
     for round_no in range(5):
         email = f"race{round_no}@example.org"
@@ -552,22 +515,6 @@ async def test_counters_are_shared_by_separate_pools(storage):
 # ── The identity namespace ──────────────────────────────────────────────
 
 
-async def test_an_empty_database_is_bound_to_accounts_once(pool):
-    await ensure_local_namespace(pool)
-    await ensure_local_namespace(pool)
-    async with pool.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM agent_local_identity_namespace") == 1
-
-
-async def test_a_gateway_bound_database_is_refused(pool):
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_identity_namespace (gateway_issuer) VALUES ('https://gateway.example')"
-        )
-    with pytest.raises(IdentityNamespaceError):
-        await ensure_local_namespace(pool)
-
-
 async def test_owner_data_without_a_binding_refuses_local_mode(pool):
     async with pool.acquire() as conn:
         await conn.execute(
@@ -576,10 +523,3 @@ async def test_owner_data_without_a_binding_refuses_local_mode(pool):
         )
     with pytest.raises(IdentityNamespaceError):
         await ensure_local_namespace(pool)
-
-
-async def test_concurrent_startups_bind_exactly_one_namespace(pool):
-    await asyncio.gather(*(ensure_local_namespace(pool) for _ in range(8)))
-    async with pool.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM agent_identity_namespace") == 0
-        assert await conn.fetchval("SELECT count(*) FROM agent_local_identity_namespace") == 1

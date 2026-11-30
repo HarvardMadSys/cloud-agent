@@ -71,7 +71,7 @@ function ModelChip({
 }
 
 /** Model ID suggestions from the provider's list, and how to ask for them. */
-export interface ModelSuggest {
+interface ModelSuggest {
   suggestions: Suggestions | null;
   /** What the form still needs before it can ask; `null` when it can. */
   missing: 'details' | 'newKey' | null;

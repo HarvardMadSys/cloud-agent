@@ -315,21 +315,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
         """Mask host output with bounded, key-aware immutable-binding material."""
         return (await self._environment_redactor(user_id, binding_id)).payload(steps)
 
-    async def get_job_environment(self, job_id: str) -> BoundEnvironment | None:
-        """Resolve a turn's immutable owned configuration, for masking."""
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT t.user_id,t.environment_binding_id FROM agent_threads t JOIN agent_jobs j ON j.thread_id=t.id WHERE j.id=$1",
-                job_id,
-            )
-        return (
-            await self.get_environment_binding(
-                row["user_id"], row["environment_binding_id"], for_masking=True
-            )
-            if row and row["environment_binding_id"]
-            else None
-        )
-
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
         """Expose fixed versions and masked variables for one owned workspace."""
         async with self._pool.acquire() as conn:

@@ -5,9 +5,9 @@ to stop. While a turn's output flows its events are uploaded every few hundred
 milliseconds, and its lease is renewed every 30 seconds, so the answer brings a
 Stop long before the heartbeat does. These pin how the runner reads it: an
 answer that says so stops the turn with no heartbeat; an answer that does not
-say so, from a control plane before the field or with a body that is not JSON,
-is no Stop and leaves the heartbeat to decide, as before; and a Stop once seen
-stays seen. The last one measures how much sooner the Stop is seen.
+say so, such as a body that is not JSON, is no Stop and leaves the heartbeat to
+decide; and a Stop once seen stays seen. The last one measures how much sooner
+the Stop is seen.
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ class _Plane:
 
     ``stopped`` says whether the owner has pressed Stop (by default, whether
     :meth:`stop` was called). A plane that ``answers_stop`` says so in its
-    upload answers, as this release does; one that does not answers as a
-    control plane from before the field. ``body`` replaces an upload's JSON
-    answer with these bytes. Heartbeats always answer the flag.
+    upload answers; one that does not leaves the field out, so only its
+    heartbeats bring a Stop. ``body`` replaces an upload's JSON answer with
+    these bytes. Heartbeats always answer the flag.
     """
 
     def __init__(
@@ -56,8 +56,6 @@ class _Plane:
         self.stopped = stopped or self._owner.is_set
         self.answers_stop = answers_stop
         self.body = body
-        #: False for a control plane from before the batch route.
-        self.batches = True
         self.requests: list[str] = []
         self.events: list[tuple[str, Any]] = []
         self.beats: list[bool] = []
@@ -73,20 +71,13 @@ class _Plane:
             self.beats.append(self.stopped())
             body = {"ok": True, "state": "running", "cancel_requested": self.beats[-1]}
             return httpx.Response(200, json=body)
-        if endpoint == "events:batch" and not self.batches:
-            return httpx.Response(404, json={"detail": "Not Found"})
-        if endpoint not in {"events", "events:batch"}:
+        if endpoint != "events:batch":
             return httpx.Response(200, json={})
-        sent = json.loads(request.content)
-        events = sent["events"] if endpoint == "events:batch" else [sent]
+        events = json.loads(request.content)["events"]
         self.events.extend((event["event_type"], event["payload"]) for event in events)
         if self.body is not None:
             return httpx.Response(201, content=self.body)
-        answer: dict[str, Any] = (
-            {"event_ids": list(range(len(events)))}
-            if endpoint == "events:batch"
-            else {"event_id": 1}
-        )
+        answer: dict[str, Any] = {"event_ids": list(range(len(events)))}
         if self.answers_stop:
             answer["cancel_requested"] = self.stopped()
         return httpx.Response(201, json=answer)
@@ -149,7 +140,7 @@ def test_an_upload_answering_a_stop_surfaces_it_without_a_heartbeat():
 @pytest.mark.parametrize(
     "answering",
     [
-        pytest.param({"answers_stop": False}, id="control-plane-from-before-the-field"),
+        pytest.param({"answers_stop": False}, id="without-the-field"),
         pytest.param({"body": b"stored"}, id="not-json"),
         pytest.param({"body": b""}, id="empty"),
         pytest.param({"body": b'["cancel_requested"]'}, id="not-an-object"),
@@ -157,7 +148,7 @@ def test_an_upload_answering_a_stop_surfaces_it_without_a_heartbeat():
     ],
 )
 def test_an_answer_that_does_not_say_stop_leaves_the_stop_to_the_heartbeat(answering):
-    """The upload is still stored, and the heartbeat still carries the Stop, as before."""
+    """The upload is still stored, and the heartbeat still carries the Stop."""
     plane = _Plane(**answering)
     plane.stop()
     control = _control(plane)
@@ -176,7 +167,7 @@ def test_an_answer_that_does_not_say_stop_leaves_the_stop_to_the_heartbeat(answe
 
 
 def test_a_stop_once_answered_stays_seen():
-    """Neither an answer without the field, as from an older replica, nor a false one undoes it."""
+    """Neither an answer without the field nor a false one undoes it."""
     stopped = [True]
     plane = _Plane(stopped=lambda: stopped[0])
     control = _control(plane)
@@ -196,21 +187,6 @@ def test_a_stop_once_answered_stays_seen():
     assert plane.beats == [False]
     assert control.cancel_requested is True
     assert heart.cancel_requested is True
-
-
-def test_the_single_uploads_of_a_control_plane_without_batches_answer_the_stop_too():
-    """A rolling deploy can refuse the batch at one replica and answer each event at another."""
-    plane = _Plane()
-    plane.batches = False
-    plane.stop()
-    control = _control(plane)
-    try:
-        _upload(control)
-    finally:
-        control.close()
-
-    assert plane.requests == ["events:batch", "events"]
-    assert control.cancel_requested is True
 
 
 def test_the_turn_is_interrupted_on_an_uploads_answer_before_its_next_heartbeat():

@@ -14,7 +14,6 @@ from cloud_agent.context.context_profile import (
     CONTEXT_PROFILE_VERSION,
     MAX_ATTEMPT_POINTS,
     ContextProfileAccumulator,
-    estimate_tokens,
 )
 from cloud_agent.context.context_view import assemble_thread_context
 
@@ -330,12 +329,6 @@ def test_long_attempts_keep_both_ends_and_count_what_they_leave_out():
     assert profile["summary"]["main_requests"] == MAX_ATTEMPT_POINTS + 10
     assert profile["summary"]["peak_prompt_tokens"] == MAX_ATTEMPT_POINTS + 9
     assert profile["requests"][-1][3] == MAX_ATTEMPT_POINTS + 9
-
-
-def test_estimate_tokens_rounds_up_at_four_characters():
-    assert estimate_tokens(0) == 0
-    assert estimate_tokens(1) == 1
-    assert estimate_tokens(8) == 2
 
 
 # --- the conversation view -----------------------------------------------------

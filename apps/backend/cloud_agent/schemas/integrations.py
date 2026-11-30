@@ -15,13 +15,6 @@ from cloud_agent.source_control.source_control_runtime import (
 )
 
 
-class GitHubConnectRequest(BaseModel):
-    """The callback values GitHub hands back after the user authorizes."""
-
-    code: str = Field(..., min_length=1, max_length=512)
-    state: str = Field(..., min_length=16, max_length=512)
-
-
 class GitHubConnectionResponse(BaseModel):
     """Which GitHub installations this user has connected."""
 

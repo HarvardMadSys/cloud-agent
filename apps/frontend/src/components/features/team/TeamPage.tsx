@@ -1,7 +1,6 @@
 'use client';
-// The people behind this deployment, from its site files (`site.yaml`), as
-// freeinference.org's /team page lists its own. Distinct from the collaboration
-// Teams under /settings/teams.
+// The people behind this deployment, from its site files (`site.yaml`).
+// Distinct from the collaboration Teams under /settings/teams.
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';

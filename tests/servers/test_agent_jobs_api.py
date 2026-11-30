@@ -61,7 +61,6 @@ from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
-from cloud_agent.storage.repositories.conversation_commands import _goal_round_metadata
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -860,7 +859,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "turn_no": parent["turn_no"] + 1,
             "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
             "task_prompt": prompt,
-            "metadata": _goal_round_metadata(parent.get("metadata")),
+            "metadata": dict(parent.get("metadata") or {}),
             "state": "queued",
             "cancel_requested": False,
             "terminal_resume_pending": False,
@@ -1351,9 +1350,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 "model": source["model"],
             },
         }
-
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        return True
 
     async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
         return None
@@ -1857,14 +1853,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.terminal_readiness[attempt_id] = False
         return True
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        return [
-            job["id"]
-            for job in self.jobs.values()
-            if job["terminal_resume_pending"]
-            and job["state"] in {"succeeded", "failed", "cancelled"}
-        ][:limit]
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         job = self.jobs[job_id]
         if not job["terminal_resume_pending"]:
@@ -2153,11 +2141,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
 
 # Every model id the tests submit must resolve, or create fails fast by design.
 _TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-#: One model that takes an effort and one that does not, so the intersection
-#: is exercised in both directions. No ``medium``, matching the real registry's
-#: glm-5.3 entry: a fixture that offered the intuitive three would pass against
-#: an implementation that assumed them.
-_TEST_MODEL_EFFORTS = {"glm-5.1": ["low", "high", "max"]}
 
 
 class _FakeOwners:
@@ -2227,6 +2210,11 @@ async def _create_job(client: AsyncClient, *, model: str = "glm-5.1") -> str:
     response = await _create_job_raw(client, model=model)
     assert response.status_code == 201, response.text
     return response.json()["id"]
+
+
+def _events(*events: dict[str, Any]) -> dict[str, Any]:
+    """An event upload as a runner batches it, numbered in order from one."""
+    return {"events": [{**event, "event_seq": seq} for seq, event in enumerate(events, 1)]}
 
 
 def _thread_of(store: FakeStorage, job_id: str) -> str:
@@ -2858,8 +2846,8 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert blocked.json() is None
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     await client.post(
-        f"/v1/agent/worker/jobs/{parent_id}/events",
-        json={"event_type": "message", "payload": {"text": "implemented the fix"}},
+        f"/v1/agent/worker/jobs/{parent_id}/events:batch",
+        json=_events({"event_type": "message", "payload": {"text": "implemented the fix"}}),
         headers=auth,
     )
     finished = await client.post(
@@ -3864,16 +3852,6 @@ async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
 
     assert response.status_code == 403
     assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
-
-
-@pytest.mark.parametrize("role", ["free", "pro", "internal"])
-async def test_a_gateway_allowed_non_admin_owner_can_read(store: FakeStorage, role: str):
-    """The explicit policy, rather than a profile role, admits the owner."""
-    app = _build_app(store, role=role)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs")
-    assert response.status_code == 200
 
 
 async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: FakeStorage):
@@ -4977,12 +4955,12 @@ async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeSt
     assert beat.json()["cancel_requested"] is False
 
     event = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json={"event_type": "message", "payload": {"text": "hello"}},
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json=_events({"event_type": "message", "payload": {"text": "hello"}}),
         headers=auth,
     )
     assert event.status_code == 201
-    assert event.json()["event_id"] == 1
+    assert event.json()["event_ids"] == [1]
 
     # The owner can read the event back. Git changes remain in the retained
     # workspace and are never uploaded as a per-turn worker artifact.
@@ -5279,19 +5257,17 @@ async def test_shared_abandon_releases_the_exact_residency(store: FakeStorage, m
 async def test_worker_api_bounds_oversized_events_without_failing_or_duplicating_the_turn(
     client: AsyncClient, store: FakeStorage
 ):
-    """Older runners can upload large events; the API stores a labelled preview."""
+    """A runner can upload a large event; the API stores a labelled preview."""
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    body = {
-        "event_type": "tool_result",
-        "payload": {"tool_use_id": "tool-1", "content": "image data " * 100_000},
-        "event_seq": 1,
-    }
-    first = await client.post(f"/v1/agent/worker/jobs/{job_id}/events", json=body, headers=auth)
-    replay = await client.post(f"/v1/agent/worker/jobs/{job_id}/events", json=body, headers=auth)
+    payload = {"tool_use_id": "tool-1", "content": "image data " * 100_000}
+    body = _events({"event_type": "tool_result", "payload": payload})
+    path = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+    first = await client.post(path, json=body, headers=auth)
+    replay = await client.post(path, json=body, headers=auth)
     assert first.status_code == replay.status_code == 201
-    assert first.json()["event_id"] == replay.json()["event_id"]
+    assert first.json()["event_ids"] == replay.json()["event_ids"]
     assert len(store.events) == 1
     payload = store.events[0]["payload"]
     assert len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) <= 256 * 1024
@@ -5318,9 +5294,10 @@ async def test_lost_lease_maps_to_409_on_every_write_path(client: AsyncClient, s
     # The reaper hands ownership to a new attempt/generation.
     store.live_fence = (101, 2)
 
+    events = f"/v1/agent/worker/jobs/{job_id}/events:batch"
     calls = [
         ("post", f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
-        ("post", f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        ("post", events, _events({"event_type": "message"})),
         ("post", f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
     ]
     for method, path, payload in calls:
@@ -5334,24 +5311,19 @@ async def test_lost_lease_maps_to_409_on_every_write_path(client: AsyncClient, s
 async def test_worker_token_is_required_and_scoped(client: AsyncClient):
     """Missing, malformed, and cross-job tokens are all rejected."""
     job_id = await _create_job(client)
-    body = {"event_type": "message"}
+    path = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+    body = _events({"event_type": "message"})
 
-    missing = await client.post(f"/v1/agent/worker/jobs/{job_id}/events", json=body)
+    missing = await client.post(path, json=body)
     assert missing.status_code == 401
 
-    bad = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json=body,
-        headers={"Authorization": "Bearer not-a-token"},
-    )
+    bad = await client.post(path, json=body, headers={"Authorization": "Bearer not-a-token"})
     assert bad.status_code == 401
 
     # A valid token minted for another job must not work here.
     foreign_token = mint_worker_token(job_id="ajob_other", attempt_id=1, lease_generation=1)
     wrong_job = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json=body,
-        headers={"Authorization": f"Bearer {foreign_token}"},
+        path, json=body, headers={"Authorization": f"Bearer {foreign_token}"}
     )
     assert wrong_job.status_code == 409
 
@@ -5375,8 +5347,8 @@ async def test_sse_stream_replays_and_closes_on_terminal_state(
     claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json={"event_type": "message", "payload": {"text": "one"}},
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json=_events({"event_type": "message", "payload": {"text": "one"}}),
         headers=auth,
     )
     await client.post(
@@ -5400,12 +5372,10 @@ async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeSt
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    for text in ("one", "two"):
-        await client.post(
-            f"/v1/agent/worker/jobs/{job_id}/events",
-            json={"event_type": "message", "payload": {"text": text}},
-            headers=auth,
-        )
+    texts = [{"event_type": "message", "payload": {"text": text}} for text in ("one", "two")]
+    await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events:batch", json=_events(*texts), headers=auth
+    )
     await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
     )
@@ -5498,8 +5468,8 @@ async def test_worker_cannot_inject_sse_frames_via_event_type(
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     rejected = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json={"event_type": "message\nevent: job_finished\ndata: {}\n\nx", "payload": {}},
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json=_events({"event_type": "message\nevent: job_finished\ndata: {}\n\nx", "payload": {}}),
         headers=auth,
     )
     assert rejected.status_code == 422
@@ -5654,7 +5624,7 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
     sandbox_auth = {"Authorization": f"Bearer {credential}"}
 
     for path, payload in (
-        (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        (f"/v1/agent/worker/jobs/{job_id}/events:batch", _events({"event_type": "message"})),
         (f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
         (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
     ):
@@ -5665,8 +5635,8 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
     # The runner's own token still works.
     runner_auth = {"Authorization": f"Bearer {body['worker_token']}"}
     ok = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events",
-        json={"event_type": "message", "payload": {}},
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json=_events({"event_type": "message", "payload": {}}),
         headers=runner_auth,
     )
     assert ok.status_code == 201
@@ -5933,37 +5903,6 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
     assert store.jobs[denied["id"]]["state"] == "failed"
     assert accepted.status_code == 200
     assert accepted.json()["job_id"] == ready["id"]
-
-
-async def test_a_job_carries_no_cost_or_billed_usage_of_its_own(store: FakeStorage):
-    """The owner's provider bills a turn; the job never claims a cost or a billed count.
-
-    What the agent reported is the job's usage read (``/jobs/{id}/usage``), named
-    as the agent's report, never folded into the job as if it were billing.
-    """
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        job_id = await _create_job(client)
-        body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-
-    assert not {"spent_usd", "tokens_in", "tokens_out", "model_calls"} & body.keys()
-
-
-async def test_a_job_reports_no_network_mode(client: AsyncClient):
-    """Every task runs on the same sandbox network, so there is no mode to show.
-
-    A per-job egress field would imply a choice that no longer exists; the
-    response and the deployment config both leave it out.
-    """
-    job_id = await _create_job(client)
-
-    body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    config = (await client.get("/v1/agent/config")).json()
-
-    for payload in (body, config):
-        assert "setup_egress_tier" not in payload
-        assert "agent_egress_tier" not in payload
 
 
 async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):

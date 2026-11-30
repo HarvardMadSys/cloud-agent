@@ -108,11 +108,6 @@ FILE_CANDIDATES = (FILES_LIST, FILES_OPEN)
 #: resolves to an interaction this process already authorized.
 INTERACTION_HEADER = "X-Agent-Interaction-Id"
 
-#: The id this replaced. Accepted during the migration so a client that already
-#: echoes a measurement id keeps correlating; it is resolved through the
-#: server-side table and is never reused as a new record's id.
-LEGACY_MEASUREMENT_HEADER = "X-Agent-Measurement-Id"
-
 #: Longest id accepted, matching the minted shape with room to spare.
 MAX_ID_CHARS = 64
 
@@ -478,9 +473,9 @@ def continuation(request_headers: Mapping[str, str] | None) -> str | None:
     """
     if not request_headers:
         return None
-    wanted = {INTERACTION_HEADER.lower(), LEGACY_MEASUREMENT_HEADER.lower()}
+    wanted = INTERACTION_HEADER.lower()
     for name, value in request_headers.items():
-        if str(name).lower() not in wanted:
+        if str(name).lower() != wanted:
             continue
         text = str(value).strip()
         if not text or len(text) > MAX_ID_CHARS:
@@ -717,7 +712,6 @@ __all__ = [
     "FILE_CANDIDATES",
     "FILE_KINDS",
     "INTERACTION_HEADER",
-    "LEGACY_MEASUREMENT_HEADER",
     "MAX_ID_CHARS",
     "PRODUCER",
     "REQUEST_KINDS",

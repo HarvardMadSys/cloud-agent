@@ -1,7 +1,27 @@
-import type { AgentConfigApi, ProvidedModelSourceApi } from '@/lib/api/agents';
+import type { AgentConfigApi, ModelEffortOfferApi, ProvidedModelSourceApi } from '@/lib/api/agents';
 
 /** The connection a test's owner runs on. */
 export const TEST_CONNECTION = 'mconn_test';
+
+/**
+ * The offers `/config` sends beside `model_runtimes`, one per model and agent,
+ * for a provider whose listing declared no levels: Auto alone.
+ */
+export function undeclaredEfforts(
+  modelRuntimes: Record<string, string[]>,
+): Record<string, Record<string, ModelEffortOfferApi>> {
+  return Object.fromEntries(
+    Object.entries(modelRuntimes).map(([model, runtimes]) => [
+      model,
+      Object.fromEntries(
+        runtimes.map((runtime) => [
+          runtime,
+          { status: 'unknown', levels: [], reason: 'not_read' } as ModelEffortOfferApi,
+        ]),
+      ),
+    ]),
+  );
+}
 
 /** The configuration fields of an owner with one connection listing `models`. */
 export function offering(
@@ -16,6 +36,9 @@ export function offering(
         name: 'Mine',
         models,
         model_runtimes: Object.fromEntries(models.map((model) => [model, runtimes])),
+        model_efforts: undeclaredEfforts(
+          Object.fromEntries(models.map((model) => [model, runtimes])),
+        ),
       },
     ],
   };
@@ -35,6 +58,7 @@ export function providedSource(
     name: 'House models',
     models,
     model_runtimes: Object.fromEntries(models.map((model) => [model, runtimes])),
+    model_efforts: undeclaredEfforts(Object.fromEntries(models.map((model) => [model, runtimes]))),
     ...overrides,
   };
 }

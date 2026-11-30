@@ -1,7 +1,7 @@
 import type { AdminSettingValue, AgentAdminSettings } from '@/lib/api/adminSettings';
 
 /** Reads a setting as its editor shows it: an unsaved draft first, then the saved value. */
-export type SettingReader = (key: string) => string;
+type SettingReader = (key: string) => string;
 
 const EMAIL_PROVIDER = 'accounts.email_provider';
 const SMS_ENABLED = 'accounts.sms_enabled';

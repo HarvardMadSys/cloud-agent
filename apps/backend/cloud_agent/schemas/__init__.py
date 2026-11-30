@@ -40,7 +40,6 @@ from cloud_agent.schemas.accounts import (
     ChangePasswordRequest,
     CreateBroadcastRequest,
     DeleteAccountRequest,
-    EmailPasswordRequest,
     EmailRequest,
     EraseAccountRequest,
     EraseAccountResponse,
@@ -217,7 +216,6 @@ from cloud_agent.schemas.events import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
     WorkerEventRequest,
-    WorkerEventResponse,
 )
 from cloud_agent.schemas.goals import (
     GoalClearedResponse,
@@ -245,7 +243,6 @@ from cloud_agent.schemas.integrations import (
     CreateGitHubRepositoryRequest,
     CreateGitHubRepositoryResponse,
     GitHubConnectionResponse,
-    GitHubConnectRequest,
     OAuthConnectRequest,
     RepoBranchesResponse,
     SourceControlAccount,
@@ -297,6 +294,12 @@ from cloud_agent.schemas.operator_models import (
     OperatorModelPrices,
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
+)
+from cloud_agent.schemas.prompt_rewrite import (
+    PromptRewriteAnswer,
+    PromptRewritePrompt,
+    PromptRewriteQuestions,
+    PromptRewriteRequest,
 )
 from cloud_agent.schemas.resources import (
     MAX_TRAJECTORY_TIMING_ATTEMPTS,
@@ -593,12 +596,10 @@ __all__ = [
     "DatabaseTables",
     "DecideJoinRequest",
     "DeleteAccountRequest",
-    "EmailPasswordRequest",
     "EmailRequest",
     "EraseAccountRequest",
     "EraseAccountResponse",
     "ExtendComputeRequest",
-    "GitHubConnectRequest",
     "GitHubConnectionResponse",
     "GoalClearedResponse",
     "GoalInput",
@@ -660,6 +661,10 @@ __all__ = [
     "PhoneVerifyRequest",
     "ProcessObservation",
     "ProfileView",
+    "PromptRewriteAnswer",
+    "PromptRewritePrompt",
+    "PromptRewriteQuestions",
+    "PromptRewriteRequest",
     "ProvidedModelSource",
     "PurgedResponse",
     "QueuePausedReason",
@@ -746,7 +751,6 @@ __all__ = [
     "WorkerEventBatchRequest",
     "WorkerEventBatchResponse",
     "WorkerEventRequest",
-    "WorkerEventResponse",
     "WorkerFinishRequest",
     "WorkerHeartbeatRequest",
     "WorkerHeartbeatResponse",

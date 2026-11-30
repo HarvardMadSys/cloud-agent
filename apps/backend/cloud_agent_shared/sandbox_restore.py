@@ -15,10 +15,6 @@ from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
-#: A host's sandbox manager can recreate a group from a checkpoint. A claim
-#: hands a cold group only to a replica that attests it.
-SANDBOX_RESTORE_CAPABILITY: Final = "sandbox-restore-v1"
-
 #: The start fence a workspace request took, sent with it to a sandbox manager
 #: route that may start the group's container. The fence labels only the run
 #: that request is admitted to, so a checkpoint names no request whose work it
@@ -166,7 +162,6 @@ __all__ = [
     "PULLABLE_IMAGE_PATTERN",
     "RESTORE_FAILED_RELEASE_REASON",
     "RESTORE_RETRY_DELAYS_S",
-    "SANDBOX_RESTORE_CAPABILITY",
     "CheckpointRestore",
     "RestoreFormatVersion",
     "SandboxCheckpointMember",

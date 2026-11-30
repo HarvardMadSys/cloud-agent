@@ -8,6 +8,7 @@ import { effortFits, effortOffer } from '../composer/effort';
 import {
   choiceLabel,
   isModelUnavailable,
+  rewriteSource,
   turnChoice,
   turnModelPicker,
   type ModelChoice,
@@ -105,6 +106,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
     // Holds Send while the turn would inherit a source that can no longer run.
     inheritedUnavailable: choiceUnavailable,
     choice,
+    rewrite: rewriteSource(config, choice),
     effort,
     effortDropped: fits ? '' : wantedEffort,
     setChosenEffort,

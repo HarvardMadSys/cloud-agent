@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from cloud_agent.context.context_timing import assemble_timing
 from cloud_agent.deployment import operational_health
 from cloud_agent.workers import recovery_maintenance
 
@@ -69,15 +68,3 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         {"arm_after_seconds": 120.0, "stalled_after_seconds": 1800.0},
         {"arm_after_seconds": 30.0, "stalled_after_seconds": 1800.0},
     ]
-
-
-def test_the_retired_gateway_timing_fields_are_still_served_at_their_fixed_values():
-    """COMPAT: a tab on the previous frontend reads these and must not fail."""
-    timing = assemble_timing([]).model_dump()
-
-    assert timing["gateway"] == "not_recorded"
-    assert timing["gateway_reason"] is None
-    assert timing["executions_split"] == 0
-    assert timing["model_requests"] == 0
-    assert timing["output_tps"] is None
-    assert timing["requests"] == []

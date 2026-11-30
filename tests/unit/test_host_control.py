@@ -113,7 +113,6 @@ def test_the_host_lets_an_idle_connection_go_before_the_control_plane_does() -> 
     ("status", "body", "outcome"),
     [
         (200, {"token": "abc:3"}, "abc:3"),
-        (404, {"detail": "Not Found"}, claimed_job.WorkWaitUnsupported),
         (401, {"detail": "unauthorized"}, httpx.HTTPStatusError),
     ],
 )

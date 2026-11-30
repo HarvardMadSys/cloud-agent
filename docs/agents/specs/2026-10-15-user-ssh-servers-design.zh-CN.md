@@ -2,7 +2,7 @@
 
 状态：已实现。AGENTS.md §6–§7 描述了对应的安全边界，运维说明见 `docs/developer/operations.md` 的 "SSH servers" 一节。
 
-相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[可复用云端环境](2026-10-12-repository-environment-design.zh-CN.md)（Secret 脱敏）、[记忆设计](2026-10-13-memory-redesign.zh-CN.md)（给 Agent 的说明怎么送达）。
+相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[可复用云端环境](2026-10-12-repository-environment-design.zh-CN.md)（Secret 脱敏）。
 
 ## 概览
 
@@ -262,8 +262,8 @@ runner 把 claim 里的私钥加入已知 Secret 集合，与环境 Secret 一�
 
 ## Host 协议与能力门控
 
-- `cloud_agent_shared/ssh_access.py` 定义能力 `ssh-access-v1` 和组状态模型 `SshAccess`。模型校验每个会写进配置的值：名称、用户名、公网 IPv4、主机公钥类型与内容一致、私钥是单个 OpenSSH 私钥。
-- runner 在证明 shared-live 支持时声明 `ssh-access-v1`，Sandbox Manager 的 health 也声明。组里选过服务器时，不声明该能力的 runner 领取会被退回，不消耗尝试次数。
+- `cloud_agent_shared/ssh_access.py` 定义组状态模型 `SshAccess`。模型校验每个会写进配置的值：名称、用户名、公网 IPv4、主机公钥类型与内容一致、私钥是单个 OpenSSH 私钥。
+- 没有单独的 SSH 能力：能通过 claim 版本校验的 runner 都能应用 SSH 状态。服务器密钥解不开时，领取仍会退回，不消耗尝试次数。
 - claim 载荷和 runner→Sandbox Manager 请求携带 `ssh_access`，请求模型 `extra="forbid"`，不会悄悄忽略。
 - 沙箱镜像 `deploy/sandbox/Dockerfile.agent-sandbox` 带 `openssh-client`。
 

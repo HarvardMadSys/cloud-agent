@@ -38,8 +38,6 @@ _ATTACHMENT_TIMEOUT_S = 120.0
 _EVENT_RETRY_BUDGET_S = 60.0
 _EVENT_RETRY_MAX_DELAY_S = 8.0
 _EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
-#: What a control plane from before the batch endpoint answers it with.
-_EVENT_BATCH_UNSUPPORTED = frozenset({404, 405})
 _JSON_CONTENT = {"Content-Type": "application/json"}
 
 logger = get_logger(__name__)
@@ -65,9 +63,8 @@ def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
 def _answers_stop(response: httpx.Response) -> bool:
     """Whether a stored upload's answer says the owner asked the turn to stop.
 
-    Only an explicit ``true`` is a Stop. A control plane from before the field
-    answers without it, and a body that is not a JSON object says nothing:
-    either way the turn learns of a Stop from its next heartbeat, as before.
+    Only an explicit ``true`` is a Stop. A body that is not a JSON object says
+    nothing, and the turn learns of a Stop from its next heartbeat instead.
     """
     try:
         body = response.json()
@@ -110,8 +107,6 @@ class ControlPlane:
         # the queue's order are only the same order while it holds this.
         self._appending = threading.Lock()
         self._events = OrderedSender(self._deliver_events)
-        # Cleared by a control plane from before the batch endpoint.
-        self._batches = True
         # Set by the sender once an upload's answer carries the owner's Stop.
         self._cancel_requested = False
 
@@ -271,25 +266,7 @@ class ControlPlane:
 
     def _deliver_events(self, batch: list[bytes], stopped: Callable[[], bool]) -> None:
         """Store one batch of encoded events in order, or raise why it was not stored."""
-        if self._batches:
-            try:
-                self._upload("events:batch", b'{"events":[' + b",".join(batch) + b"]}", stopped)
-                return
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code not in _EVENT_BATCH_UNSUPPORTED:
-                    raise
-                # A control plane from before batches, still answering while a
-                # deploy rolls forward, or again after one rolled back.
-                # COMPAT(remove-after=2026-12-31): every control plane serves
-                # events:batch; this fallback to one post per event goes then.
-                self._batches = False
-                logger.info(
-                    "agent_event_batches_unsupported job_id=%s status_code=%s",
-                    self.job_id,
-                    exc.response.status_code,
-                )
-        for body in batch:
-            self._upload("events", body, stopped)
+        self._upload("events:batch", b'{"events":[' + b",".join(batch) + b"]}", stopped)
 
     def _upload(self, endpoint: str, content: bytes, stopped: Callable[[], bool]) -> None:
         """Post encoded events, retrying with backoff since replay is safe.
