@@ -104,17 +104,15 @@ def _cells(job: dict) -> list[dict]:
     return cells
 
 
-def _self_hosted_labels(name: str, cell: dict) -> list[str]:
-    special = {
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
-        # The classifier gates every image job, so it runs hosted on every event.
-        "changes": ["ubuntu-24.04"],
-    }
+def _trusted_labels(name: str, cell: dict) -> list[str]:
+    # Only the x64 image cells and Kata qualification have a persistent pool;
+    # no runner carries `ci-general` or `image-verify-arm64`, so everything
+    # else runs on the same hosted VMs as a pull request.
+    special = {"kata": ["self-hosted", "Linux", "X64", "image-verify-x64"]}
     return (
         json.loads(cell["runner"])
         if name in {"artifacts", "mcp"}
-        else special.get(name, ["self-hosted", "Linux", "ci-general"])
+        else special.get(name, ["ubuntu-24.04"])
     )
 
 
@@ -138,18 +136,15 @@ def test_pull_requests_run_every_check_on_disposable_native_hosted_runners(fork:
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_trusted_events_keep_the_existing_self_hosted_pools(event: str) -> None:
+def test_trusted_events_use_only_pools_that_exist(event: str) -> None:
     for name, job in _document()["jobs"].items():
         for cell in _cells(job):
-            expected = _self_hosted_labels(name, cell)
+            expected = _trusted_labels(name, cell)
             assert _runner_labels(job, event, cell) == expected, (name, cell)
 
 
-def test_only_an_optional_cache_warmer_runs_a_trusted_event_on_a_hosted_vm() -> None:
-    """Trusted CI and publication must never wait for a hosted VM's long jobs.
-
-    The only hosted jobs on a trusted event are this warmer and the two short
-    gates every image job waits on: CI's classifier and Publish's commit check.
+def test_the_cache_warmer_cannot_delay_ci() -> None:
+    """An optional cache warmer must not hold up the CI verdict Publish waits on.
 
     `pr-caches` runs dev's reviewed code on a hosted VM so that a pull request's
     caches match its own VM. Its separate workflow prevents a queued or slow
@@ -755,7 +750,7 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
     """
     steps = {
         id(step): step
-        for _, job, _, _ in _self_hosted_routes(_document())
+        for job in _document()["jobs"].values()
         for step in job.get("steps", [])
         if "playwright install" in _script(step)
     }

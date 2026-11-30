@@ -40,33 +40,29 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_ci_runner_routing_keeps_local_pools_and_isolates_every_pull_request() -> None:
-    """Trusted events stay local; every PR, fork or branch, selects a hosted runner."""
+def test_ci_runner_routing_isolates_every_pull_request() -> None:
+    """Every PR, fork or branch, selects a hosted runner; only image cells and Kata stay local."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
     special_runners = {
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
         "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
-        # The classifier gates every image job, so it runs hosted on every event.
-        "changes": ["ubuntu-24.04"],
     }
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
-        expected = special_runners.get(name, ["self-hosted", "Linux", "ci-general"])
-        if name in {"kata", "changes"}:
+        # No runner carries `ci-general`: everything that is not an image cell or
+        # Kata runs on a hosted VM, whatever the event.
+        expected = special_runners.get(name, ["ubuntu-24.04"])
+        if isinstance(expected, list):
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
         routing = job["runs-on"]
         assert "github.event_name == 'pull_request'" in routing, name
         assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
         assert "ubuntu-24.04" in routing, name
-        if isinstance(expected, list):
-            assert json.dumps(expected, separators=(",", ":")) in routing, name
-        else:
-            assert expected in routing, f"{name} left its pool"
+        assert expected in routing, f"{name} left its pool"
 
 
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
@@ -94,7 +90,8 @@ def test_ci_images_build_on_their_deployment_architecture() -> None:
     assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
     cells = image_matrix("all")
     x64 = ["self-hosted", "Linux", "X64", "image-verify-x64"]
-    arm64 = ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]
+    # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
+    arm64 = ["ubuntu-24.04-arm"]
     expected = {
         "control": ("deploy/control-plane/Dockerfile", arm64),
         "web-root": ("deploy/control-plane/Dockerfile.web", arm64),

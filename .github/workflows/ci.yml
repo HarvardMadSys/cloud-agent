@@ -29,8 +29,9 @@ on:
 # Pull requests execute unreviewed code: tests, package install hooks and
 # Dockerfiles. Every PR job, from a fork or from a branch of this repository,
 # runs on a disposable GitHub-hosted VM, which a public repository gets without
-# a minute quota. Persistent pools are reserved for pushes and manual
-# dispatches, which also publish and synchronise. PRs keep a read-only token,
+# a minute quota. Pushes and manual dispatches run the same hosted VMs, except
+# the x64 image cells and Kata qualification, which stay on the persistent
+# `image-verify-x64` pool. PRs keep a read-only token,
 # checkout never persists it, and no PR job receives secrets. A fork can edit
 # this file, so these expressions are not the boundary: the runner-group
 # restrictions in docs/developer/development.md (#464) are.
@@ -217,7 +218,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -309,9 +310,9 @@ jobs:
           [ "${failed}" -eq 0 ] || exit 1
           echo "Lint: green"
 
-  # A pull request splits the tier over two hosted VMs: on one, pytest took a
-  # median 140s of the job's 174s. Trusted events keep it whole on the fast
-  # persistent pool, whose few runners a second job would only queue for.
+  # The tier is split over two hosted VMs: on one, pytest took a median 140s
+  # of the job's 174s. Trusted events used to keep it whole on the
+  # `ci-general` pool, which no longer exists.
   # `scripts/ci_shard.py` deals whole files, so `--dist loadfile` and the
   # isolation it buys are unchanged, and the shards cover each file once.
   #
@@ -322,15 +323,15 @@ jobs:
   # Markdown file under docs/. Filtered by `backend`, a docs- or frontend-only
   # change that broke one of them passed here and failed the next backend one.
   test:
-    name: Tests (${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }})
+    name: Tests (${{ matrix.shard }}/2)
     needs: changes
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2]' || '[1]') }}
+        shard: [1, 2]
     env:
-      SHARD: ${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }}
+      SHARD: ${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -378,7 +379,7 @@ jobs:
   test-docker:
     name: Real Docker checks
     needs: changes
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -561,17 +562,17 @@ jobs:
   # Sharded like `test`, and for the same reason: on one hosted VM the tier took
   # a median 218s of a 244s job. Each shard gets a Postgres of its own.
   test-db:
-    name: Tests (Postgres, ${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }})
+    name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    # This pool can start service containers; postgres:15 supports ARM64.
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    # Hosted VMs can start service containers.
+    runs-on: [ubuntu-24.04]
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2]' || '[1]') }}
+        shard: [1, 2]
     env:
-      SHARD: ${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }}
+      SHARD: ${{ matrix.shard }}/2
 
     services:
       postgres:
@@ -768,18 +769,18 @@ jobs:
   #
   # The unit tests then took a median 142s of `check`'s 208s, so a pull request
   # splits them over two VMs with vitest's own `--shard`, and the first shard
-  # also runs the three quick checks. Trusted events keep one shard, as `test`.
+  # also runs the three quick checks. Trusted events shard the same way.
   check:
-    name: Web (${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }})
+    name: Web (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2]' || '[1]') }}
+        shard: [1, 2]
     env:
-      SHARD: ${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }}
+      SHARD: ${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -868,7 +869,7 @@ jobs:
     name: Web builds
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -965,7 +966,7 @@ jobs:
   # ------------------------------------------------------------------ secret
   gitleaks:
     name: Gitleaks
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -1696,9 +1697,8 @@ jobs:
     if: needs.changes.outputs.docker == 'true'
     # The one docker job with no architecture to match: `docker compose config`
     # parses and interpolates, it does not build or start anything. Use the
-    # ARM64 pool for trusted events so this does not queue behind x64 builds;
-    # pull requests can parse these files on a disposable x64 hosted VM.
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ARM64","image-verify-arm64"]') }}
+    # hosted x64 VM on every event.
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -2017,7 +2017,7 @@ jobs:
     # A dependency install and one sphinx-build that takes seconds; without a
     # limit a hung step would hold a runner for the 360-minute default.
     timeout-minutes: 10
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -2060,7 +2060,7 @@ jobs:
     # on this workflow's conclusion, so this is what stands between a merge to
     # dev and a consumable release.
     if: always()
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["self-hosted","Linux","ci-general"]') }}
+    runs-on: [ubuntu-24.04]
     needs:
       - changes
       - lint

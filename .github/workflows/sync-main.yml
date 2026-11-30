@@ -31,12 +31,12 @@ concurrency:
 jobs:
   sync:
     name: Fast-forward main to dev
-    # Self-hosted, like most of this repository's CI: GitHub-hosted jobs are
-    # refused outright when the account's Actions billing lapses or hits its
-    # spending limit, and a sync that silently stops running leaves `main`
-    # arbitrarily far behind without ever going red. The gateway lost 29 commits
-    # that way before moving this job off hosted runners.
-    runs-on: [self-hosted, Linux, ci-general]
+    # Hosted. This job used to run on the self-hosted `ci-general` pool, because
+    # hosted jobs are refused when a private repository's Actions billing lapses
+    # (the gateway lost 29 commits that way). The repository is public now, so
+    # standard hosted runners are free, and no runner carries `ci-general` any
+    # more.
+    runs-on: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

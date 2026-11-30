@@ -255,8 +255,8 @@ session and MCP flows. Pull-request image jobs build and smoke-test without
 publishing. Real-Kata qualification runs only for trusted `dev` events, after
 review. [Releases](releases.md) cover publication.
 
-A pull request splits the default tier, the PostgreSQL tier and the frontend
-unit tests over two hosted VMs each (`Tests (1/2)` and so on).
+Every run splits the default tier, the PostgreSQL tier and the frontend unit
+tests over two hosted VMs each (`Tests (1/2)` and so on).
 `scripts/ci_shard.py` deals whole test files to the pytest shards; vitest uses
 `--shard`. To run one shard locally:
 
@@ -278,10 +278,10 @@ Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches, publication and synchronization use the self-hosted pools, except
-CI's classifier, Publish's `commit` job and `pr-caches.yml`, which run on
-`ubuntu-24.04`. Each
-publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
+dispatches, publication and synchronization run on the same hosted VMs, with
+two exceptions on the self-hosted `image-verify-x64` pool: the x64 image cells
+in CI and Publish, and Real-Kata qualification. No runner provides the old
+`ci-general` or `image-verify-arm64` pools. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
 layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.

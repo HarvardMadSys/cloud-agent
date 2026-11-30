@@ -1,7 +1,6 @@
 """Sharded CI jobs still run every test exactly once per commit.
 
-A pull request splits the slow tiers over two hosted VMs; trusted events keep
-them whole on the persistent pool. The split itself is `scripts/ci_shard.py`'s
+Every event splits the slow tiers over two hosted VMs. The split itself is `scripts/ci_shard.py`'s
 and is tested there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
 commit run in one shard or in a job without shards, and a shard cannot report
@@ -19,12 +18,11 @@ from pathlib import Path
 import pytest
 import yaml
 from tests.external.test_host_move_out_two_nodes import NODE_CONTEXT, NODE_IMAGE
-from tests.unit.test_ci_workflow_policy import _expression
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 SHARDED = ("test", "test-db", "check")
-SHARDS = "${{ fromJSON(github.event_name == 'pull_request' && '[1, 2]' || '[1]') }}"
-SHARD = "${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 2 || 1 }}"
+SHARDS = [1, 2]
+SHARD = "${{ matrix.shard }}/2"
 
 
 def _jobs() -> dict:
@@ -36,17 +34,10 @@ def _step(job: str, name: str) -> dict:
 
 
 @pytest.mark.parametrize("job", SHARDED)
-@pytest.mark.parametrize(
-    ("event", "expected"),
-    [("pull_request", [1, 2]), ("push", [1]), ("workflow_dispatch", [1])],
-)
-def test_pull_requests_split_the_slow_jobs_and_trusted_events_keep_them_whole(
-    job: str, event: str, expected: list[int]
-) -> None:
+def test_every_event_splits_the_slow_jobs(job: str) -> None:
     definition = _jobs()[job]
     assert definition["strategy"]["fail-fast"] is False
     assert definition["strategy"]["matrix"]["shard"] == SHARDS
-    assert _expression(SHARDS, event, {}) == expected
     assert definition["env"]["SHARD"] == SHARD
     assert "${{ matrix.shard }}" in definition["name"], "each shard needs its own check name"
 
