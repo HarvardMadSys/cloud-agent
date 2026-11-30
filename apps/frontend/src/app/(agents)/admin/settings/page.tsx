@@ -33,7 +33,7 @@ import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { HOSTED_CATEGORIES, applicationCategoryName } from './settingsOrganization';
+import { HOSTED_CATEGORIES } from './settingsOrganization';
 import {
   buildSettingsSearchItems,
   providedModelsSearchItem,
@@ -208,12 +208,12 @@ function SettingsView() {
     ...OTHER_SETTINGS_TABS.slice(MODELS_TAB_AFTER),
   ];
   // Preserve a requested category in the URL while its definitions are loading.
-  // Missing, legacy, or unknown tabs display the first available category.
+  // Missing or unknown tabs display the first available category. A category's
+  // tab id is percent-encoded, and a link's query may come back decoded.
   let requestedTab = queryTab;
   if (queryTab?.startsWith('application-')) {
     try {
-      const category = applicationCategoryName(decodeURIComponent(queryTab.slice(12)));
-      requestedTab = HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabId(category);
+      requestedTab = categoryTabId(decodeURIComponent(queryTab.slice(12)));
     } catch {
       // A malformed category link falls back to the first available page.
     }

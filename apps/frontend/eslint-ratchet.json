@@ -220,6 +220,12 @@
       }
     },
     {
+      "files": ["src/app/(agents)/admin/settings/page.tsx"],
+      "rules": {
+        "complexity": ["error", 35]
+      }
+    },
+    {
       "files": ["src/components/features/agents/composer/RepositoryPicker.tsx"],
       "rules": {
         "complexity": ["error", 36]
@@ -228,7 +234,6 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/page.tsx",
-        "src/app/(agents)/admin/settings/page.tsx",
         "src/components/features/agents/trajectory/agentLiveStatus.ts"
       ],
       "rules": {
