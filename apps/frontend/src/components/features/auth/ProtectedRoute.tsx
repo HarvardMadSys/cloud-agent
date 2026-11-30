@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/providers';
+import { useLocale } from '@/components/providers/LocaleProvider';
 import { safeReturnTo } from '@/lib/auth/signin';
 
 /**
@@ -38,6 +39,12 @@ export function ProtectedRoute({
   signedOut?: ReactNode;
 }) {
   const { state, refreshUser } = useAuth();
+  // The page also waits for the reader's language, so one who reads another
+  // does not see it in English first; a load that hangs holds it for
+  // `SETTLE_LIMIT_MS` at most. Only the first resolution holds it: a language
+  // that lands or is chosen once the page is shown changes it in place.
+  const { settling } = useLocale();
+  const loading = state.loading || settling;
   const [error, setError] = useState<string | null>(null);
   // One redirect per mount. Without this a slow navigation lets the effect run
   // twice and mint a second verifier, invalidating the first.
@@ -109,9 +116,9 @@ export function ProtectedRoute({
     );
   }
 
-  if (!state.loading && !state.isAuthenticated && signedOut) return <>{signedOut}</>;
+  if (!loading && !state.isAuthenticated && signedOut) return <>{signedOut}</>;
 
-  if (state.loading || !state.isAuthenticated) {
+  if (loading || !state.isAuthenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
