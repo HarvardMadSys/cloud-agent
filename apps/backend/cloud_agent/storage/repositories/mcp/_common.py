@@ -19,7 +19,6 @@ class McpRepositoryBase:
 
     _pool: asyncpg.Pool
 
-    # COMPAT(remove-after=2026-12-31): the previous release writes agent_mcp_connections.revocation_endpoint; drop the column in a migration then.
     _MCP_CONNECTION_COLUMNS = (
         "id, user_id, label, template, transport, location, url, launch_spec, "
         "auth_kind, auth_config, status, enabled, error_kind, error_detail, "

@@ -42,8 +42,9 @@ callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
 `apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision is additive. The baseline replaced the first chain of revisions before
-the service took real traffic: that chain carried the gateway's schema and
+revision builds on it: most add to the schema, and a few drop what no code
+reads any more. The baseline replaced the first chain of revisions before the
+service took real traffic: that chain carried the gateway's schema and
 compatibility code for writers that no longer existed, and enforced almost none
 of the store's invariants. The baseline's docstring records the design.
 

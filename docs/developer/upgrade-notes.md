@@ -1,23 +1,33 @@
 # Upgrade notes
 
-What an operator upgrading an existing deployment needs to know. A deployment
-upgrades from the previous release only, and a new installation starts from an
-empty database and can skip this page. The deployment order and rollback are
-in [rolling deployment order](operations.md#rolling-deployment-order) and
+What an operator upgrading an existing deployment needs to know. A new
+installation starts from an empty database and can skip this page. The
+deployment order and rollback are in
+[rolling deployment order](operations.md#rolling-deployment-order) and
 [deployment reliability](deployment-reliability.md).
 
 ## Before starting this release
 
 Before starting this release, run `alembic upgrade head`. The supported
-deployment scripts migrate before replacing the API. Every migration is
-additive and safe under the running previous release unless this page says
-otherwise; one that needs stopped writers is applied as
+deployment scripts migrate before replacing the API, so the control plane being
+replaced serves on the new schema until then. A migration it cannot serve on is
+listed below, and is applied with the writers stopped, as
 [applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
 describes. After migrating, start the main control-plane listener with its
 complete existing environment, so it imports newly registered settings once
 ([Admin Settings](operations.md#admin-settings)).
 
-This release adds no migration.
+### The MCP revocation endpoints are dropped
+
+`0121_drop_mcp_revocation` drops `revocation_endpoint` from
+`agent_mcp_connections` and `agent_mcp_oauth_flows`. Nothing has read or written
+them since [#1198](https://github.com/HarvardMadSys/cloud-agent/pull/1198), but
+a control plane from before it selects and writes both: if one is still serving
+when the migration runs, its MCP connection reads and authorization flows fail
+until it is replaced, and with them MCP tools. Apply it with the writers
+stopped, or accept those failures for the length of the deployment. Each drop
+changes only the catalog: it rewrites no row and holds its table's lock only
+for that change. The downgrade adds both columns back, empty.
 
 ## The former Sandbox Manager names are no longer read
 
@@ -99,11 +109,10 @@ things from that era are refused:
 Describe it here in the same pull request:
 
 - a migration: which existing rows it changes, how long it can lock, whether
-  the previous release keeps running beside it, and whether its downgrade
-  refuses;
+  the control plane being replaced can serve on it until its replacement, and
+  whether its downgrade refuses;
 - a `.env` line an upgraded deployment can then delete;
 - a new pinned Postgres or nginx image, which the next deploy restarts that
   service on.
 
-A note stays only while an upgrade from the previous release can still cross
-it.
+A note stays until every deployment has upgraded past it.
