@@ -5,11 +5,11 @@
 // agent CLI reported for one request, the latest of those (never the live
 // window), a window the CLI reported, and an estimate from stored text.
 
-import { commandExecutionsEn, commandExecutionsZhCN } from './commandExecutions';
-import { contextDashboardEn, contextDashboardZhCN } from './contextDashboard';
-import { filesEn, filesZhCN } from './files';
-import { contextParityEn, contextParityZhCN } from './contextParity';
-import { contextRequestEn, contextRequestZhCN } from './contextRequest';
+import { commandExecutionsEn } from './commandExecutions';
+import { contextDashboardEn } from './contextDashboard';
+import { filesEn } from './files';
+import { contextParityEn } from './contextParity';
+import { contextRequestEn } from './contextRequest';
 
 export const contextEn = {
   ...contextRequestEn,
@@ -107,96 +107,3 @@ export const contextEn = {
   'context.change.afterCompaction': 'after a compaction',
   'context.empty': 'No model request sizes are recorded for this conversation.',
 } as const;
-
-export const contextZhCN: Record<keyof typeof contextEn, string> = {
-  ...contextRequestZhCN,
-  ...commandExecutionsZhCN,
-  ...contextParityZhCN,
-  ...contextDashboardZhCN,
-  ...filesZhCN,
-  'usage.range.label': '时间范围',
-  'usage.range.today': '今天',
-  'usage.range.7d': '最近 7 天',
-  'usage.range.30d': '最近 30 天',
-  'usage.range.all': '全部',
-  'usage.range.span': '{since} – {until}，按 UTC 日计。',
-  'usage.range.allSince': '自 {since} 起的全部记录（第一个有运行或容器的 UTC 日）。',
-  'usage.range.allEmpty': '全部记录——目前还没有。',
-  'usage.range.scope': '历史用量和上下文洞察的时间范围',
-  'usage.range.scopeNote': '上面的容器是实时状态，不受这个范围限制。',
-  'usage.range.bucket.day': '每根柱子是一天。',
-  'usage.range.bucket.week': '每根柱子是一周（周一到周日）。',
-  'usage.range.bucket.month': '每根柱子是一个自然月。',
-  'usage.chart.byWeek': '每周{metric}',
-  'usage.chart.byMonth': '每月{metric}',
-  'usage.chart.soFar': '截至目前',
-  'usage.error.tooLarge': '这段用量太大，无法汇总。请选择更短的范围。',
-  'usage.error.unavailable': '暂时无法读取用量，请重试。',
-  'usage.error.responseTooLarge': '这段用量太大，无法返回。请选择更短的范围。',
-
-  'contextInsights.title': '上下文洞察',
-  'contextInsights.description':
-    '在上面选定的范围内，每个会话的上下文最大到多少、什么时候被压缩过。点开一个会话可以看到每一次请求。',
-  'contextInsights.sort': '排序',
-  'contextInsights.sort.recent': '最近活动',
-  'contextInsights.sort.peak': '上下文最大',
-  'contextInsights.sort.compactions': '压缩最多',
-  'contextInsights.sort.requests': '请求最多',
-  'contextInsights.conversations': '会话',
-  'contextInsights.conversationsObserved': '其中 {count} 个记录了请求大小',
-  'contextInsights.requests': '模型请求',
-  'contextInsights.requestsSubagent': '子 Agent 另有 {count} 次',
-  'contextInsights.compactions': '压缩',
-  'contextInsights.compactionsDetail': '由 Agent CLI 报告',
-  'contextInsights.peak': '最大的一次请求',
-  'contextInsights.peakDetail': '单次请求的输入 token',
-  'contextInsights.col.conversation': '会话',
-  'contextInsights.col.context': '最大 · 最近一次请求',
-  'contextInsights.col.compactions': '压缩',
-  'contextInsights.col.requests': '请求',
-  'contextInsights.col.cache': '缓存命中',
-  'contextInsights.ofWindow': '窗口 {window}',
-  'contextInsights.windowNotReported': '未报告窗口大小',
-  'contextInsights.notObserved': '没有记录请求大小',
-  'contextInsights.turns': '范围内 {count} 轮',
-  'contextInsights.lastTurn': '最近一轮 {when}',
-  'contextInsights.partlyProfiled': '已读取 {attempts} 次运行中的 {profiled} 次',
-  'contextInsights.pending': '还有 {count} 次运行没读完，数字和排序可能还会变。页面会自动刷新。',
-  'contextInsights.pendingCapped':
-    '还有超过 {count} 次运行没读完，数字和排序可能还会变。页面会自动刷新。',
-  'contextInsights.empty': '这个范围内没有会话。',
-  'contextInsights.deleted': '已删除会话中的 {count} 轮计入了上面的用量，但不在这里列出。',
-  'contextInsights.showMore': '显示更多',
-  'contextInsights.semantics':
-    '大小指单次模型请求的输入 token，以各 Agent CLI 报告的为准，不是窗口此刻有多满。费用和缓存命中来自 Gateway 的记录，由服务端汇总；破折号表示没有记录。',
-
-  'context.loading': '正在加载上下文…',
-  'context.loadError': '无法加载这个会话的上下文。',
-  'context.retry': '重试',
-  'context.notFound': '这个会话没有可显示的上下文。',
-  'context.compactedAfter': '这次请求之后 CLI 压缩过上下文，窗口里现在的内容比这里显示的少。',
-  'context.turnActive': '最新一轮还在运行，新的请求完成后会出现在这里。',
-  'context.live': '实时占用',
-  'context.liveNotCollected': '未采集',
-  'context.liveDetail': '这里的 Agent CLI 都不会实时报告窗口有多满。',
-  'context.peak': '最大的一次请求',
-  'context.peakDetail': '第 {turn} 轮',
-  'context.requests': '模型请求',
-  'context.requestsDetail': '另有 {count} 次来自子 Agent，在它们自己的上下文里',
-  'context.point': '第 {index} 次请求 · 第 {turn} 轮 · {tokens}',
-  'context.delta': '比上一次请求 {delta}',
-  'context.cacheSplit': '缓存读取 {read} · 缓存写入 {write} · 未缓存 {uncached}',
-  'context.output': '输出 {tokens}',
-  'context.openStep': '打开步骤',
-  'context.openTurn': '打开这一轮',
-  'context.compactionTurn': '第 {turn} 轮',
-  'context.trigger.auto': '自动',
-  'context.trigger.manual': '手动',
-  'context.trigger.threshold': '达到阈值',
-  'context.trigger.overflow': '超出窗口',
-  'context.trigger.unknown': '未报告触发原因',
-  'context.compactionObserved': '前后观测到的请求：{before} → {after}',
-  'context.compactionUnknownOutcome': '这条记录早于结果的采集，不知道这次压缩有没有完成。',
-  'context.change.afterCompaction': '发生在压缩之后',
-  'context.empty': '这个会话没有记录任何模型请求的大小。',
-};

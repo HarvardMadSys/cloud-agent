@@ -3,11 +3,17 @@ import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 import GlobalError from './global-error';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 // It replaces the root layout, `<html>` included, so it is mounted on the
 // document rather than inside a `<div>`, and queried from there: `screen` is

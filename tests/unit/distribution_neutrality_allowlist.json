@@ -141,7 +141,8 @@
   },
   "provider-example": {
     "apps/frontend/src/components/features/landing/LandingSections.tsx": 1,
-    "apps/frontend/src/lib/i18n/dictionaries/modelSources.ts": 2,
+    "apps/frontend/src/lib/i18n/dictionaries/modelSources.ts": 1,
+    "apps/frontend/src/lib/i18n/dictionaries/modelSources.zh-CN.ts": 1,
     "tests/integration/servers/test_local_byok_acceptance.py": 5,
     "tests/integration/servers/test_local_model_onboarding.py": 1,
     "tests/unit/test_no_committed_credentials.py": 2

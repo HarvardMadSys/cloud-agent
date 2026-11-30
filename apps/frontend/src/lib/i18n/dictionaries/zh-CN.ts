@@ -1,8 +1,8 @@
-import { accountsZh } from './accounts';
-import { landingZh } from './landing';
-import { composerZhCN } from './composer';
-import { modelSelectionZhCN } from './modelSelection';
-import { usageZhCN } from './usage';
+import { accountsZh } from './accounts.zh-CN';
+import { landingZh } from './landing.zh-CN';
+import { composerZhCN } from './composer.zh-CN';
+import { modelSelectionZhCN } from './modelSelection.zh-CN';
+import { usageZhCN } from './usage.zh-CN';
 
 import type { TranslationKey } from './en';
 
