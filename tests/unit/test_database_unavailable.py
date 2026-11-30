@@ -36,7 +36,8 @@ from cloud_agent.api._database_unavailable import (
     database_unavailable,
 )
 from cloud_agent.api._local_auth import enforce_rate_limits
-from cloud_agent.api.deps import get_agent_app_credentials, get_http_client, get_storage
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.api.github_relay import get_relay_client
 from cloud_agent.app import (
     create_app,
     create_github_relay_app,
@@ -536,7 +537,7 @@ async def test_git_and_gh_that_meet_a_restart_are_told_to_retry_in_their_own_sha
         github_relay=_RestartingRelay(), source_control=None
     )
     relay.dependency_overrides[get_agent_app_credentials] = lambda: None
-    relay.dependency_overrides[get_http_client] = lambda: None
+    relay.dependency_overrides[get_relay_client] = lambda: None
     token = mint_residency_github_token(thread_id="athr_1", residency_generation=2)
     authorization = (
         f"token {token}"
