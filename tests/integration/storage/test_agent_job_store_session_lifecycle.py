@@ -125,9 +125,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     )
     sibling = await _create_job(store, task_prompt="forked sibling")
     async with pool.acquire() as conn:
-        # The settled turn's publication finished, as it would before a
-        # sandbox can stop.
-        await conn.execute("UPDATE agent_sandbox_snapshots SET state = 'published'")
         await conn.execute(
             "UPDATE agent_sandboxes SET snapshot_state = 'quiescent' WHERE id = $1",
             sandbox["sandbox_id"],
