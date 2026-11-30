@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { providedSource, TEST_PROVIDED } from '@/test/connectionConfig';
+import { providedSource, TEST_PROVIDED, undeclaredEfforts } from '@/test/connectionConfig';
 import {
   findSource,
   hasRunnableProvidedModel,
@@ -28,7 +28,15 @@ describe('provided sources in the configuration', () => {
   it('are found by id beside the owner’s own connections', () => {
     const loaded = config({
       provided_sources: [source],
-      model_connections: [{ id: 'mconn_test', name: 'Mine', models: [], model_runtimes: {} }],
+      model_connections: [
+        {
+          id: 'mconn_test',
+          name: 'Mine',
+          models: [],
+          model_runtimes: {},
+          model_efforts: undeclaredEfforts({}),
+        },
+      ],
     });
     expect(findSource(loaded, TEST_PROVIDED)?.name).toBe('House models');
     expect(findSource(loaded, 'mconn_test')?.name).toBe('Mine');

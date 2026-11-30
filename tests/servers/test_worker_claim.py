@@ -463,7 +463,7 @@ async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, 
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job", route
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["environment-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -505,7 +505,7 @@ async def test_a_team_environment_its_owner_lost_fails_the_turn_before_any_crede
             "This chat uses an environment of a team you are no longer a member of"
         )
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["environment-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -553,7 +553,7 @@ async def test_snapshot_fields_and_a_snapshot_go_only_to_a_runner_that_reads_the
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
         AsyncMock(return_value=broker),
     )
-    capabilities = ["environment-v1"] + (["environment-snapshot-v1"] if snapshot_capable else [])
+    capabilities = ["environment-snapshot-v1"] if snapshot_capable else []
     body = {
         "worker_id": "w1",
         "attestation": {"runner_capabilities": capabilities, "sandbox_image_digest": image},
@@ -659,51 +659,6 @@ async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
     )
 
 
-@pytest.mark.parametrize("inference_capable", [False, True])
-async def test_owner_inference_credentials_wait_for_a_runner_that_keeps_them_from_the_cli(
-    monkeypatch, inference_capable
-):
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
-
-    store = _ClaimStore()
-    original_claim = store.claim_job
-
-    async def bound_claim(**kwargs):
-        result = await original_claim(**kwargs)
-        return {**result, "environment_binding_id": "frozen-binding"}
-
-    monkeypatch.setattr(store, "claim_job", bound_claim)
-    owner_value = "-".join(["owner", "openai", "placeholder"])
-    bound = BoundEnvironment(
-        binding_id="frozen-binding",
-        variables=[EnvironmentVariable(name="OPENAI_API_KEY", value=owner_value)],
-    )
-    store.environment_for_claim = AsyncMock(return_value=bound)
-    broker = SimpleNamespace(require_environment_capability=AsyncMock())
-    route = AsyncMock(return_value=broker)
-    monkeypatch.setattr(
-        "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job", route
-    )
-    capabilities = ["environment-v1"] + (["environment-inference-v1"] if inference_capable else [])
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": capabilities}}
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(store)), base_url="http://test"
-    ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
-    if inference_capable:
-        assert response.status_code == 200, response.text
-        # The broker is asked for the capabilities this binding needs.
-        broker.require_environment_capability.assert_awaited_once_with(bound)
-    else:
-        assert response.status_code == 503, response.text
-        assert owner_value not in response.text
-        assert store.released == [(_JOB, _ATTEMPT)]
-        assert store.connection_reads == []
-
-
 async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
     from unittest.mock import AsyncMock
 
@@ -733,7 +688,7 @@ async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
             "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}],
         }
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["ssh-access-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -788,7 +743,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
             "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}, *forks],
         }
     )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["ssh-access-v1"]}}
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:

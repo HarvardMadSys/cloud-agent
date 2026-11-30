@@ -170,11 +170,7 @@ export async function getAgentJob(jobId: string): Promise<AgentJobApi> {
     API_BASE,
     `/v1/agent/jobs/${encodeURIComponent(jobId)}?include_resources=false`,
   );
-  const job = await jsonOrThrow<AgentJobApi>(resp);
-  // Pin legacy telemetry to the fetched attempt before SSE advances current_attempt_id.
-  return job.telemetry_attempt_id === undefined
-    ? { ...job, telemetry_attempt_id: job.current_attempt_id }
-    : job;
+  return jsonOrThrow<AgentJobApi>(resp);
 }
 
 /**

@@ -817,8 +817,7 @@ def test_listing_keeps_owned_containers_and_leaves_unlabelled_ones(
 ):
     """Ownership is the namespace label; an unlabelled container is not adopted.
 
-    Containers without one predate the label and the single-network change,
-    and are left for the one-time cleanup rather than inspected and claimed.
+    A container without one is left alone rather than inspected and claimed.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()

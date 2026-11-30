@@ -5,7 +5,7 @@ import { effortFits, effortOffer, effortOverride } from './effort';
 
 const CONNECTION = 'mconn_test';
 
-function config(efforts?: Record<string, Record<string, unknown>>): AgentConfigApi {
+function config(efforts: Record<string, Record<string, unknown>>): AgentConfigApi {
   return {
     repos: [],
     runtimes: ['claude-code', 'pi'],
@@ -17,7 +17,7 @@ function config(efforts?: Record<string, Record<string, unknown>>): AgentConfigA
         name: 'Mine',
         models: ['deepseek-like', 'plain'],
         model_runtimes: { 'deepseek-like': ['claude-code', 'pi'], plain: ['claude-code'] },
-        ...(efforts ? { model_efforts: efforts } : {}),
+        model_efforts: efforts,
       },
     ],
   } as AgentConfigApi;
@@ -42,14 +42,11 @@ describe('offered reasoning levels', () => {
     expect(effortOffer(declared, 'claude-code', 'plain', CONNECTION)?.status).toBe('unknown');
   });
 
-  it('are nothing for a pair that cannot run, and unknown from an older server', () => {
+  it('are nothing for a pair that cannot run, or that the server sent no offer for', () => {
     expect(effortOffer(declared, 'pi', 'plain', CONNECTION)).toBeNull();
     expect(effortOffer(declared, 'claude-code', 'deepseek-like', null)).toBeNull();
     expect(effortOffer(null, 'claude-code', 'deepseek-like', CONNECTION)).toBeNull();
-    expect(effortOffer(config(), 'claude-code', 'deepseek-like', CONNECTION)).toMatchObject({
-      status: 'unknown',
-      levels: [],
-    });
+    expect(effortOffer(config({}), 'claude-code', 'deepseek-like', CONNECTION)).toBeNull();
   });
 
   it('fit Auto always, and a level only where declared', () => {
@@ -83,6 +80,7 @@ describe('reasoning levels on a model the deployment provides', () => {
             pi: { status: 'unknown', levels: [], reason: 'not_declared' },
           },
           'deepseek-like': { 'claude-code': { status: 'supported', levels: ['low'] } },
+          'house-plain': { pi: { status: 'unknown', levels: [], reason: 'not_read' } },
         },
       },
     ],

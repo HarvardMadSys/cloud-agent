@@ -13,7 +13,6 @@ from enum import StrEnum
 
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -94,7 +93,6 @@ def shared_sandbox_claim_attested(
     return (
         _shared_sandbox_claim_attested(attestation, creates_group=True)
         and isinstance(capabilities, list)
-        and NATIVE_FORK_AT_ANCHOR_CAPABILITY in capabilities
         and has_shared_deployment_capability(
             capabilities,
             expected_deployment_sha=expected_deployment_sha,

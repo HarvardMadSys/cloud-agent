@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
 from tests.support.runner_fakes import NoRuntimeDownloads as _NoRuntimeDownloads
 
@@ -37,7 +38,6 @@ from cloud_agent_host.service import (
 )
 from cloud_agent_host.service.enrollment import HostIdentity
 from cloud_agent_host.service.host_runtime import (
-    HOST_CONCURRENCY_CAPABILITY,
     LAUNCH_NOT_STARTED,
     LAUNCH_STARTED,
     LAUNCH_UNCERTAIN,
@@ -46,10 +46,6 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
-from cloud_agent_shared.shared_protocol import (
-    HOST_SETTINGS_CAPABILITY,
-    PROFILING_CONTROL_CAPABILITY,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -133,8 +129,9 @@ class FakeHeartbeat:
         self.wakes += 1
 
 
-def _no_wait_endpoint(**_kwargs: Any) -> str:
-    raise claimed_job.WorkWaitUnsupported("404")
+def _wait_times_out(**kwargs: Any) -> str:
+    time.sleep(kwargs["timeout_s"])
+    return "token"
 
 
 class _SettingsSandboxManager:
@@ -190,9 +187,9 @@ def service(monkeypatch):
     # A wait at capacity ends early only when a slot comes free; these fakes free
     # none, so it is one more scripted sleep (see test_runner_host_slot_wait).
     monkeypatch.setattr(host_service.TurnPool, "wait_for_slot", lambda _p, s: time.sleep(s))
-    # A control plane without the wait endpoint, so an idle host sleeps its
-    # interval as these tests expect. The waiting itself is tested below.
-    monkeypatch.setattr(host_service, "wait_for_work", _no_wait_endpoint)
+    # A wait that nothing ends early, so an idle host sleeps its interval as
+    # these tests expect. The waiting itself is tested below.
+    monkeypatch.setattr(host_service, "wait_for_work", _wait_times_out)
     backend = ProcessBackend(acknowledged_unsafe=True)
     monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
 
@@ -244,6 +241,7 @@ def _job(n: int) -> dict:
 
 def _delivered_job() -> dict[str, Any]:
     return {
+        **CLAIM_DEFAULTS,
         **_job(1),
         "thread_id": "athr_1",
         "attempt_no": 1,
@@ -652,10 +650,8 @@ def test_a_saved_limit_is_taken_up_and_reported_back(service, monkeypatch):
     assert len(live) == 5
     beat = FakeHeartbeat.last
     assert beat is not None
-    # Reported as the limit this host is serving, read fresh per beat, and
-    # advertised beside shared-live so the page can tell it will apply one.
+    # Reported as the limit this host is serving, read fresh per beat.
     assert beat.kwargs["slots_total"]() == 5
-    assert HOST_CONCURRENCY_CAPABILITY in beat.kwargs["capabilities"]()
     assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
 
 
@@ -676,7 +672,7 @@ def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypa
     beat = FakeHeartbeat.last
     assert beat is not None
     assert enrolled["capabilities"] == beat.kwargs["capabilities"]()
-    assert PROFILING_CONTROL_CAPABILITY in enrolled["capabilities"]
+    assert shared_protocol.SHARED_SANDBOX_CAPABILITY in enrolled["capabilities"]
 
 
 def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, monkeypatch):
@@ -704,7 +700,6 @@ def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, mo
         "the sandbox manager's, not a turn's"
     )
     beat = FakeHeartbeat.last
-    assert HOST_SETTINGS_CAPABILITY in beat.kwargs["capabilities"]()
     applied, local = beat.kwargs["settings_report"]()
     assert (applied["agent_timeout_s"], local["agent_timeout_s"]) == (
         900,
@@ -1202,31 +1197,6 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
     assert all(proof is claimed for (_credential, proof), claimed in zip(polled, sent, strict=True))
 
 
-def test_a_control_plane_without_the_wait_is_polled_and_asked_again_later(monkeypatch):
-    clock = {"now": 1000.0}
-    sleeps: list[float] = []
-    asked: list[str | None] = []
-
-    def unsupported(**kwargs: Any) -> str:
-        asked.append(kwargs["since"])
-        raise claimed_job.WorkWaitUnsupported("404")
-
-    monkeypatch.setattr(time, "monotonic", lambda: clock["now"])
-    monkeypatch.setattr(time, "sleep", sleeps.append)
-    monkeypatch.setattr(host_service, "wait_for_work", unsupported)
-    waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0)
-
-    for _ in range(3):
-        waiter.wait("cred")
-        clock["now"] += 5.0
-    assert asked == [None], "a rolling deploy does not cost a 404 per poll"
-    assert sleeps == [5.0] * 3
-
-    clock["now"] += host_service.WORK_WAIT_RETRY_S
-    waiter.wait("cred")
-    assert asked == [None, None], "the endpoint is tried again once the control plane may have it"
-
-
 def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
     sleeps: list[float] = []
     asked: list[str | None] = []
@@ -1297,6 +1267,7 @@ def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
 
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1353,6 +1324,7 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch, emp
 
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1494,6 +1466,7 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1671,6 +1644,7 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1719,6 +1693,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
 
     _run_descriptor(monkeypatch)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1778,6 +1753,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     read_fd, write_fd = os.pipe()
     os.set_blocking(read_fd, False)
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1864,6 +1840,7 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
     _run_descriptor(monkeypatch)
     read_fd, write_fd = os.pipe()
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,
@@ -1929,6 +1906,7 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
     )
     assert parent is not None
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 7,

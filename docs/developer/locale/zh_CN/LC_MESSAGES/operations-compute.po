@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 23:22+0000\n"
+"POT-Creation-Date: 2026-11-30 03:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,8 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0
-"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/operations-compute.md:1
 msgid "Compute resources and the global sandbox location"
@@ -1509,11 +1508,10 @@ msgstr "在窗口内，只有当它的组确实可以迁移时，Host 才会获�
 #: ../developer/operations-compute.md:499
 msgid ""
 "lifecycle archives and checkpoints are on, and every Host of the "
-"allocation advertises `sandbox-checkpoints-v1` and has applied the "
-"current archive revision;"
-msgstr "生命周期归档和检查点都已开启，并且该分配的每台 Host 都声明了 `sandbox-checkpoints-v1`、已应用当前的归档版本；"
+"allocation has applied the current archive revision;"
+msgstr "生命周期归档和检查点都已开启，并且该分配的每台 Host 都已应用当前的归档版本；"
 
-#: ../developer/operations-compute.md:502
+#: ../developer/operations-compute.md:501
 msgid ""
 "another online Host that restores and archives on that revision would "
 "pass admission for new groups now. A Host under a `new_groups` hold, in "
@@ -1525,14 +1523,14 @@ msgstr ""
 "暂停、自身也在租期窗口内，或观察数据已过期的 Host 不算；两台 Host 同时进入窗口时，只有一台迁出。`untrusted-kata-v1`"
 " 的组还要求目标 Host 运行 Kata。"
 
-#: ../developer/operations-compute.md:508
+#: ../developer/operations-compute.md:507
 msgid ""
 "Without a target nothing changes, and the Host serves until its lease "
 "ends. A started move continues if its target goes away, and stops if "
 "checkpoints do."
 msgstr "没有目标时什么都不变，Host 一直服务到租期结束。已经开始的迁移在目标消失后继续，在检查点关闭后停止。"
 
-#: ../developer/operations-compute.md:511
+#: ../developer/operations-compute.md:510
 msgid ""
 "During the hold the Host claims nothing. Every 15 seconds the control "
 "plane stops each idle group as an administrator would; a group with a "
@@ -1547,7 +1545,7 @@ msgstr ""
 "状态，它的下一个轮次会在另一台 Host "
 "上恢复；用户只会觉得这条消息比平时多等了一会儿。归档之前删除失败的沙箱照常迁移；删除待处理或已校验的沙箱则留给删除流程完成。"
 
-#: ../developer/operations-compute.md:519
+#: ../developer/operations-compute.md:518
 msgid ""
 "In an autoscaled CloudLab pool, a moving-out member stops counting toward"
 " `min_hosts`, so its replacement is acquired while it still serves. It "
@@ -1576,15 +1574,13 @@ msgstr ""
 msgid ""
 "Once, when the window opens with groups that would stay. The reason is "
 "`archives_disabled`, `checkpoints_disabled`, `host_offline`, "
-"`host_without_checkpoints` (the Host's release predates checkpoints), "
 "`archive_settings_not_applied` or `no_restore_target`, or the number of "
 "groups that can never move (no checkpoint, or an image no other Host can "
 "pull)."
 msgstr ""
 "窗口开启时如果有组会被留下，发出一次。原因是 "
-"`archives_disabled`、`checkpoints_disabled`、`host_offline`、`host_without_checkpoints`（这台"
-" Host 运行的版本早于检查点功能）、`archive_settings_not_applied` 或 "
-"`no_restore_target`，或者是永远无法迁移的组的数量（没有检查点，或者镜像无法被其他 Host 拉取）。"
+"`archives_disabled`、`checkpoints_disabled`、`host_offline`、`archive_settings_not_applied`"
+" 或 `no_restore_target`，或者是永远无法迁移的组的数量（没有检查点，或者镜像无法被其他 Host 拉取）。"
 
 #: ../developer/operations-compute.md
 msgid "`compute_move_out_unfinished`"
@@ -1613,11 +1609,11 @@ msgstr ""
 "分钟、且没有进行中的轮次、认领或 Fork 后，这些组及其对话变为 LOST，排队的轮次失败。正在无归档删除的组会直接删除。Host 记录保留，供"
 " **Remove from pool** 使用。"
 
-#: ../developer/operations-compute.md:531
+#: ../developer/operations-compute.md:530
 msgid "Automatic CloudLab node replacement"
 msgstr "CloudLab 节点自动替换"
 
-#: ../developer/operations-compute.md:533
+#: ../developer/operations-compute.md:532
 msgid ""
 "Replacement moves one whole Host, stopped sandboxes and native sessions "
 "included, keeping the Host name and sandbox namespace and enrolling a "
@@ -1625,7 +1621,7 @@ msgid ""
 "enabling it:"
 msgstr "替换会迁移整台 Host，包括已停止的沙箱和原生会话，保留 Host 名称和沙箱命名空间，并注册新的凭据。它不会根据对话记录重建上下文。启用之前："
 
-#: ../developer/operations-compute.md:537
+#: ../developer/operations-compute.md:536
 msgid ""
 "Use a **provisioned, managed** single-Host CloudLab allocation with "
 "`host_key_source=registration` and the private Cloud Agent profile."
@@ -1633,7 +1629,7 @@ msgstr ""
 "使用一个**新建的、受托管的**单 Host CloudLab 分配，设置 "
 "`host_key_source=registration`，并使用私有的 Cloud Agent profile。"
 
-#: ../developer/operations-compute.md:539
+#: ../developer/operations-compute.md:538
 msgid ""
 "Prepare two alternating deployment profiles with distinct tunnel keys and"
 " reverse sandbox manager ports, pinning the same `deployment_sha` and "
@@ -1646,7 +1642,7 @@ msgstr ""
 "`source_sha256`。替换永远不会选用其他版本的部署配置，主机滚动升级会同时推进这两个。保持 Docker 和 containerd "
 "的版本兼容，并把 `data_mount` 设为本地磁盘，例如 `/mydata`。"
 
-#: ../developer/operations-compute.md:544
+#: ../developer/operations-compute.md:543
 msgid ""
 "Enable renewal and replacement in Servers → renewal settings, with the "
 "renewal reason and hardware types in order. The defaults are a "
@@ -1656,7 +1652,7 @@ msgstr ""
 "在 Servers → renewal settings 中启用续期和替换，并按偏好顺序填写续期理由和硬件类型。默认值为 **180 "
 "分钟的替换提前量**和 **7 天的节点最长寿命**。保存策略不会立即开始迁移。"
 
-#: ../developer/operations-compute.md:548
+#: ../developer/operations-compute.md:547
 msgid ""
 "Set **Alert webhook URL** under **Admin → Settings → Operations** "
 "(initially `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, "
@@ -1665,7 +1661,7 @@ msgstr ""
 "要接收外部告警，在 **Admin → Settings → Operations** 中设置 **Alert webhook "
 "URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）；不设置的话，事件只留在日志和操作状态中。"
 
-#: ../developer/operations-compute.md:552
+#: ../developer/operations-compute.md:551
 msgid ""
 "In the renewal window, extension is tried first. A refused or unconfirmed"
 " extension starts replacement, and a node at maximum age moves instead of"
@@ -1679,7 +1675,7 @@ msgid ""
 " capacity refusals. Retry resumes the saved operation."
 msgstr "在续期窗口内，先尝试延期。延期被拒绝或无法确认时开始替换；达到最长寿命的节点只要迁移来得及，就迁移而不再延期。到了排空截止时间仍未完成的迁移，以及受阻、失败或被取消的迁移，会让旧节点继续延期。失败的候选节点会在尝试下一个类型之前释放。配置或凭据错误会立即停止，同一种失败在三个类型上出现时停止并告警。在命名任何资源之前就因容量不足被拒绝的创建，会立即释放候选，而不是等两小时的候选时限；限流和结果未知永远不算作容量拒绝。重试会从保存的步骤继续。"
 
-#: ../developer/operations-compute.md:563
+#: ../developer/operations-compute.md:562
 msgid ""
 "The candidate installs the host recipe and takes a live pre-copy without "
 "enrolling or claiming; the source then waits for an idle moment. At the "
@@ -1698,7 +1694,7 @@ msgstr ""
 " 先停止 runner，再停止 sandbox manager，最多等 10 "
 "分钟（它会干净地停止每个沙箱，开启了生命周期归档时还会保存最终归档），然后停止其余容器和守护进程。它复制最后的改动，转移数据库绑定，启动并验证替换节点。只有接管被记录下来之后，认领才会恢复。"
 
-#: ../developer/operations-compute.md:574
+#: ../developer/operations-compute.md:573
 msgid ""
 "Before the takeover, a failure restores the source. If the replacement "
 "cannot be confirmed stopped, claims stay paused and the operation blocks."
@@ -1715,24 +1711,24 @@ msgstr ""
 " "
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
-#: ../developer/operations-compute.md:583
+#: ../developer/operations-compute.md:582
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:585
+#: ../developer/operations-compute.md:584
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:589
+#: ../developer/operations-compute.md:588
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:591
+#: ../developer/operations-compute.md:590
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -1741,13 +1737,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:594
+#: ../developer/operations-compute.md:593
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:596
+#: ../developer/operations-compute.md:595
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -1755,13 +1751,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:600
+#: ../developer/operations-compute.md:599
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:603
+#: ../developer/operations-compute.md:602
 msgid ""
 "A manual staging drill on 2026-10-10 moved real sessions from Clemson to "
 "Utah with a 161-second pause. Losing the only source disk, or having no "

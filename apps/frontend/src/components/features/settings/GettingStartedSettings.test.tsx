@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/agents';
 import { GettingStartedSettings } from './GettingStartedSettings';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/integrations' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/settings/getting-started' }));
 vi.mock('@/lib/api/agents', () => ({
   getAgentConfig: vi.fn(),
   listAgentConversations: vi.fn(),

@@ -19,12 +19,11 @@ from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -41,8 +40,12 @@ _ARCHIVES = {
     "multipart_threshold_bytes": 8 * 1024**2,
     "multipart_part_bytes": 8 * 1024**2,
 }
-_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
-_RESTORE_HOST = [*_ARCHIVE_HOST, SANDBOX_RESTORE_CAPABILITY]
+_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES]
+#: Every shared-live host restores a group from its checkpoint.
+_RESTORE_HOST = _ARCHIVE_HOST
+#: A host row that does not say the host is shared-live, whatever its replica
+#: attests: the row is the host's last word, so it restores nothing.
+_ROW_NOT_SHARED_LIVE = [c for c in _ARCHIVE_HOST if c != SHARED_SANDBOX_CAPABILITY]
 
 
 async def _enable_archives(store: Storage) -> None:
@@ -241,8 +244,8 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(pool, s
     assert await store.host_pool.remove_host(host="runner-a") == "ok"
     assert (await _state(pool))["state"] == "cold"
 
-    # A host that cannot restore never takes the group.
-    await _host(store, "runner-b", _ARCHIVE_HOST)
+    # A host whose own row does not say it is shared-live never takes the group.
+    await _host(store, "runner-b", _ROW_NOT_SHARED_LIVE)
     assert await _claim(store, "runner-b", _ARCHIVE_HOST) is None
 
     await _host(store, "runner-c", _RESTORE_HOST)

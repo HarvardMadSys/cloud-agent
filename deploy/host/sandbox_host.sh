@@ -77,7 +77,7 @@ case "$AGENT_DEPLOY_MODE" in
   *) die "AGENT_DEPLOY_MODE must be source or artifacts" ;;
 esac
 
-raw_env_or_dotenv() {
+env_or_dotenv() {
   # A value may come from the environment or from .env; compose reads both, so
   # the preflight has to look in both or it rejects working configurations.
   local name="$1"
@@ -103,30 +103,6 @@ raw_env_or_dotenv() {
   # the variable as missing.
   value="${value%\"}"; value="${value#\"}"
   value="${value%\'}"; value="${value#\'}"
-  printf '%s' "$value"
-}
-
-# Accept existing host .env files while examples and new deployments use the
-# Sandbox Manager names. The compose wrapper also supplies the normalized token.
-# COMPAT(remove-after=2026-12-31): no host's .env or environment sets a former
-# name; check each deploy root's .env. A fallback below warns, naming it.
-env_or_dotenv() {
-  local name="$1" value legacy
-  value="$(raw_env_or_dotenv "$name")"
-  if [[ -n "$value" ]]; then
-    printf '%s' "$value"
-    return 0
-  fi
-  case "$name" in
-    AGENT_SANDBOX_MANAGER_TOKEN) legacy=AGENT_WORKSPACE_BROKER_TOKEN ;;
-    AGENT_SANDBOX_MANAGER_URL) legacy=AGENT_WORKSPACE_BROKER_URL ;;
-    AGENT_SANDBOX_MANAGER_ADVERTISE_URL) legacy=AGENT_WORKSPACE_BROKER_ADVERTISE_URL ;;
-    AGENT_SANDBOX_MANAGER_*) legacy="AGENT_BROKER_${name#AGENT_SANDBOX_MANAGER_}" ;;
-    *) return 0 ;;
-  esac
-  value="$(raw_env_or_dotenv "$legacy")"
-  # The name only: the value may be the sandbox manager's credential.
-  [[ -z "$value" ]] || warn "${legacy} is a former name for ${name}; set that instead"
   printf '%s' "$value"
 }
 
@@ -218,12 +194,7 @@ fi
 # to answer "can this host isolate a sandbox" because of how the containers are
 # to be labelled.
 compose() {
-  # Nested :? fallbacks are evaluated eagerly by Compose. Normalize the legacy
-  # token here, then let the recipe require the canonical credential as before.
-  # COMPAT(remove-after=2026-12-31): as env_or_dotenv's; then Compose reads the
-  # token from .env itself, and this override goes.
-  local manager_token compose_file="$COMPOSE_FILE"
-  manager_token="$(env_or_dotenv AGENT_SANDBOX_MANAGER_TOKEN)"
+  local compose_file="$COMPOSE_FILE"
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     case "$1" in
       build) die "artifact deployments cannot build images" ;;
@@ -234,7 +205,6 @@ compose() {
   [[ -n "$COMPOSE_PROJECT" ]] || die \
     "COMPOSE_PROJECT is not set — export it or put it in .env (e.g. freeinference-cloud-agent-sandbox-staging). It is what keeps this stack apart from the other environment on this machine."
   if [[ -f .env ]]; then
-    AGENT_SANDBOX_MANAGER_TOKEN="$manager_token" \
     docker compose \
       -p "$COMPOSE_PROJECT" \
       -f "$compose_file" \
@@ -244,7 +214,6 @@ compose() {
     # pass a path that does not exist: env-only hosts are an explicitly supported
     # direct-operator path, even though the CD wrapper deliberately requires a
     # deploy-root .env so credentials survive non-interactive service restarts.
-    AGENT_SANDBOX_MANAGER_TOKEN="$manager_token" \
     docker compose \
       -p "$COMPOSE_PROJECT" \
       -f "$compose_file" "$@"
@@ -730,29 +699,9 @@ check_shared_live_stack() {
     [[ -n "$first_id" ]] || first_id="$id"
     (
       attest_rc=0
-      # A runner image from before the host package split keeps host_capabilities
-      # and sandbox at the package's top level rather than in
-      # cloud_agent_host.service and cloud_agent_host.container, and one from
-      # before the host service split holds the probe in cloud_agent_host.runner;
-      # the fallbacks keep `check` working against both.
       docker exec "$id" python -c '
-try:
-    from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
-except ModuleNotFoundError as missing:  # COMPAT(remove-after=2026-12-31): every runner image ships cloud_agent_host.service
-    if missing.name != "cloud_agent_host.service":
-        raise
-    try:
-        from cloud_agent_host.host_capabilities import _shared_live_host_capabilities as capabilities
-    except ModuleNotFoundError as older:  # COMPAT(remove-after=2026-12-31): every runner image ships host_capabilities
-        if older.name != "cloud_agent_host.host_capabilities":
-            raise
-        from cloud_agent_host.runner import _shared_live_host_capabilities as capabilities
-try:
-    from cloud_agent_host.container.sandbox import build_backend_from_env
-except ModuleNotFoundError as missing:  # COMPAT(remove-after=2026-12-31): every runner image ships cloud_agent_host.container
-    if missing.name != "cloud_agent_host.container":
-        raise
-    from cloud_agent_host.sandbox import build_backend_from_env
+from cloud_agent_host.container.sandbox import build_backend_from_env
+from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
 backend = build_backend_from_env()
 backend.preflight()
 print(",".join(capabilities(backend, backend.version_stamp())))' \
@@ -784,10 +733,6 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
     case ",${capability}," in
       *,shared-sandbox-v1,*) ;;
       *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration") ;;
-    esac
-    case ",${capability}," in
-      *,native-fork-at-anchor-v1,*) ;;
-      *) verdicts+=("runner $id did not attest native-fork-at-anchor-v1 (reported '${capability:-no capability}'); historical Fork/Edit & rewind is not deployment-ready") ;;
     esac
   done
   if [[ "${#verdicts[@]}" -gt 0 ]]; then
@@ -887,7 +832,7 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
   verify_storage_probe "$ATTEST_DIR" "$runner_ids" "$deadline" "$fenced"
   cleanup_attest_dir
 
-  log "host-local shared-live ready: the runner attests shared-sandbox-v1 and native-fork-at-anchor-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
+  log "host-local shared-live ready: the runner attests shared-sandbox-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
 }
 
 # ── Isolation ─────────────────────────────────────────────────────────

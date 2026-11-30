@@ -145,7 +145,6 @@ def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_t
     ("status", "body", "outcome"),
     [
         (200, {"token": "abc:3"}, "abc:3"),
-        (404, {"detail": "Not Found"}, claimed_job.WorkWaitUnsupported),
         (401, {"detail": "unauthorized"}, httpx.HTTPStatusError),
     ],
 )

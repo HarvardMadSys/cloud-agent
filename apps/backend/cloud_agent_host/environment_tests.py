@@ -23,7 +23,7 @@ from cloud_agent_host.environment_preparation import (
     write_setup_marker,
 )
 from cloud_agent_host.service.host_control import keepalive_client
-from cloud_agent_shared.environment import ENVIRONMENT_CAPABILITY, BoundEnvironment
+from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -106,9 +106,7 @@ def claim_and_execute(
         response = client.post(
             "/v1/agent/worker/environment-runs/claim",
             json={
-                # COMPAT(remove-after=2026-12-31): no supported control plane checks environment-v1
-                # The previous one hands a run only to a claim that names it.
-                "capabilities": [ENVIRONMENT_CAPABILITY, ENVIRONMENT_SNAPSHOT_CAPABILITY],
+                "capabilities": [ENVIRONMENT_SNAPSHOT_CAPABILITY],
                 "attestation": claim_attestation(backend) if attestation is None else attestation,
             },
         )

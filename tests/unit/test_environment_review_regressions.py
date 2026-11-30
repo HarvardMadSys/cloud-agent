@@ -672,9 +672,7 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
         requests.append(request)
         return httpx.Response(
             200,
-            json={"capabilities": ["environment-v1"]}
-            if request.url.path == "/health"
-            else {"id": "term"},
+            json={"capabilities": []} if request.url.path == "/health" else {"id": "term"},
         )
 
     bound = BoundEnvironment(binding_id="b", setup_script="install" if configured else "")

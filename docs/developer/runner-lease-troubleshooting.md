@@ -75,9 +75,7 @@ Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose events
 cannot be recorded stops being read. A 409 ends the turn as a refused heartbeat
 does, and if the sender gives up, the turn fails before it settles. `finish`,
 the release and terminal suspend and resume wait for the events queued before
-them. A control plane that answers the batch route with 404 or 405 predates it:
-the runner logs `agent_event_batches_unsupported` and posts that attempt's
-remaining events one at a time to `/events`.
+them.
 
 A failure in post-claim preparation, such as image inspection or manifest
 validation, still attempts a terminal failure before heartbeat renewal stops,

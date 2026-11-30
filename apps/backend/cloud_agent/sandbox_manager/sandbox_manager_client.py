@@ -13,9 +13,7 @@ import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
@@ -369,32 +367,22 @@ class SandboxManagerClient:
         except (httpx.HTTPError, ValueError, AttributeError, TypeError):
             raise SandboxManagerError(503, unavailable) from None
 
-    async def require_environment_capability(self, environment: Any = None) -> list[str]:
-        """Require what ``environment`` needs and return every declared capability.
+    async def require_environment_capability(self) -> list[str]:
+        """Require a sandbox manager that answers, and return every capability it declares.
 
-        Owner inference credentials need a broker that keeps them from the CLI.
-        The complete answer also lets callers send only optional fields and
-        wire formats that the authenticated broker replica supports.
+        Callers send optional fields, such as an environment's snapshot fields,
+        only to a sandbox manager that declares it can use them.
         """
-        capabilities = await self._sandbox_manager_capabilities(
+        return await self._sandbox_manager_capabilities(
             unavailable="Sandbox manager environment capability is unavailable"
         )
-        if (
-            environment is not None
-            and uses_inference_names(environment)
-            and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities
-        ):
-            raise SandboxManagerError(
-                503, "Sandbox manager must be upgraded for environment configuration"
-            )
-        return capabilities
 
     async def prepare_environment(self, workspace_id: str, environment: Any) -> dict[str, Any]:
         """Require actual broker support before sending value-bearing configuration.
 
         The steps' output is stored, so what Postgres cannot store is replaced.
         """
-        capabilities = await self.require_environment_capability(environment)
+        capabilities = await self.require_environment_capability()
         return storable_json(
             await self._request(
                 "POST",
@@ -551,7 +539,7 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Open one interactive terminal in a durable workspace."""
         if environment is not None and environment.required:
-            await self.require_environment_capability(environment)
+            await self.require_environment_capability()
         else:
             environment = None
         return await self._request(

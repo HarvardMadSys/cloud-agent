@@ -740,7 +740,7 @@ stores the configuration and the credential, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under an MCP-specific domain, and
 discovery stores a capability snapshot. Templates only prefill the form. MCP
 OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
-`AGENT_WEB_BASE_URL` for the browser's return to `/integrations`, for example
+`AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
 Of the optional protocol capabilities, the platform answers only `roots`. When a
@@ -1300,7 +1300,7 @@ sharding.
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
-Start either OAuth flow only from the signed-in `/agents/integrations` page. The
+Start either OAuth flow only from the signed-in `/settings/integrations` page. The
 OAuth state is bound to that user and provider, expires after ten minutes and
 works once; GitLab also uses PKCE. GitLab tokens are encrypted at rest, rotated
 on refresh, never returned to the browser, and revoked best-effort on
@@ -1470,11 +1470,11 @@ to keep a process alive.
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs `native-fork-at-anchor-v1`, and either the host's current image
-is the group's own, or the group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) is the reviewed one and the host's image
-still ships the CLI version the container runs. A group with an older or unknown
-helper needs the exact image.
+point also needs the host's current image to be the group's own, or else the
+group's recorded `claude-session-fork` helper
+(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
+image to still ship the CLI version the container runs. A group with an older or
+unknown helper needs the exact image.
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -1717,7 +1717,7 @@ restores it. A `cold` group does not block **Forget** on its old host, and once
 that host is gone, **Delete without archive** deletes it at once.
 
 The next turn of any chat in a `cold` group can be claimed by any host that
-advertises `sandbox-restore-v1` with archives enabled, except the one still
+advertises `shared-sandbox-v1` with archives enabled, except the one still
 holding the group's container (container names carry no generation). The claim
 moves the group and advances its generation (`restoring`), and the new host's
 Sandbox Manager:
@@ -1880,8 +1880,11 @@ Admission checks free space only through the
 
 Downstream deployment automation runs the host and control-plane scripts; this
 repository publishes neutral artifacts (see
-[the release contract](../../deploy/release/README.md)). The two tracks can run
-in parallel behind an exact-SHA readiness fence.
+[the release contract](../../deploy/release/README.md)). Until the first
+release, hosts and the control plane are deployed together, and neither
+supports the other's previous release
+([AGENTS.md §4](../../AGENTS.md#4-workflow)). The two tracks can run in
+parallel behind an exact-SHA readiness fence.
 
 #### Host and control-plane readiness
 

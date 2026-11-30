@@ -21,9 +21,7 @@
 # version selection. That is the whole reason for this layout.
 #
 # **The first version in the list is the default** and is symlinked onto PATH.
-# A job whose attempt carries no version — an older control plane, a host that
-# never reported its menu — gets it, which is exactly the behaviour of the image
-# before it could hold more than one.
+# A job whose attempt carries no version gets it.
 #
 # **Each version is verified against its own binary before it counts.** The
 # labels this image carries are derived from these same arguments, and the
