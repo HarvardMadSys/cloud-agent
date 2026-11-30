@@ -32,6 +32,20 @@ function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
+/** The start of the current minute: the earliest time Send at can name. */
+function thisMinute(): Date {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  return now;
+}
+
+/** `date` as a `datetime-local` value, in this browser's time zone. */
+function localMinute(date: Date): string {
+  const pad = (part: number) => String(part).padStart(2, '0');
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function Choices<T extends string>({
   legend,
   all,
@@ -282,6 +296,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         id="mail-when"
         className="ui-input"
         type="datetime-local"
+        min={localMinute(thisMinute())}
         value={when}
         onChange={(e) => setWhen(e.target.value)}
       />
@@ -305,7 +320,12 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
             return t('adminAccounts.mail.testSent');
           })
         }
-        onSend={() => setConfirming(true)}
+        onSend={() => {
+          // A time already past would go at the next pass, not when the confirmation says.
+          const past = scheduledAt !== null && scheduledAt.getTime() < thisMinute().getTime();
+          setError(past ? t('adminAccounts.mail.whenPast') : null);
+          setConfirming(!past);
+        }}
       />
       {shown && !current && <AccountNotice>{t('adminAccounts.mail.stale')}</AccountNotice>}
       {current && confirming && (

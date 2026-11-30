@@ -307,6 +307,33 @@ describe('mail to accounts', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says a time already past instead of asking to schedule it', async () => {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    const when = screen.getByLabelText('Send at (leave empty to send now)');
+    // The picker offers nothing before the current minute.
+    const earliest = new Date(when.getAttribute('min') ?? '').getTime();
+    expect(Math.abs(earliest - Date.now())).toBeLessThan(2 * 60_000);
+    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // A time still to come is confirmed as before.
+    fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
   it('asks for a new preview once the message or its audience changes (review R2)', async () => {
     vi.mocked(admin.previewMail).mockResolvedValue({
       recipient_count: 4,

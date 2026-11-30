@@ -12,6 +12,7 @@ receive it; see :mod:`cloud_agent.accounts.broadcast`.
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
@@ -65,6 +66,24 @@ def _require_deliverable(rendered: RenderedBroadcast) -> None:
     problem = delivery_refusal(broadcast_mail(rendered, to="preview@invalid"))
     if problem is not None:
         raise typed_error(422, "undeliverable_message", problem)
+
+
+#: How long ago a ``scheduled_at`` may be: the skew between the browser's
+#: clock and this server's, and the time spent confirming.
+SCHEDULE_GRACE = timedelta(minutes=1)
+
+
+def _require_to_come(scheduled_at: datetime | None) -> None:
+    """Refuse a time already past: the next pass would send it at once, not then."""
+    if scheduled_at is None:
+        return
+    # A time without an offset is this server's local time, as the store reads it.
+    if scheduled_at.astimezone(UTC) < datetime.now(UTC) - SCHEDULE_GRACE:
+        raise typed_error(
+            422,
+            "scheduled_in_past",
+            "Choose a time in the future, or leave Send at empty to send now.",
+        )
 
 
 @router.post(
@@ -126,6 +145,7 @@ async def create(
     _require_mail(request)
     rendered = _render(body)
     _require_deliverable(rendered)
+    _require_to_come(body.scheduled_at)
     accounts = local_accounts(request)
     broadcast_id = secrets.token_hex(16)
     await accounts.create_broadcast(
