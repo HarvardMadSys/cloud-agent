@@ -292,8 +292,7 @@ def warn_on_unbounded_untrusted_group(
     Recommended, not required: such a group's writable layer holds its
     workspace, survives ``docker stop``, and shares one disk with every other
     group on the host. The claim still goes ahead; the admin hosts page shows
-    the same warning. A runner from before the report attests nothing and is
-    not named here.
+    the same warning.
     """
     if attestation is None or attestation.sandbox_disk_limit_mib != 0:
         return

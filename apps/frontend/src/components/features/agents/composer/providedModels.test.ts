@@ -52,7 +52,7 @@ describe('provided sources in the configuration', () => {
     expect(isProvidedId(null)).toBe(false);
   });
 
-  it('are not offered where model connections are switched off, or before the feature', () => {
+  it('are not offered where model connections are switched off, or before /config answers', () => {
     expect(providedSources(config({ provided_sources: [source] }))).toEqual([source]);
     expect(
       providedSources(config({ provided_sources: [source], model_connections_enabled: false })),
@@ -102,8 +102,7 @@ describe('the line that says whose a turn’s usage is', () => {
   it('names this deployment for a provided turn, the owner’s provider otherwise', () => {
     expect(usageSourceKey({ source: 'provided' })).toBe('modelSource.usageProvided');
     expect(usageSourceKey({ source: 'personal' })).toBe('modelSource.usageExternal');
-    // A control plane that predates provided models names no source.
-    expect(usageSourceKey({})).toBe('modelSource.usageExternal');
+    // A turn that named no connection has no source.
     expect(usageSourceKey({ source: null })).toBe('modelSource.usageExternal');
     expect(usageSourceKey(null)).toBe('modelSource.usageExternal');
   });

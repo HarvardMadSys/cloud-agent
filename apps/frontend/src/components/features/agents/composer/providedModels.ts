@@ -73,8 +73,8 @@ export function leadingProvidedSource(
 /**
  * The line that says whose a turn's usage is: the owner's provider bills a
  * turn on their own connection; one on a provided model runs on this
- * deployment's key. A control plane that predates provided
- * models names no source, which reads as the owner's own.
+ * deployment's key. A turn that named no connection has no source, which
+ * reads as the owner's own.
  */
 export function usageSourceKey(
   usage: { source?: 'personal' | 'provided' | null } | null | undefined,
