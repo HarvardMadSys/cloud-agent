@@ -199,6 +199,7 @@ function ComposerActions({
   busy,
   ready,
   sendable,
+  canMail,
   scheduled,
   onPreview,
   onTest,
@@ -207,6 +208,8 @@ function ComposerActions({
   busy: boolean;
   ready: boolean;
   sendable: boolean;
+  /** False while the current preview reports a problem: a send or a test would be refused. */
+  canMail: boolean;
   scheduled: boolean;
   onPreview: () => void;
   onTest: () => void;
@@ -222,10 +225,18 @@ function ComposerActions({
       >
         {t('adminAccounts.mail.preview')}
       </button>
-      <button className="ui-button ui-button-secondary" disabled={busy || !ready} onClick={onTest}>
+      <button
+        className="ui-button ui-button-secondary"
+        disabled={busy || !ready || !canMail}
+        onClick={onTest}
+      >
         {t('adminAccounts.mail.test')}
       </button>
-      <button className="ui-button ui-button-primary" disabled={busy || !sendable} onClick={onSend}>
+      <button
+        className="ui-button ui-button-primary"
+        disabled={busy || !sendable || !canMail}
+        onClick={onSend}
+      >
         {scheduled ? t('adminAccounts.mail.schedule') : t('adminAccounts.mail.send')}
       </button>
     </div>
@@ -267,6 +278,9 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   const key = JSON.stringify(message);
   const current = shown?.key === key ? shown.preview : null;
   const sendable = ready && current !== null && !current.delivery_problem;
+  // The preview says why the server would refuse this message, a missing mail
+  // transport included: then the test, which it would refuse too, is off.
+  const canMail = !current?.delivery_problem;
   const scheduledAt = when ? new Date(when) : null;
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
@@ -291,6 +305,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         busy={busy}
         ready={ready}
         sendable={sendable && !confirming}
+        canMail={canMail}
         scheduled={Boolean(when)}
         onPreview={() =>
           void run(async () => {
