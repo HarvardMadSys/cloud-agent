@@ -76,14 +76,14 @@ limits, budgets and per-account access, none of which anything reads:
 `is_default` with its unique index, `end_user_header`, `user_concurrency` and
 `user_daily_budget_microusd` from `agent_operator_model_connections`; and the
 tables `agent_operator_model_user_limits`, `agent_operator_model_user_access`
-and `agent_operator_user_budgets`. Their contents are lost. Each drop changes
-only the catalog. The control plane being replaced writes
+and `agent_operator_user_budgets`. Their contents are lost; no row of what
+stays is rewritten. The control plane being replaced writes
 `user_daily_requests` when it prices a model and deletes from two of the
 tables when a connection stops listing one, so until its replacement serves,
 adding a connection under **Admin → Settings → Models**, editing one or
 reading its models again fails; apply the migration with the writers stopped,
-or leave those connections alone during the deployment. The downgrade puts every column,
-index and table back, empty or at its default.
+or leave those connections alone during the deployment. The downgrade puts
+every column, index and table back, empty or at its default.
 
 ## The profiling switch is no longer read
 
