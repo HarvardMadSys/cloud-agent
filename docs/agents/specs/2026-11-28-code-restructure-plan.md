@@ -277,11 +277,9 @@ There is no import-linter. Tests parse every import, relative, deferred and
   port.
 
 These scan with `rglob`, so a module moved into a subpackage stays covered.
-Three checks walk one package level and would silently lose a module moved
-deeper: `tests/support/mixed_protocol_wire.py` reads the host-protocol routes
-from the direct submodules of `cloud_agent.api`;
-`tests/unit/test_schema_package.py` checks the `cloud_agent.schemas` facade;
-`tests/unit/test_launch_secret_masking.py` collects the facets in
+Two checks walk one package level and would silently lose a module moved
+deeper: `tests/unit/test_schema_package.py` checks the `cloud_agent.schemas`
+facade; `tests/unit/test_launch_secret_masking.py` collects the facets in
 `cloud_agent_host.launch`.
 
 ### What a move must leave unchanged
@@ -315,27 +313,15 @@ code:
   and `identity_namespace`; `cloud_agent_host.runner` and `candidate_check`;
   and `cloud_agent.storage.dsn`, which `migrations/env.py` and the release
   checks import.
-- **Commands run inside running containers, possibly of the previous
-  release:** `deploy/host/sandbox_host.sh` runs `docker exec <runner> python -c`
-  importing `cloud_agent_host.service.host_capabilities` and
-  `cloud_agent_host.container.sandbox`, with fallbacks for the old paths marked
-  `COMPAT(remove-after=2026-12-31)`; `deploy/host/storage_attestation.py` runs
+- **Commands run inside running containers:** `deploy/host/sandbox_host.sh`
+  runs `docker exec <runner> python -c` importing
+  `cloud_agent_host.service.host_capabilities` and
+  `cloud_agent_host.container.sandbox`; `deploy/host/storage_attestation.py` runs
   `docker exec <runner> python -m cloud_agent_host.host_capacity describe` and
   `docker run … -m cloud_agent_host.storage_attestation`;
   `deploy/release/smoke.py` imports `runner`, `sandbox_manager`,
   `container.sandbox` and `network.network_guard`;
   `deploy/preflight/check_model_context.py` imports `cloud_agent_host.runtimes`.
-- **The mixed-protocol check.** `scripts/check_mixed_protocol.py` runs this
-  checkout's `tests/support/mixed_protocol_*.py` against the previous release's
-  tree. They import `cloud_agent_host.claimed_job`, `control_plane_client`,
-  `runtimes`, `service.enrollment`, `service.host_control` and
-  `service.host_service`; `cloud_agent.accounts.tokens`, `accounts.passwords`,
-  `app`, `application.model_connections`,
-  `storage.repositories.conversation_commands` and
-  `sandbox_manager.sandbox_manager_client`; the fakes in
-  `tests/unit/test_agent_sandbox_manager.py`; and every direct submodule of
-  `cloud_agent.api`. Moved modules are already looked up with `_first(new,
-  old)`, which keeps the old name for one release.
 - **The member helper.** `member_setup/compat_helper.py` packs
   `protocol_translator.py`, `model_passthrough.py`,
   `cloud_agent_shared/protocol_compat/`, `request_prefix.py` and
@@ -371,11 +357,9 @@ Phase 0 adds these rules to [the developer guide](../../developer/development.md
    its old logger as a string.
 4. **Update every caller in the same pull request**, and leave no re-export
    behind: `api/routes.py` records the later cleanup it took when the route
-   split kept them. Add a
-   fallback only for a reader outside this release: a `_first(new, old)` in the
-   mixed-protocol support, or a fallback in a `deploy/` script marked
-   `COMPAT(remove-after=…)`. `test_compat_markers.py` does not scan `tests/`,
-   so say in the pull request which release removes a `_first` fallback.
+   split kept them. Add no fallback for an older release: until the first
+   release, hosts and the control plane deploy together and keep none
+   (AGENTS.md §4).
 5. **Search the whole repository** for the dotted and the slash spelling of the
    old path: imports, deferred ones included (`test_scripts_import.py` imports
    each script at module level only, and `scripts/bench_operation_overhead.py`
@@ -391,8 +375,7 @@ Phase 0 adds these rules to [the developer guide](../../developer/development.md
    under `umask 022`); `openapi.json` regenerated with no diff;
    `make test-db-local` when a storage module moves; `make docs-translate`,
    the translation and `make docs-verify` when a guide changes;
-   `make ci-frontend` for the frontend. CI's protocol job runs the
-   mixed-protocol check for any backend change.
+   `make ci-frontend` for the frontend.
 
 ## Phases
 
@@ -561,16 +544,15 @@ five `account_*.py` mixins move in with their names.
 
 - Why: the largest group in the largest package, with one audience and one
   policy: the `/admin` prefix and `verify_admin_access`, and 12 identical
-  `_no_store` copies that a follow-up could define once. None serves a
-  host-protocol route, so the mixed-protocol walker is unaffected.
+  `_no_store` copies that a follow-up could define once.
 - Risk: low; the gain is navigation, hence optional.
 - Verify: `make check`; `openapi.json` with no diff.
 - Size: 17 moved, about 29 others (`app.py`, `api/compute_registration.py`,
   about 20 tests, `tests/support/env_inventory.py`, the AGENTS.md §2 table).
 
 Considered and not proposed: grouping the six `model_connection_*` modules
-(cohesive but small, and `application/model_connections.py`, which the
-mixed-protocol support imports, is not part of the group), and a package for
+(cohesive but small, and `application/model_connections.py` is not part of
+the group), and a package for
 the MCP relay's three modules (not crowded; a security boundary named in
 AGENTS.md).
 
@@ -621,8 +603,7 @@ link.
   `tests/unit/`; one target folder per pull request.
 - **Updates:** the ten `TEST_BASELINE` keys in `tests/unit/`; the neutrality
   allowlist; test paths named in AGENTS.md, the developer guide, the operations
-  guide and `ENVIRONMENT.md`, with their catalogs; a `_first` fallback in
-  `tests/support/mixed_protocol_manager.py` for `test_agent_sandbox_manager.py`.
+  guide and `ENVIRONMENT.md`, with their catalogs.
 - **Why optional:** search already finds a test by name, and about 480 renames
   conflict with every open pull request that touches a test. Worth it only if
   reviewers want to browse tests by package; the work can stop after any pull
@@ -655,8 +636,8 @@ a split with a move.
 - **Alembic migrations**, and anything serialized or stored: model and field
   names, tables and columns, `thread_id` and `job_id`.
 - **Paths read from outside the release** (above): the documented commands,
-  the modules deploy scripts run inside running containers, what the
-  mixed-protocol check imports, and the member helper's files.
+  the modules deploy scripts run inside running containers, and the member
+  helper's files.
 - **`cloud_agent_shared/`.** 54 modules, vocabulary both images ship, sound,
   and its I/O exemptions are keyed by path.
 - **`schemas/`** stays flat: it is documented as organized by domain, and

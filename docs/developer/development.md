@@ -236,9 +236,8 @@ directory, and `all` is the default.
   browser recovery tests.
 
 Logs go to a fresh gitignored `.local-ci/<tier>.XXXXXX` directory, or to
-`CI_LOG_DIR`. External regressions, rolling upgrades, mixed-version protocol
-checks, Gitleaks, release-image builds and Kata qualification run only in
-hosted CI.
+`CI_LOG_DIR`. External regressions, Gitleaks, release-image builds and Kata
+qualification run only in hosted CI.
 
 ### Continuous integration
 

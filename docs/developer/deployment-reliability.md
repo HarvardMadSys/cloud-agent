@@ -122,69 +122,13 @@ After an empty claim, the host calls `/v1/agent/worker/wait`, which returns when
 Postgres reports queued, requeued or ended work, or after five seconds; the host
 then claims again. Changes the triggers cannot see, such as a moved placement
 pin or a finished Fork, are still found within five seconds. If the endpoint
-answers 404, the host polls and retries the endpoint after five minutes, so
-hosts can deploy before the control plane.
+answers 404, the host polls and retries the endpoint after five minutes.
 
 CI runs the candidate check on the real Kata host for reviewed `dev` commits
 before `CI Gate` permits a release, using uniquely tagged images and never the
 deployed stack; pull-request code does not run on that machine. A local Docker
 test is not evidence that the Kata-host check passed: use the named CI job's
 result.
-
-## Old process, candidate schema
-
-The Postgres CI job finds the latest `agent-*` release tag reachable from the
-change's base and runs
-[`scripts/check_rolling_upgrade.py`](../../scripts/check_rolling_upgrade.py). It
-migrates a random `rolling_test_*` database with the previous release's Alembic
-graph and warms that release's storage pool with conversation reads and writes
-and with the writes a runner's turn makes: a host heartbeat, the claim, a lease
-heartbeat, an event, the sandbox reservation, residency, admission and
-settlement, and the terminal transition, for a new chat and a follow-up. With
-the old process still running, it applies the candidate migration and repeats
-those operations, tests an idempotent migration retry, and removes the database.
-
-Run it against disposable local Postgres, with an existing earlier `agent-*`
-tag:
-
-```bash
-ROLLING_BASE_TAG='agent-<previous-sha>'
-TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=5432 \
-  uv run python scripts/check_rolling_upgrade.py --base "$ROLLING_BASE_TAG"
-```
-
-It covers the common storage paths against the previous release only;
-authenticated browser flows and older releases need separate evidence.
-
-## Host and control plane one release apart
-
-Hosts deploy before the control plane, and managed compute hosts follow a new
-control plane later, so each side talks to the other's previous release for a
-while. When a change touches a backend package or the locked dependencies, the
-same Postgres job runs
-[`scripts/check_mixed_protocol.py`](../../scripts/check_mixed_protocol.py)
-against the previous release. It runs four pairings, each on a random
-`mixed_protocol_test_*` database migrated by its control plane: this host with
-the previous control plane, the previous host with this control plane, and each
-release with itself as the baseline.
-
-In each pairing the real control plane serves on loopback, and the host's real
-enrollment, claim and attempt client run a new chat's turn and two follow-ups, a
-cancellation, settle, abandon and finish, and a stop and residency eviction the
-control plane orders, against a scripted sandbox manager. A pairing fails on a
-refused call, a message the receiver rejects or would silently drop a field of,
-or a database that differs from the baseline's. Four more pairings check the
-control plane's calls to a host's sandbox manager (inventory, member status,
-group registration, residency loss, SSH access push, terminal suspend and
-resume) against each release's fake supervisor. No image, sandbox or model runs,
-so this does not replace release acceptance or the Kata check.
-
-Run it with the same tag as above:
-
-```bash
-TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=5432 \
-  uv run python scripts/check_mixed_protocol.py --base "$ROLLING_BASE_TAG"
-```
 
 ## Detection after deployment
 

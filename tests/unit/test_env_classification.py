@@ -739,11 +739,11 @@ def test_operator_templates_cannot_offer_internal_names() -> None:
         TemplateName("deploy/control-plane/docker-compose.yml", "compose", "LOCAL_STACK_ID"),
         TemplateName("deploy/host/docker-compose.sandbox.yml", "container", "TUNNEL_SSH_PORT"),
     ]
-    reads = _reads('import os\nos.environ.get("TEST_DB_HOST")\n')
+    reads = _reads('import os\nos.environ.get("TEST_DB_LOCAL_PORT")\n')
     assert misplaced(Scan(reads, templates)) == [
         "deploy/host/.env.example lets an operator set AGENT_MCP_TOKEN, which this code sets",
         "deploy/control-plane/docker-compose.yml names the tooling variable LOCAL_STACK_ID",
-        "apps/backend/cloud_agent/new.py:2 reads the tooling variable TEST_DB_HOST",
+        "apps/backend/cloud_agent/new.py:2 reads the tooling variable TEST_DB_LOCAL_PORT",
     ]
 
 

@@ -83,7 +83,6 @@
     "tests/servers/test_agent_jobs_api.py": 5,
     "tests/support/env_inventory.py": 4,
     "tests/support/host_docker.py": 6,
-    "tests/support/mixed_protocol_manager.py": 2,
     "tests/support/one_shot.py": 2,
     "tests/unit/deploy/test_artifact_compose.py": 3,
     "tests/unit/deploy/test_artifact_deploy.py": 1,
