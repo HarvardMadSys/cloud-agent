@@ -107,7 +107,16 @@ function storeDraft(fields: Record<string, unknown>) {
     JSON.stringify({
       version: 1,
       revision: 1,
-      value: JSON.stringify({ task: 'Kept', repo: '', effort: '', branch: '', ...fields }),
+      value: JSON.stringify({
+        task: 'Kept',
+        repo: '',
+        runtime: '',
+        chosenModel: '',
+        chosenModelConnectionId: '',
+        effort: '',
+        branch: '',
+        ...fields,
+      }),
     }),
   );
 }

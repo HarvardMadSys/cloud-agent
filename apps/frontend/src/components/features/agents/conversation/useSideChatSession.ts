@@ -87,10 +87,6 @@ export function useSideChatSession(
   const t = useT();
   const keys = userId ? sideChatKeys(userId, source.threadId ?? source.id, tab?.id) : null;
   const key = keys?.session ?? '';
-  const legacyKey =
-    userId && (!tab || tab.id === 'side-chat')
-      ? `agent-side-chat:${userId}:${source.threadId ?? source.id}`
-      : '';
   const [session, setSession] = useState<SideChatSession | null>(null);
   const [status, setStatus] = useState<Status>('preparing');
   const [error, setError] = useState<string | null>(null);
@@ -139,28 +135,6 @@ export function useSideChatSession(
             return next;
           }
           let saved = read(key);
-          if (!saved && legacyKey && sessionStorage.getItem(legacyKey)) {
-            // Preserve receipts and unknown operation IDs from the first UI
-            // version; a namespace change must never create another child.
-            try {
-              const legacy = JSON.parse(sessionStorage.getItem(legacyKey)!);
-              const pending = sessionStorage.getItem(
-                `agent-native-fork-request-${legacyKey}:${legacy.anchorJobId}`,
-              );
-              if (legacy.requestSent && !legacy.jobId && !pending) throw new Error();
-              save(key, {
-                ...legacy,
-                operation: {
-                  id: pending ?? crypto.randomUUID(),
-                  state: pending ? 'unknown' : 'new',
-                },
-              });
-              saved = read(key);
-              sessionStorage.removeItem(legacyKey);
-            } catch {
-              throw new Error('sideChat.invalidRecord');
-            }
-          }
           if (!saved) {
             const { source, sourceJobs } = snapshot;
             if (
@@ -305,7 +279,7 @@ export function useSideChatSession(
       window.removeEventListener('storage', storage);
       unsubscribe();
     };
-  }, [active, key, legacyKey, revision, t]);
+  }, [active, key, revision, t]);
 
   const advance = useCallback(
     (job: AgentJobApi): boolean => {
@@ -322,10 +296,9 @@ export function useSideChatSession(
     if (!key || !navigator.locks) return;
     await navigator.locks.request(key, () => {
       localStorage.removeItem(key);
-      sessionStorage.removeItem(legacyKey);
     });
     setSession(null);
     retry();
-  }, [key, legacyKey, retry]);
+  }, [key, retry]);
   return { session, status, error, recoverable, retry, restart, advance };
 }
