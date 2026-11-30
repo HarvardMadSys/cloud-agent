@@ -64,7 +64,7 @@ from cloud_agent.api._mcp_relay_callers import (
     residency_fence,
     resolve_live_binding,
 )
-from cloud_agent.api.deps import get_http_client, get_storage
+from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol, sandbox_tools
@@ -837,7 +837,7 @@ async def _host_call(
             identity=identity,
             store=store,
             stateless=stateless,
-            client=get_http_client(request) if request is not None else None,
+            client=app_http_client(request) if request is not None else None,
         )
     catalogue = await host_catalogue(protocol.presenting(identity, name), store)
     entry = catalogue.get(name)
