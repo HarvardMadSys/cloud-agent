@@ -31,7 +31,6 @@ own status line gives. Most are written in Chinese.
 
 ### Chats and agents
 
-- [Native sessions, Fork, and shared workspaces](agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md): implemented.
 - [Agent-opened pull requests and the GitHub relay](agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md): implemented.
 
 ### Environments, teams and SSH

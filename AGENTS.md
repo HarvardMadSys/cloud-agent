@@ -214,8 +214,7 @@ member to the same group and workspace. Follow-ups resume the native session in
 that container, and nothing replays a transcript. If the container or its
 native state is lost, the turn is refused, unless the group was stopped cleanly
 with a current restorable checkpoint that another host can restore
-([recall](docs/developer/context-recall.md),
-[design](docs/agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md)).
+([recall](docs/developer/context-recall.md)).
 Each group has one network, the same for setup and the agent, on a routable
 bridge of its own; [§7](#the-sandbox-network) lists what it reaches
 ([design](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)).
