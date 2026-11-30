@@ -2,7 +2,7 @@
 
 - **Date**: 2026-11-28.
 - **Status**: implemented, in the same pull request.
-- **Builds on**: option 5, "Connect *Provider*", in [operator-provided model connections](2026-11-09-operator-provided-model-connections.md). That document listed it as a later improvement to bring-your-own-key.
+- **Builds on**: option 5, "Connect *Provider*", in the operator-provided model connections record of 2026-11-09, which listed it as a later improvement to bring-your-own-key. That record has since been deleted (git history keeps it); [Provided models](../../developer/operations.md#provided-models) describes what shipped.
 
 ## Decision
 
@@ -12,7 +12,7 @@ The deployment names one provider, and the owner signs up or signs in **at the p
 
 The owner's own key and the owner's own bill are kept exactly as before. Nothing about the account system, admission, turns or the sandbox changes.
 
-**Not chosen: creating the provider account server to server.** Cloud Agent would assert the owner's verified email to the provider with a provisioning credential, and the provider would create or match an account. That is an identity mapping between the two account systems, which the [account import](2026-11-05-freeinference-account-import.zh-CN.md) §7 declined. It is also a credential this service would hold. And matching an existing account by email lets whoever controls a Cloud Agent email take a key on the provider account with that email. With PKCE, the provider's own sign-in proves who the owner is there, and the provider's consent page asks them.
+**Not chosen: creating the provider account server to server.** Cloud Agent would assert the owner's verified email to the provider with a provisioning credential, and the provider would create or match an account. That is an identity mapping between the two account systems, which the [account import](../../developer/local-accounts.md#importing-accounts-from-freeinference) deliberately does not make. It is also a credential this service would hold. And matching an existing account by email lets whoever controls a Cloud Agent email take a key on the provider account with that email. With PKCE, the provider's own sign-in proves who the owner is there, and the provider's consent page asks them.
 
 ## The contract
 
@@ -54,13 +54,13 @@ The owner's own key and the owner's own bill are kept exactly as before. Nothing
   The answer is the connection and the models left off.
 - **Callback page.** `/settings/models/connected` submits once, even under Strict Mode. A spent state is not resent after Back or a refresh. The `error` parameter is never displayed as sent. After success, the page returns to where the owner started, or to Models.
 
-What was saved cannot be told apart from a connection typed by hand: the key is write-only, and claim, residency, invalidation, deletion and usage are unchanged.
+What was saved cannot be told apart from a connection typed by hand: the key is write-only, and claim, residency, invalidation, deletion and usage are unchanged. (A later change relays turns on any connection to the provider's origin while the deployment holds a secret for it: [design](2026-11-29-sign-in-provider-secret.md).)
 
 ## AGENTS.md § 5
 
 Section 5 forbids Gateway sign-in, admission, grants and catalogs. This flow is none of them, provided that:
 
-1. It only obtains the owner's key. It signs no one in to Cloud Agent and sends the provider no Cloud Agent identity (no email or account id). The provider learns only that some app on the callback host asked for a key.
+1. It only obtains the owner's key. It signs no one in to Cloud Agent and sends the provider nothing that identifies an owner here (no email or account id). The provider learns only that some app on the callback host asked for a key. A deployment may also send the provider one secret of its own with its requests, the same for every owner ([design](2026-11-29-sign-in-provider-secret.md)); it names the deployment, which the callback host already did.
 2. Admission never depends on it. A provider that is down or refuses blocks neither sign-in to Cloud Agent nor adding a connection by hand.
 3. No turn's start or continuation calls it, and the provider never calls Cloud Agent.
 4. It is configured by URL through this neutral contract, with no Gateway client and none of the retired `GATEWAY_*` or `IDENTITY_*` names.

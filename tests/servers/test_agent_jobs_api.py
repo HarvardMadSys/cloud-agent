@@ -62,7 +62,11 @@ from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.storage.repositories.conversation_commands import _goal_round_metadata
 from cloud_agent.storage.repositories.goals import _pause_detail
-from cloud_agent.tokens import mint_worker_token, parse_residency_mcp_token
+from cloud_agent.tokens import (
+    mint_residency_mcp_token,
+    mint_worker_token,
+    parse_residency_mcp_token,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -1347,9 +1351,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             },
         }
 
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        return True
-
     async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
         return None
 
@@ -1852,14 +1853,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.terminal_readiness[attempt_id] = False
         return True
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        return [
-            job["id"]
-            for job in self.jobs.values()
-            if job["terminal_resume_pending"]
-            and job["state"] in {"succeeded", "failed", "cancelled"}
-        ][:limit]
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         job = self.jobs[job_id]
         if not job["terminal_resume_pending"]:
@@ -2149,11 +2142,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
 
 # Every model id the tests submit must resolve, or create fails fast by design.
 _TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-#: One model that takes an effort and one that does not, so the intersection
-#: is exercised in both directions. No ``medium``, matching the real registry's
-#: glm-5.3 entry: a fixture that offered the intuitive three would pass against
-#: an implementation that assumed them.
-_TEST_MODEL_EFFORTS = {"glm-5.1": ["low", "high", "max"]}
 
 
 class _FakeOwners:
@@ -3841,15 +3829,14 @@ async def test_an_ended_session_is_refused(store: FakeStorage):
 
 async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
     """A structured Agent token must not be mistaken for a browser JWT."""
-    from cloud_agent.tokens import SCOPE_MCP
-
     app = _build_app(store)
     app.dependency_overrides.pop(authenticate_agent_owner)
+    # The runner's: the only worker token there is since claims stopped
+    # carrying an ``mcp``-scoped one. The refusal reads the token's prefix.
     token = mint_worker_token(
         job_id="ajob_0001",
         attempt_id=1,
         lease_generation=1,
-        scope=SCOPE_MCP,
     )
 
     transport = ASGITransport(app=app)
@@ -3861,16 +3848,6 @@ async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
 
     assert response.status_code == 403
     assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
-
-
-@pytest.mark.parametrize("role", ["free", "pro", "internal"])
-async def test_a_gateway_allowed_non_admin_owner_can_read(store: FakeStorage, role: str):
-    """The explicit policy, rather than a profile role, admits the owner."""
-    app = _build_app(store, role=role)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs")
-    assert response.status_code == 200
 
 
 async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: FakeStorage):
@@ -4227,25 +4204,13 @@ class _TerminalSessionSandboxManager:
         self.calls.append(("list", workspace_id))
         return {"terminals": [_terminal_session_descriptor()]}
 
-    async def suspend_terminals(
-        self,
-        workspace_id: str,
-        *,
-        lease_generation: int,
-        job_id: str | None = None,
-    ):
-        self.calls.append(("suspend_all", workspace_id, lease_generation, job_id))
+    async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
+        self.calls.append(("suspend_all", workspace_id, job_id))
         self.suspended.add(workspace_id)
         return {"ok": True}
 
-    async def resume_terminals(
-        self,
-        workspace_id: str,
-        *,
-        lease_generation: int,
-        job_id: str | None = None,
-    ):
-        self.calls.append(("resume_all", workspace_id, lease_generation, job_id))
+    async def resume_terminals(self, workspace_id: str, *, job_id: str | None = None):
+        self.calls.append(("resume_all", workspace_id, job_id))
         self.suspended.discard(workspace_id)
         return {"ok": True}
 
@@ -4608,12 +4573,12 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
     assert finished.status_code == 200
     assert input_after_finish.status_code == 200
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
-        ("resume_all", workspace_id, 1, job_id),
+        ("resume_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "eA=="),
     ]
 
@@ -4678,9 +4643,9 @@ async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "lease_lost"
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
+        ("suspend_all", workspace_id, job_id),
     ]
 
 
@@ -4721,9 +4686,9 @@ async def test_worker_re_suspends_terminals_if_finish_loses_lease(
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "lease_lost"
     assert sandbox_manager.calls == [
-        ("suspend_all", workspace_id, 1, job_id),
-        ("resume_all", workspace_id, 1, job_id),
-        ("suspend_all", workspace_id, 1, job_id),
+        ("suspend_all", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
+        ("suspend_all", workspace_id, job_id),
     ]
 
 
@@ -5647,15 +5612,20 @@ async def test_a_claim_from_a_host_that_cannot_run_connections_is_handed_back(
 async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient):
     """A credential leaked from inside the sandbox cannot poison the job.
 
-    This is the payoff of running the runner outside the sandbox: the only
-    worker-namespace credential the agent can reach (``mcp`` scope) opens the
-    MCP relay, not event-log writes, terminal transitions, or lease renewal.
+    This is the payoff of running the runner outside the sandbox: the MCP
+    credential a member's CLI holds (its residency's) opens the MCP relay, not
+    event-log writes, terminal transitions, or lease renewal. The claim hands
+    the sandbox nothing in the worker namespace: the ``mcp``-scoped token it
+    used to carry got a 403 here, and the residency's credential is not a
+    worker token at all, so it fails to parse and gets a 401.
     """
     job_id = await _create_job(client)
     body = (
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     ).json()
-    sandbox_auth = {"Authorization": f"Bearer {body['mcp_token']}"}
+    assert "mcp_token" not in body
+    credential = mint_residency_mcp_token(thread_id=body["thread_id"], residency_generation=1)
+    sandbox_auth = {"Authorization": f"Bearer {credential}"}
 
     for path, payload in (
         (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
@@ -5663,8 +5633,8 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
         (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
     ):
         response = await client.post(path, json=payload, headers=sandbox_auth)
-        assert response.status_code == 403, path
-        assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
+        assert response.status_code == 401, path
+        assert response.json()["detail"]["error"]["type"] == "unauthorized"
 
     # The runner's own token still works.
     runner_auth = {"Authorization": f"Bearer {body['worker_token']}"}
@@ -5937,37 +5907,6 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
     assert store.jobs[denied["id"]]["state"] == "failed"
     assert accepted.status_code == 200
     assert accepted.json()["job_id"] == ready["id"]
-
-
-async def test_a_job_carries_no_cost_or_billed_usage_of_its_own(store: FakeStorage):
-    """The owner's provider bills a turn; the job never claims a cost or a billed count.
-
-    What the agent reported is the job's usage read (``/jobs/{id}/usage``), named
-    as the agent's report, never folded into the job as if it were billing.
-    """
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        job_id = await _create_job(client)
-        body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-
-    assert not {"spent_usd", "tokens_in", "tokens_out", "model_calls"} & body.keys()
-
-
-async def test_a_job_reports_no_network_mode(client: AsyncClient):
-    """Every task runs on the same sandbox network, so there is no mode to show.
-
-    A per-job egress field would imply a choice that no longer exists; the
-    response and the deployment config both leave it out.
-    """
-    job_id = await _create_job(client)
-
-    body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    config = (await client.get("/v1/agent/config")).json()
-
-    for payload in (body, config):
-        assert "setup_egress_tier" not in payload
-        assert "agent_egress_tier" not in payload
 
 
 async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):

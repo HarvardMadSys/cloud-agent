@@ -339,6 +339,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.key_url',
       'model_sign_in.base_url',
       'model_sign_in.models',
+      'model_sign_in.secret',
     ],
   },
 ];
@@ -414,7 +415,7 @@ export function isAdvancedSetting(definition: AdminSettingDefinition): boolean {
   return placement(definition).advanced;
 }
 
-export interface OrganizedGroup {
+interface OrganizedGroup {
   title: string;
   fields: AdminSettingDefinition[];
 }

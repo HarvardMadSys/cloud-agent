@@ -12,8 +12,8 @@ different defences, and only one of them was doing any work.
 because it cannot be undone by a router added tomorrow.
 
 The separation runs the other way too. `create_app` is what the public edge
-forwards `/api/*` to, so it serves no tool route: an `mcp` token carried out of
-a sandbox must not be replayable from the internet. Connection management,
+forwards `/api/*` to, so it serves no tool route: an MCP credential carried out
+of a sandbox must not be replayable from the internet. Connection management,
 OAuth callbacks and approvals share the relay's prefix but stay there, because
 they are the browser's.
 
@@ -102,9 +102,9 @@ def test_the_relay_itself_is_actually_there(mcp_paths: set[str]) -> None:
 def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -> None:
     """The relay lives on the MCP listener alone, never behind the public edge.
 
-    A tool route here would answer an `mcp` token replayed from anywhere on the
-    internet; on the MCP listener, only hosts that already reach a relay tunnel
-    can present it. The relay's one endpoint is the bare prefix.
+    A tool route here would answer an MCP credential replayed from anywhere on
+    the internet; on the MCP listener, only hosts that already reach a relay
+    tunnel can present it. The relay's one endpoint is the bare prefix.
     """
     assert _MCP_PREFIX not in control_plane_paths
 

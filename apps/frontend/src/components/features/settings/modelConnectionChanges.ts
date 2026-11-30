@@ -57,7 +57,7 @@ export function fieldProblems(fields: ConnectionFields): Partial<Record<Connecti
 }
 
 /** One typed model ID, trimmed; `''` adds nothing. */
-export function cleanModel(text: string): string {
+function cleanModel(text: string): string {
   return text.trim();
 }
 
@@ -67,7 +67,7 @@ export function withModel(models: readonly string[], model: string): string[] {
   return !clean || models.includes(clean) ? [...models] : [...models, clean];
 }
 
-export function sameList(a: readonly string[], b: readonly string[]): boolean {
+function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
@@ -122,7 +122,7 @@ export function newConnection(fields: ConnectionFields): ModelConnectionInput {
  * `newKey` -- the saved key is only ever used at the URL it was saved with.
  * A typed key is always the one used, never swapped for the saved key.
  */
-export type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'newKey' };
+type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'newKey' };
 
 export function modelListSource(
   connection: ModelConnection | undefined,

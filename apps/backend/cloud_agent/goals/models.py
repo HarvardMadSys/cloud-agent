@@ -99,7 +99,6 @@ CompletionBasis = Literal["model_reported"]
 #: resume — anything an owner did that should make the goal advance. ``finish``
 #: is a turn reaching a terminal state.
 GoalWakeupTrigger = Literal["owner", "finish"]
-GoalWakeupState = Literal["pending", "processed"]
 
 
 class GoalLimits(BaseModel):
@@ -159,6 +158,5 @@ __all__ = [
     "GoalRoundKind",
     "GoalState",
     "GoalView",
-    "GoalWakeupState",
     "GoalWakeupTrigger",
 ]

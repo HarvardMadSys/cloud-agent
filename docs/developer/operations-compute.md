@@ -2,9 +2,8 @@
 
 Use Admin → Servers to deploy existing SSH machines or CloudLab allocations,
 manage their leases, and choose where new sandboxes run. Operations and renewal
-run in the control plane, so closing the browser does not stop them. The
-[compute lifecycle design](../agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md)
-records the protocol; [ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
+run in the control plane, so closing the browser does not stop them.
+[ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
 lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox
@@ -129,8 +128,8 @@ Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `/etc/fstab` lines and systemd drop-ins
 ([Retained Docker storage on a host](operations.md#retained-docker-storage-on-a-host)).
 The path is saved with the allocation and reused on retries and replacement
-nodes, which need the same mount. Preflight checks the disk without changing the
-host, and deployment checks it again. Setup stops before changing anything when:
+nodes, which need the same mount. Deployment checks the disk before it installs
+anything, and setup stops before changing anything when:
 
 - the mount is missing, read-only or a symlink;
 - a nonempty Docker or containerd store exists outside the selected mount, or a
@@ -318,11 +317,7 @@ CloudLab VMs use the manifest's SSH port, and by default the control plane
 connects without verifying the VM's host key. That allows automatic setup but
 leaves the connection open to impersonation of the node. Select **SSH host-key
 checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned. The previous release cannot
-use this setting: after a rollback, observation, lease and provider operations
-still work, but bootstrap, inventory or retirement that needs SSH waits until
-this release is back. Redeploy forward rather than replacing the marker with
-unverified keys.
+is available and the host identity must be pinned.
 
 ### CloudLab nodes that register their own host keys
 
@@ -334,8 +329,10 @@ experiments this control plane creates from the Cloud Agent profile:
    as a **project-private** CloudLab profile and set its project and name as
    the server template. Its node, image and data-disk parameters replace
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
-2. Provide a public HTTPS control-plane address through `AGENT_PUBLIC_API_URL`
-   or `AGENT_COMPUTE_REGISTRATION_URL`.
+2. Provide a public HTTPS control-plane address as **Public API URL**
+   (**Admin → Settings → General**) or **Compute node registration URL**
+   (**Admin → Settings → CloudLab**, under Advanced), initially
+   `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
    control plane stores only its hash, and it expires after two hours. At first
    boot the node generates fresh SSH host keys and posts their public halves to
@@ -384,7 +381,8 @@ CloudLab has no default endpoint. Set the **CloudLab API URL** setting (or
 `AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API,
 `https://boss.emulab.net:43794`, as CloudLab's
 [portal-api README](https://gitlab.flux.utah.edu/emulab/portal-api) gives it,
-then run **Connections → Validate**. The portal's web address,
+then press **Check** on the CloudLab account under a server's **Accounts & SSH
+keys**. The portal's web address,
 `www.cloudlab.us`, does not serve the API: its port 43794 is filtered, so a URL
 naming it waits out the 60-second connect timeout and reports that CloudLab
 could not be reached. Validation makes a read-only experiment-list request,
@@ -434,7 +432,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Connections → Validate** checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
@@ -547,7 +545,8 @@ credential. It does not rebuild context from transcripts. Before enabling it:
    renewal reason and hardware types in order. The defaults are a **180-minute
    replacement lead time** and a **7-day maximum node age**. Saving the policy
    does not start a move.
-4. Set `AGENT_ALERT_WEBHOOK_URL` for external alerts; without it, events stay in
+4. Set **Alert webhook URL** under **Admin → Settings → Operations** (initially
+   `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, events stay in
    the logs and operation status.
 
 In the renewal window, extension is tried first. A refused or unconfirmed

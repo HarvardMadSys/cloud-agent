@@ -979,11 +979,6 @@ class PostgresLocalAccountRepository(
             )
         return [(row["account_id"], int(row["generation"])) for row in rows]
 
-    async def termination_open(self, account_id: str) -> bool:
-        """Whether a termination of this account is still waiting for its cleanup."""
-        async with self._pool.acquire() as conn:
-            return await _cleanup_open(conn, account_id)
-
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
         """The record's current revision, read by a pass before it starts its cleanup."""
         async with self._pool.acquire() as conn:

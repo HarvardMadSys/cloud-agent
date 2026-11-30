@@ -85,7 +85,13 @@ async def _stopped(storage: Storage, account_id: str) -> None:
     for account, generation in await storage.local_accounts.open_terminations(limit=50):
         if account == account_id:
             assert await terminate_owner_access(storage, account_id, generation)
-    assert not await storage.local_accounts.termination_open(account_id)
+    assert not await _termination_open(storage, account_id)
+
+
+async def _termination_open(storage: Storage, account_id: str) -> bool:
+    """Whether a termination of the account still waits for its cleanup."""
+    pending = await storage.local_accounts.open_terminations(limit=1000)
+    return any(account == account_id for account, _generation in pending)
 
 
 async def _hash(storage: Storage, account_id: str) -> str:
@@ -412,7 +418,7 @@ async def test_deleting_ends_sessions_browsers_and_links_and_opens_the_terminati
     assert await storage.local_accounts.session_owner(tokens.session_hash(token)) is None
     browser = await storage.local_accounts.browser_state(tokens.browser_hash(browser_token))
     assert browser is not None and browser.accounts == [] and browser.active_account_id is None
-    assert await storage.local_accounts.termination_open(account_id)
+    assert await _termination_open(storage, account_id)
     async with pool.acquire() as conn:
         action = await conn.fetchval(
             "SELECT action FROM agent_local_access_terminations WHERE account_id = $1",

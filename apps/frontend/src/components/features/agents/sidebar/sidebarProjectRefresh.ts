@@ -1,7 +1,7 @@
 import type { AgentProjectApi } from '@/lib/api/agents';
 
 type Project = Omit<AgentProjectApi, 'repo'> & { repo: string };
-export interface ProjectRefresh {
+interface ProjectRefresh {
   refresh: number;
   activityMoved: number;
   refreshKey?: string;

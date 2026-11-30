@@ -20,10 +20,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: The refusal a turn without a model connection gets: owners run only on
-#: their own model connections.
-MODEL_CONNECTION_REQUIRED = "model_connection_required"
-
 
 class OwnerDirectoryError(Exception):
     """The directory's answer was a refusal, or it had none to give.
@@ -44,18 +40,6 @@ class OwnerDirectoryError(Exception):
 
 class LocalDirectoryUnavailable(OwnerDirectoryError):
     """The account store could not answer; no verdict on the owner."""
-
-
-class ModelConnectionRequired(OwnerDirectoryError):
-    """A turn named no model connection; there is no other inference source."""
-
-    def __init__(self) -> None:
-        """A definitive refusal, so no caller retries it as an outage."""
-        super().__init__(
-            "Choose a model from one of your own model connections, or add one in Settings.",
-            status_code=409,
-            error_type=MODEL_CONNECTION_REQUIRED,
-        )
 
 
 class LocalOwnerDirectory:
@@ -99,11 +83,19 @@ class LocalOwnerDirectory:
             raise OwnerDirectoryError("account not found", status_code=404)
         return str(record.email or "")
 
+    async def user_name(self, user_id: str) -> str:
+        """The name the account chose or signs in with, for one that has no email.
+
+        Never its phone number: a roster shows this to teammates.
+        """
+        record = await self._account(user_id)
+        if record is None:
+            raise OwnerDirectoryError("account not found", status_code=404)
+        return str(record.user_name or record.login_name or "")
+
 
 __all__ = [
-    "MODEL_CONNECTION_REQUIRED",
     "LocalDirectoryUnavailable",
     "LocalOwnerDirectory",
-    "ModelConnectionRequired",
     "OwnerDirectoryError",
 ]

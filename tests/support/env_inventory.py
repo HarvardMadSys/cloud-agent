@@ -41,7 +41,7 @@ Disposition = Literal[
     "platform",
     # A former name, still mapped for an upgrade, or no longer read at all.
     "retired",
-    # Tests, CI, benchmarks and the local development stack only.
+    # Tests, CI and the local development stack only.
     "tooling",
 ]
 
@@ -684,18 +684,6 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "retired",
-        "No longer read: sandbox_host.sh only warns that AGENT_RUNNER_REPLICAS is set and "
-        "should be removed from .env.",
-        names=("AGENT_RUNNER_REPLICAS",),
-    ),
-    Family(
-        "retired",
-        "Mounting the web app under a path prefix was removed. Named only so deploy.sh and "
-        "the release deployer refuse a deployment that still sets it.",
-        names=("AGENT_WEB_BASE_PATH",),
-    ),
-    Family(
-        "retired",
         "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
         "startup can refuse them (accounts.config.refuse_retired_configuration, the "
         "host's retired_configuration and deploy.sh): a deployment that still sets one "
@@ -737,15 +725,13 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
-        "Repository scripts, preflight checks, benchmarks, CI and browser tests; "
+        "Repository scripts, preflight checks, CI and browser tests; "
         "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh.",
         names=(
             "TEST_DB_HOST",
             "TEST_DB_PORT",
             "TEST_DB_USER",
             "TEST_DB_PASSWORD",
-            "LEGACY_COPY_DATABASE_URL",
-            "CAE_BENCH_DNS_SERVER",
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
             "CLOUD_AGENT_E2E_PORT",

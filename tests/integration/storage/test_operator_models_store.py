@@ -432,6 +432,99 @@ async def test_a_turn_on_an_owner_connection_resolves_to_no_provided_connection(
     assert caller["prices"] is None
 
 
+async def _owner_connection(store, *, owner: str) -> dict[str, Any]:  # noqa: F811
+    return await store.model_connections.create_model_connection(
+        user_id=owner,
+        values={
+            "id": "mconn_" + ("1" if owner == "user-1" else "2") * 32,
+            "name": "Mine",
+            "base_url": "https://provider.example/v1",
+            "models": ["m1"],
+            "api_key_ciphertext": f"ciphertext-of-{owner}",
+            "model_checks": {"m1": _SUPPORTED},
+        },
+    )
+
+
+async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_connection(
+    db,  # noqa: F811
+    store: Storage,  # noqa: F811
+    models,
+) -> None:
+    """While a secret keeps the key out of the sandbox, the relay serves the owner's own."""
+    await _enabled(models)
+    job, claim, sandbox = await _reserve_shared_chat(store)
+    mine = await _owner_connection(store, owner=job["user_id"])
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET model_connection_id = $2 WHERE id = $1", job["id"], mine["id"]
+        )
+    lookup = {
+        "thread_id": job["thread_id"],
+        "residency_generation": sandbox["residency_generation"],
+    }
+
+    unbound = await models.resolve_model_relay_caller(**lookup, model="m1")
+    assert unbound is not None and unbound["owned"] and unbound["bound_revision"] is None
+
+    assert await store.model_connections.bind_residency(
+        user_id=job["user_id"],
+        connection_id=mine["id"],
+        revision=1,
+        thread_id=job["thread_id"],
+        generation=sandbox["residency_generation"],
+        scan_key_ciphertext=None,
+    )
+    caller = await models.resolve_model_relay_caller(**lookup, model="m1")
+    assert caller is not None and caller["owned"]
+    assert (caller["job_id"], caller["attempt_id"], caller["user_id"]) == (
+        job["id"],
+        claim["attempt_id"],
+        job["user_id"],
+    )
+    connection = caller["connection"]
+    assert (connection["id"], connection["user_id"]) == (mine["id"], job["user_id"])
+    assert connection["api_key_ciphertext"] == f"ciphertext-of-{job['user_id']}"
+    assert connection["models"] == ["m1"] and connection["enabled"]
+    assert caller["bound_revision"] == connection["credential_revision"] == 1
+    # The owner's provider bills the owner: no listed price is ever read.
+    assert caller["prices"] is None
+
+    # A disabled connection is still read, so the relay can say why it refuses.
+    await store.model_connections.update_model_connection(
+        user_id=job["user_id"], connection_id=mine["id"], changes={"enabled": False}
+    )
+    disabled = await models.resolve_model_relay_caller(**lookup, model="m1")
+    assert disabled is not None and not disabled["connection"]["enabled"]
+
+    # Stop buys nothing, as on any connection.
+    async with db.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
+    assert await models.resolve_model_relay_caller(**lookup, model="m1") is None
+
+
+async def test_a_turn_naming_somebody_elses_connection_resolves_to_none_of_it(
+    db,  # noqa: F811
+    store: Storage,  # noqa: F811
+    models,
+) -> None:
+    """The relay reads an owner connection as the turn's owner, and as nobody else."""
+    job, _claim, sandbox = await _reserve_shared_chat(store)
+    other = "user-2" if job["user_id"] != "user-2" else "user-3"
+    theirs = await _owner_connection(store, owner=other)
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET model_connection_id = $2 WHERE id = $1", job["id"], theirs["id"]
+        )
+    caller = await models.resolve_model_relay_caller(
+        thread_id=job["thread_id"],
+        residency_generation=sandbox["residency_generation"],
+        model="m1",
+    )
+    assert caller is not None and caller["owned"]
+    assert caller["connection"] is None and caller["bound_revision"] is None
+
+
 async def test_a_binding_and_a_change_cannot_both_win(
     db,  # noqa: F811
     store: Storage,  # noqa: F811

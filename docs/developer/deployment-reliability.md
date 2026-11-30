@@ -40,9 +40,7 @@ deployments being serialized or on operators leaving the row alone.
 
 On cancellation or an uncertain result, fail closed: leave the host draining and
 retry with the same owner. Queued work waits; a running turn is never killed or
-replayed. Migration `0051_host_drain_fence_epoch` and the
-`AGENT_DEPLOY_DRAIN_FENCE_V2` recipe marker are the rollback floor; `deploy.sh`
-still carries the V1 marker for older orchestrators.
+replayed.
 
 ### Reaching the fence without a credential
 

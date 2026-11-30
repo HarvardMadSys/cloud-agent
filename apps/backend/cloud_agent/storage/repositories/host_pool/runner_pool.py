@@ -19,10 +19,7 @@ from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
 
 if TYPE_CHECKING:
@@ -247,13 +244,7 @@ class RunnerPoolMixin(HostPoolBase):
                           SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
                           WHERE c LIKE 'shared-sandbox-deployment:%'
                       )
-                      AND (
-                          NOT $4::boolean
-                          OR (
-                              h.sandbox_archive_settings_applied_revision = $5
-                              AND h.capabilities @> $6::jsonb
-                          )
-                      )
+                      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
                 )
                 SELECT COUNT(*) AS queued,
                        COUNT(*) FILTER (WHERE NOT EXISTS (
@@ -264,7 +255,7 @@ class RunnerPoolMixin(HostPoolBase):
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
                                  OR (waiting.cold AND $4::boolean
-                                     AND h.capabilities @> $7::jsonb
+                                     AND h.capabilities @> $6::jsonb
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
                                  OR (waiting.owner IS NULL
                                      AND h.capabilities @> '["native-fork-at-anchor-v1"]'::jsonb
@@ -281,7 +272,6 @@ class RunnerPoolMixin(HostPoolBase):
                 queue_alert_after_s,
                 archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
                 json.dumps([SANDBOX_RESTORE_CAPABILITY]),
                 timeout=10,
             )

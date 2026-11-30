@@ -44,14 +44,8 @@ these platforms:
 | `sandbox` | — | `linux/amd64` |
 | `tunnel` | — | `linux/amd64` |
 
-The `agents` web variant (base path `/agents`) is no longer built, but the
-schema still accepts it in v1 manifests (`manifest_contract.retired_web_variants`)
-so that a rollback validates. New manifests name the source repository
-`HarvardMadSys/cloud-agent`, and the generator accepts a `publisher_run_url`
-only under that name. Releases published before 2026-11-10 carry the former
-name, `HarvardMadSys/hybridInference-cloud-agent`, in `source_repository`,
-`publisher_run_url` and the recipe URL; the schema accepts exactly these two
-names.
+Manifests name the source repository `HarvardMadSys/cloud-agent`, and the
+generator and the schema accept a `publisher_run_url` only under that name.
 
 Image references must be digests under this organization's registry. The
 schema enforces role and web-variant cardinality, and the generator validates
@@ -177,13 +171,9 @@ reviewed lock update. Keep old addresses until the rollback window closes.
 
 ## Deployment protocol
 
-The protocol is `shared-live-exact-sha-v4` (`deploy/DEPLOY_PROTOCOL`). v4
-introduced the
-[single sandbox network](../../docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md),
-removed the Squid `egress` artifact, and requires
-`AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER` on every
-runner host. A v3 deployer cannot install a v4 release, and rollback does not
-cross the boundary. Runtime labels keep the `org.freeinference.runtime.*`
+The protocol is `shared-live-exact-sha-v4` (`deploy/DEPLOY_PROTOCOL`). It
+requires `AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER` on
+every runner host. Runtime labels keep the `org.freeinference.runtime.*`
 namespace; renaming them needs a separate dual-read migration.
 
 ## Deploying a recipe
@@ -214,8 +204,7 @@ manages hosts itself writes the same variables
 An existing installation keeps its configuration, Compose project name, host
 enrollment root and Docker data root. Generated Compose files stay under
 `DEPLOY_ROOT`, so relative mounts keep their data paths.
-`AGENT_WEB_VARIANT` may be omitted or `root`; an `AGENT_WEB_BASE_PATH` with a
-value is refused.
+`AGENT_WEB_VARIANT` may be omitted or `root`.
 
 Set the artifact environment on the control-plane machine, and the same on the
 execution host with its own root (`DEPLOY_ROOT=/srv/cloud-agent-host`). Use

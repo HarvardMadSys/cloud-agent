@@ -20,7 +20,7 @@ const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
 const ADVANCED_DESCRIPTION =
   'Timeouts, intervals, rate limits and other tuning that most deployments keep at their defaults.';
 
-export interface ApplicationSettingsOptions {
+interface ApplicationSettingsOptions {
   onAccessDenied?: (cause: unknown) => void;
   recoveryToken?: string;
   onRevealCategory?: (category: string) => void;

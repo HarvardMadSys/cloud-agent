@@ -64,10 +64,10 @@ export interface TimelineModel extends DomainRange {
  * Operations a reader may zoom to in `steps`, mirroring the desktop harness:
  * four operations across the card is as far in as the picture stays useful.
  */
-export const MINIMUM_ZOOM_OPERATIONS = 4;
+const MINIMUM_ZOOM_OPERATIONS = 4;
 
 /** Recorded milliseconds a reader may zoom to in `time`, mirroring the harness. */
-export const MINIMUM_ZOOM_MS = 20;
+const MINIMUM_ZOOM_MS = 20;
 
 function isError(step: TrajectoryStep): boolean {
   return step.isError || step.status === 'failed';

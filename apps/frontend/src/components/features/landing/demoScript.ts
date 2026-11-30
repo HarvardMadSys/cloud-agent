@@ -27,7 +27,7 @@ export const AGENT_MODELS: Record<AgentId, string> = {
   kilo: 'sonnet · My key',
 };
 
-export type DiffKind = 'context' | 'added' | 'removed';
+type DiffKind = 'context' | 'added' | 'removed';
 export type ResultTone = 'ok' | 'bad' | 'plain';
 export type TermTone = 'command' | 'ok' | 'bad' | 'dim';
 
@@ -290,7 +290,7 @@ export interface DemoFrame {
   dot: 'none' | 'running' | 'review';
 }
 
-export interface Beat {
+interface Beat {
   /** Milliseconds to wait before applying `patch`. */
   wait: number;
   patch: Partial<DemoFrame>;

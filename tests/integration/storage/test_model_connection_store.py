@@ -420,6 +420,39 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     ), "a released residency cannot be bound again"
 
 
+async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(pool, store):
+    """Its group is handed a placeholder: there is no key in it to scan for."""
+    connection = await _connection(store)
+    job, _claim, sandbox = await _reserve_shared_chat(store)
+    bind = {
+        "user_id": "user-1",
+        "connection_id": connection["id"],
+        "revision": 1,
+        "thread_id": job["thread_id"],
+        "generation": sandbox["residency_generation"],
+    }
+
+    assert await store.model_connections.bind_residency(scan_key_ciphertext=None, **bind)
+    member = await _membership(pool, job["thread_id"])
+    assert member["residency_model_connection_id"] == connection["id"]
+    assert member["residency_model_connection_revision"] == 1
+    assert await _scan_ciphertexts(pool, sandbox["sandbox_id"]) == []
+
+    # The same revision handed over as a key later (the deployment's secret
+    # was cleared) keeps its copy then: nothing stood in its place.
+    assert await store.model_connections.bind_residency(scan_key_ciphertext="scan-1", **bind)
+    assert await _scan_ciphertexts(pool, sandbox["sandbox_id"]) == ["scan-1"]
+
+    # Bound as the owner's own, so a change to the connection still finds it.
+    await store.model_connections.update_model_connection(
+        user_id="user-1", connection_id=connection["id"], changes={"enabled": False}
+    )
+    [released] = await store.model_connections.release_stale_residencies(
+        user_id="user-1", connection_id=connection["id"]
+    )
+    assert released["thread_id"] == job["thread_id"]
+
+
 _CIPHER_SECRET = "model-connection-store-test-key-0123456789abcdef"
 
 
@@ -496,18 +529,26 @@ async def _bind(store, row: dict, job: dict, generation: int) -> bool:
     )
 
 
-async def _scan_copies(store, sandbox_id: str) -> set[str]:
+async def _scan_ciphertexts(pool, sandbox_id: str) -> list[str]:
+    """The scan-only copies of the keys a group was handed, as stored, oldest first."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT key_ciphertext FROM agent_model_connection_scan_keys "
+            "WHERE sandbox_id = $1 ORDER BY id",
+            sandbox_id,
+        )
+    return [str(row["key_ciphertext"]) for row in rows]
+
+
+async def _scan_copies(pool, sandbox_id: str) -> set[str]:
     """The scan-only copies of the keys a group was handed, decrypted."""
     cipher = model_connection_scan_cipher()
-    return {
-        cipher.decrypt(ciphertext)
-        for ciphertext in await store.model_connections.scan_key_ciphertexts(
-            sandbox_id=sandbox_id, limit=10
-        )
-    }
+    return {cipher.decrypt(ciphertext) for ciphertext in await _scan_ciphertexts(pool, sandbox_id)}
 
 
-async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(store, monkeypatch):
+async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(
+    pool, store, monkeypatch
+):
     """Two connections, two groups of one owner: neither scan sees the other's key."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _CIPHER_SECRET)
     first = await _keyed_connection(store, name="A", key="key-for-group-a-1111")
@@ -519,8 +560,8 @@ async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(sto
     assert await _bind(store, first, job_a, group_a["residency_generation"])
     assert await _bind(store, second, job_b, group_b["residency_generation"])
 
-    in_a = await _scan_copies(store, group_a["sandbox_id"])
-    in_b = await _scan_copies(store, group_b["sandbox_id"])
+    in_a = await _scan_copies(pool, group_a["sandbox_id"])
+    in_b = await _scan_copies(pool, group_b["sandbox_id"])
     assert in_a == {"key-for-group-a-1111"}
     assert in_b == {"key-for-group-b-2222"}
     assert "key-never-used-3333" not in in_a | in_b
@@ -529,7 +570,7 @@ async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(sto
 
 @pytest.mark.parametrize("then", ["rotate", "delete"])
 async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
-    store, monkeypatch, then
+    pool, store, monkeypatch, then
 ):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _CIPHER_SECRET)
     row = await _keyed_connection(store, name="A", key="first-key-aaaa")
@@ -556,7 +597,7 @@ async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
             user_id="user-1", connection_id=row["id"]
         )
 
-    assert await _scan_copies(store, group["sandbox_id"]) == {"first-key-aaaa", "second-key-bbbb"}
+    assert await _scan_copies(pool, group["sandbox_id"]) == {"first-key-aaaa", "second-key-bbbb"}
     if then == "delete":
         # The scan copies never stand in for the execution key.
         tombstone = await store.model_connections.get_model_connection(

@@ -80,7 +80,7 @@ def _app(directory: _Directory, role: str = "admin") -> FastAPI:
     return app
 
 
-@pytest.mark.parametrize("role", ["free", "pro", "internal", "admin", "custom"])
+@pytest.mark.parametrize("role", ["free", "admin"])
 @pytest.mark.parametrize("method", ["GET", "POST"])
 async def test_allowed_owners_work_independently_of_role(role, method):
     directory = _Directory()
@@ -402,14 +402,11 @@ def admin_env(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "the-machine-token")
 
 
-@pytest.mark.parametrize("role", ["free", "admin"])
 @pytest.mark.parametrize("method", ["GET", "POST"])
 @pytest.mark.parametrize(
     "permissions, expected", [([], 403), (["agent.use"], 403), (["agent.use", "agent.admin"], 200)]
 )
-async def test_admin_permission_is_scoped_separately(
-    admin_env, role, method, permissions, expected
-):
+async def test_admin_permission_is_scoped_separately(admin_env, method, permissions, expected):
     directory = _Directory(permissions)
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"

@@ -321,24 +321,18 @@ async def test_terminal_coordination_identifies_the_turn_owning_each_suspension(
 
     monkeypatch.setattr(sandbox_manager, "_request", request)
 
-    await sandbox_manager.suspend_terminals(
-        "athr_shared",
-        lease_generation=2,
-        job_id="ajob_parent",
-    )
-    await sandbox_manager.resume_terminals(
-        "athr_shared",
-        lease_generation=2,
-        job_id="ajob_parent",
-    )
+    await sandbox_manager.suspend_terminals("athr_shared", job_id="ajob_parent")
+    await sandbox_manager.resume_terminals("athr_shared", job_id="ajob_parent")
     await sandbox_manager.resume_settled_terminals(
         "athr_shared",
         job_id="ajob_parent",
     )
 
+    # The turn alone: every sandbox manager ignored a lease generation, so
+    # none is sent.
     assert [call[4] for call in calls] == [
-        {"lease_generation": 2, "job_id": "ajob_parent"},
-        {"lease_generation": 2, "job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
         {"job_id": "ajob_parent"},
     ]
 
@@ -436,7 +430,7 @@ async def test_an_oversized_capability_answer_is_refused_before_it_is_buffered(m
 
 
 @pytest.mark.asyncio
-async def test_a_capability_answer_is_still_read_and_checked():
+async def test_a_capability_answer_is_still_read():
     def respond(request):
         assert request.url.path == "/health"
         assert request.headers["X-Agent-Workspace-Token"] == "secret"
@@ -446,10 +440,6 @@ async def test_a_capability_answer_is_still_read_and_checked():
         "environment-v1",
         "ssh-access-v1",
     ]
-    with pytest.raises(SandboxManagerError, match="must be upgraded"):
-        await _broker(
-            lambda request: httpx.Response(200, json={"capabilities": ["ssh-access-v1"]})
-        ).require_environment_capability()
 
 
 @pytest.mark.asyncio

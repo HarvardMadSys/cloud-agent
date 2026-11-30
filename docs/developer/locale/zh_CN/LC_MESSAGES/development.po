@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:18+0000\n"
+"POT-Creation-Date: 2026-11-28 20:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/development.md:1
 msgid "Developer guide"
@@ -751,19 +751,22 @@ msgid ""
 "`ubuntu-24.04` otherwise), with a read-only token that checkout does not "
 "persist, anonymous registry pulls and no secrets. Pushes to `dev` and "
 "`main`, authorized manual dispatches, publication and synchronization use"
-" the self-hosted pools. Each publish job builds in a fresh builder under "
-"its own `RUNNER_TEMP`. The only layers a release reuses are its own "
-"registry cache, a `buildcache-<artifact>-<ISO week>` tag that only the "
-"publish workflow writes, so the first release each week builds cold."
+" the self-hosted pools, except CI's classifier, Publish's `commit` job "
+"and `pr-caches.yml`, which run on `ubuntu-24.04`. Each publish job builds"
+" in a fresh builder under its own `RUNNER_TEMP`. The only layers a "
+"release reuses are its own registry cache, a `buildcache-<artifact>-<ISO "
+"week>` tag that only the publish workflow writes, so the first release "
+"each week builds cold."
 msgstr ""
 "每个 pull request，无论来自 fork 还是本仓库的分支，都在可丢弃的 GitHub 托管虚拟机上运行（ARM64 产物用 "
-"`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只有只读令牌且 checkout "
-"不会持久保存它，镜像仓库匿名拉取，不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发、发布和同步使用自托管的 runner "
-"池。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
+"`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只拿到只读令牌（checkout "
+"不会保存它），从镜像仓库匿名拉取，也不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发、发布和同步都使用自托管的 runner"
+" 池；例外是 CI 的分类器、Publish 工作流的 `commit` 任务和 `pr-caches.yml`，它们在 "
+"`ubuntu-24.04` 上运行。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
 "构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 `buildcache-<artifact>-<ISO "
 "week>` 标签，所以每周的第一次发布会从头构建。"
 
-#: ../developer/development.md:288
+#: ../developer/development.md:290
 msgid ""
 "A fork can edit workflow files, so the runner expressions checked in here"
 " are not a security boundary. The boundary is GitHub's runner-group "
@@ -775,13 +778,13 @@ msgstr ""
 "组配置，仓库测试无法设置或验证它；issue [#464](https://github.com/HarvardMadSys/cloud-"
 "agent/issues/464) 跟踪剩余的管理员工作："
 
-#: ../developer/development.md:294
+#: ../developer/development.md:296
 msgid ""
 "Move the persistent pools from the repository into an organization runner"
 " group."
 msgstr "把持久 runner 池从仓库移到组织级的 runner 组。"
 
-#: ../developer/development.md:296
+#: ../developer/development.md:298
 msgid ""
 "Allow that group only the trusted workflow references on `refs/heads/dev`"
 " and `refs/heads/main`, including publication and manual synchronization."
@@ -790,19 +793,19 @@ msgstr ""
 "只允许该组运行 `refs/heads/dev` 和 `refs/heads/main` 上可信的工作流引用，包括发布和手动同步工作流。拒绝 "
 "pull request 的 merge 和 head 引用以及其他所有工作流文件。"
 
-#: ../developer/development.md:299
+#: ../developer/development.md:301
 msgid ""
 "Until then, require approval for fork workflows from every external "
 "contributor, not only first-time ones."
 msgstr "在此之前，要求所有外部贡献者（不只是首次贡献者）的 fork 工作流都必须经过批准。"
 
-#: ../developer/development.md:301
+#: ../developer/development.md:303
 msgid ""
 "Verify with an untrusted fork that edits a workflow to request a "
 "persistent runner: it must stay ineligible."
 msgstr "用一个不受信任的 fork 修改工作流、请求持久 runner 来验证：它必须仍然不符合使用条件。"
 
-#: ../developer/development.md:304
+#: ../developer/development.md:306
 msgid ""
 "If the organization cannot restrict runner groups by workflow reference, "
 "remove the persistent runners from the repository's eligible groups and "
@@ -815,11 +818,11 @@ msgstr ""
 "组中移除，并在一个单独的受限仓库中运行可信的 CI 和发布；或者换成不带凭据、只跑一个任务的可丢弃 runner。仅靠 fork "
 "审批是不够的：批准一次测试运行，绝不能因此获得访问发布主机或凭据的权限。"
 
-#: ../developer/development.md:311
+#: ../developer/development.md:313
 msgid "Changing an API"
 msgstr "修改 API"
 
-#: ../developer/development.md:313
+#: ../developer/development.md:315
 msgid ""
 "`apps/backend/openapi.json` is the committed snapshot of the API this "
 "service serves. The web client's types and contract tests are checked "
@@ -830,7 +833,7 @@ msgstr ""
 "`apps/backend/openapi.json` 是本服务所提供 API 的已提交快照。Web 客户端的类型和契约测试都以它为准，所以路由或"
 " schema 的改动会在审查中体现为这个文件的变化。有意修改之后，在仓库根目录重新生成它并运行接口面测试："
 
-#: ../developer/development.md:335
+#: ../developer/development.md:337
 msgid ""
 "Review the diff and explain its compatibility implications in the pull "
 "request. The surface tests also reject duplicate registrations and "
@@ -840,7 +843,7 @@ msgstr ""
 "审查差异，并在 pull request 中说明兼容性影响。接口面测试还会拒绝重复注册和互相重叠的 agent "
 "接口路由。快照只记录变化；是否兼容由行为测试和审查决定。"
 
-#: ../developer/development.md:340
+#: ../developer/development.md:342
 msgid ""
 "The shared protocols in `apps/backend/cloud_agent_shared/` are a separate"
 " contract between the control plane and hosts. When you change them, "
@@ -849,11 +852,11 @@ msgstr ""
 "`apps/backend/cloud_agent_shared/` "
 "中的共享协议是控制平面与主机之间的另一份契约。修改它时，要一起审查协议版本、能力和运行时版本固定值。"
 
-#: ../developer/development.md:344
+#: ../developer/development.md:346
 msgid "Packaging and documentation"
 msgstr "打包与文档"
 
-#: ../developer/development.md:346
+#: ../developer/development.md:348
 msgid ""
 "When you add or move a package, review package discovery in "
 "`pyproject.toml`, the mypy and linter roots, Docker `COPY` paths, and the"
@@ -866,7 +869,7 @@ msgstr ""
 " `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
 "会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
 
-#: ../developer/development.md:352
+#: ../developer/development.md:354
 msgid ""
 "Schema changes are explicit additive Alembic revisions on the chain that "
 "starts at `apps/backend/migrations/versions/0001_schema_baseline.py` "
@@ -882,7 +885,7 @@ msgstr ""
 "schema，也没有可用于自动生成的 SQLAlchemy 模型元数据。独立账号版本之前的数据库只归档，不升级（见[切换说明](upgrade-"
 "notes.md#independent-accounts-cutover)）。"
 
-#: ../developer/development.md:359
+#: ../developer/development.md:361
 msgid "Update the guide that owns a changed configuration, command or behavior:"
 msgstr "改动了配置、命令或行为时，更新负责它的指南："
 
@@ -934,7 +937,7 @@ msgstr "发布产物与验证"
 msgid "[Release guide](../../deploy/release/README.md)"
 msgstr "[发布指南](../../deploy/release/README.md)"
 
-#: ../developer/development.md:369
+#: ../developer/development.md:371
 #, python-brace-format
 msgid ""
 "This site is built with Sphinx and MyST from `docs/developer/`. List a "
@@ -955,7 +958,7 @@ msgstr ""
 "`make docs-verify`；CI 的 Docs Build "
 "任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
 
-#: ../developer/development.md:379
+#: ../developer/development.md:381
 msgid ""
 "Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
 "rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"

@@ -60,7 +60,7 @@ async def test_a_group_copied_from_an_old_chain_database_stays_unrecorded(store)
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
-        # What scripts/convert_legacy_database_copy.py leaves behind: the old
+        # What a conversion of an old-chain database left behind: the old
         # schema renamed, holding the rows it copied into the new one.
         await conn.execute("CREATE SCHEMA legacy_archive")
         await conn.execute("CREATE TABLE legacy_archive.agent_sandboxes (id TEXT PRIMARY KEY)")

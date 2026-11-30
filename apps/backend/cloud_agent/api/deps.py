@@ -102,6 +102,9 @@ class _NoDirectory:
     async def user_email(self, user_id: str) -> str:
         raise LocalDirectoryUnavailable("no account store is configured")
 
+    async def user_name(self, user_id: str) -> str:
+        raise LocalDirectoryUnavailable("no account store is configured")
+
 
 def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
     """Dependency to obtain the account directory every owner check reads.
@@ -327,8 +330,6 @@ def _permitted(decision: AgentAccessDecision, permission: str) -> AgentAccessDec
 #: fails the moment the two drift.
 AGENT_TOKEN_PREFIX = "ajt."
 
-#: The namespace :func:`cloud_agent.tokens.mint_host_token` mints into.
-HOST_TOKEN_PREFIX = "aht."
 
 ENV_ADMIN_TOKEN = "ADMIN_TOKEN"
 

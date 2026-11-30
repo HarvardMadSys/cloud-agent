@@ -75,7 +75,7 @@ class _Manager:
     async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
         self.calls.append(("residency_lost", thread_id))
 
-    async def suspend_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def suspend_terminals(self, workspace: str, *, job_id: str):
         if self.fail_suspend:
             raise ConnectionError("host away")
         self.calls.append(("suspend", workspace, job_id))
@@ -96,7 +96,7 @@ class _Manager:
             self.terminals.remove(terminal_id)
         return {"ok": True}
 
-    async def resume_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def resume_terminals(self, workspace: str, *, job_id: str):
         self.calls.append(("resume", workspace, job_id))
         return {"ok": True}
 

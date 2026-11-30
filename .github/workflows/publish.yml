@@ -206,9 +206,8 @@ jobs:
       fail-fast: false
       matrix:
         artifact:
-          # The web image is built twice, and only here is either variant built
-          # in CI: a mount prefix is resolved while the bundle is compiled, so
-          # the two are different images and neither was verified before this.
+          # One web image, for the root mount: a mount prefix is resolved while
+          # the bundle is compiled, so the cell carries its build arguments.
           # BEGIN GENERATED ARTIFACT MATRIX
           - name: control
             arch: arm64

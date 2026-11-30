@@ -23,7 +23,7 @@ nothing a request says changes it. Only the inference and listing paths an
 agent CLI calls under that URL are forwarded, matched whole
 (:func:`cloud_agent.domain.operator_models.relay_route`), and only for a model
 the connection lists. A credential that is not a placeholder is refused, not
-passed on: an owner's own key never comes this way. Of a request's headers
+passed on: no sandbox presents a provider key here. Of a request's headers
 only a short list goes on (``_FORWARDED_HEADERS``): a sandbox borrows the
 deployment's key, not what a header can make that key do.
 
@@ -37,6 +37,16 @@ request's text as input, and the text the answer produced so far as output
 (``domain.model_usage``). A request the provider did not serve (unreachable,
 or answered with an error) records nothing. A record that could not be
 written is written again later (``_model_relay_charges``).
+
+**An owner's own connection comes this way in one case.** While the
+deployment holds a secret its sign-in provider must be sent
+(``application.model_sign_in_secret``), a turn on an owner's connection to
+that provider is launched here too. The fence is the same, and the connection
+is the owner's own, read scoped to the turn's owner. The request goes on with
+the owner's key and the deployment's secret, neither of which the sandbox
+holds. Nothing is recorded for it: the owner's provider bills the owner. And
+the provider's answer is relayed as it is, a refusal of the owner's key
+included.
 
 **Nothing here limits use.** No budget, quota or cap on requests in flight is
 kept per owner or per model: the provider's own limits on the deployment's key
@@ -79,7 +89,11 @@ from cloud_agent.api._model_relay_charges import (
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.model_connections import operator_connection_cipher
+from cloud_agent.application.model_connections import (
+    model_connection_cipher,
+    operator_connection_cipher,
+)
+from cloud_agent.application.model_sign_in_secret import secret_headers
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_usage import TokenUsage, UsageReader, estimated_prompt_tokens
 from cloud_agent.domain.operator_models import is_messages_path, relay_route, request_cost
@@ -135,6 +149,24 @@ _FORWARDED_HEADERS = frozenset(
 )
 #: An answer can stream for minutes; a stalled connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
+#: Connections to providers. A streamed answer holds one for as long as it
+#: streams, and this process forwards every running turn's requests, so this is
+#: how many model calls the deployment makes at once: at httpx's default of
+#: 100, the next call waited up to the pool timeout for one to come free, then
+#: was answered 502. Each is a file descriptor, beside the caller's own (the
+#: ``model-relay`` service's ``ulimits``).
+#:
+#: Of those whose calls ended it keeps httpx's default of twenty, for httpx's
+#: five seconds: no later than uvicorn, which many endpoints run on, closes an
+#: idle one itself. Not more. httpcore 1.0's pool walks every connection it
+#: holds, once for each idle one, whenever a call starts or ends; keeping all
+#: of 150 made the next 150 calls take four seconds to dispatch, and of 300,
+#: thirty, all of it on this process's one event loop. It also closes every
+#: idle connection once it holds more than that many in all, so a larger number
+#: would only ever keep connections while the relay is nearly idle.
+_UPSTREAM_LIMITS = httpx.Limits(
+    max_connections=1000, max_keepalive_connections=20, keepalive_expiry=5.0
+)
 #: The largest request body read and forwarded. A model request carries the
 #: whole conversation, images included; a provider refuses far smaller ones.
 MAX_BODY_BYTES = 32 * 1024 * 1024
@@ -199,11 +231,12 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
 
     One client forwards every owner's requests, so it keeps nothing between
     them. Left to itself it would store a cookie an answer set and send it
-    with the next request to that host, another owner's included.
+    with the next request to that host, another owner's included. Its pool's
+    limits are the transport's: given a transport, httpx ignores a client's.
     ``transport`` replaces the pinned dial in a test.
     """
     return httpx.AsyncClient(
-        transport=transport if transport is not None else pinned_transport(),
+        transport=transport if transport is not None else pinned_transport(limits=_UPSTREAM_LIMITS),
         follow_redirects=False,
         trust_env=False,
         timeout=_UPSTREAM_TIMEOUT,
@@ -237,20 +270,26 @@ class _Admitted:
 
     @property
     def connection(self) -> dict[str, Any]:
-        """The provided connection the turn runs on."""
+        """The connection the turn runs on."""
         connection: dict[str, Any] = self.caller["connection"]
         return connection
+
+    @property
+    def owned(self) -> bool:
+        """Whether that connection is the turn owner's own, not one the deployment provides."""
+        return bool(self.caller.get("owned"))
 
     async def charge(self, used: TokenUsage, *, estimated: bool) -> None:
         """Add what the request used, and what that cost, to its owner's use today, once.
 
         ``used`` is what the answer named, or the estimate of it
         (``estimated``). A request that is not an inference call is never
-        recorded. A model with no listed prices is recorded by its tokens, at
+        recorded, and neither is one on the owner's own connection, which the
+        owner's provider bills. A model with no listed prices is recorded by its tokens, at
         no cost. A write that failed is kept and written later; one whose
         outcome is unknown is reported, not written twice.
         """
-        if self.charged or self.model is None:
+        if self.charged or self.model is None or self.owned:
             return
         self.charged = True
         charge = Charge(
@@ -373,7 +412,7 @@ def _named_model(document: Any) -> str | None:
 
 
 def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
-    """The provided connection this residency's process may still use, or refuse."""
+    """The connection this residency's process may still use, or refuse."""
     connection = caller.get("connection")
     current = (
         connection is not None
@@ -381,6 +420,12 @@ def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
         and connection.get("enabled")
         and caller.get("bound_revision") == connection.get("credential_revision")
     )
+    if not current and caller.get("owned"):
+        raise _Refused(
+            403,
+            "model_connection_unusable",
+            "The model connection this task runs on was changed, disabled or deleted.",
+        )
     if not current:
         raise _Refused(
             403,
@@ -397,18 +442,30 @@ def _admit_inference(admitted: _Admitted, model: str | None, document: Any) -> N
         raise _Refused(400, "invalid_request", "The request body must be JSON naming a model.")
     if model not in admitted.connection["models"]:
         raise _Refused(
-            403, "model_not_allowed", "This deployment does not provide that model to this task."
+            403,
+            "model_not_allowed",
+            "The model connection this task runs on does not list that model."
+            if admitted.owned
+            else "This deployment does not provide that model to this task.",
         )
     admitted.model = model
     admitted.prices = admitted.caller.get("prices")
     admitted.estimated_tokens = estimated_prompt_tokens(document)
 
 
-def _upstream_headers(request: Request, *, style: str, api_key: str) -> dict[str, str]:
-    """The headers the provider is sent: the client's few that matter, and the deployment's key."""
+def _upstream_headers(
+    request: Request, *, style: str, api_key: str, base_url: str
+) -> dict[str, str]:
+    """The headers the provider is sent: the client's few that matter, and the key.
+
+    And the deployment's secret, when ``base_url`` is on the sign-in
+    provider's origin (``secret_headers``). It is written after the client's
+    headers, so nothing a sandbox sends stands in for it.
+    """
     headers = {
         name: value for name, value in request.headers.items() if name.lower() in _FORWARDED_HEADERS
     }
+    headers.update(secret_headers(base_url))
     # The answer is streamed back as the provider sent it and read for its
     # usage record on the way, so the provider is asked not to encode it.
     headers["accept-encoding"] = "identity"
@@ -436,7 +493,7 @@ async def relay(
     pending: PendingCharges = Depends(get_pending),
     guard: Callable[[str], Awaitable[None]] = Depends(get_endpoint_guard),
 ) -> Response:
-    """Forward one model request with the deployment's key, or refuse it."""
+    """Forward one model request with the key the sandbox does not hold, or refuse it."""
     del path  # The route is decided from the path exactly as it was sent.
     raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("latin-1")
     started = time.monotonic()
@@ -513,11 +570,12 @@ async def _send(
     """Hand the request to the connection's endpoint: its answer, or ``None`` once the caller left."""
     connection = admitted.connection
     base_url = str(connection["base_url"])
+    cipher = model_connection_cipher() if admitted.owned else operator_connection_cipher()
     try:
-        api_key = operator_connection_cipher().decrypt(str(connection["api_key_ciphertext"]))
+        api_key = cipher.decrypt(str(connection["api_key_ciphertext"]))
     except CredentialCipherError:
         raise _Refused(
-            503, "relay_unavailable", "This deployment cannot read its provider key."
+            503, "relay_unavailable", "This deployment cannot read the provider key."
         ) from None
     unreachable = _Refused(
         502, "provider_unreachable", "The model provider could not be reached from the relay."
@@ -533,7 +591,7 @@ async def _send(
         upstream = client.build_request(
             request.method,
             origin.copy_with(raw_path=target.encode("latin-1")),
-            headers=_upstream_headers(request, style=style, api_key=api_key),
+            headers=_upstream_headers(request, style=style, api_key=api_key, base_url=base_url),
             content=body if request.method == "POST" else None,
             timeout=_UPSTREAM_TIMEOUT,
         )
@@ -690,7 +748,12 @@ async def _settle(admitted: _Admitted, status: int) -> None:
     A 401 is the provider refusing the deployment's key, which the member's
     CLI must not read as its own credential being wrong: it is answered as a
     502 and remembered for the administrator.
+
+    On the owner's own connection nothing is acted on. The key is the
+    owner's, so the provider's answer about it is theirs to read.
     """
+    if admitted.owned:
+        return
     connection = admitted.connection
     connection_id = str(connection["id"])
     if status == 401:

@@ -1,42 +1,26 @@
-"""Per-attempt capability tokens for agent-sandbox workers (issue #1041).
+"""Capability tokens this control plane signs (issue #1041).
 
-Workers run inside the sandbox and must report events back, but must never
-hold a long-lived or cross-task credential. Per the adjudicated credential
-principle: *long-lived, high-privilege or cross-task credentials never enter
-the agent environment; only short-lived, single-task, capped, instantly
-revocable capability tokens do.*
+A worker token is bound to one ``(job_id, attempt_id, lease_generation)``
+triple. The runner, a trusted process outside the sandbox, holds it to report
+its attempt's events, renew the lease and settle the turn; it never enters the
+sandbox. It is:
 
-This module mints exactly that: a stateless HMAC token bound to one
-``(job_id, attempt_id, lease_generation)`` triple. It is:
-
-- **write-only in scope** — it authorizes the worker endpoints for its own
-  attempt and nothing else;
+- **narrow in scope** — it authorizes the worker endpoints for its own attempt
+  and nothing else;
 - **self-revoking** — the token carries the fencing triple, so the moment the
   reaper supersedes that attempt every store write it can attempt is rejected.
   Revocation needs no token blacklist: the fence in the attempt tables is the
   authority.
 
-Signed with this service's **own** secret, ``AGENT_CONTROL_TOKEN_SECRET``.
+A host credential names an enrolled machine, and the residency credentials
+name one chat's resident process: its MCP credential and its GitHub and model
+relay placeholders. Each kind has a prefix of its own, so no parser accepts
+another's credential.
 
-Before the split these tokens derived from the gateway's ``API_KEY_SECRET``,
-which is the coupling the split exists to remove: sharing a signing root means
-either service can mint the other's credentials, and rotating one breaks both.
-The gateway never sees this value, and this service never sees the gateway's.
-
-The domain-separation prefix survives the re-key for the same reason it existed:
-a signature over it is meaningless as anything else.
-
-The ``model`` scope is **still here, and still dead weight** — nothing mints
-one any more, because the runner asks the gateway for a grant instead. It is
-kept so the moved tests run unmodified, which is what makes them evidence that
-nothing else changed. Note what that means in the meantime: a ``model``-scoped
-token minted here is signed by a root the gateway does not know, so it buys
-nothing. That is the correct failure, but it is a failure, not a working path.
-
-**Re-keying invalidates every token in flight.** That is a cutover concern, not
-a bug: an attempt holding a token signed by the old root is an attempt from
-before the migration, and it must not keep writing to the new store. Drain
-before cutover; see the repository extraction record.
+Everything here is signed with this service's own secret,
+``AGENT_CONTROL_TOKEN_SECRET``, under a domain-separation context that makes a
+signature meaningless as anything else. Rotating the secret invalidates every
+credential signed with the old one.
 """
 
 from __future__ import annotations
@@ -108,31 +92,22 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-# Three scopes, because the runner and the sandbox need different powers — and
-# the sandbox's two powers come from two different services.
+# One worker scope. ``full`` is held by the runner (a trusted process outside
+# the sandbox): it reports events, renews the lease and drives terminal
+# transitions. A sandbox carries no worker token at all: it reaches tools with
+# its residency's MCP credential (``mint_residency_mcp_token``) and never with
+# this one.
 #
-# ``full`` is held by the runner (a trusted process outside the sandbox): it
-# reports events, renews the lease and drives terminal
-# transitions.
-#
-# ``mcp`` is what a sandbox carries to reach tools, and it is minted and
-# verified **here** — this service owns the MCP registry, its upstream
-# credentials and the attempt fence, so it is the only place that can decide a
-# tool call. Model calls are a different credential entirely: the gateway's
-# ``agr`` grant, which this service never mints and the relay never accepts.
-# The two are deliberately not interchangeable, so a leaked MCP token buys no
-# inference and a leaked grant buys no tools.
-#
+# Two narrower scopes are gone, and a token carrying either no longer parses.
 # ``model`` was the sandbox's *previous* inference credential, kept only while
-# jobs started before the cutover were still running (issue #822). The H4
-# removal of the gateway's legacy MCP route (2026-08-09) ended the last use:
-# production mints only ``full`` and ``mcp`` (api/worker.py), model calls ride
-# the gateway's ``agr`` grant, and an old ``model`` token no longer parses.
+# jobs started before the cutover were still running (issue #822); the H4
+# removal of the gateway's legacy MCP route (2026-08-09) ended its last use.
+# ``mcp`` was a per-attempt tool credential every claim carried, which no host
+# read once each member's CLI held its residency's credential instead (#974).
 SCOPE_FULL = "full"
-SCOPE_MCP = "mcp"
-_VALID_SCOPES = (SCOPE_FULL, SCOPE_MCP)
+_VALID_SCOPES = (SCOPE_FULL,)
 
-# ``host`` is the third scope, and it is deliberately *not* in the tuple above.
+# ``host`` is a scope too, and it is deliberately *not* in the tuple above.
 #
 # A worker token names an attempt; a host token names a machine, and lives for
 # as long as that machine is enrolled. Putting them in one namespace would mean
@@ -143,7 +118,7 @@ _VALID_SCOPES = (SCOPE_FULL, SCOPE_MCP)
 SCOPE_HOST = "host"
 
 # ``mcp_residency`` is the MCP credential of a chat's resident process, which
-# outlives the turn it started for. A per-attempt ``mcp`` token cannot serve
+# outlives the turn it started for. A per-attempt token cannot serve
 # it: the next turn is a different job, so the process would have to restart
 # for every message just to receive a fresh token. This one names the
 # residency instead — the thread and the residency generation — and the relay
@@ -191,8 +166,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     Returns ``{"job_id", "attempt_id", "lease_generation", "scope"}``. Raises
     :class:`InvalidAgentToken` on any structural or signature problem — the
-    caller maps that to 401. Tokens minted before scopes existed parse as
-    ``full``, which is the conservative reading for an already-signed token.
+    caller maps that to 401.
     """
     if not token:
         raise InvalidAgentToken("empty token")
@@ -211,7 +185,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     try:
         claims = json.loads(payload)
-        scope = str(claims.get("s", SCOPE_FULL))
+        scope = str(claims["s"])
         if scope not in _VALID_SCOPES:
             raise InvalidAgentToken(f"unknown scope {scope!r}")
         return {
@@ -292,15 +266,12 @@ def mint_residency_mcp_token(*, thread_id: str, residency_generation: int) -> st
     turns is running under it; a rotated or released residency, a deleted
     chat, a stopped turn or an idle process leaves it buying nothing.
     """
-    if not thread_id or residency_generation <= 0:
-        raise ValueError("a residency MCP credential needs a thread and a residency generation")
-    payload = json.dumps(
-        {"t": thread_id, "r": residency_generation, "s": SCOPE_MCP_RESIDENCY},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode()
-    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    return f"{_RESIDENCY_MCP_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
+    return _mint_residency(
+        _RESIDENCY_MCP_PREFIX,
+        SCOPE_MCP_RESIDENCY,
+        thread_id=thread_id,
+        residency_generation=residency_generation,
+    )
 
 
 def parse_residency_mcp_token(token: str) -> dict[str, Any]:
@@ -310,36 +281,11 @@ def parse_residency_mcp_token(token: str) -> dict[str, Any]:
     signature, this proves only that this service minted it; whether it still
     authorizes anything is the relay's lookup.
     """
-    if not token:
-        raise InvalidAgentToken("empty token")
-    parts = token.split(".")
-    if len(parts) != 3 or parts[0] != _RESIDENCY_MCP_PREFIX:
-        raise InvalidAgentToken("malformed token")
-    try:
-        payload = _b64decode(parts[1])
-        signature = _b64decode(parts[2])
-    except (ValueError, TypeError) as exc:
-        raise InvalidAgentToken("undecodable token") from exc
-
-    expected = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    if not hmac.compare_digest(signature, expected):
-        raise InvalidAgentToken("bad signature")
-
-    try:
-        claims = json.loads(payload)
-        if str(claims.get("s")) != SCOPE_MCP_RESIDENCY:
-            raise InvalidAgentToken("not a residency MCP credential")
-        thread_id = str(claims["t"])
-        generation = int(claims["r"])
-        if not thread_id or generation <= 0:
-            raise InvalidAgentToken("bad claims")
-        return {"thread_id": thread_id, "residency_generation": generation}
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        raise InvalidAgentToken("bad claims") from exc
+    return _parse_residency(token, _RESIDENCY_MCP_PREFIX, SCOPE_MCP_RESIDENCY)
 
 
 def _mint_residency(prefix: str, scope: str, *, thread_id: str, residency_generation: int) -> str:
-    """Sign a residency credential of one scope; see the two public minters."""
+    """Sign a residency credential of one scope; see the public minters."""
     if not thread_id or residency_generation <= 0:
         raise ValueError("a residency credential needs a thread and a residency generation")
     payload = json.dumps(

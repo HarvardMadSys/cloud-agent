@@ -1,9 +1,10 @@
 """Who may call the MCP relay at all.
 
 Every request is authorized against the attempt fence before the relay reads
-anything else: the token must be an MCP-scoped job token whose attempt is still
-live. These are the refusals at the one endpoint every runtime is given, and
-the one door that stays open whatever a legacy rollout flag says.
+anything else: the credential must be a chat's residency MCP credential, and
+the attempt its residency is serving must still be live. These are the
+refusals at the one endpoint every runtime is given, and the one door that
+stays open whatever a legacy rollout flag says.
 """
 
 from __future__ import annotations
@@ -17,17 +18,19 @@ from tests.support.storage import OneFake
 
 from cloud_agent.api import mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
-from cloud_agent.tokens import SCOPE_FULL, SCOPE_MCP, mint_worker_token
+from cloud_agent.tokens import SCOPE_FULL, mint_residency_mcp_token, mint_worker_token
 
 pytestmark = pytest.mark.asyncio
 
 _FENCE = {"job_id": "ajob_abc", "attempt_id": 5, "lease_generation": 2}
+_THREAD = "athr_abc"
+_RESIDENCY = 4
 _MCP = "/v1/agent/mcp"
 
 
 @pytest.fixture(autouse=True)
 def _secrets(monkeypatch):
-    """Provide the signing secret job tokens are minted under."""
+    """Provide the signing secret credentials are minted under."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "mcp-relay-secret-value-32-bytes-x")
 
 
@@ -36,16 +39,32 @@ class FakeJobStore:
 
     def __init__(self) -> None:
         self.live = True
+        #: The attempt the chat's residency is serving, as the store reads it.
+        self.residency_turn = dict(_FENCE)
+
+    async def resolve_residency_attempt(
+        self, *, thread_id: str, residency_generation: int
+    ) -> dict[str, Any] | None:
+        if (thread_id, residency_generation) != (_THREAD, _RESIDENCY):
+            return None
+        return dict(self.residency_turn)
 
     async def resolve_model_credential(
-        self, *, job_id: str, attempt_id: int, lease_generation: int
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
         if not self.live or (job_id, attempt_id, lease_generation) != tuple(_FENCE.values()):
+            return None
+        if residency_generation != _RESIDENCY:
             return None
         return {
             "user_id": "owner-1",
             "job_id": job_id,
-            "thread_id": "athr_abc",
+            "thread_id": _THREAD,
             "mcp_bindings": [],
             "model": "glm-5.1",
         }
@@ -67,9 +86,32 @@ async def client(store):
         yield api
 
 
-def _auth(scope: str = SCOPE_MCP, **fence: int | str) -> dict[str, str]:
-    """Authorization header for a job token."""
-    return {"Authorization": f"Bearer {mint_worker_token(**{**_FENCE, **fence}, scope=scope)}"}
+def _auth() -> dict[str, str]:
+    """Authorization header for the chat's residency MCP credential."""
+    credential = mint_residency_mcp_token(thread_id=_THREAD, residency_generation=_RESIDENCY)
+    return {"Authorization": f"Bearer {credential}"}
+
+
+def _signed_worker_token(scope: str) -> str:
+    """A correctly signed worker token of ``scope``, whether or not anything mints one now."""
+    import hashlib
+    import hmac
+    import json
+
+    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
+
+    payload = json.dumps(
+        {
+            "j": _FENCE["job_id"],
+            "a": _FENCE["attempt_id"],
+            "g": _FENCE["lease_generation"],
+            "s": scope,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode()
+    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
+    return f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
 
 
 def _rpc(method: str) -> dict[str, Any]:
@@ -84,14 +126,16 @@ async def test_a_dead_fence_stops_reaching_tools(store, client):
     assert response.status_code == 401
 
 
-async def test_a_stale_lease_generation_stops_buying_tools(client):
+async def test_a_stale_lease_generation_stops_buying_tools(store, client):
     """The fence is read fresh on every call, so revocation is automatic.
 
     The moment the reaper supersedes the attempt or the owner cancels, the same
-    token stops working -- there is no key to remember to revoke, which is the
-    whole reason this service holds the fence rather than the gateway.
+    credential stops working -- there is no key to remember to revoke, which is
+    the whole reason this service holds the fence rather than the gateway. Here
+    the residency still names the attempt under a lease that is no longer live.
     """
-    response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth(lease_generation=1))
+    store.residency_turn = {**_FENCE, "lease_generation": 1}
+    response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
     assert response.status_code == 401
 
 
@@ -109,24 +153,26 @@ async def test_mcp_still_requires_its_own_token(client):
     assert response.status_code == 401
 
 
-@pytest.mark.parametrize("scope", [SCOPE_FULL])
-async def test_only_an_mcp_scoped_token_reaches_the_relay(client, scope):
-    """**Positive, not "not full".**
+@pytest.mark.parametrize("scope", [SCOPE_FULL, "mcp"])
+async def test_no_worker_token_reaches_the_relay(client, scope):
+    """Only the residency's credential opens the relay, whatever the scope of a worker token.
 
-    ``parse_worker_token`` reads a token minted before scopes existed as
-    ``full``, which is the conservative reading when deciding whether a
-    signature can be trusted and exactly the wrong one here -- a check written
-    as "not full" would admit every such token to the tool surface.
-
-    The runner's own ``full`` token is refused too. Reporting events and driving
+    The runner's own ``full`` token is refused: reporting events and driving
     terminal transitions is not a reason to be able to call somebody's tools.
+    So is a correctly signed per-attempt ``mcp`` token, which claims carried
+    until no host read it (#974) and which this relay accepted until then. The
+    relay reads neither any more, so each is a 401, where a ``full`` token used
+    to get a 403 ``insufficient_scope`` from the scope check that went with it.
     """
-    response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth(scope))
+    token = mint_worker_token(**_FENCE) if scope == SCOPE_FULL else _signed_worker_token(scope)
+    response = await client.post(
+        _MCP, json=_rpc("tools/list"), headers={"Authorization": f"Bearer {token}"}
+    )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
     # `{"detail": {"error": ...}}`, not `{"error": ...}`: this service installs
     # no handler that unwraps FastAPI's envelope, unlike the gateway.
-    assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
+    assert response.json()["detail"]["error"]["type"] == "invalid_request_error"
 
 
 async def test_a_retired_model_scoped_token_never_reaches_the_relay(client):

@@ -150,7 +150,6 @@ class McpConnectionRepository(Protocol):
         client_auth_method: str | None = None,
         registration: str | None = None,
         token_endpoint: str | None = None,
-        revocation_endpoint: str | None = None,
         registration_endpoint: str | None = None,
         auth_config_patch: Mapping[str, Any] | None = None,
         bump_epoch: bool = False,
@@ -320,7 +319,6 @@ class McpConnectionRepository(Protocol):
         scopes: list[str],
         authorization_endpoint: str,
         token_endpoint: str,
-        revocation_endpoint: str | None,
         registration_endpoint: str | None,
         expires_at: Any,
     ) -> int | None:

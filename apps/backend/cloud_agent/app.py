@@ -473,18 +473,33 @@ def create_github_relay_app() -> FastAPI:
     certificate for those two names that only this deployment's CA signs), so
     it has no health route of its own: every path is GitHub's. Its liveness is
     the TLS handshake, which is what the tunnel's health check asks.
+
+    It forwards with a client of its own rather than the process's shared
+    pool: a clone or a push holds its connection for as long as it runs, and
+    this listener carries every running turn's.
     """
+    from contextlib import asynccontextmanager
+
     configure_process_logging()
 
     from cloud_agent.api import github_relay
+
+    @asynccontextmanager
+    async def relay_lifespan(app: FastAPI) -> Any:
+        # No reaper and no maintenance loops, as for the MCP relay; but the
+        # GitHub App's credentials, which renew an owner's GitHub token.
+        async with (
+            lifespan(app, background=False, source_control=True),
+            github_relay.relay_client() as client,
+        ):
+            app.state.github_relay_http = client
+            yield
 
     app = FastAPI(
         title="Cloud Agent — GitHub relay",
         description="git and gh in a sandbox, as the conversation's owner",
         version="0.1.0",
-        # No reaper and no maintenance loops, as for the MCP relay; but the
-        # GitHub App's credentials, which renew an owner's GitHub token.
-        lifespan=lambda app: lifespan(app, background=False, source_control=True),
+        lifespan=relay_lifespan,
         **_NO_DOCS,
     )
     app.include_router(github_relay.router)
