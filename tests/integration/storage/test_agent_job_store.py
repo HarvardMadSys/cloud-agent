@@ -26,7 +26,6 @@ from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
-    GOAL_REPORT_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -40,10 +39,6 @@ _ALLOWED_TEST_DB_PATTERN = "_test_"
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability("test-deployment"),
-    # Every automatic goal round requires this, because the report only exists
-    # in the turn's final assistant message. A host without it is a host the
-    # claim path correctly refuses to hand goal work to.
-    GOAL_REPORT_CAPABILITY,
 ]
 
 
@@ -210,7 +205,6 @@ def _previous_release_claim_attestation() -> dict[str, object]:
         "runner_capabilities": [
             SHARED_SANDBOX_CAPABILITY,
             shared_deployment_capability("previous-deployment"),
-            GOAL_REPORT_CAPABILITY,
         ],
         "helper_versions": {
             helper_id: version

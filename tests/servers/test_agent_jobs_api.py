@@ -60,7 +60,6 @@ from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
-from cloud_agent.storage.repositories.conversation_commands import _goal_round_metadata
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -859,7 +858,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "turn_no": parent["turn_no"] + 1,
             "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
             "task_prompt": prompt,
-            "metadata": _goal_round_metadata(parent.get("metadata")),
+            "metadata": dict(parent.get("metadata") or {}),
             "state": "queued",
             "cancel_requested": False,
             "terminal_resume_pending": False,

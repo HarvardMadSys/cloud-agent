@@ -25,7 +25,6 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_URL_ENV,
 )
 from cloud_agent_shared.shared_protocol import (
-    GOAL_REPORT_CAPABILITY,
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -122,12 +121,10 @@ def _shared_live_host_capabilities(
     if steerable is None:
         return []
     capabilities = [
-        SHARED_SANDBOX_CAPABILITY,
         # A live resident session is also what makes a turn's final message
-        # readable: the settle path that ends the turn is the one that reports
-        # it whole, before anything bounds it. This host therefore never
-        # advertises the goal report without the contract it rides on.
-        GOAL_REPORT_CAPABILITY,
+        # readable for a goal report: the settle path that ends the turn is
+        # the one that reports it whole, before anything bounds it.
+        SHARED_SANDBOX_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,

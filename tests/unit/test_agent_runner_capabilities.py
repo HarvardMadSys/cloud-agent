@@ -26,7 +26,6 @@ def test_shared_live_is_the_only_capability_without_feature_switches(monkeypatch
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
@@ -43,7 +42,6 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
@@ -53,7 +51,6 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
@@ -63,7 +60,6 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
         ContainerBackend(image="img"), _stamp()
     ) == [
         "shared-sandbox-v1",
-        "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
         "shared-sandbox-deployment:target-sha",
@@ -77,7 +73,6 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
 
     assert host_capabilities.claim_attestation(backend)["runner_capabilities"] == [
         "shared-sandbox-v1",
-        "goal_report_v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
         "environment-snapshot-v1",

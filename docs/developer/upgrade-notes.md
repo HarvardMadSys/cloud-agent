@@ -29,6 +29,21 @@ stopped, or accept those failures for the length of the deployment. Each drop
 changes only the catalog: it rewrites no row and holds its table's lock only
 for that change. The downgrade adds both columns back, empty.
 
+### Goal rounds no longer wait for `goal_report_v1`
+
+`0122_drop_goal_report_routing` removes `goal_report_v1` from every turn's
+`metadata.requires`, and removes `requires` where nothing else is left in it.
+Goal rounds wrote the requirement, and every later turn of their conversation
+copied it. Hosts of this release no longer advertise the capability, so a
+queued turn that still named it would wait for a host that never comes; a host
+of the previous release still advertises it, and runs the rewritten turns as
+it would any other. Until its replacement serves, the control plane being
+replaced still writes the requirement into each goal round it queues, so apply
+the migration with the writers stopped, or apply it once more afterwards. Its
+downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
+followed by `alembic upgrade head` repeats it. It updates, and locks, only the
+rows that name the capability.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the

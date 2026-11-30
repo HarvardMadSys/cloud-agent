@@ -350,7 +350,7 @@ the mypy and linter roots, Docker `COPY` paths, and the path classifier in
 its dependencies; CI builds and starts selected images, and its classifier
 tests derive shared package paths from the Dockerfiles.
 
-Schema changes are explicit additive Alembic revisions on the chain that starts
+Schema changes are explicit Alembic revisions on the chain that starts
 at `apps/backend/migrations/versions/0001_schema_baseline.py`
 ([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
 creates or alters the schema, and there is no SQLAlchemy model metadata to

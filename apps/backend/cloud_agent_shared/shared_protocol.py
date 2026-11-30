@@ -12,14 +12,10 @@ from __future__ import annotations
 #: Advertised by a runner replica that proves the shared-live contract from its
 #: own facts: the container backend, its sandbox manager, the image's labels
 #: and pins, the slots and the live-session drivers. Everything a shared-live
-#: group needs (native forks at an anchor, checkpoints and their restore) comes
-#: with it, so nothing asks for those separately.
+#: group needs (native forks at an anchor, a turn's final message for a goal
+#: report, checkpoints and their restore) comes with it, so nothing asks for
+#: those separately.
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
-#: Advertised by a host that can deliver the final assistant message of a turn
-#: before any log truncation, so the platform can read the goal report block
-#: out of it. An automatic conversation-goal round may be routed only to a
-#: host that declares this; a host without it keeps running ordinary turns.
-GOAL_REPORT_CAPABILITY = "goal_report_v1"
 #: Advertised by a host whose sandbox image carries the browser service
 #: (``cloud-agent-browser``): a chat's first prompt then says the browser is there.
 SANDBOX_BROWSER_CAPABILITY = "sandbox-browser-v1"
