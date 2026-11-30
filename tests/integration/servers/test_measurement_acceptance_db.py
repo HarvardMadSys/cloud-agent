@@ -497,7 +497,9 @@ async def _running_chain(
     sink = tmp_path / STARTUP_SINK_NAME
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
     if profiling:
-        monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
+        monkeypatch.setenv(
+            operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT
+        )
         monkeypatch.setenv(
             operation_profiling.ENV_PROFILING_RUN,
             json.dumps(
