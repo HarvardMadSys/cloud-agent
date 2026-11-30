@@ -256,7 +256,7 @@ export interface AgentRunnerHost {
   settings_desired?: HostSettingValues;
   /**
    * The runtime settings this host reported applying on its last heartbeat, or
-   * null when it never has — a runner that predates admin settings.
+   * null when it has not reported them yet.
    */
   settings_applied?: HostSettingValues | null;
   /**
@@ -452,14 +452,6 @@ export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerH
 }
 
 /**
- * Advertised on the heartbeat by a runner that takes its limit from
- * `slots_desired`. Mirrors `HOST_CONCURRENCY_CAPABILITY` in
- * `cloud_agent_shared/shared_protocol.py`; a host without it keeps the number it
- * was deployed with until it is redeployed.
- */
-export const HOST_CONCURRENCY_CAPABILITY = 'host-concurrency-v1';
-
-/**
  * The limit an operator may ask for. Two is the shared-live floor — a fork's
  * sibling runs beside its parent — and 128 is a typo guard; both mirror
  * `HOST_CONCURRENCY_MIN_SLOTS` / `HOST_CONCURRENCY_MAX_SLOTS` on the server,
@@ -492,14 +484,6 @@ export async function setAgentRunnerHostSlots(
   });
   return jsonOrThrow<AgentRunnerHostPool>(resp);
 }
-
-/**
- * Advertised on the heartbeat by a runner that applies the runtime settings set
- * on this page and reports what it applied. Mirrors `HOST_SETTINGS_CAPABILITY`
- * in `cloud_agent_shared/shared_protocol.py`; a host without it keeps its
- * `.env` values until it is redeployed.
- */
-export const HOST_SETTINGS_CAPABILITY = 'host-settings-v1';
 
 /**
  * Set or clear runtime settings for every server. Each value is a whole number

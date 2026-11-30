@@ -1,4 +1,4 @@
-"""``0121_hot_lease_renewals``: lease renewals update their rows in place.
+"""``0124_hot_lease_renewals``: lease renewals update their rows in place.
 
 A running attempt renews its lease about every 30 seconds, and a host renews
 each hot residency it holds on every heartbeat. Each renewal changed the key of
@@ -19,8 +19,6 @@ from typing import Any
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_host_pool_store import (
     PostgresHostPoolRepository,
     _enrol,
@@ -30,14 +28,14 @@ from tests.integration.storage.test_host_pool_store import (
     store as store,
 )
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0120_operator_model_budgets"
-_THIS = "0121_hot_lease_renewals"
+_BEFORE = "0123_mcp_history_tool_counts"
+_THIS = "0124_hot_lease_renewals"
 _TABLES = ("agent_attempts", "agent_thread_sandbox_memberships")
 #: The expiry index each renewal's write had to maintain: its table, and how
 #: its definition ends.
@@ -68,12 +66,6 @@ _CONVERSATIONS = 6000
 _LIVE = 150
 _EXPIRED = 20
 _REAP_PAGE = 10
-
-
-def test_the_revision_extends_the_one_migration_line() -> None:
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
-    assert script.get_heads() == [_THIS]
 
 
 async def _index(pool: asyncpg.Pool, name: str) -> asyncpg.Record | None:

@@ -53,7 +53,6 @@ DOWNLOAD_STATES = frozenset({DOWNLOADING, READY, FAILED})
 #: Long enough for "npm could not reach the registry" plus a tail of its output.
 DOWNLOAD_ERROR_MAX_CHARS = 300
 #: An opaque per-request token; a retry is a new one.
-NONCE_MAX_CHARS = 64
 _NONCE = re.compile(r"^[0-9A-Za-z-]{1,64}$")
 #: ``npm install --before``: an ISO-8601 UTC instant.
 _BEFORE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
@@ -191,8 +190,8 @@ class DownloadReport:
 def read_reports(value: object) -> list[DownloadReport]:
     """The usable reports in a heartbeat's ``runtime_downloads``, one per target.
 
-    Anything unreadable is dropped, never the beat: a host from another release
-    may report a runtime or a shape unknown here.
+    Anything unreadable is dropped, never the beat: a download report is
+    progress for a page, not liveness.
     """
     if not isinstance(value, list):
         return []

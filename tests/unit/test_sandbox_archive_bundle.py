@@ -152,7 +152,7 @@ def test_bundle_is_byte_deterministic_for_identical_inputs(phase: str) -> None:
     assert first[4:8] == b"\0\0\0\0"
 
 
-def test_new_bundles_are_written_at_gzip_level_6() -> None:
+def test_the_builder_writes_gzip_level_6_when_no_level_is_named() -> None:
     default, _, _ = _build(_payloads(), phase="initial")
     level_6, _, _ = _build(_payloads(), phase="initial", compression_level=6)
     level_9, _, _ = _build(_payloads(), phase="initial", compression_level=9)

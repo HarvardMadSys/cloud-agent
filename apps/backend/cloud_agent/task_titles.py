@@ -9,10 +9,7 @@ from __future__ import annotations
 import unicodedata
 from typing import Any
 
-from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
-
-logger = get_logger(__name__)
 
 
 def _shorten_title(value: str) -> str:

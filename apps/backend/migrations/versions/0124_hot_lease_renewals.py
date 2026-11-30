@@ -1,7 +1,7 @@
 """Let lease renewals update their rows in place (HOT).
 
-Revision ID: 0121_hot_lease_renewals
-Revises: 0120_operator_model_budgets
+Revision ID: 0124_hot_lease_renewals
+Revises: 0123_mcp_history_tool_counts
 
 A running attempt renews ``agent_attempts.lease_expires_at`` about every 30
 seconds, and a host's heartbeat renews ``residency_lease_expires_at`` and
@@ -43,8 +43,8 @@ from __future__ import annotations
 
 from alembic import context, op
 
-revision = "0121_hot_lease_renewals"
-down_revision = "0120_operator_model_budgets"
+revision = "0124_hot_lease_renewals"
+down_revision = "0123_mcp_history_tool_counts"
 branch_labels = None
 depends_on = None
 

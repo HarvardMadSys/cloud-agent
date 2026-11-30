@@ -11,7 +11,7 @@ const TERMINAL_FRESHNESS_MS = 90_000;
 export const REVIEW_FRESHNESS_MS = 90_000;
 const HOST_FRESHNESS_MS = 90_000;
 /** A host silent this long is gone: the control plane's `SILENT_HOST_HANDOVER_SECONDS`. */
-export const HOST_GONE_MS = 30 * 60_000;
+const HOST_GONE_MS = 30 * 60_000;
 
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 
@@ -31,7 +31,7 @@ function heartbeatAge(sandbox: AdminSandbox, serverNow: number): number {
  * deletes the sandbox without that host: no longer registered, removed from the
  * pool (`disabled`), or silent for 30 minutes.
  */
-export function hostGone(sandbox: AdminSandbox, serverNow: number): boolean {
+function hostGone(sandbox: AdminSandbox, serverNow: number): boolean {
   return (
     sandbox.host_status === null ||
     sandbox.host_status === 'disabled' ||

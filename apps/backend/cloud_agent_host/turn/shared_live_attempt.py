@@ -104,8 +104,7 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     """
     version = job.runtime_version
     if not version:
-        # No selection reached this attempt — an older control plane, or a host
-        # that never reported a version. The image default is exactly right.
+        # No selection reached this attempt: the image default is exactly right.
         return None
     stamper = getattr(backend, "version_stamp", None)
     if stamper is None:

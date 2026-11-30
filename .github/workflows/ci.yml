@@ -59,7 +59,6 @@ jobs:
       web: ${{ steps.classify.outputs.web }}
       docker: ${{ steps.classify.outputs.docker }}
       docs: ${{ steps.classify.outputs.docs }}
-      protocol: ${{ steps.classify.outputs.protocol }}
       image_scope: ${{ steps.classify.outputs.image_scope }}
       artifacts: ${{ steps.images.outputs.artifacts }}
     steps:
@@ -115,7 +114,6 @@ jobs:
               echo "web=true"
               echo "docker=true"
               echo "docs=true"
-              echo "protocol=true"
               echo "image_scope=all"
             } >> "${GITHUB_OUTPUT}"
             exit 0
@@ -171,24 +169,10 @@ jobs:
             docs=false
           fi
 
-          # Protocol: any backend package, its locked dependencies, and the check
-          # that runs two releases against each other (host protocol v2 design
-          # §3.2). The wire is built from models imported across schemas/,
-          # attachments/, the claim use case and host modules well beyond the
-          # clients, and pydantic itself decides what parses; a list of files
-          # misses some, and the check costs seconds.
-          if matches '^apps/backend/cloud_agent(_host|_shared)?/' \
-             || matches '^(pyproject\.toml|uv\.lock)$' \
-             || matches '^(scripts/check_mixed_protocol\.py|tests/support/mixed_protocol_.*\.py)$'; then
-            protocol=true
-          else
-            protocol=false
-          fi
-
           # A change to CI itself runs all of it: the thing being changed is the
           # checking, and a filtered CI edit is checked by nothing.
           if matches '^(\.github/workflows/|scripts/ci_image_matrix\.py$)'; then
-            backend=true; web=true; docker=true; docs=true; protocol=true
+            backend=true; web=true; docker=true; docs=true
           fi
 
           # Narrow only source-only image changes. Deployment assets, external
@@ -211,7 +195,6 @@ jobs:
             echo "web=${web}"
             echo "docker=${docker}"
             echo "docs=${docs}"
-            echo "protocol=${protocol}"
           } | tee -a "${GITHUB_OUTPUT}"
 
       - name: Plan image checks
@@ -762,38 +745,6 @@ jobs:
           fi
           uv run pytest -q -n 4 --dist loadfile -m "dbtest" --junitxml="${RUNNER_TEMP}/dbtest.xml" "${paths[@]}"
 
-      # Once per commit, not once per shard.
-      - name: Previous release survives the candidate migration
-        if: matrix.shard == 1
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          base="${PR_BASE_SHA:-${BEFORE_SHA:-HEAD^}}"
-          # Published tags follow a successful deployment. This also covers a
-          # dev commit whose preceding commit never reached staging. GitHub
-          # releases create lightweight tags, so include them with --tags.
-          previous="$(git describe --tags --first-parent --match 'agent-*' --abbrev=0 "$base")"
-          uv run python scripts/check_rolling_upgrade.py --base "$previous"
-
-      # Layer A of the mixed-version test (host protocol v2 design §3.2): this
-      # version's host code against the previous release's control plane and
-      # the previous host against this one, each release in an environment
-      # from its own lock, against this job's Postgres. Once per commit, and
-      # only when something the host protocol is made of changed.
-      - name: Host protocol works one release apart in both directions
-        if: matrix.shard == 1 && needs.changes.outputs.protocol == 'true'
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          base="${PR_BASE_SHA:-${BEFORE_SHA:-HEAD^}}"
-          # The same release the migration check above runs against.
-          previous="$(git describe --tags --first-parent --match 'agent-*' --abbrev=0 "$base")"
-          uv run python scripts/check_mixed_protocol.py --base "$previous"
-
       # The second half of the same guard. A fixture that skips on a database
       # it cannot reach turns a broken service container into a passing job,
       # and a `pytest -m` that silently matches nothing exits 0 too. Neither is
@@ -812,7 +763,7 @@ jobs:
   # job took 326s, 116s of it unit tests and 141s the two builds, so `web-build`
   # runs them beside the checks and pays the ~25s of setup a second time rather
   # than waiting for them. The guard builds the one that must fail, and the
-  # acceptance builds both web variants. That replaces a plain `npm run build`
+  # acceptance builds the root web variant. That replaces a plain `npm run build`
   # step rather than adding to it.
   #
   # The unit tests then took a median 142s of `check`'s 208s, so a pull request
@@ -1119,9 +1070,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The planner keeps both web mount variants and the release's native
-        # architectures. Shared inputs select the complete catalog; source-only
-        # edits select the affected images and backend's real-CLI sandbox checks.
+        # The planner keeps the release's native architectures. Shared inputs
+        # select the complete catalog; source-only edits select the affected
+        # images and backend's real-CLI sandbox checks.
         artifact: ${{ fromJSON(needs.changes.outputs.artifacts) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

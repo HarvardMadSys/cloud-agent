@@ -10,10 +10,12 @@ read-only, on any schema revision, including one from before the baseline.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlencode
 
 import asyncpg
@@ -21,7 +23,6 @@ import psycopg
 import pytest
 import pytest_asyncio
 from psycopg import sql
-from scripts.convert_legacy_database_copy import fingerprints
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.accounts.config import CUTOVER_RUNBOOK
@@ -247,6 +248,29 @@ def gateway_era_database():
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
+def _fingerprints(conn: psycopg.Connection[Any], schema: str) -> dict[str, dict[str, Any]]:
+    """Each table's row count and a hash of its complete rows."""
+    result = {}
+    names = conn.execute(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+        "WHERE n.nspname=%s AND c.relkind='r' ORDER BY c.oid",
+        (schema,),
+    ).fetchall()
+    for (name,) in names:
+        digest = hashlib.sha256()
+        rows = conn.execute(
+            sql.SQL("SELECT row_to_json(t)::text FROM {} t ORDER BY row_to_json(t)::text").format(
+                sql.Identifier(schema, name)
+            )
+        ).fetchall()
+        for (row,) in rows:
+            data = row.encode()
+            digest.update(len(data).to_bytes(8, "big"))
+            digest.update(data)
+        result[name] = {"rows": len(rows), "sha256": digest.hexdigest()}
+    return result
+
+
 def _whole_database(name: str) -> tuple[list, dict]:
     """Every table and column, and a hash of every row: what a write would change."""
     with psycopg.connect(dbname=name, **_options()) as conn:
@@ -256,7 +280,7 @@ def _whole_database(name: str) -> tuple[list, dict]:
             "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
             "ORDER BY 1, 2, 3"
         ).fetchall()
-        return columns, fingerprints(conn, "public")
+        return columns, _fingerprints(conn, "public")
 
 
 async def test_the_check_refuses_a_gateway_era_schema_and_changes_nothing(

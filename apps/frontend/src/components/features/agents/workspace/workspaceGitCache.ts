@@ -8,7 +8,7 @@ import {
 import type { AgentJob } from '../types';
 
 /** At the host's 2 MiB response cap, eight retained full views cost at most 16 MiB. */
-export const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;
+const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;
 
 const fullViews = new Map<string, Promise<AgentGitWorkspaceApi>>();
 

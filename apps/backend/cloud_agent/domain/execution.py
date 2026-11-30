@@ -49,11 +49,6 @@ JOB_STATE_TRANSITIONS: Mapping[str, frozenset[str]] = {
 }
 
 
-def job_state_change_allowed(old: str, new: str) -> bool:
-    """Whether a write that moves a turn from ``old`` to ``new`` is one the store makes."""
-    return old == new or new in JOB_STATE_TRANSITIONS.get(old, frozenset())
-
-
 # Attempt lifecycle.
 ATTEMPT_RUNNING = "running"
 ATTEMPT_SUPERSEDED = "superseded"

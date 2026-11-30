@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -438,6 +438,7 @@ describe('visible send modes', () => {
           name: 'Other',
           models: ['qwen-test'],
           model_runtimes: { 'qwen-test': ['claude-code'] },
+          model_efforts: undeclaredEfforts({ 'qwen-test': ['claude-code'] }),
         },
       ],
       github_connected: true,

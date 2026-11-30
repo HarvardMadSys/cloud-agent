@@ -23,7 +23,7 @@ DOCKERFILES = (
     "deploy/host/Dockerfile.agent-ssh-tunnel",
 )
 
-SOURCE_URL = "https://github.com/HarvardMadSys/hybridInference-cloud-agent"
+SOURCE_URL = "https://github.com/HarvardMadSys/cloud-agent"
 
 
 def final_stage(dockerfile: str) -> str:

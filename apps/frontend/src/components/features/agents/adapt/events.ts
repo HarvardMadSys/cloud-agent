@@ -103,7 +103,7 @@ function linesOf(source: object, text: string): string[] {
  * whatever thinking preceded execution. Returns an empty object rather than
  * a null field so a row without usable times carries no duration at all.
  */
-export function durationBetween(
+function durationBetween(
   startedAt: string | null | undefined,
   endedAt: string | null | undefined,
 ): { durationMs?: number } {
@@ -601,7 +601,7 @@ export function displayEvents(events: AgentJobEventApi[], job?: AgentJobApi): Ag
 }
 
 /** A delegated agent's recorded identity: the call that started it and its Codex threads. */
-export interface SubagentOwner {
+interface SubagentOwner {
   callId?: string;
   threads: readonly string[];
 }

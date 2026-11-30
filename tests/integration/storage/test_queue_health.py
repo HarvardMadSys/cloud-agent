@@ -21,7 +21,6 @@ from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import number_setting
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -228,7 +227,7 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
     await store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="test",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
@@ -335,9 +334,7 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
         "AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-root-key-over-thirty-two-bytes"
     )
     await _create_job(store, execution_profile="trusted-v1")
-    await _host(
-        store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
-    )
+    await _host(store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES])
     saved = await store.host_pool.set_sandbox_archive_settings(
         expected_revision=0,
         settings={

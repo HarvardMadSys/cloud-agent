@@ -77,10 +77,8 @@ together; an older helper image must not advertise readiness for the new host.
 
 ## Known limits
 
-Nothing repairs a transcript that older behavior already damaged or migrates
-old disposable chats; start a new chat when legacy history has no native
-shared-live membership. A successful HTTP response does not prove recall, and
-neither does a persisted session. Two findings lie outside this repository:
+A successful HTTP response does not prove recall, and neither does a persisted
+session. Two findings lie outside this repository:
 
 - Flash (`deepseek-v4-flash`) can claim that history is missing even when the
   outbound messages are complete. Neither reasoning effort nor newer CLIs

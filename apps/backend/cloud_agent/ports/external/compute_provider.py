@@ -91,8 +91,7 @@ class SshConnection(ComputeValue):
     from ``host_key``: one public key the node registered with a one-time
     token at its first boot. CloudLab may explicitly disable this identity
     check with a reserved known-hosts reference; all other connections remain
-    strict by default. The marker uses an existing field so persisted
-    observations remain readable by the immediately previous release.
+    strict by default. The marker is a reserved value of an existing field.
     """
 
     address: str = Field(min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.:-]*$")

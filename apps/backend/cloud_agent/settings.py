@@ -33,10 +33,6 @@ from cloud_agent.setting_definition import (
     _numeric,
     _package_registry_url,
 )
-from cloud_agent_shared.sandbox_manager_compat import (
-    manager_env,
-    manager_environment,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -757,14 +753,14 @@ def _encode(setting: Setting, value: SettingValue) -> Any:
 
 def _decode(
     encoded: Mapping[str, Any],
-    problems: list[str] | None = None,
+    problems: list[str],
     *,
     changed: Collection[str] = (),
 ) -> dict[str, SettingValue]:
-    """Decrypt and check a snapshot, strictly unless ``problems`` collects.
+    """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
-    With ``problems``, the snapshot is a stored row, read the way the release
-    after the one that saved it must be able to: a value this registry no
+    The snapshot is read the way the release after the one that saved it
+    must be able to: a value this registry no
     longer accepts (a narrower bound, a stricter URL rule) falls back to its
     default, and an ordering a stored pair breaks falls back to both defaults,
     each described in ``problems`` rather than refusing every setting at once.
@@ -791,7 +787,7 @@ def _decode(
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
-            if problems is None or setting.key in changed:
+            if setting.key in changed:
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
@@ -844,11 +840,6 @@ def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
         SETTINGS_BY_KEY[key].storage_key: _encode(SETTINGS_BY_KEY[key], value)
         for key, value in checked.items()
     }
-
-
-def validate_stored_settings(encoded: Mapping[str, Any]) -> None:
-    """Validate a merged snapshot inside the repository's locked transaction."""
-    _decode(encoded)
 
 
 def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
@@ -921,13 +912,8 @@ def initial_settings(
         if keys is not None and setting.key not in keys and setting.storage_key not in keys:
             continue
         value: Any = imported.get(setting.key, setting.default)
-        raw = manager_env(setting.env, "") if setting.env else ""
-        if (
-            raw == ""
-            and setting.env
-            and setting.empty_env_imports
-            and manager_env(setting.env) is not None
-        ):
+        raw = os.environ.get(setting.env, "") if setting.env else ""
+        if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
             value = ""
         elif raw:
             try:
@@ -1091,7 +1077,7 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
         if _values is not None:
             return _values[key]
     if setting.env:
-        raw = manager_env(setting.env)
+        raw = os.environ.get(setting.env)
         if raw == "" and setting.empty_env_imports:
             return ""
         if raw:
@@ -1132,7 +1118,7 @@ def setting_env(name: str, default: str | None = None) -> str | None:
         if _values is not None and setting is not None:
             value = _values[setting.key]
             return str(value).lower() if isinstance(value, bool) else str(value)
-    return manager_env(name, default)
+    return os.environ.get(name, default)
 
 
 def public_api_url() -> str:
@@ -1163,7 +1149,7 @@ def public_api_url() -> str:
 
 def settings_environment() -> dict[str, str]:
     """Build a provider configuration mapping from bootstrap and saved settings."""
-    result = manager_environment(os.environ)
+    result = dict(os.environ)
     with _lock:
         if _values is not None:
             for env, setting in _SETTINGS_BY_ENV.items():

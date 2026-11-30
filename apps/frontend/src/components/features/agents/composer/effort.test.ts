@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { composerOverrides } from './ConversationComposer';
-import { effortFits, effortOffer, effortOverride, offeredEfforts } from './effort';
+import { effortFits, effortOffer, effortOverride } from './effort';
 
 const CONNECTION = 'mconn_test';
 
-function config(efforts?: Record<string, Record<string, unknown>>): AgentConfigApi {
+function config(efforts: Record<string, Record<string, unknown>>): AgentConfigApi {
   return {
     repos: [],
     runtimes: ['claude-code', 'pi'],
@@ -17,7 +17,7 @@ function config(efforts?: Record<string, Record<string, unknown>>): AgentConfigA
         name: 'Mine',
         models: ['deepseek-like', 'plain'],
         model_runtimes: { 'deepseek-like': ['claude-code', 'pi'], plain: ['claude-code'] },
-        ...(efforts ? { model_efforts: efforts } : {}),
+        model_efforts: efforts,
       },
     ],
   } as AgentConfigApi;
@@ -34,23 +34,19 @@ const declared = config({
 describe('offered reasoning levels', () => {
   it('are the per-agent levels the server derived, not a blanket nothing', () => {
     // The regression: this answered [] for every model on every connection.
-    expect(offeredEfforts(declared, 'claude-code', 'deepseek-like', CONNECTION)).toEqual([
-      'high',
-      'max',
-    ]);
-    expect(offeredEfforts(declared, 'pi', 'deepseek-like', CONNECTION)).toEqual([]);
+    expect(effortOffer(declared, 'claude-code', 'deepseek-like', CONNECTION)).toMatchObject({
+      status: 'supported',
+      levels: ['high', 'max'],
+    });
     expect(effortOffer(declared, 'pi', 'deepseek-like', CONNECTION)?.status).toBe('unsupported');
     expect(effortOffer(declared, 'claude-code', 'plain', CONNECTION)?.status).toBe('unknown');
   });
 
-  it('are nothing for a pair that cannot run, and unknown from an older server', () => {
+  it('are nothing for a pair that cannot run, or that the server sent no offer for', () => {
     expect(effortOffer(declared, 'pi', 'plain', CONNECTION)).toBeNull();
     expect(effortOffer(declared, 'claude-code', 'deepseek-like', null)).toBeNull();
     expect(effortOffer(null, 'claude-code', 'deepseek-like', CONNECTION)).toBeNull();
-    expect(effortOffer(config(), 'claude-code', 'deepseek-like', CONNECTION)).toMatchObject({
-      status: 'unknown',
-      levels: [],
-    });
+    expect(effortOffer(config({}), 'claude-code', 'deepseek-like', CONNECTION)).toBeNull();
   });
 
   it('fit Auto always, and a level only where declared', () => {
@@ -84,29 +80,32 @@ describe('reasoning levels on a model the deployment provides', () => {
             pi: { status: 'unknown', levels: [], reason: 'not_declared' },
           },
           'deepseek-like': { 'claude-code': { status: 'supported', levels: ['low'] } },
+          'house-plain': { pi: { status: 'unknown', levels: [], reason: 'not_read' } },
         },
       },
     ],
   } as AgentConfigApi;
 
   it('are offered per agent exactly as on the owner’s own connection', () => {
-    expect(offeredEfforts(provided, 'claude-code', 'house-thinker', PROVIDED)).toEqual([
-      'low',
-      'high',
-    ]);
+    expect(effortOffer(provided, 'claude-code', 'house-thinker', PROVIDED)).toMatchObject({
+      status: 'supported',
+      levels: ['low', 'high'],
+    });
     expect(effortOffer(provided, 'pi', 'house-thinker', PROVIDED)?.status).toBe('unknown');
-    expect(offeredEfforts(provided, 'pi', 'house-thinker', PROVIDED)).toEqual([]);
     expect(
       effortFits(effortOffer(provided, 'claude-code', 'house-thinker', PROVIDED), 'high'),
     ).toBe(true);
   });
 
   it('belong to the source, not to a namesake model on another one', () => {
-    expect(offeredEfforts(provided, 'claude-code', 'deepseek-like', PROVIDED)).toEqual(['low']);
-    expect(offeredEfforts(provided, 'claude-code', 'deepseek-like', CONNECTION)).toEqual([
-      'high',
-      'max',
-    ]);
+    expect(effortOffer(provided, 'claude-code', 'deepseek-like', PROVIDED)).toMatchObject({
+      status: 'supported',
+      levels: ['low'],
+    });
+    expect(effortOffer(provided, 'claude-code', 'deepseek-like', CONNECTION)).toMatchObject({
+      status: 'supported',
+      levels: ['high', 'max'],
+    });
   });
 
   it('are nothing for an agent that cannot run the model, and unknown when undeclared', () => {

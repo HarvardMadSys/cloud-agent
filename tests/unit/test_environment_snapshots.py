@@ -92,14 +92,14 @@ def test_lockfiles_are_recognised_by_name_in_any_directory(path, manifest):
     assert is_lockfile(path) is manifest
 
 
-def test_an_older_host_gets_the_binding_without_snapshot_fields():
+def test_a_host_that_cannot_start_from_a_snapshot_gets_the_binding_without_its_fields():
     bound = BoundEnvironment(
         binding_id="b", update_script="make gen", setup_fingerprint=FINGERPRINT
     )
-    old = environment_payload(bound, ["environment-v1"])
-    assert "update_script" not in old and "setup_fingerprint" not in old
-    # What an older host parses has no field it would refuse.
-    BoundEnvironment.model_validate(old)
+    plain = environment_payload(bound, [])
+    assert "update_script" not in plain and "setup_fingerprint" not in plain
+    # The binding is whole without them.
+    BoundEnvironment.model_validate(plain)
     assert environment_payload(bound, ["environment-snapshot-v1"])["update_script"] == "make gen"
 
 
@@ -555,7 +555,7 @@ class _RetiringSupervisor:
         return self.held
 
 
-def _retire(monkeypatch, supervisor, *, retired_status: int = 200) -> list[list[str]]:
+def _retire(monkeypatch, supervisor) -> list[list[str]]:
     from cloud_agent_host import environment_tests
 
     monkeypatch.setattr(
@@ -577,7 +577,7 @@ def _retire(monkeypatch, supervisor, *, retired_status: int = 200) -> list[list[
             ids = json.loads(request.content)["snapshot_ids"]
             asked.append(ids)
             return httpx.Response(
-                retired_status, json={"snapshots": [{"snapshot_id": ids[0], "owner": OWNER}]}
+                200, json={"snapshots": [{"snapshot_id": ids[0], "owner": OWNER}]}
             )
         return httpx.Response(204)
 
@@ -597,10 +597,9 @@ def test_a_host_drops_every_retired_image_it_holds(monkeypatch):
     assert all(item["object_key"] is None for batch in supervisor.deletes[1:] for item in batch)
 
 
-@pytest.mark.parametrize(("held", "status"), [(None, 200), ([SNAPSHOT], 404)])
-def test_older_components_still_delete_stored_objects(monkeypatch, held, status):
-    supervisor = _RetiringSupervisor(held)
-    _retire(monkeypatch, supervisor, retired_status=status)
+def test_a_sandbox_manager_that_cannot_list_images_still_deletes_stored_objects(monkeypatch):
+    supervisor = _RetiringSupervisor(None)
+    _retire(monkeypatch, supervisor)
     assert len(supervisor.deletes) == 1 and supervisor.deletes[0][0]["object_key"] == "k"
 
 

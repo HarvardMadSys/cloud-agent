@@ -11,11 +11,9 @@ import json
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
 
@@ -29,11 +27,6 @@ _WITHDRAWN = {
     "accounts.inference_provisioning_dispatch_token": {"ciphertext": "sealed"},
 }
 _KEPT = {"log_level": "INFO"}
-
-
-def test_the_revision_extends_the_one_migration_line() -> None:
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
 
 
 async def _present(pool: asyncpg.Pool) -> set[str]:

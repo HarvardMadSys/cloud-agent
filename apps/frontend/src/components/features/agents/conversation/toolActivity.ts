@@ -50,7 +50,7 @@ export interface DelegationReply {
 }
 
 /** One delegating call as recorded, whatever the view that holds it. */
-export interface DelegationCall {
+interface DelegationCall {
   tool: string;
   input: unknown;
   /** The MCP server a Codex call went to; Claude names it in `tool` instead. */
