@@ -91,7 +91,7 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 'checkpoints',
     label: 'Save restorable checkpoints',
     description:
-      "On by default with archives. At each clean stop, also store the container's changes over its image, so a later release can restore the chat on another server.",
+      "On by default with archives. At each clean stop, also store the container's changes over its image, so another server can restore the chat once this one is removed.",
     keywords: ['checkpoint', 'restore', 'migration'],
   },
   {

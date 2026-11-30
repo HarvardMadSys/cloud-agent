@@ -68,7 +68,7 @@ function initialDraft(settings: SandboxArchiveSettings): Draft {
     bucket: bucketOf(settings.s3_uri),
     // On by default: enabling archives also enables checkpoints unless an
     // administrator saved an opt-out.
-    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled !== false : true,
+    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled : true,
     region: settings.region,
     kmsKeyArn: settings.kms_key_arn,
     expectedBucketOwner: settings.expected_bucket_owner,
@@ -414,9 +414,8 @@ export default function SandboxArchiveSettingsCard({
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
                   On by default with archives. At each clean stop, also store the container&apos;s
-                  changes over its image, so a later release can restore the chat on another server.
-                  Adds a commit and export to each stop. Servers that predate checkpoints ignore
-                  this setting.
+                  changes over its image, so another server can restore the chat once this one is
+                  removed. Adds a commit and export to each stop.
                 </span>
               </span>
             </label>

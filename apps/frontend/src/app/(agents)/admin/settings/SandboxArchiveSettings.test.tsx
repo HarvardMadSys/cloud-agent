@@ -8,25 +8,12 @@ import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
+import { sandboxArchiveSettings } from './settingsTestFixtures';
 
 const KMS_ARN = 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000';
 
 function settings(over: Partial<SandboxArchiveSettings> = {}): SandboxArchiveSettings {
-  return {
-    enabled: false,
-    s3_uri: 's3://freeinference/cloud-agent/sandbox',
-    region: 'us-east-1',
-    kms_key_arn: KMS_ARN,
-    expected_bucket_owner: '123456789012',
-    aws_access_key_id: '',
-    aws_secret_access_key_configured: false,
-    max_archive_bytes: 2_147_483_648,
-    multipart_threshold_bytes: 8_388_608,
-    multipart_part_bytes: 8_388_608,
-    revision: 7,
-    updated_at: null,
-    ...over,
-  };
+  return sandboxArchiveSettings({ revision: 7, ...over });
 }
 
 afterEach(cleanup);
