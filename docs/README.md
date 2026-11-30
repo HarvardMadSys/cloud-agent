@@ -23,7 +23,7 @@ own status line gives. Most are written in Chinese.
 
 ### Codebase
 
-- [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; nothing has moved yet.
+- [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; only step 0b, a dead-module deletion, has shipped.
 
 ### Sandbox and security
 
