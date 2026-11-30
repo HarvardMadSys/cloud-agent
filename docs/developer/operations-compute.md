@@ -497,8 +497,7 @@ Inside the window the Host gets a `move_out` admission hold only when its groups
 can move:
 
 - lifecycle archives and checkpoints are on, and every Host of the allocation
-  advertises `sandbox-checkpoints-v1` and has applied the current archive
-  revision;
+  has applied the current archive revision;
 - another online Host that restores and archives on that revision would pass
   admission for new groups now. A Host under a `new_groups` hold, in its own
   lease window or with a stale observation does not count, and of two Hosts
@@ -524,7 +523,7 @@ member as _moving out_, and it is released at its lease end.
 
 | Alert | When |
 | --- | --- |
-| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `host_without_checkpoints` (the Host's release predates checkpoints), `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
+| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
 | `compute_move_out_unfinished` | Once, if groups are still unmoved five minutes before the lease ends, or the claim-stop lead if longer. |
 | `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays for **Remove from pool**. |
 

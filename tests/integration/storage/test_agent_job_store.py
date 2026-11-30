@@ -24,11 +24,8 @@ from tests.support.migrations import apply_migrations
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
-    GOAL_REPORT_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -41,12 +38,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _ALLOWED_TEST_DB_PATTERN = "_test_"
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("test-deployment"),
-    # Every automatic goal round requires this, because the report only exists
-    # in the turn's final assistant message. A host without it is a host the
-    # claim path correctly refuses to hand goal work to.
-    GOAL_REPORT_CAPABILITY,
 ]
 
 
@@ -203,19 +195,16 @@ def _shared_claim_attestation() -> dict[str, object]:
 
 
 def _previous_release_claim_attestation() -> dict[str, object]:
-    """A runner of the release from before the fork helper had its own label.
+    """A runner of the previous deployment, whose image's fork helper is not the pin.
 
     Its image reports every other helper, and it proves its own, older
-    deployment. The protocol number it also sends never reaches the store:
-    the claim model drops it.
+    deployment.
     """
     return {
         **_shared_claim_attestation(),
         "runner_capabilities": [
             SHARED_SANDBOX_CAPABILITY,
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("previous-deployment"),
-            GOAL_REPORT_CAPABILITY,
         ],
         "helper_versions": {
             helper_id: version
@@ -2475,7 +2464,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     await store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
@@ -2483,7 +2472,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert await _claim(store, worker_id="old-replica", lease_ttl_seconds=60) is None
     replica = {
         **_shared_claim_attestation(),
-        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES],
     }
     for revision in (None, 0, 2):
         assert (

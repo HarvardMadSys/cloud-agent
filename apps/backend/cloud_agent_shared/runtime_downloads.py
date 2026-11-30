@@ -190,8 +190,8 @@ class DownloadReport:
 def read_reports(value: object) -> list[DownloadReport]:
     """The usable reports in a heartbeat's ``runtime_downloads``, one per target.
 
-    Anything unreadable is dropped, never the beat: a host from another release
-    may report a runtime or a shape unknown here.
+    Anything unreadable is dropped, never the beat: a download report is
+    progress for a page, not liveness.
     """
     if not isinstance(value, list):
         return []

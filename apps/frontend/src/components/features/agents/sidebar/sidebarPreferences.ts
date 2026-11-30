@@ -58,18 +58,7 @@ export function useSidebarPreferences(userId: string | undefined) {
     value: DEFAULT_PREFERENCES,
   });
   useEffect(() => {
-    const value = userId ? readSidebarPreferences(userId) : DEFAULT_PREFERENCES;
-    try {
-      // The former shared key has no account owner, so it must never be migrated.
-      localStorage.removeItem('agents.sidebar.projects');
-      if (userId && localStorage.getItem(sidebarPreferencesKey(userId)) !== null) {
-        // Remove any history IDs previously recorded before manual order was enabled.
-        localStorage.setItem(sidebarPreferencesKey(userId), serializedPreferences(value));
-      }
-    } catch {
-      /* Blocked storage must not prevent navigation. */
-    }
-    setSaved({ userId, value });
+    setSaved({ userId, value: userId ? readSidebarPreferences(userId) : DEFAULT_PREFERENCES });
   }, [userId]);
   const value = saved.userId === userId ? saved.value : DEFAULT_PREFERENCES;
   const update = useCallback(

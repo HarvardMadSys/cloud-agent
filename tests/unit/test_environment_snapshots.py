@@ -92,14 +92,14 @@ def test_lockfiles_are_recognised_by_name_in_any_directory(path, manifest):
     assert is_lockfile(path) is manifest
 
 
-def test_an_older_host_gets_the_binding_without_snapshot_fields():
+def test_a_host_that_cannot_start_from_a_snapshot_gets_the_binding_without_its_fields():
     bound = BoundEnvironment(
         binding_id="b", update_script="make gen", setup_fingerprint=FINGERPRINT
     )
-    old = environment_payload(bound, ["environment-v1"])
-    assert "update_script" not in old and "setup_fingerprint" not in old
-    # What an older host parses has no field it would refuse.
-    BoundEnvironment.model_validate(old)
+    plain = environment_payload(bound, [])
+    assert "update_script" not in plain and "setup_fingerprint" not in plain
+    # The binding is whole without them.
+    BoundEnvironment.model_validate(plain)
     assert environment_payload(bound, ["environment-snapshot-v1"])["update_script"] == "make gen"
 
 

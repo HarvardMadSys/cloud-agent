@@ -29,14 +29,7 @@ export function effortOffer(
   if (!config || !model || !connectionId) return null;
   const connection = findSource(config, connectionId);
   if (!connection?.model_runtimes?.[model]?.includes(runtime)) return null;
-  return (
-    connection.model_efforts?.[model]?.[runtime] ?? {
-      // A control plane that predates the field: nothing is known.
-      status: 'unknown',
-      levels: [],
-      reason: 'not_read',
-    }
-  );
+  return connection.model_efforts[model]?.[runtime] ?? null;
 }
 
 /** Whether `effort` (`''` is Auto) can run on `offer`. */

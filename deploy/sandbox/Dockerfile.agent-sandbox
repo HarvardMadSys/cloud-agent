@@ -300,8 +300,7 @@ RUN python3 -m venv /opt/claude-agent-sdk \
 #
 # Two labels per runtime:
 #
-#   .version   what a job gets when nothing selected anything — the default,
-#              and the only one an older control plane knows how to read.
+#   .version   what a job gets when nothing selected anything — the default.
 #   .versions  the versions the image itself holds, which the runner reports
 #              beside the ones it downloaded at runtime. The image holds only
 #              its pin, so the two labels carry the same value.
@@ -588,7 +587,7 @@ USER agent
 # environment, so a commit-valued ARG declared earlier invalidated every layer
 # below it on every commit, in every builder and every layer cache.
 ARG SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="sandbox"
 

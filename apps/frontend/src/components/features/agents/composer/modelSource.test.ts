@@ -15,6 +15,7 @@ import {
   turnChoice,
   turnModelPicker,
 } from './modelSource';
+import { undeclaredEfforts } from '@/test/connectionConfig';
 
 const A = 'mconn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const B = 'mconn_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -25,8 +26,20 @@ const config = {
   repos: [],
   runtimes: ['claude-code', 'codex', 'opencode'],
   model_connections: [
-    { id: A, name: 'Alpha', models: ['gpt-5'], model_runtimes: { 'gpt-5': ['codex', 'opencode'] } },
-    { id: B, name: 'Beta', models: ['gpt-5'], model_runtimes: { 'gpt-5': ['opencode'] } },
+    {
+      id: A,
+      name: 'Alpha',
+      models: ['gpt-5'],
+      model_runtimes: { 'gpt-5': ['codex', 'opencode'] },
+      model_efforts: undeclaredEfforts({ 'gpt-5': ['codex', 'opencode'] }),
+    },
+    {
+      id: B,
+      name: 'Beta',
+      models: ['gpt-5'],
+      model_runtimes: { 'gpt-5': ['opencode'] },
+      model_efforts: undeclaredEfforts({ 'gpt-5': ['opencode'] }),
+    },
   ],
   github_connected: true,
   github_install_url: null,
@@ -125,6 +138,9 @@ describe('per-model availability', () => {
         models: ['verified', 'fresh'],
         // `fresh` was added after verification: it is listed, but not usable yet.
         model_runtimes: { verified: ['claude-code', 'codex', 'kilo', 'opencode', 'pi'] },
+        model_efforts: undeclaredEfforts({
+          verified: ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
+        }),
       },
     ],
   } as AgentConfigApi;
@@ -161,6 +177,11 @@ describe('models the deployment provides', () => {
       'house-fast': ['codex'],
       'house-open': ['codex'],
     },
+    model_efforts: undeclaredEfforts({
+      'gpt-5': ['codex', 'opencode'],
+      'house-fast': ['codex'],
+      'house-open': ['codex'],
+    }),
   };
   /** A second provided source, with two models. */
   const spentHouse = {
@@ -168,6 +189,7 @@ describe('models the deployment provides', () => {
     name: 'Spent house',
     models: ['house-spent', 'house-idle'],
     model_runtimes: { 'house-spent': ['codex'], 'house-idle': ['codex'] },
+    model_efforts: undeclaredEfforts({ 'house-spent': ['codex'], 'house-idle': ['codex'] }),
   };
   const provided = {
     ...config,

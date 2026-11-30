@@ -9,9 +9,7 @@ into sandbox markers, and long-lived credentials never enter the sandbox.
 Enabled archives also capture a restorable checkpoint at each clean stop: the
 container's changes over its image, kept beside the archives. That is the
 default; ``checkpoints_enabled=False`` opts out. Only the opt-out ever appears
-on the wire, and only a host that advertises
-:data:`SANDBOX_CHECKPOINT_CAPABILITY` receives it: older managers reject unknown
-policy keys, and a policy without the key means the default.
+on the wire: a policy without the key means the default.
 
 The bucket is part of the policy; the prefix inside it is not. Every key is
 derived from the fixed prefix, so it is the same in any bucket. A copy keeps
@@ -49,10 +47,6 @@ MIN_MULTIPART_PART_BYTES: Final = 5 * MIB
 MAX_MULTIPART_PART_BYTES: Final = 64 * MIB
 MAX_SINGLE_UPLOAD_BYTES: Final = 64 * MIB
 MAX_MULTIPART_PARTS: Final = 10_000
-
-SANDBOX_ARCHIVE_CAPABILITY: Final = "sandbox-archive-settings-v1"
-SANDBOX_CHECKPOINT_CAPABILITY: Final = "sandbox-checkpoints-v1"
-SANDBOX_ARCHIVE_DESTINATION_CAPABILITY: Final = "sandbox-archive-destination-v1"
 
 _ACCOUNT_ID_RE: Final = re.compile(r"[0-9]{12}")
 _ACCESS_KEY_ID_RE: Final = re.compile(r"[A-Z0-9]{20}")
@@ -364,11 +358,8 @@ __all__ = [
     "MAX_SINGLE_UPLOAD_BYTES",
     "MIN_MULTIPART_PART_BYTES",
     "SANDBOX_ARCHIVE_BUCKET",
-    "SANDBOX_ARCHIVE_CAPABILITY",
-    "SANDBOX_ARCHIVE_DESTINATION_CAPABILITY",
     "SANDBOX_ARCHIVE_PREFIX",
     "SANDBOX_ARCHIVE_S3_URI",
-    "SANDBOX_CHECKPOINT_CAPABILITY",
     "SandboxArchivePolicy",
     "SandboxArchivePolicyError",
     "archive_bucket",

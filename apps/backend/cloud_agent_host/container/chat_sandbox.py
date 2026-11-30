@@ -557,9 +557,8 @@ class ChatSandboxManager(
     def _belongs_to_namespace(self, inspection: ChatSandboxInspection) -> bool:
         """Fence daemon-wide discovery to this independently deployed stack.
 
-        Ownership is the immutable namespace label and nothing else. Containers
-        without one predate that label and the single-network change; they are
-        left for the one-time cleanup rather than adopted by guesswork.
+        Ownership is the immutable namespace label and nothing else: a container
+        without one is never adopted by guesswork.
         """
         return inspection.labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
 

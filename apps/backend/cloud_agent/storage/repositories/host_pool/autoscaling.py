@@ -257,7 +257,6 @@ class AutoscalingMixin(HostPoolBase):
                     and fresh
                     and (policy is None or policy["active_host"] in (None, host["host"]))
                     and "shared-sandbox-v1" in capabilities
-                    and "native-fork-at-anchor-v1" in capabilities
                     and deployment_ready
                     and archive_ready
                 ):

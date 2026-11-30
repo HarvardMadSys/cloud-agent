@@ -402,8 +402,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   /**
    * Go to GitHub for one step and come back here with the draft intact.
    *
-   * Straight to GitHub rather than by way of the Integrations page, which used
-   * to be where the trip ended — away from the task the owner was writing.
+   * Straight to GitHub, and back here rather than to the integrations
+   * settings, away from the task the owner was writing.
    */
   async function goToGitHub(kind: 'connect' | 'manage') {
     setLeaving(kind);

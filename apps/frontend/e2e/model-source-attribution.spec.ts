@@ -1,4 +1,5 @@
 import { expect, test } from './network-change';
+import { offers } from './modelConnectionFixtures';
 
 // One model id on two of the owner's connections: the picker must keep the
 // two sources apart, and a turn names the connection it was given.
@@ -10,7 +11,7 @@ const personal = {
   id: connectionId,
   name: 'Personal inference',
   models: ['fixture-model'],
-  model_runtimes: { 'fixture-model': ['codex'] },
+  ...offers({ 'fixture-model': ['codex'] }),
 };
 const other = { ...personal, id: otherId, name: 'Second provider' };
 

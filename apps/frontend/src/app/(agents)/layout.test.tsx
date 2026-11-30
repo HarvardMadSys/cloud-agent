@@ -225,7 +225,7 @@ describe('AgentsLayout sidebar collapse', () => {
       // Opened on one admin page, it stays open on the next one...
       fireEvent.click(toggle());
       expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-      view.rerender(page('/admin/accounts'));
+      view.rerender(page('/admin/users'));
       expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
 
@@ -766,7 +766,6 @@ describe('AgentsLayout product navigation', () => {
   );
 
   it.each([
-    '/integrations',
     '/settings/my-settings',
     '/settings/memory',
     '/settings/keyboard-shortcuts',

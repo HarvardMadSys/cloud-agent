@@ -125,16 +125,8 @@ def setup(tmp_path, *, unsafe_member=None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("legacy_names", [False, True])
-async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(
-    tmp_path, legacy_names
-):
-    from cloud_agent_shared.sandbox_manager_compat import LEGACY_ENV_NAMES
-
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    if legacy_names:
-        for current, legacy in LEGACY_ENV_NAMES.items():
-            secrets["deployment:env"] = secrets["deployment:env"].replace(current, legacy)
+async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(tmp_path):
+    bootstrap, profile, transport, _secrets = setup(tmp_path)
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
     assert result.ready
     deploy_call = transport.run.call_args
@@ -151,9 +143,6 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
         assert env["AGENT_RUNNER_HOST"] == INTENT.host
         assert env["AGENT_SANDBOX_BACKEND"] == "kata"
         assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == "sandbox-manager-secret-$literal"
-        if legacy_names:
-            assert env["AGENT_WORKSPACE_BROKER_TOKEN"] == env["AGENT_SANDBOX_MANAGER_TOKEN"]
-            assert env["AGENT_BROKER_REVERSE_PORT"] == env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"]
         assert archive.getmember(".env").mode == 0o600
         assert b".compute-secrets" in archive.extractfile(".dockerignore").read()
         assert all(name.startswith(".compute-secrets/") for name in profile.files)

@@ -273,12 +273,12 @@ async def test_cancellation_keeps_host_capacity_until_confirmed_cleanup(store, p
     await store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         slots_total=1,
     )
     await store.host_pool.record_host_heartbeat(
         host="environment-host",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_image_digest="sha256:shared-image",
     )
     claimed = await store.environments.claim_environment_run(
@@ -593,12 +593,12 @@ async def test_expired_reservation_releases_capacity_but_fences_returning_host(
     await store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         slots_total=1,
     )
     await store.host_pool.record_host_heartbeat(
         host="environment-host",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_image_digest="sha256:shared-image",
     )
     claimed = await store.environments.claim_environment_run(

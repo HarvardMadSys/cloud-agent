@@ -69,7 +69,6 @@ def test_each_shard_asks_for_the_tier_its_pytest_runs(job: str, step: str) -> No
 @pytest.mark.parametrize(
     ("job", "step"),
     [
-        ("test-db", "Previous release survives the candidate migration"),
         ("check", "ESLint"),
         ("check", "Prettier"),
         ("check", "TypeScript"),
