@@ -130,7 +130,7 @@ async def test_a_bad_container_page_request_is_refused_before_any_read(app, para
 
 
 async def test_resources_read_one_bucket_per_utc_day(app):
-    response = await _get(app, "/v1/agent/usage/resources", days=30)
+    response = await _get(app, "/v1/agent/usage/resources", range="30d")
     assert response.status_code == 200
     call = app.state.queries.resource_history.await_args
     assert call.args == ("owner-1",)
@@ -140,14 +140,8 @@ async def test_resources_read_one_bucket_per_utc_day(app):
     assert all(earlier[1] == later[0] for earlier, later in pairwise(buckets))
 
 
-@pytest.mark.parametrize("path", ["resources", "tokens"])
-@pytest.mark.parametrize("days", [0, 91])
-async def test_history_periods_are_bounded(app, path, days):
-    assert (await _get(app, f"/v1/agent/usage/{path}", days=days)).status_code == 422
-
-
 async def test_tokens_select_only_the_owners_runs(app):
-    response = await _get(app, "/v1/agent/usage/tokens", days=7)
+    response = await _get(app, "/v1/agent/usage/tokens", range="7d")
     assert response.status_code == 200
     [call] = app.state.usage.calls
     assert call["user_id"] == "owner-1"
@@ -157,7 +151,7 @@ async def test_tokens_select_only_the_owners_runs(app):
     assert len(body["days"]) == 7
     assert body["by_model"]["groups"] == []
     assert body["day_timezone"] == "UTC" and body["time_basis"] == "job_created_at"
-    assert body["period"]["days"] == 7 and body["period"]["bucket"] == "day"
+    assert body["period"]["preset"] == "7d" and body["period"]["bucket"] == "day"
     assert "by_user" not in body
 
 
@@ -225,38 +219,9 @@ async def test_all_without_any_record_is_today(app):
 
 
 @pytest.mark.parametrize("path", ["resources", "tokens"])
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"range": "7d", "days": 7},
-        {"days": 7, "all": "true"},
-        {"days": 30, "all": "false"},
-        {"range": "30d", "all": "true"},
-    ],
-)
-async def test_range_days_and_all_are_one_choice(app, path, params):
-    response = await _get(app, f"/v1/agent/usage/{path}", **params)
-    assert response.status_code == 422
-    assert response.json()["detail"]["error"]["type"] == "usage_period_conflict"
-    assert app.state.usage.calls == []
-    app.state.queries.resource_history.assert_not_awaited()
-
-
-async def test_all_true_is_the_whole_retained_history(app):
-    first = datetime(2024, 3, 9, 17, 30, tzinfo=UTC)
-    app.state.queries.first_record_at.return_value = first
-    by_flag = (await _get(app, "/v1/agent/usage/tokens", all="true")).json()["period"]
-    by_range = (await _get(app, "/v1/agent/usage/tokens", range="all")).json()["period"]
-    # Never narrowed to a year or a run budget: the first record's own day.
-    assert by_flag["preset"] == by_range["preset"] == "all"
-    assert by_flag["since"] == by_range["since"]
-    assert datetime.fromisoformat(by_flag["since"]) == datetime(2024, 3, 9, tzinfo=UTC)
-
-
-@pytest.mark.parametrize("path", ["resources", "tokens"])
 async def test_no_period_reads_the_last_seven_utc_days(app, path):
     period = (await _get(app, f"/v1/agent/usage/{path}")).json()["period"]
-    assert period["days"] == 7
+    assert period["preset"] == "7d"
     span = datetime.fromisoformat(period["until"]) - datetime.fromisoformat(period["since"])
     assert timedelta(days=6) <= span < timedelta(days=7)
     app.state.queries.first_record_at.assert_not_awaited()

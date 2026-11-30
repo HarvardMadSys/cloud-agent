@@ -19116,7 +19116,7 @@
       },
       "OwnerResourceHistory": {
         "additionalProperties": false,
-        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` keeps its name for older clients; with a long range each entry is\na week or a month, which ``period.bucket`` names.",
+        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` has one entry per bucket of ``period``: a day, or with a long\nrange a week or a month, which ``period.bucket`` names.",
         "properties": {
           "day_timezone": {
             "const": "UTC",
@@ -25685,17 +25685,6 @@
             "title": "Day Timezone",
             "type": "string"
           },
-          "days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Days"
-          },
           "first_record_at": {
             "anyOf": [
               {
@@ -25709,21 +25698,14 @@
             "title": "First Record At"
           },
           "preset": {
-            "anyOf": [
-              {
-                "enum": [
-                  "today",
-                  "7d",
-                  "30d",
-                  "all"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "today",
+              "7d",
+              "30d",
+              "all"
             ],
-            "title": "Preset"
+            "title": "Preset",
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -25737,6 +25719,7 @@
           }
         },
         "required": [
+          "preset",
           "since",
           "until",
           "bucket"
@@ -47892,27 +47875,7 @@
         "operationId": "read_owner_resources_v1_agent_usage_resources_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -47931,26 +47894,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {
@@ -48004,27 +47949,7 @@
         "operationId": "read_owner_tokens_v1_agent_usage_tokens_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48043,26 +47968,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {

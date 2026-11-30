@@ -84,11 +84,6 @@ MAX_SUMMED_CONTAINERS = 1000
 #: as continuous use. Hosts report every 30 seconds and sample every 15; a
 #: longer gap means reports were lost, and use during it is not assumed.
 MAX_SAMPLE_GAP_SECONDS = 120.0
-#: Days a history read may span: the admin Usage page's bound.
-MAX_HISTORY_DAYS = 90
-#: Days a history read covers when the client names no period.
-DEFAULT_HISTORY_DAYS = 7
-
 CONTAINER_CURSOR_SCOPE = cursor_scope(["owner-containers"])
 
 _MEMORY_LIMIT = re.compile(r"(\d+(?:\.\d+)?)([bkmgt]?)b?")
@@ -168,15 +163,6 @@ def utc_day_shares(*, ended_at: datetime, seconds: float) -> list[tuple[date, fl
         left -= share
         end = start
     return shares[::-1]
-
-
-def history_window(days: int, *, now: datetime | None = None) -> tuple[datetime, datetime]:
-    """The last ``days`` UTC calendar days, today included, up to now."""
-    if not 1 <= days <= MAX_HISTORY_DAYS:
-        raise ValueError(f"Choose between 1 and {MAX_HISTORY_DAYS} days.")
-    until = (now or datetime.now(UTC)).astimezone(UTC)
-    today = until.replace(hour=0, minute=0, second=0, microsecond=0)
-    return today - timedelta(days=days - 1), until
 
 
 class OwnerContainerChat(BaseModel):
@@ -284,8 +270,8 @@ class OwnerResourceDay(OwnerResourceTotals):
 class OwnerResourceHistory(BaseModel):
     """The owner's container use per UTC bucket, summed over every container.
 
-    ``days`` keeps its name for older clients; with a long range each entry is
-    a week or a month, which ``period.bucket`` names.
+    ``days`` has one entry per bucket of ``period``: a day, or with a long
+    range a week or a month, which ``period.bucket`` names.
     """
 
     model_config = ConfigDict(extra="forbid")
