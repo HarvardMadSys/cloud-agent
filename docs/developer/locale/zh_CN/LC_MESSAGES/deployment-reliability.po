@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:31+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -105,19 +105,14 @@ msgstr ""
 msgid ""
 "On cancellation or an uncertain result, fail closed: leave the host "
 "draining and retry with the same owner. Queued work waits; a running turn"
-" is never killed or replayed. Migration `0051_host_drain_fence_epoch` and"
-" the `AGENT_DEPLOY_DRAIN_FENCE_V2` recipe marker are the rollback floor; "
-"`deploy.sh` still carries the V1 marker for older orchestrators."
-msgstr ""
-"取消或结果不确定时，以安全方式失败：让主机保持排空，用同一个所有者重试。排队的工作等待；正在运行的轮次绝不会被终止或重放。迁移 "
-"`0051_host_drain_fence_epoch` 和配方标记 `AGENT_DEPLOY_DRAIN_FENCE_V2` "
-"是回滚的下限；`deploy.sh` 仍带着 V1 标记，供较旧的编排程序使用。"
+" is never killed or replayed."
+msgstr "取消或结果不确定时，以安全方式失败：让主机保持排空，用同一个所有者重试。排队的工作等待；正在运行的轮次绝不会被终止或重放。"
 
-#: ../developer/deployment-reliability.md:47
+#: ../developer/deployment-reliability.md:45
 msgid "Reaching the fence without a credential"
 msgstr "不用凭据也能操作栅栏"
 
-#: ../developer/deployment-reliability.md:49
+#: ../developer/deployment-reliability.md:47
 msgid ""
 "The orchestrator can read the pool and hold the fence through the admin "
 "API (`GET /admin/agent/runner-hosts`, `POST …/<host>/drain` and "
@@ -130,7 +125,7 @@ msgstr ""
 "`…/undrain`）读取主机池并持有栅栏，这需要 "
 "`ADMIN_TOKEN`。在控制平面机器上，它也可以改在控制平面容器里执行同样的操作；这个容器本来就持有数据库凭据，所以部署不需要静态的管理员凭据："
 
-#: ../developer/deployment-reliability.md:61
+#: ../developer/deployment-reliability.md:59
 #, python-brace-format
 msgid ""
 "`drain` and `undrain` read the API's request body on standard input, "
@@ -147,11 +142,11 @@ msgstr ""
 "的应答相同），并以 2 退出。审计记录以操作者 `service:deployment-drain` 记下 "
 "`agent.runner_host.drain` 和 `agent.runner_host.undrain`。"
 
-#: ../developer/deployment-reliability.md:68
+#: ../developer/deployment-reliability.md:66
 msgid "Before stopping a serving runner"
 msgstr "停掉正在服务的 runner 之前"
 
-#: ../developer/deployment-reliability.md:70
+#: ../developer/deployment-reliability.md:68
 msgid ""
 "Source and artifact deployments resolve the candidate runner image "
 "through Compose and run `cloud_agent_host.candidate_check` before "
@@ -171,18 +166,18 @@ msgstr ""
 " runner 保持不动。新的 runner、中继和 sandbox manager 仍须在 `mark-ready` "
 "之前通过实时检查；之后的失败走按记录的代恢复的路径。"
 
-#: ../developer/deployment-reliability.md:80
+#: ../developer/deployment-reliability.md:78
 msgid ""
 "The stop signal drains the host service: it stops claiming and waits for "
 "each turn child to finish its turn, without forwarding the signal to the "
 "children."
 msgstr "停止信号会排空主机服务：它停止认领，等待每个轮次子进程完成自己的轮次，并且不把信号转发给子进程。"
 
-#: ../developer/deployment-reliability.md:83
+#: ../developer/deployment-reliability.md:81
 msgid "Host runtime qualification"
 msgstr "主机运行时的资格验证"
 
-#: ../developer/deployment-reliability.md:85
+#: ../developer/deployment-reliability.md:83
 msgid ""
 "The host service runs the full Kata probe at startup, whenever the "
 "sandbox image or the runtime epoch changes, and at least every 30 "
@@ -201,7 +196,7 @@ msgstr ""
 "generation)）。探测容器带有 `org.freeinference.chat-probe-created`，所以 sandbox "
 "manager 永远不会把它们当作对话接管；每次探测都会删除自己命名空间中超过一小时的遗弃探测容器。"
 
-#: ../developer/deployment-reliability.md:95
+#: ../developer/deployment-reliability.md:93
 msgid ""
 "The host passes its verdict to each turn child. The child rereads the "
 "epoch, declines during an update, probes for itself if the epoch changed,"
@@ -211,11 +206,11 @@ msgstr ""
 "主机把判定结果交给每个轮次子进程。子进程会重新读取 epoch，更新期间拒绝轮次，epoch 变化时自己探测，并在接受轮次之前检查主机网络。没有 "
 "epoch 时，每个轮次都执行完整探测，部署金丝雀也是如此。"
 
-#: ../developer/deployment-reliability.md:100
+#: ../developer/deployment-reliability.md:98
 msgid "Network verification and startup work"
 msgstr "网络核实与启动阶段的工作"
 
-#: ../developer/deployment-reliability.md:102
+#: ../developer/deployment-reliability.md:100
 msgid ""
 "The host service keeps the network guard verification from its startup "
 "check fresh, renewing it between claims once it is 35 seconds old (or at "
@@ -235,7 +230,7 @@ msgstr ""
 "在开始一次轮次激活时验证组的网桥，返回 `network_verified`，runner "
 "在一分钟内信任这个结果；终端和工作区操作每次都会检查。sandbox manager 还会在任何组加入网桥之前安装并回读规则。"
 
-#: ../developer/deployment-reliability.md:113
+#: ../developer/deployment-reliability.md:111
 msgid ""
 "A new chat's repository is cloned and archived on the host while its "
 "container starts; the `checkout` measurement includes the remaining clone"
@@ -251,11 +246,11 @@ msgstr ""
 " "
 "`preflight`，不包括排队等待和模型耗时。满载的主机在某个轮次子进程退出或环境测试结束时会立即再次认领；否则一秒后再检查，有环境测试占着槽位时则是五秒后。"
 
-#: ../developer/deployment-reliability.md:121
+#: ../developer/deployment-reliability.md:119
 msgid "Empty-queue waits and CI evidence"
 msgstr "队列为空时的等待，以及 CI 的证据"
 
-#: ../developer/deployment-reliability.md:123
+#: ../developer/deployment-reliability.md:121
 msgid ""
 "After an empty claim, the host calls `/v1/agent/worker/wait`, which "
 "returns when Postgres reports queued, requeued or ended work, or after "
@@ -269,7 +264,7 @@ msgstr ""
 "报告有新排队、重新排队或结束的工作时返回，最多等五秒，然后主机再次认领。触发器看不到的变化，比如放置固定位置的改变或 Fork "
 "完成，也会在五秒内被发现。这个端点返回 404 时，主机改为轮询，五分钟后再尝试该端点，所以主机可以先于控制平面部署。"
 
-#: ../developer/deployment-reliability.md:130
+#: ../developer/deployment-reliability.md:128
 msgid ""
 "CI runs the candidate check on the real Kata host for reviewed `dev` "
 "commits before `CI Gate` permits a release, using uniquely tagged images "
@@ -281,11 +276,11 @@ msgstr ""
 "主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务，拉取请求的代码也不会在那台机器上运行。本地 Docker 测试不能证明 Kata"
 " 主机上的检查已通过：请以那个 CI 任务的结果为准。"
 
-#: ../developer/deployment-reliability.md:136
+#: ../developer/deployment-reliability.md:134
 msgid "Old process, candidate schema"
 msgstr "旧进程对新 schema"
 
-#: ../developer/deployment-reliability.md:138
+#: ../developer/deployment-reliability.md:136
 msgid ""
 "The Postgres CI job finds the latest `agent-*` release tag reachable from"
 " the change's base and runs "
@@ -304,23 +299,23 @@ msgstr ""
 " Alembic 迁移图迁移一个随机命名的 `rolling_test_*` 数据库，并用对话读写以及 runner "
 "一个轮次会做的写入来预热那个版本的存储连接池：主机心跳、认领、租约心跳、事件、沙箱预留、residency、准入和结算，以及终结状态转换，新对话和后续消息各做一遍。在旧进程仍然运行的情况下，它应用候选迁移并重复这些操作，测试迁移的幂等重试，最后删除数据库。"
 
-#: ../developer/deployment-reliability.md:149
+#: ../developer/deployment-reliability.md:147
 msgid ""
 "Run it against disposable local Postgres, with an existing earlier "
 "`agent-*` tag:"
 msgstr "针对可丢弃的本地 Postgres 运行，使用一个已有的较早 `agent-*` 标签："
 
-#: ../developer/deployment-reliability.md:158
+#: ../developer/deployment-reliability.md:156
 msgid ""
 "It covers the common storage paths against the previous release only; "
 "authenticated browser flows and older releases need separate evidence."
 msgstr "它只针对上一版本覆盖常见的存储路径；需要认证的浏览器流程和更早的版本需要另外验证。"
 
-#: ../developer/deployment-reliability.md:161
+#: ../developer/deployment-reliability.md:159
 msgid "Host and control plane one release apart"
 msgstr "主机和控制平面相差一个发布"
 
-#: ../developer/deployment-reliability.md:163
+#: ../developer/deployment-reliability.md:161
 msgid ""
 "Hosts deploy before the control plane, and managed compute hosts follow a"
 " new control plane later, so each side talks to the other's previous "
@@ -338,7 +333,7 @@ msgstr ""
 " `mixed_protocol_test_*` "
 "数据库：本版本主机配上一版本控制平面，上一版本主机配本版本控制平面，以及两个版本各自与自身组合作为基线。"
 
-#: ../developer/deployment-reliability.md:173
+#: ../developer/deployment-reliability.md:171
 msgid ""
 "In each pairing the real control plane serves on loopback, and the host's"
 " real enrollment, claim and attempt client run a new chat's turn and two "
@@ -359,15 +354,15 @@ msgstr ""
 "supervisor，检查控制平面对主机 sandbox manager 的调用（清点、成员状态、组注册、residency 丢失、SSH "
 "访问推送、终端挂起和恢复）。这里不运行镜像、沙箱或模型，所以不能代替发布验收或 Kata 检查。"
 
-#: ../developer/deployment-reliability.md:184
+#: ../developer/deployment-reliability.md:182
 msgid "Run it with the same tag as above:"
 msgstr "用与上面相同的标签运行："
 
-#: ../developer/deployment-reliability.md:191
+#: ../developer/deployment-reliability.md:189
 msgid "Detection after deployment"
 msgstr "部署之后的检测"
 
-#: ../developer/deployment-reliability.md:193
+#: ../developer/deployment-reliability.md:191
 msgid ""
 "The main API runs one queue monitor; the MCP listener runs none. After "
 "two consecutive observations a minute apart, it reports queue heads at "
@@ -422,7 +417,7 @@ msgstr ""
 msgid "A reported problem cleared."
 msgstr "之前报告的问题已经消失。"
 
-#: ../developer/deployment-reliability.md:204
+#: ../developer/deployment-reliability.md:202
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
 "slots with running work are normal backpressure. The monitor only "
@@ -433,7 +428,7 @@ msgstr ""
 "排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
 "API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
 
-#: ../developer/deployment-reliability.md:209
+#: ../developer/deployment-reliability.md:207
 msgid ""
 "Events are always logged. For notifications, set **Alert webhook URL** in"
 " Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
@@ -452,11 +447,11 @@ msgstr ""
 "计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。重定向会被拒绝；投递失败时记录日志但不包含 "
 "URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
 
-#: ../developer/deployment-reliability.md:219
+#: ../developer/deployment-reliability.md:217
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:221
+#: ../developer/deployment-reliability.md:219
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -466,7 +461,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:225
+#: ../developer/deployment-reliability.md:223
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -485,11 +480,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:236
+#: ../developer/deployment-reliability.md:234
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:238
+#: ../developer/deployment-reliability.md:236
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "

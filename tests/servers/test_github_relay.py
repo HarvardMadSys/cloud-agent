@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import github_relay
-from cloud_agent.api.deps import get_agent_app_credentials, get_http_client, get_storage
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.tokens import mint_residency_github_token
 
 pytestmark = pytest.mark.asyncio
@@ -75,11 +75,14 @@ class _Store:
 class _GitHub:
     """GitHub, answering every request with ``status`` and recording what it got."""
 
-    def __init__(self, status: int = 200, body: Any = None) -> None:
+    def __init__(
+        self, status: int = 200, body: Any = None, headers: dict[str, str] | None = None
+    ) -> None:
         self.requests: list[httpx.Request] = []
         self.bodies: list[bytes] = []
         self.status = status
         self.body = body if body is not None else {"ok": True}
+        self.headers = headers or {}
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -87,9 +90,14 @@ class _GitHub:
         # A stream, as from the network: the relay streams it back unread.
         return httpx.Response(
             self.status,
-            headers={"content-type": "application/json"},
+            headers={"content-type": "application/json", **self.headers},
             stream=httpx.ByteStream(json.dumps(self.body).encode()),
         )
+
+
+def _upstream(github: _GitHub) -> httpx.AsyncClient:
+    """The listener's own client, reaching ``github`` in place of the network."""
+    return github_relay.relay_client(httpx.MockTransport(github.handle))
 
 
 async def _send(
@@ -99,6 +107,7 @@ async def _send(
     url: str,
     *,
     auth: str | None = None,
+    upstream: httpx.AsyncClient | None = None,
     **kwargs: Any,
 ) -> httpx.Response:
     app = FastAPI()
@@ -107,8 +116,8 @@ async def _send(
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
         cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN)
     )
-    upstream = httpx.AsyncClient(transport=httpx.MockTransport(github.handle))
-    app.dependency_overrides[get_http_client] = lambda: upstream
+    client_for_github = upstream if upstream is not None else _upstream(github)
+    app.dependency_overrides[github_relay.get_relay_client] = lambda: client_for_github
     headers = dict(kwargs.pop("headers", {}))
     if auth is not None:
         headers["Authorization"] = auth
@@ -116,7 +125,8 @@ async def _send(
         async with AsyncClient(transport=ASGITransport(app=app), base_url="https://x") as client:
             return await client.request(method, url, headers=headers, **kwargs)
     finally:
-        await upstream.aclose()
+        if upstream is None:
+            await client_for_github.aclose()
 
 
 def _placeholder(generation: int = 2) -> str:
@@ -144,6 +154,29 @@ async def test_the_conversation_s_repository_is_reached_with_the_owner_s_token()
     (sent,) = github.requests
     assert str(sent.url) == "https://api.github.com/repos/owner/repo/pulls?state=open"
     assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
+
+
+async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
+    """Every owner's requests share one client, which keeps nothing between them.
+
+    Kept, the cookie GitHub set on an answer to the owner's token would go out
+    with whatever request reached GitHub next, another owner's included.
+    """
+    github = _GitHub(headers={"set-cookie": "_gh_sess=first-caller; Path=/"})
+    async with _upstream(github) as upstream:
+        as_owner = await _send(
+            _Store(),
+            github,
+            "GET",
+            "https://api.github.com/repos/owner/repo",
+            auth=f"token {_placeholder()}",
+            upstream=upstream,
+        )
+        as_nobody = await _send(
+            _Store(), github, "GET", "https://api.github.com/repos/owner/repo", upstream=upstream
+        )
+    assert as_owner.status_code == as_nobody.status_code == 200
+    assert [request.headers.get("cookie") for request in github.requests] == [None, None]
 
 
 async def test_another_repository_is_reached_as_nobody():

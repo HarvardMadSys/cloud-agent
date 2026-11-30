@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
 
@@ -27,11 +25,6 @@ _TABLES = (
     "agent_operator_model_usage",
     "agent_operator_connection_residencies",
 )
-
-
-def test_the_revision_extends_the_one_migration_line() -> None:
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
 
 
 async def _present(pool: asyncpg.Pool) -> set[str]:

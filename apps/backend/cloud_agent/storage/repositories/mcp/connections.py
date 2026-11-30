@@ -327,8 +327,6 @@ class ConnectionsMixin(McpRepositoryBase):
                     resource = CASE WHEN {retargeted} THEN NULL ELSE resource END,
                     refresh_rotates = CASE WHEN {retargeted} THEN FALSE ELSE refresh_rotates END,
                     token_endpoint = CASE WHEN {retargeted} THEN NULL ELSE token_endpoint END,
-                    revocation_endpoint = CASE
-                        WHEN {retargeted} THEN NULL ELSE revocation_endpoint END,
                     registration_endpoint = CASE
                         WHEN {retargeted} THEN NULL ELSE registration_endpoint END,
                     client_auth_method = CASE

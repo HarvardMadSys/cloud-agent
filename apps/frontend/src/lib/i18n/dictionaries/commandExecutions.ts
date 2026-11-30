@@ -6,7 +6,6 @@
 
 export const commandExecutionsEn = {
   'executions.title': 'Command Executions',
-  'executions.note': 'What the agent ran, from its recorded calls and results.',
   'executions.search': 'Filter commands…',
   'executions.searchLabel': 'Filter commands by text, working directory or program',
   'executions.programSearch': 'Filter programs…',
@@ -20,7 +19,6 @@ export const commandExecutionsEn = {
   'executions.sort': 'Sort the list',
   'executions.sort.latest': 'Latest',
   'executions.sort.slowest': 'Slowest',
-  'executions.sortTip': 'Newest first, or by measured duration (slowest first).',
 
   'executions.rail.summary': 'Summary',
   'executions.rail.summaryTip':
@@ -44,14 +42,11 @@ export const commandExecutionsEn = {
   'executions.rail.failing': 'Failing',
   'executions.rail.repeats': 'Repeats',
   'executions.rail.bgRuns': 'Background',
-  'executions.rail.noAttention': 'Nothing stands out in these executions.',
 
   'executions.status.running': 'Running',
   'executions.status.completed': 'Completed',
   'executions.status.failed': 'Failed',
   'executions.status.unknown': 'Unknown',
-  'executions.status.unknownTip':
-    'No result was recorded and the attempt is no longer running; the outcome is not known.',
   'executions.exit': 'exit {code}',
   'executions.toolError': 'tool error',
   'executions.noExit': 'no exit code recorded',
@@ -59,8 +54,6 @@ export const commandExecutionsEn = {
   'executions.superseded': 'From an attempt a retry replaced',
   'executions.turnAttempt': 'T{turn} · A{attempt}',
   'executions.turnAttemptTip': 'Turn {turn}, attempt {attempt} (a retry is another attempt).',
-  'executions.duration.recorded': '{duration}',
-  'executions.duration.events': '{duration}',
   'executions.duration.eventsTip':
     'Call to result as the platform received them; includes harness lag and can overstate parallel calls.',
   'executions.duration.none': 'no timing recorded',
@@ -102,8 +95,6 @@ export const commandExecutionsEn = {
 
 export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, string> = {
   'executions.title': '命令执行',
-  'executions.note':
-    'Agent 实际运行的命令，取自记录下来的调用与结果；此处不会重新执行命令，也不会展开其 shell 文本。',
   'executions.search': '过滤命令…',
   'executions.searchLabel': '按文本、工作目录或程序过滤命令',
   'executions.programSearch': '过滤程序…',
@@ -117,7 +108,6 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.sort': '列表排序',
   'executions.sort.latest': '最新',
   'executions.sort.slowest': '最慢',
-  'executions.sortTip': '按最新优先，或按实测耗时（最慢优先）。',
 
   'executions.rail.summary': '摘要',
   'executions.rail.summaryTip': '本次读取覆盖的执行的累计统计，不受右侧筛选影响。',
@@ -139,13 +129,11 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.rail.failing': '失败最多',
   'executions.rail.repeats': '重复最多',
   'executions.rail.bgRuns': '后台任务',
-  'executions.rail.noAttention': '这些执行中没有特别值得注意的。',
 
   'executions.status.running': '运行中',
   'executions.status.completed': '已完成',
   'executions.status.failed': '失败',
   'executions.status.unknown': '未知',
-  'executions.status.unknownTip': '没有记录到结果，且该次执行已不再运行，因此结果未知。',
   'executions.exit': '退出码 {code}',
   'executions.toolError': '工具错误',
   'executions.noExit': '未记录退出码',
@@ -153,8 +141,6 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.superseded': '来自被重试替换的尝试',
   'executions.turnAttempt': 'T{turn} · A{attempt}',
   'executions.turnAttemptTip': '第 {turn} 轮，第 {attempt} 次尝试（重试会另起一次尝试）。',
-  'executions.duration.recorded': '{duration}',
-  'executions.duration.events': '{duration}',
   'executions.duration.eventsTip':
     '从调用到结果按平台接收时间计算；含工具链延迟，并行调用可能高估。',
   'executions.duration.none': '未记录耗时',

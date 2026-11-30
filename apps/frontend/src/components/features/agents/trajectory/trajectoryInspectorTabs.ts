@@ -2,7 +2,7 @@ import type { TrajectoryStep } from './trajectorySteps';
 
 export type AssistantTab = 'summary' | 'preview' | 'raw';
 
-export const ASSISTANT_TABS: Array<{ key: AssistantTab; label: string }> = [
+const ASSISTANT_TABS: Array<{ key: AssistantTab; label: string }> = [
   { key: 'summary', label: 'Summary' },
   { key: 'preview', label: 'Preview' },
   { key: 'raw', label: 'Raw' },
@@ -10,7 +10,7 @@ export const ASSISTANT_TABS: Array<{ key: AssistantTab; label: string }> = [
 
 export type ToolTab = 'summary' | 'payload' | 'result' | 'schema' | 'timing';
 
-export const TOOL_TABS: Array<{ key: ToolTab; label: string }> = [
+const TOOL_TABS: Array<{ key: ToolTab; label: string }> = [
   { key: 'summary', label: 'Summary' },
   { key: 'payload', label: 'Payload' },
   { key: 'result', label: 'Result' },
@@ -20,7 +20,7 @@ export const TOOL_TABS: Array<{ key: ToolTab; label: string }> = [
 
 export type HarnessTab = 'systemPrompt' | 'tools';
 
-export const HARNESS_TABS: Array<{ key: HarnessTab; label: string }> = [
+const HARNESS_TABS: Array<{ key: HarnessTab; label: string }> = [
   { key: 'systemPrompt', label: 'System Prompt' },
   { key: 'tools', label: 'Tools' },
 ];

@@ -86,8 +86,6 @@ class FakeHostPoolStore(AllCapabilities):
             "updated_at": datetime.now(UTC),
         }
         self.establish_answer: dict[str, Any] | None = None
-        self.linked: list[tuple[str, int, str]] = []
-        self.link_ok = True
         self.beat_answers: dict[tuple[str, int], str | None] = {}
         #: Every batch of residency beats, as the store was asked for it.
         self.beat_batches: list[list[tuple[str, int]]] = []
@@ -559,15 +557,6 @@ class FakeHostPoolStore(AllCapabilities):
         sandbox_id: str | None = None,
     ) -> dict[str, Any] | None:
         return self.establish_answer
-
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        self.linked.append((thread_id, generation, grant_id))
-        return self.link_ok
-
-    async def heartbeat_residency(
-        self, *, thread_id: str, generation: int, host: str, ttl_seconds: float
-    ) -> str | None:
-        return self.beat_answers.get((thread_id, generation))
 
     async def heartbeat_residencies(
         self, *, residencies: list[tuple[str, int]], host: str, ttl_seconds: float
@@ -2894,25 +2883,6 @@ async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(reside
     assert response.json()["retained_sandboxes_stop"] == [
         {**store.sandbox_stop_due, "shared_live": True}
     ]
-
-
-# ── residency grant minting ────────────────────────────────────────────
-#
-# ``_mint_residency_grant`` is the only caller of ``link_residency_grant`` and
-# the only place a residency credential is minted. The heartbeat cases above
-# exercise the endpoint choreography around it; these pin what the mint does
-# with the gateway's answer itself, which no HTTP case can reach.
-
-
-def _residency_row() -> dict[str, Any]:
-    """The residency row ``establish_residency`` hands the mint."""
-    return {
-        "thread_id": "athr_1",
-        "generation": 4,
-        "establishing_attempt_id": "aatt_9",
-        "user_id": "user-1",
-        "model": "claude-sonnet-4",
-    }
 
 
 # ── Host capacity: the optional block and the history endpoint ─────────

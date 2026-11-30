@@ -162,13 +162,11 @@ async def _run_turn(store: Storage, claim: dict[str, Any]) -> None:
     assert await store.host_pool.record_host_heartbeat(
         host=_HOST, capabilities=_CAPABILITIES, sandbox_image_digest=_IMAGE
     )
-    # `None` is a lost lease; a residency without a grant beats with "".
-    assert (
-        await store.residency.heartbeat_residency(
-            thread_id=thread_id, generation=generation, host=_HOST, ttl_seconds=_RESIDENCY_TTL_S
-        )
-        is not None
+    # A residency the beat did not extend is missing from the answer.
+    beat = await store.residency.heartbeat_residencies(
+        residencies=[(thread_id, generation)], host=_HOST, ttl_seconds=_RESIDENCY_TTL_S
     )
+    assert (thread_id, generation) in beat
 
 
 async def _run_queued_turns(store: Storage) -> list[str]:

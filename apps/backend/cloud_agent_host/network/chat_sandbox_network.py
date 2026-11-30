@@ -1010,7 +1010,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             raise SandboxError(
                 f"retained chat is attached to network {network_name!r}, which is not its "
                 "group bridge; a sandbox from before the single-network change needs the "
-                "one-time cleanup"
+                "one-time cleanup: export its workspace, then remove that chat container "
+                "and the old network"
             )
         released = (
             self._containers.exact.require_exact(spec, expected_container_id)
@@ -1212,7 +1213,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             raise SandboxError(
                 f"retained chat is attached to network {source!r}, which is not its group "
                 "bridge; a sandbox from before the single-network change needs the "
-                "one-time cleanup"
+                "one-time cleanup: export its workspace, then remove that chat container "
+                "and the old network"
             )
 
     def _attach_to_group_network(

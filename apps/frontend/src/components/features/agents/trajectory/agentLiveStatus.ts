@@ -1,7 +1,7 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { projectProtocolEvents, rawNotification, record } from './trajectoryProtocol';
 
-export interface AgentLiveStatus {
+interface AgentLiveStatus {
   note: string;
   /** Recorded boundary that began the current visible activity, when known. */
   startedAt?: string;

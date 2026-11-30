@@ -134,16 +134,28 @@ def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:
 
 
 def bound_intervals(intervals: list[list[int]], limit: int) -> tuple[list[list[int]], int]:
-    """At most ``limit`` intervals, closing the smallest gaps; the ms that added."""
+    """At most ``limit`` intervals, closing the smallest gaps; the ms that added.
+
+    Closing a gap joins its two neighbours and changes no other gap, so
+    closing the smallest one until ``limit`` remain, the earlier of equal
+    gaps first, closes exactly the ``len - limit`` smallest by (size,
+    position). One sort picks them all: finding each by scanning every gap
+    again was quadratic in an attempt's tool calls, and a running attempt is
+    derived again on every poll of its conversation's context.
+    """
     merged = merge_intervals(intervals)
-    added = 0
-    while len(merged) > limit:
-        gaps = [(merged[i + 1][0] - merged[i][1], i) for i in range(len(merged) - 1)]
-        gap, index = min(gaps)
-        added += gap
-        merged[index] = [merged[index][0], merged[index + 1][1]]
-        del merged[index + 1]
-    return merged, added
+    excess = len(merged) - limit
+    if excess <= 0:
+        return merged, 0
+    gaps = sorted((merged[i + 1][0] - merged[i][1], i) for i in range(len(merged) - 1))[:excess]
+    closed = {index for _, index in gaps}
+    bounded: list[list[int]] = []
+    for index, interval in enumerate(merged):
+        if index - 1 in closed:  # the gap before it closes: it extends the last one
+            bounded[-1][1] = interval[1]
+        else:
+            bounded.append(interval)
+    return bounded, sum(gap for gap, _ in gaps)
 
 
 class RunningTiming:
@@ -154,6 +166,8 @@ class RunningTiming:
         self.last_ms: int | None = None
         self._open: dict[str, int] = {}
         self._windows: list[list[int]] = []
+        #: Past this many windows the list is merged again (see ``event``).
+        self._merge_above = 4 * MAX_TOOL_INTERVALS
         self.tool_calls = 0
 
     def event(self, event_type: str, created_at: Any, tool_id: Any) -> None:
@@ -173,8 +187,17 @@ class RunningTiming:
             started = self._open.pop(tool_id, None)
             if started is not None and at >= started:
                 self._windows.append([started, at])
-                if len(self._windows) > 4 * MAX_TOOL_INTERVALS:
+                if len(self._windows) > self._merge_above:
                     self._windows = merge_intervals(self._windows)
+                    # Merging shrinks only overlapping windows; sequential
+                    # calls' windows stay as many. Merging those again on
+                    # every later result was quadratic in the attempt's calls,
+                    # so the next merge waits until the list has doubled. The
+                    # union, all that ``finish`` reads, is the same however
+                    # often the list is merged. The price is memory: between
+                    # merges the list holds up to twice its merged size, or
+                    # 4 x MAX_TOOL_INTERVALS when that is more.
+                    self._merge_above = max(4 * MAX_TOOL_INTERVALS, 2 * len(self._windows))
 
     def finish(self) -> dict[str, Any] | None:
         """The stored timing record; None for an attempt without timed events."""

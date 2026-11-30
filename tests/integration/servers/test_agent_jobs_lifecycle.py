@@ -79,22 +79,7 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
 
 
 class _FakeOwners:
-    """Explicit Agent access and the catalog used by job creation."""
-
-    async def model_catalog(self, user_id: str) -> list[str]:
-        return [_TEST_MODEL]
-
-    async def model_catalog_with_aliases(self, user_id: str) -> tuple[list[str], dict[str, str]]:
-        # The interface the create path actually calls now; no aliases, which
-        # is exactly what an older gateway answers.
-        return [_TEST_MODEL], {}
-
-    async def model_catalog_bundle(
-        self, user_id: str
-    ) -> tuple[list[str], dict[str, str], dict[str, list[str]]]:
-        # The one-read bundle the create path uses (issue #781); no aliases
-        # and no effort domains, the older-gateway shape.
-        return [_TEST_MODEL], {}, {}
+    """Explicit Agent access, the only question job creation asks the directory."""
 
     async def agent_access(self, user_id: str) -> dict[str, Any]:
         return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
@@ -102,23 +87,6 @@ class _FakeOwners:
     # No `mcp_registry` here any more. A fake that answers a question the real
     # client cannot ask is a test passing against an interface nothing has —
     # and it would have kept this suite green through the whole amendment.
-
-
-class _FakeGrants:
-    """The gateway's grant contract. The claim asks the gateway for one."""
-
-    async def mint(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            "grant_id": f"agr_{kwargs['attempt_id']}",
-            "token": "agr.token",
-            "allowed_models": list(kwargs.get("models") or []),
-        }
-
-    async def renew(self, grant_id: str) -> dict[str, Any]:
-        return {"grant_id": grant_id}
-
-    async def revoke(self, grant_id: str) -> bool:
-        return True
 
 
 @pytest_asyncio.fixture()

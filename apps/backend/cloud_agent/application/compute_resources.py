@@ -465,11 +465,9 @@ class ComputeCommands:
         )
         return public_connection(saved)
 
-    async def add_server(
-        self, request: AddServerRequest, *, actor: str, preflight: bool = False
-    ) -> dict[str, Any]:
+    async def add_server(self, request: AddServerRequest, *, actor: str) -> dict[str, Any]:
         """Record one attachment or acquisition before any external side effect."""
-        kind = "preflight" if preflight else "acquire"
+        kind = "acquire"
         parameters = request.model_dump(mode="json")
         if request.sandbox_storage_path is None:
             # Preserve fingerprints of requests recorded before this optional
@@ -506,42 +504,27 @@ class ComputeCommands:
                 "renewal_not_managed",
                 "Enable renewal after explicitly adopting the allocation's management scope.",
             )
-        if preflight:
-            # No inventory is adopted and no cloud acquire is called by this operation.
-            operation = await self.repository.create_operation(
-                request_id=request.request_id,
-                fingerprint=fingerprint(kind, parameters),
-                kind=kind,
-                allocation_id=None,
-                parameters={
-                    **parameters,
-                    "validated_configuration": config,
-                    "profile": profile.model_dump(mode="json"),
-                },
-                requested_by=actor,
-            )
-        else:
-            operation = await self.repository.create_allocation_operation(
-                request_id=request.request_id,
-                fingerprint=fingerprint(kind, parameters),
-                kind=kind,
-                allocation={
-                    "name": request.name,
-                    "provider_id": entry.id,
-                    "mode": request.mode,
-                    "connection_id": request.connection_id,
-                    "ssh_connection_id": request.ssh_connection_id,
-                    "management_mode": "manage" if request.mode == "provision" else "observe",
-                    "lease_managed": entry.provider.capabilities().can_extend,
-                    "release_supported": entry.provider.capabilities().can_release,
-                    "configuration": config,
-                    "external_id": config.get("external_id"),
-                    "deployment_profile": profile.model_dump(mode="json"),
-                    "policy": request.policy.model_dump(mode="json"),
-                },
-                parameters=parameters,
-                requested_by=actor,
-            )
+        operation = await self.repository.create_allocation_operation(
+            request_id=request.request_id,
+            fingerprint=fingerprint(kind, parameters),
+            kind=kind,
+            allocation={
+                "name": request.name,
+                "provider_id": entry.id,
+                "mode": request.mode,
+                "connection_id": request.connection_id,
+                "ssh_connection_id": request.ssh_connection_id,
+                "management_mode": "manage" if request.mode == "provision" else "observe",
+                "lease_managed": entry.provider.capabilities().can_extend,
+                "release_supported": entry.provider.capabilities().can_release,
+                "configuration": config,
+                "external_id": config.get("external_id"),
+                "deployment_profile": profile.model_dump(mode="json"),
+                "policy": request.policy.model_dump(mode="json"),
+            },
+            parameters=parameters,
+            requested_by=actor,
+        )
         return await self.operation_view(operation)
 
     async def import_resource(self, request: ImportComputeRequest, *, actor: str) -> dict[str, Any]:

@@ -41,8 +41,9 @@ def _local_up(tmp_path: Path, *, check_status: int) -> tuple[subprocess.Complete
     fake_bin.mkdir()
     compose_log = tmp_path / "compose.log"
     docker = fake_bin / "docker"
-    # No legacy containers to retire; every other question goes unanswered.
-    docker.write_text('#!/bin/sh\n[ "$1" = ps ] && exit 0\nexit 1\n')
+    # Every question goes unanswered, `docker compose version` included, so the
+    # script runs the stand-in Compose below.
+    docker.write_text("#!/bin/sh\nexit 1\n")
     docker.chmod(0o755)
     compose = fake_bin / "docker-compose"
     compose.write_text(

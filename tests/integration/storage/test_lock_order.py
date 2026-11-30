@@ -98,37 +98,6 @@ async def _run_turn(
     )
 
 
-async def _run_next_turn(pool, store: Storage, parent: dict, sandbox: dict) -> dict:
-    """Send a follow-up into the same workspace and run it to the end."""
-    follow = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id=parent["user_id"], prompt="and update the docs"
-    )
-    assert follow is not None and follow.get("error") is None
-    claim = await _claim(
-        store,
-        worker_id="next-turn",
-        lease_ttl_seconds=60,
-        host=_HOST,
-        host_credential_hash=_HOST_CREDENTIAL,
-    )
-    assert claim is not None and claim["id"] == follow["id"]
-    reserved = await store.sandbox.reserve_thread_sandbox(
-        thread_id=follow["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host=_HOST,
-        sandbox_id=sandbox["sandbox_id"],
-        container_name=sandbox["container_name"],
-        runtime_id=sandbox["runtime_id"],
-        runtime_version=sandbox["runtime_version"],
-        sandbox_image_digest=sandbox["sandbox_image_digest"],
-        execution_profile=sandbox["execution_profile"],
-    )
-    assert reserved is not None
-    await _run_turn(store, follow, claim, reserved, context_status="live")
-    return follow
-
-
 async def _blocked_by(pool, pid: int) -> None:
     """Return once another backend waits on a lock that ``pid`` holds."""
     await _waiting_on(pool, pid)

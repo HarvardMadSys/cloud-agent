@@ -1031,14 +1031,6 @@ class LegacySseTransport(_HttpCore):
             await super().aclose()
 
 
-@dataclass(frozen=True)
-class LegacyStream:
-    """An opened legacy stream: its transport and the task reading it."""
-
-    transport: LegacySseTransport
-    task: asyncio.Task[None]
-
-
 def build_client(config: RemoteTransportConfig) -> httpx.AsyncClient:
     """Build the HTTP client a transport dials with.
 
@@ -1428,23 +1420,12 @@ class HttpMetadataFetcher(MetadataFetcher):
         return document, response_headers
 
 
-async def iter_sse(response: httpx.Response) -> AsyncIterator[Any]:
-    """Yield decoded events from a streaming response, for callers that want them."""
-    decoder = SseDecoder()
-    async for chunk in iter_response_bytes(response):
-        for event in decoder.feed(chunk):
-            yield event
-    for event in decoder.close():
-        yield event
-
-
 __all__ = [
     "MAX_RESPONSE_BYTES",
     "PROTOCOL_VERSION_HEADER",
     "SESSION_ID_HEADER",
     "HttpMetadataFetcher",
     "LegacySseTransport",
-    "LegacyStream",
     "RemoteTransportConfig",
     "StreamableHttpTransport",
     "TransportError",
@@ -1453,6 +1434,5 @@ __all__ = [
     "connect_legacy_sse",
     "connect_streamable",
     "guard_target",
-    "iter_sse",
     "merge_headers",
 ]

@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +32,9 @@ from cloud_agent_host.container import sandbox as host_sandbox
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = json.loads((REPO_ROOT / "deploy/release/manifest.schema.json").read_text())
+#: The published manifest of the previous release, byte for byte.
 V1_FIXTURE = REPO_ROOT / "tests/fixtures/release_manifest_v1.json"
+V1_FIXTURE_SHA256 = "b9d2987df070c7062bd4773291e6efcc33640775c483fe0bfc40c8c3dc71f9bf"
 # Validate the unchanged schema once, then keep checking every manifest against
 # it. jsonschema.validate would repeat the full meta-schema check for each case.
 _SCHEMA_VALIDATOR_CLASS = jsonschema.validators.validator_for(SCHEMA)
@@ -43,8 +44,8 @@ SCHEMA_VALIDATOR = _SCHEMA_VALIDATOR_CLASS(SCHEMA)
 COMMIT = "4af1b771ac8f736a1be24f20cb307012af114a18"
 RUN_URL = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/34559400992"
 RECIPE_URL = "https://github.com/HarvardMadSys/cloud-agent/releases/download/x/r.tgz"
-#: The repository's name until 2026-11-10. Every release published before then,
-#: the v1 fixture included, carries it, and pinned bytes are never rewritten.
+#: The repository's name until 2026-11-10. Only releases published before then
+#: carry it, and the previous release is not one of them, so nothing accepts it.
 FORMER_REPOSITORY = "HarvardMadSys/hybridInference-cloud-agent"
 
 ROLES = ("control", "runner", "sandbox", "tunnel")
@@ -142,7 +143,14 @@ def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
 
 
 def test_the_published_v1_contract_fixture_remains_valid() -> None:
-    """A catalog-derived producer and schema cannot redefine history together."""
+    """A catalog-derived producer and schema cannot redefine history together.
+
+    The fixture is the manifest published as the previous release,
+    `agent-e16e02bb359b30d7b639ab3e88f8eb3268d6f307`. A rollback returns to it,
+    possibly with this release's recipe, so this schema must accept those exact
+    bytes; replace both only when the previous release changes.
+    """
+    assert hashlib.sha256(V1_FIXTURE.read_bytes()).hexdigest() == V1_FIXTURE_SHA256
     manifest = contract_fixture()
     SCHEMA_VALIDATOR.validate(manifest)
     assert manifest["schema_version"] == 1
@@ -280,17 +288,13 @@ def test_a_release_names_the_repository_it_is_published_from() -> None:
     assert manifest["publisher_run_url"] == run_url
 
 
-def test_the_generator_does_not_write_the_former_name() -> None:
-    """Readers accept both names; a new release is written under the current one."""
-    with pytest.raises(rm.ManifestError) as raised:
-        build(publisher_run_url=f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447")
-    assert "publisher_run_url" in str(raised.value)
-
-
 @pytest.mark.parametrize(
     "run_url",
     [
         pytest.param("https://github.com/HarvardMadSys/other/actions/runs/1", id="another"),
+        pytest.param(
+            f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447", id="former name"
+        ),
         pytest.param("https://github.com/harvardmadsys/cloud-agent/actions/runs/1", id="respelled"),
         pytest.param(
             "https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1", id="lookalike"
@@ -387,26 +391,6 @@ def test_the_database_revision_is_alembics_head() -> None:
     assert head not in parents
 
 
-@pytest.mark.parametrize(
-    ("document", "sentence"),
-    [
-        ("ENVIRONMENT.md", r"Run `alembic upgrade head` \(through `([^`]+)`\)"),
-        ("docs/developer/upgrade-notes.md", r"run `alembic upgrade head` through\s+`([^`]+)`"),
-    ],
-)
-def test_the_upgrade_instructions_name_the_revision_this_release_migrates_to(
-    document: str, sentence: str
-) -> None:
-    """An operator comparing ``alembic current`` with the docs sees the real head.
-
-    Both documents name the revision ``alembic upgrade head`` ends at, and
-    both kept naming an older one while later revisions were added, so a
-    database missing those revisions read as current.
-    """
-    named = re.findall(sentence, (REPO_ROOT / document).read_text())
-    assert named == [rm.database_revision()]
-
-
 # ------------------------------------------------- the schema refuses tampering
 
 
@@ -425,6 +409,12 @@ def test_the_upgrade_instructions_name_the_revision_this_release_migrates_to(
         pytest.param(lambda m: web_entry(m).pop("variant"), id="web without a variant"),
         pytest.param(
             lambda m: web_entry(m).update(base_path="/agents"), id="variant that disagrees"
+        ),
+        pytest.param(
+            lambda m: m["artifacts"].append(
+                {**web_entry(m), "variant": "agents", "base_path": "/agents"}
+            ),
+            id="the retired agents web image",
         ),
         pytest.param(
             lambda m: role_entry(m, "runner").update(platforms=["linux/win32"]),
@@ -467,6 +457,15 @@ def test_the_upgrade_instructions_name_the_revision_this_release_migrates_to(
             lambda m: m.update(source_repository="harvardmadsys/cloud-agent"),
             id="repository respelled",
         ),
+        pytest.param(
+            lambda m: m.update(source_repository=FORMER_REPOSITORY), id="repository's former name"
+        ),
+        pytest.param(
+            lambda m: m.update(
+                publisher_run_url=f"https://github.com/{FORMER_REPOSITORY}/actions/runs/1"
+            ),
+            id="publisher under the repository's former name",
+        ),
         pytest.param(lambda m: m.update(extra="field"), id="unknown field"),
     ],
 )
@@ -475,28 +474,6 @@ def test_the_schema_rejects_a_tampered_manifest(tamper) -> None:
     tamper(manifest)
     with pytest.raises(jsonschema.ValidationError):
         SCHEMA_VALIDATOR.validate(manifest)
-
-
-@pytest.mark.parametrize("repository", [rm.SOURCE_REPOSITORY, FORMER_REPOSITORY])
-def test_the_schema_accepts_either_name_of_the_repository(repository: str) -> None:
-    """One repository, renamed on 2026-11-10, so two names and no others.
-
-    The releases published before the rename name the former one in all three
-    places, and their bytes are pinned, so the v1 schema keeps accepting them,
-    as it keeps accepting a retired web variant; the releases after it name the
-    current one. Exact strings: the tampered cases above refuse a respelling
-    and any other repository.
-    """
-    manifest = contract_fixture()
-    assert manifest["source_repository"] == FORMER_REPOSITORY, "the fixture predates the rename"
-    manifest["source_repository"] = repository
-    manifest["recipe"]["url"] = manifest["recipe"]["url"].replace(FORMER_REPOSITORY, repository)
-    manifest["publisher_run_url"] = manifest["publisher_run_url"].replace(
-        FORMER_REPOSITORY, repository
-    )
-    assert repository in manifest["recipe"]["url"]
-    assert manifest["publisher_run_url"].startswith(f"https://github.com/{repository}/")
-    SCHEMA_VALIDATOR.validate(manifest)
 
 
 def test_membership_is_the_invariant_the_schema_cannot_express() -> None:

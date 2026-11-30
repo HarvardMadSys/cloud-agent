@@ -39,7 +39,6 @@ class CredentialsMixin(McpRepositoryBase):
         client_auth_method: str | None = None,
         registration: str | None = None,
         token_endpoint: str | None = None,
-        revocation_endpoint: str | None = None,
         registration_endpoint: str | None = None,
         auth_config_patch: Mapping[str, Any] | None = None,
         bump_epoch: bool = False,
@@ -117,25 +116,24 @@ class CredentialsMixin(McpRepositoryBase):
                     client_auth_method = COALESCE($12, client_auth_method),
                     registration = COALESCE($13, registration),
                     token_endpoint = COALESCE($14, token_endpoint),
-                    revocation_endpoint = COALESCE($15, revocation_endpoint),
-                    registration_endpoint = COALESCE($16, registration_endpoint),
-                    auth_config = auth_config || $17::jsonb,
+                    registration_endpoint = COALESCE($15, registration_endpoint),
+                    auth_config = auth_config || $16::jsonb,
                     credential_version = credential_version + 1,
-                    authorization_epoch = authorization_epoch + CASE WHEN $18::boolean THEN 1 ELSE 0 END,
+                    authorization_epoch = authorization_epoch + CASE WHEN $17::boolean THEN 1 ELSE 0 END,
                     refresh_lease_expires_at = CASE
-                        WHEN $21::bigint IS NULL THEN refresh_lease_expires_at
+                        WHEN $20::bigint IS NULL THEN refresh_lease_expires_at
                         ELSE NULL END,
-                    status = CASE WHEN $22::boolean THEN 'draft' ELSE status END,
-                    error_kind = CASE WHEN $22::boolean THEN 'none' ELSE error_kind END,
-                    error_detail = CASE WHEN $22::boolean THEN NULL ELSE error_detail END,
-                    last_checked_at = CASE WHEN $22::boolean THEN NULL ELSE last_checked_at END,
+                    status = CASE WHEN $21::boolean THEN 'draft' ELSE status END,
+                    error_kind = CASE WHEN $21::boolean THEN 'none' ELSE error_kind END,
+                    error_detail = CASE WHEN $21::boolean THEN NULL ELSE error_detail END,
+                    last_checked_at = CASE WHEN $21::boolean THEN NULL ELSE last_checked_at END,
                     updated_at = NOW()
                 WHERE id = $1 AND authorization_epoch = $2 AND deleted_at IS NULL
-                  AND oauth_generation = COALESCE($19::bigint, oauth_generation)
-                  AND config_revision = COALESCE($20::bigint, config_revision)
-                  AND ($21::bigint IS NULL
-                       OR (refresh_generation = $21 AND refresh_lease_expires_at > clock_timestamp()))
-                  AND credential_version = COALESCE($23::bigint, credential_version)
+                  AND oauth_generation = COALESCE($18::bigint, oauth_generation)
+                  AND config_revision = COALESCE($19::bigint, config_revision)
+                  AND ($20::bigint IS NULL
+                       OR (refresh_generation = $20 AND refresh_lease_expires_at > clock_timestamp()))
+                  AND credential_version = COALESCE($22::bigint, credential_version)
                 RETURNING id
                 """,
                 connection_id,
@@ -152,7 +150,6 @@ class CredentialsMixin(McpRepositoryBase):
                 client_auth_method,
                 registration,
                 token_endpoint,
-                revocation_endpoint,
                 registration_endpoint,
                 json.dumps(dict(auth_config_patch or {})),
                 bump_epoch,
@@ -308,7 +305,6 @@ class CredentialsMixin(McpRepositoryBase):
         scopes: list[str],
         authorization_endpoint: str,
         token_endpoint: str,
-        revocation_endpoint: str | None,
         registration_endpoint: str | None,
         expires_at: Any,
     ) -> int | None:
@@ -343,6 +339,7 @@ class CredentialsMixin(McpRepositoryBase):
                 "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1 AND consumed_at IS NULL",
                 connection_id,
             )
+            # COMPAT(remove-after=2026-12-31): the previous release writes agent_mcp_oauth_flows.revocation_endpoint; drop the column in a migration then.
             await conn.execute(
                 """
                 INSERT INTO agent_mcp_oauth_flows
@@ -350,9 +347,9 @@ class CredentialsMixin(McpRepositoryBase):
                      authorization_epoch, oauth_generation, code_verifier_ciphertext,
                      client_id, client_secret_ciphertext, client_auth_method, registration,
                      issuer, resource, redirect_uri, scopes, authorization_endpoint,
-                     token_endpoint, revocation_endpoint, registration_endpoint, expires_at)
+                     token_endpoint, registration_endpoint, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                        $15, $16, $17, $18, $19, $20)
+                        $15, $16, $17, $18, $19)
                 """,
                 state_hash,
                 user_id,
@@ -371,7 +368,6 @@ class CredentialsMixin(McpRepositoryBase):
                 list(scopes),
                 authorization_endpoint,
                 token_endpoint,
-                revocation_endpoint,
                 registration_endpoint,
                 expires_at,
             )
