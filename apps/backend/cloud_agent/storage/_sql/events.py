@@ -1,22 +1,28 @@
-"""One event row, written inside the caller's transaction.
+"""Event rows, written inside the caller's transaction.
 
 Lifted verbatim from the single storage class this package replaced. Two
 capabilities write events -- an attempt reporting its progress, and a snapshot
 publish recording its outcome -- so the statement belongs to neither and lives
 here, taking the caller's connection as its first argument exactly as it did
 as a method.
+
+A runner's batch is stored in one statement (:func:`insert_events`), which
+numbers and answers each event as :func:`insert_event` would have one after
+another, and leaves each landed event's transcript mirror to its caller.
 """
 
 from __future__ import annotations
 
 import json
+from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from cloud_agent.storage._sql.ledger import usage_summary_sql
-from cloud_agent_shared.event_payloads import subagent_owned
+from cloud_agent_shared.event_payloads import EncodedEventPayload, subagent_owned
 from cloud_agent_shared.shared_protocol import USER_MESSAGE_EVENT
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from typing import Any
 
 #: The payload is parsed once, and its usage projection is stored with it, so
@@ -34,6 +40,60 @@ _INSERT_EVENT_SQL = f"""
     ON CONFLICT (attempt_id, client_seq) WHERE client_seq IS NOT NULL DO NOTHING
     RETURNING id
 """
+
+#: Two or more events ``$3``/``$4``/``$5`` (types, payloads, numbers, in
+#: order, each number at most once) in one statement, each stored as the
+#: single insert above would store it in turn.
+#:
+#: * ``stored``: the numbers the attempt already holds, which answer with
+#:   their rows' ids and insert nothing. The array lookup keeps both columns
+#:   in the index condition whatever the planner estimates.
+#: * The rest are ranked in order after that filter, so each takes the next
+#:   ``seq`` past the attempt's newest, as one insert after another did, and
+#:   ``ORDER BY`` gives them their ids in the same order.
+#:
+#: The rows come back with ``seq``, those already stored with none. There is no
+#: conflict clause: the caller holds the attempt's row lock, which every writer
+#: of its events takes first, so ``stored`` is all there is, and a conflict
+#: would fail the batch (which the runner sends again whole) rather than leave
+#: an event without an id.
+_INSERT_EVENTS_SQL = f"""
+    WITH stored AS (
+        SELECT id, client_seq FROM agent_job_events
+        WHERE attempt_id = $2::bigint AND client_seq = ANY($5::bigint[])
+    ),
+    inserted AS (
+        INSERT INTO agent_job_events
+            (job_id, attempt_id, seq, event_type, payload, client_seq, usage_summary)
+        SELECT $1::text, $2::bigint, newest.seq + row_number() OVER (ORDER BY event.ord),
+               event.event_type, event.payload, event.client_seq,
+               {usage_summary_sql("event.payload")}
+        FROM unnest($3::text[], $4::jsonb[], $5::bigint[])
+                 WITH ORDINALITY AS event(event_type, payload, client_seq, ord),
+             (SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_job_events
+              WHERE attempt_id = $2::bigint) AS newest
+        WHERE NOT EXISTS (SELECT FROM stored WHERE stored.client_seq = event.client_seq)
+        ORDER BY event.ord
+        RETURNING id, seq
+    )
+    SELECT id, seq, NULL::bigint AS client_seq FROM inserted
+    UNION ALL
+    SELECT id, NULL, client_seq FROM stored
+"""
+
+
+def payload_json(payload: dict[str, Any] | None) -> str | None:
+    """The JSON text ``payload`` is stored as.
+
+    A request's payload carries the text its bound measured
+    (:class:`~cloud_agent_shared.event_payloads.EncodedEventPayload`), so it is
+    not encoded again here.
+    """
+    if payload is None:
+        return None
+    if isinstance(payload, EncodedEventPayload):
+        return payload.json
+    return json.dumps(payload)
 
 
 async def insert_event(
@@ -53,21 +113,107 @@ async def insert_event(
     The insert finds that out itself, so a first delivery costs one
     statement and only a retry pays for reading the stored id.
     """
+    event_id, landed = await _insert_row(
+        conn,
+        job_id=job_id,
+        attempt_id=attempt_id,
+        event=(event_type, payload, client_seq),
+    )
+    if landed:
+        await mirror_landed_event(
+            conn, job_id=job_id, event_id=event_id, event_type=event_type, payload=payload
+        )
+    return event_id
+
+
+async def insert_events(
+    conn: Any,
+    *,
+    job_id: str,
+    attempt_id: int,
+    events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+) -> list[tuple[int, bool]]:
+    """Insert ``(event_type, payload, client_seq)`` rows in one statement, in order.
+
+    Returns each event's id and whether it landed now, in the order given.
+    Every event is numbered and answered as :func:`insert_event` would have
+    numbered and answered it, one after another: a number the attempt holds
+    answers with its row, and one the batch repeats lands with its first event,
+    the others answering with that row. The caller runs
+    :func:`mirror_landed_event` for each event that landed.
+
+    One event takes the single insert, which costs less than the batch
+    statement for one row; most uploads of a streaming answer carry one.
+    """
+    if len(events) < 2:
+        return [
+            await _insert_row(conn, job_id=job_id, attempt_id=attempt_id, event=event)
+            for event in events
+        ]
+    firsts: dict[int, int] = {}
+    sent = []
+    for index, (_, _, client_seq) in enumerate(events):
+        if client_seq is None or client_seq not in firsts:
+            sent.append(index)
+        if client_seq is not None:
+            firsts.setdefault(client_seq, index)
+    rows = await conn.fetch(
+        _INSERT_EVENTS_SQL,
+        job_id,
+        attempt_id,
+        [events[index][0] for index in sent],
+        [payload_json(events[index][1]) for index in sent],
+        [events[index][2] for index in sent],
+    )
+    held = {row["client_seq"]: int(row["id"]) for row in rows if row["seq"] is None}
+    fresh = iter(sorted((row for row in rows if row["seq"] is not None), key=itemgetter("seq")))
+    answers: list[tuple[int, bool]] = []
+    for index, (_, _, client_seq) in enumerate(events):
+        if client_seq in held:
+            answers.append((held[client_seq], False))
+        elif client_seq is not None and firsts[client_seq] != index:
+            answers.append((answers[firsts[client_seq]][0], False))
+        else:
+            answers.append((int(next(fresh)["id"]), True))
+    return answers
+
+
+async def _insert_row(
+    conn: Any,
+    *,
+    job_id: str,
+    attempt_id: int,
+    event: tuple[str, dict[str, Any] | None, int | None],
+) -> tuple[int, bool]:
+    """Insert one row; its id, and whether it landed now rather than before."""
+    event_type, payload, client_seq = event
     event_id = await conn.fetchval(
         _INSERT_EVENT_SQL,
         job_id,
         attempt_id,
         event_type,
-        json.dumps(payload) if payload is not None else None,
+        payload_json(payload),
         client_seq,
     )
-    if event_id is None:
-        existing = await conn.fetchval(
-            "SELECT id FROM agent_job_events WHERE attempt_id = $1 AND client_seq = $2",
-            attempt_id,
-            client_seq,
-        )
-        return int(existing)
+    if event_id is not None:
+        return int(event_id), True
+    existing = await conn.fetchval(
+        "SELECT id FROM agent_job_events WHERE attempt_id = $1 AND client_seq = $2",
+        attempt_id,
+        client_seq,
+    )
+    return int(existing), False
+
+
+async def mirror_landed_event(
+    conn: Any, *, job_id: str, event_id: int, event_type: str, payload: dict[str, Any] | None
+) -> None:
+    """Copy an event that just landed into the conversation's transcript, if it belongs there.
+
+    The main agent's answer becomes an assistant message, and a message the
+    owner sent into the turn moves from the queue to the transcript. A replayed
+    event never comes here: it was copied when its row landed.
+    """
     text = (payload or {}).get("text")
     is_subagent = subagent_owned(payload)
     if event_type == "message" and isinstance(text, str) and text.strip() and not is_subagent:
@@ -108,7 +254,6 @@ async def insert_event(
         )
     elif event_type == USER_MESSAGE_EVENT:
         await _take_message_sent_into_turn(conn, job_id=job_id, event_id=event_id, payload=payload)
-    return event_id
 
 
 async def _take_message_sent_into_turn(
