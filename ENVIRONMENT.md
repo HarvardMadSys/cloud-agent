@@ -314,7 +314,7 @@ bucket versioning and rollout.
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service. `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
+| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service, apart from a service's `logging` ([request logs](docs/developer/operations.md#the-edge-and-request-logs)). `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
 | Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs and verifies deletion archives through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a sandbox, the web app or the MCP listener. |
 
 [Sandbox archive storage](docs/developer/operations.md#sandbox-archive-storage)

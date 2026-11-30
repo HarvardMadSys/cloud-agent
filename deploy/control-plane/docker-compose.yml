@@ -21,6 +21,21 @@
 # ENVIRONMENT.md lists the optional overrides; `docs/developer/smoke.md` walks
 # through a first run.
 
+# Every service logs to Docker's json-file driver, which `docker compose logs`
+# and log shippers read, but rotated: Docker's own default keeps one file per
+# container and lets it grow for as long as the container lives. The API's
+# access log alone writes a line per request, about 20 GB a day at 2,000
+# requests a second. Each service keeps at most five files of 100 MB and drops
+# the oldest. A service's `logging` takes precedence over the Docker daemon's
+# defaults, so a deployment that sends container logs elsewhere, or rotates them
+# at other sizes, says so again in its Compose override: other sizes merge with
+# these options, and a different driver replaces them.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "5"
+
 services:
   # Runs to completion before anything that needs a key. It stores each
   # deployment key the environment sets, keeps the stored ones, and generates
@@ -62,6 +77,7 @@ services:
       - agent-keys:/run/cloud-agent/keys
       - agent-postgres:/run/cloud-agent/database:ro
     restart: "no"
+    logging: *logging
 
   # Runs to completion before the API is allowed to start. Alembic owns the
   # schema — the service creates no tables at startup — so an API container
@@ -82,6 +98,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    logging: *logging
     networks: [control-plane]
 
   control-plane:
@@ -89,6 +106,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-control-plane:${AGENT_DEPLOYMENT_SHA:-unknown}
     pull_policy: never
     restart: unless-stopped
+    logging: *logging
     labels:
       io.hybridinference.deployment.sha: ${AGENT_DEPLOYMENT_SHA:?exact commit this control plane serves}
     ports:
@@ -356,6 +374,7 @@ services:
       - --port
       - "8001"
     restart: unless-stopped
+    logging: *logging
     ports:
       # Loopback. The remote host's tunnel forwards to this, and nothing else
       # should be able to.
@@ -412,6 +431,7 @@ services:
       - --ssl-keyfile
       - /etc/cloud-agent/github-relay/relay.key
     restart: unless-stopped
+    logging: *logging
     # A relayed request holds two sockets, the tunnel's and GitHub's, and the
     # relay may hold 1,000 connections to GitHub (`_UPSTREAM_LIMITS` in
     # apps/backend/cloud_agent/api/github_relay.py): more than the 1,024
@@ -477,6 +497,7 @@ services:
       - --port
       - "8002"
     restart: unless-stopped
+    logging: *logging
     # A relayed request holds two sockets, the tunnel's and the provider's, and
     # the relay may hold 1,000 connections to providers (`_UPSTREAM_LIMITS` in
     # apps/backend/cloud_agent/api/model_relay.py): more than the 1,024
@@ -546,6 +567,7 @@ services:
       AGENT_DEPLOYMENT_SHA: ${AGENT_DEPLOYMENT_SHA:-}
       AGENT_WEB_DEPLOYED_AT: ${AGENT_WEB_DEPLOYED_AT:-}
     restart: unless-stopped
+    logging: *logging
     ports:
       # Loopback, like the API: the reverse proxy in front of the host is what
       # terminates TLS and decides who may reach this.
@@ -585,6 +607,7 @@ services:
       - web
     networks: [control-plane]
     restart: unless-stopped
+    logging: *logging
 
   # Optional database UI. No host port: every browser request must cross the
   # control plane's current agent.admin check, then pgAdmin's own login.
@@ -592,6 +615,7 @@ services:
     profiles: [pgadmin]
     image: dpage/pgadmin4:9.18@sha256:c332c5f6dfba995d9ebc4af261d93506d6876085d712eaaa3defc8dd1a3f26de
     restart: unless-stopped
+    logging: *logging
     entrypoint: ["/venv/bin/python3", "/pgadmin-entrypoint.py"]
     group_add: ["10001"]
     environment:
@@ -637,6 +661,7 @@ services:
     # server refuses `wal_compression=lz4` below and does not start.
     image: postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
     restart: unless-stopped
+    logging: *logging
     # Production settings instead of PostgreSQL's stock ones, sized to be safe
     # on a small machine; ENVIRONMENT.md says how to raise each. Durability
     # stays the default: nothing here changes fsync, synchronous_commit or

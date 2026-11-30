@@ -92,5 +92,12 @@ EXPOSE 8000
 # address is `AGENT_TRUST_PROXY_HEADERS`, decided by the deployment that knows
 # whether a proxy it controls actually overwrites the header — baking it in
 # here would let any caller write the admin audit trail's client IP.
+#
+# The access log stays on. The edge logs only what a browser sends through it,
+# and only where the edge runs; the hosts reach this listener over their
+# tunnels and the web app's server over the Compose network, so this log is
+# the only record of their requests. Compose rotates it (`x-logging`). The
+# keep-alive timeout stays uvicorn's default, 5 s, above the edge's upstream
+# keepalive_timeout, so the edge always closes an idle connection first.
 CMD ["uvicorn", "cloud_agent.app:create_app", "--factory", \
      "--host", "0.0.0.0", "--port", "8000"]

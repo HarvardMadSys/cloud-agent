@@ -133,6 +133,26 @@ Before deploying:
   `work_mem` and `random_page_cost` with `ALTER DATABASE`;
   `checkpoint_timeout` and `wal_compression` take the values above.
 
+## Control-plane logs rotate, and the edge reuses its connections
+
+Every service in the control plane's Compose file now logs to Docker's
+json-file driver with rotation, at most five files of 100 MB each
+([the edge and request logs](operations.md#the-edge-and-request-logs)). Unless
+the Docker daemon limited them, these logs grew for as long as their containers
+lived. The first deploy of this release recreates every service once.
+`postgres` is unavailable for the few seconds of its restart, and `edge`, where
+its profile is enabled, starts with its new configuration: connections kept
+open to the control plane and the web app, gzipped JSON, and buffered answers
+except the event streams and the workspace archive.
+
+A service's `logging` takes precedence over the Docker daemon's defaults in
+`/etc/docker/daemon.json`. If the daemon sends container logs elsewhere
+(`log-driver`) or rotates them at other sizes (`log-opts`), set that driver or
+those sizes for each service in your Compose override
+(`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
+services log to json-file at the sizes above. A different driver replaces the
+rotation options.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the
