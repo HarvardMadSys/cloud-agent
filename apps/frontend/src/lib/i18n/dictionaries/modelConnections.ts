@@ -99,6 +99,10 @@ export const modelConnectionsEn = {
     "Reads the provider's model list again for the reasoning levels it declares. Uses one check; no model is run.",
   'connections.refreshEffortsFailed':
     'Could not refresh the reasoning levels. Nothing was changed; try again later.',
+  'connections.refreshingEfforts': 'Refreshing…',
+  'connections.refreshEffortsChanged': 'Reasoning levels updated from the provider.',
+  'connections.refreshEffortsSame':
+    'Checked again: the provider declares the same reasoning levels.',
   'connections.suggest.load': 'Load models from provider',
   'connections.suggest.loadingShort': 'Loading…',
   'connections.suggest.hint':

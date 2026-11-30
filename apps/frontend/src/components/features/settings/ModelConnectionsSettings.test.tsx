@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -554,8 +554,41 @@ describe('reasoning levels', () => {
     expect(
       await within(region()).findByText('Reasoning levels the provider declares: high, max'),
     ).toBeVisible();
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Reasoning levels updated from the provider.',
+    );
     expect(api.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
     expect(api.updateModelConnection).not.toHaveBeenCalled();
+  });
+
+  it('says while it refreshes, and when the provider declares the same levels', async () => {
+    let answer!: (value: api.ModelConnection) => void;
+    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    expect(within(region()).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    // Only when the levels were read differs: nothing on the card changes.
+    await act(async () =>
+      answer({
+        ...connection,
+        model_status: connection.model_status.map((status) => ({
+          ...status,
+          efforts_checked_at: '2026-11-30T00:00:00Z',
+        })),
+      }),
+    );
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Checked again: the provider declares the same reasoning levels.',
+    );
+    expect(
+      within(region()).getByRole('button', { name: 'Refresh reasoning levels' }),
+    ).toBeEnabled();
   });
 
   it('keeps the card as it was when a refresh fails', async () => {

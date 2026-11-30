@@ -14,6 +14,13 @@ import type { Operate } from './connectionOps';
 
 const buttonClass = 'ui-button ui-button-secondary min-h-11';
 
+/** Whether a refresh changed any model's declared levels; when they were read is not a change. */
+function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
+  const levels = (connection: ModelConnection) =>
+    JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts ?? null]));
+  return levels(before) === levels(after);
+}
+
 export function ModelConnectionCard({
   connection,
   available,
@@ -35,6 +42,12 @@ export function ModelConnectionCard({
     '',
   );
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
+  // A refresh changes nothing visible when the provider declares the same
+  // levels, so its answer is said, and so is the wait for it.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshed, setRefreshed] = useState<
+    '' | 'connections.refreshEffortsChanged' | 'connections.refreshEffortsSame'
+  >('');
 
   async function run(
     action: () => Promise<void>,
@@ -43,6 +56,7 @@ export function ModelConnectionCard({
     if (busy) return;
     setBusy(true);
     setError('');
+    setRefreshed('');
     try {
       await action();
     } catch {
@@ -54,10 +68,21 @@ export function ModelConnectionCard({
 
   /** Re-read the provider's declared reasoning levels; nothing else changes. */
   async function refreshEfforts() {
-    const refreshed = await operate(connection.id, () =>
-      refreshModelConnectionEfforts(connection.id),
-    );
-    if (refreshed) onChange(refreshed);
+    setRefreshing(true);
+    try {
+      const answer = await operate(connection.id, () =>
+        refreshModelConnectionEfforts(connection.id),
+      );
+      if (!answer) return;
+      onChange(answer);
+      setRefreshed(
+        sameEfforts(connection, answer)
+          ? 'connections.refreshEffortsSame'
+          : 'connections.refreshEffortsChanged',
+      );
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   /** A change whose answer applies only if nothing else touched the connection meanwhile. */
@@ -116,7 +141,7 @@ export function ModelConnectionCard({
             title={t('connections.refreshEffortsHint')}
             onClick={() => void run(refreshEfforts, 'connections.refreshEffortsFailed')}
           >
-            {t('connections.refreshEfforts')}
+            {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
           </button>
           <button
             type="button"
@@ -159,6 +184,11 @@ export function ModelConnectionCard({
             </button>
           </div>
         </div>
+      ) : null}
+      {refreshed ? (
+        <p role="status" className="mt-3 text-sm text-muted">
+          {t(refreshed)}
+        </p>
       ) : null}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-status-error">
