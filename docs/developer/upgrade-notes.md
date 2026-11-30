@@ -73,9 +73,20 @@ An interrupted build is dropped and retried, and offline SQL builds the indexes
 plainly. The downgrade restores the expiry indexes concurrently and resets the
 fillfactor; pages already written keep their free space.
 
+### Sandbox groups are marked changed once per transaction
+
+`0125_admin_sandbox_marker_guard` replaces 0097's
+`agent_mark_admin_sandbox_change` so a transaction that writes a sandbox group
+several times marks it changed once: the marker's upsert now skips a marker
+that already names the writing transaction. A host heartbeat writes a running
+group's terminal count and resource reading in one transaction, and rewrote its
+marker for each write. What the admin inventory reads is unchanged. Only the
+function changes, and the control plane being replaced keeps serving under it.
+The downgrade restores the 0097 function.
+
 ### The audit trail's rollout trigger is dropped
 
-`0125_drop_audit_rollout_trigger` drops `agent_admin_audit_attribute_legacy`,
+`0126_drop_audit_rollout_trigger` drops `agent_admin_audit_attribute_legacy`,
 the trigger `0114_admin_audit_attribution` added to fill in the target and
 outcome of audit rows written by the release before it. Every release since
 writes them itself. A row the trigger failed on and left without them gets the
@@ -88,7 +99,7 @@ nullable again and restores the trigger as 0114 made it.
 
 ### Provided models lose their retired limits and budgets
 
-`0126_drop_operator_allowances` drops what provided models kept for request
+`0127_drop_operator_allowances` drops what provided models kept for request
 limits, budgets and per-account access, none of which anything reads:
 `user_daily_requests`, `global_concurrency` and `named_only` from
 `agent_operator_model_limits`, which keeps each model's prices; `default_model`,
@@ -103,6 +114,75 @@ adding a connection under **Admin → Settings → Models**, editing one or
 reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
+
+## The bundled Postgres runs with production settings
+
+The control plane's `postgres` service no longer runs on PostgreSQL's stock
+settings. It sets these on its command line
+([how to change them](../../ENVIRONMENT.md#database)):
+
+| Setting | Before | Now | Change with |
+|---|---|---|---|
+| `shared_buffers` | `128MB` | `512MB` | `AGENT_POSTGRES_SHARED_BUFFERS` |
+| `work_mem` | `4MB` | `16MB` | `ALTER DATABASE` |
+| `max_wal_size` | `1GB` | `4GB` | `AGENT_POSTGRES_MAX_WAL_SIZE` |
+| `checkpoint_timeout` | `5min` | `15min` | |
+| `wal_compression` | `off` | `lz4` | |
+| `random_page_cost` | `4.0` | `1.1` | `ALTER DATABASE` |
+| The container's `/dev/shm` | `64m` | `1g` | `AGENT_POSTGRES_SHM_SIZE` |
+
+Durability is unchanged. The first deploy of this release recreates
+`postgres` once, in the `prepare-database` phase while the previous API is
+still serving, so Postgres is unavailable for the few seconds of the restart;
+the running services reconnect by themselves. Compose now gives Postgres a
+minute to stop instead of ten seconds, so that it can finish its shutdown
+checkpoint. After a crash, Postgres replays the WAL written since the last
+checkpoint before it accepts connections, and with checkpoints a third as
+often that can take longer.
+
+Before deploying:
+
+- Make sure the disk that holds the `agent-postgres` volume has room for 3 GB
+  more WAL: under sustained writes the WAL directory can now grow to 4GB
+  instead of 1GB. On a small disk, set `AGENT_POSTGRES_MAX_WAL_SIZE` lower.
+- Check whether these settings were tuned on this server. Command-line
+  settings override `postgresql.conf` and `ALTER SYSTEM`, so this release
+  replaces any value set there:
+
+  ```bash
+  docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+  SELECT name, setting, unit, sourcefile FROM pg_settings
+  WHERE name IN ('shared_buffers', 'work_mem', 'max_wal_size',
+                 'checkpoint_timeout', 'wal_compression', 'random_page_cost')
+    AND source = 'configuration file';
+  SQL
+  ```
+
+  `shared_buffers` at 128MB and `max_wal_size` at 1GB in `postgresql.conf` are
+  what initdb wrote. Any other row is a value someone chose. Set
+  `shared_buffers` and `max_wal_size` again with their variables, and
+  `work_mem` and `random_page_cost` with `ALTER DATABASE`;
+  `checkpoint_timeout` and `wal_compression` take the values above.
+
+## Control-plane logs rotate, and the edge reuses its connections
+
+Every service in the control plane's Compose file now logs to Docker's
+json-file driver with rotation, at most five files of 100 MB each
+([the edge and request logs](operations.md#the-edge-and-request-logs)). Unless
+the Docker daemon limited them, these logs grew for as long as their containers
+lived. The first deploy of this release recreates every service once.
+`postgres` is unavailable for the few seconds of its restart, and `edge`, where
+its profile is enabled, starts with its new configuration: connections kept
+open to the control plane and the web app, gzipped JSON, and buffered answers
+except the event streams and the workspace archive.
+
+A service's `logging` takes precedence over the Docker daemon's defaults in
+`/etc/docker/daemon.json`. If the daemon sends container logs elsewhere
+(`log-driver`) or rotates them at other sizes (`log-opts`), set that driver or
+those sizes for each service in your Compose override
+(`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
+services log to json-file at the sizes above. A different driver replaces the
+rotation options.
 
 ## The profiling switch is no longer read
 

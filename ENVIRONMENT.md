@@ -176,7 +176,24 @@ service.
 |---|---|
 | `AGENT_DATABASE_URL` | Postgres DSN of a database only Cloud Agent uses. A new deployment starts on an empty one. A database from before the independent-accounts release is refused and kept as an archive ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)). |
 | `AGENT_POSTGRES_USER` / `AGENT_POSTGRES_DB` / `AGENT_POSTGRES_PASSWORD` | The bundled `postgres` service's user, the database the deployment uses on it, and its password. User and database default to `cloudagent`; PostgreSQL applies these only to an empty data directory. On a new installation the `keys` service generates the password and a matching DSN. `AGENT_POSTGRES_DB` must name the database `AGENT_DATABASE_URL` uses on the bundled service, because the healthcheck, pgAdmin's bundled server and the documented backup, drain and undrain commands open it; while the two differ, the `keys` service logs a warning at every start. |
+| `AGENT_POSTGRES_SHARED_BUFFERS` | The bundled Postgres's page cache, `shared_buffers`, in PostgreSQL's units; default `512MB`. A quarter of the machine's memory is the usual size. Postgres takes the memory only as it reads pages, so a small database uses less. |
+| `AGENT_POSTGRES_MAX_WAL_SIZE` | The bundled Postgres's `max_wal_size`, how large the WAL may grow before a checkpoint is forced; default `4GB`. The WAL directory in the `agent-postgres` volume grows towards it only under sustained writes, so leave that much disk free; raise it for a busy database. |
+| `AGENT_POSTGRES_SHM_SIZE` | The bundled Postgres container's `/dev/shm`, in Docker's units; default `1g`. Parallel queries and parallel VACUUM share memory there and fail with `could not resize shared memory segment` when it is full. Docker's own default, 64 MB, fails even a parallel VACUUM at the stock `maintenance_work_mem`. It is a limit, not a reservation; raise it if you raise `work_mem`. |
 | `TEST_DB_HOST` / `TEST_DB_PORT` / `TEST_DB_NAME` / `TEST_DB_USER` / `TEST_DB_PASSWORD` | Read by `make test-db` and the CI `dbtest` tier as five separate values, not a DSN. Defaults: `localhost` / `5432` / `hybridinference_test_db` / `postgres` / `postgres`. The database name must contain `_test_`; fixtures refuse other names. With xdist, each worker appends its ID and needs a pre-created database. CI creates `<TEST_DB_NAME>_gw0`…`_gw3` for `-n 4`. |
+
+The bundled `postgres` service also sets `work_mem=16MB`,
+`checkpoint_timeout=15min`, `wal_compression=lz4` and `random_page_cost=1.1`
+on its command line
+([why each](deploy/control-plane/docker-compose.yml)), and leaves durability
+at PostgreSQL's defaults. Command-line settings override `postgresql.conf`
+and `ALTER SYSTEM`, so neither changes these four, nor `shared_buffers` and
+`max_wal_size`, which only their variables set; a changed variable restarts
+Postgres on the next deploy. A database setting does override `work_mem` and
+`random_page_cost`, for example
+`ALTER DATABASE cloudagent SET work_mem = '64MB'` on the database
+`AGENT_POSTGRES_DB` names, or `random_page_cost = 4` on a spinning disk. It
+applies to connections opened after it, so restart the control-plane services
+to apply it at once.
 
 ### pgAdmin database administration
 
@@ -297,7 +314,7 @@ bucket versioning and rollout.
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service. `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
+| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service, apart from a service's `logging` ([request logs](docs/developer/operations.md#the-edge-and-request-logs)). `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
 | Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs and verifies deletion archives through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a sandbox, the web app or the MCP listener. |
 
 [Sandbox archive storage](docs/developer/operations.md#sandbox-archive-storage)

@@ -160,6 +160,41 @@ files and trusted compute deployment profiles stay deployment configuration.
 Admin Settings lists them with their values hidden
 ([environment inventory](../../ENVIRONMENT.md#settings-and-bootstrap-configuration)).
 
+## The edge and request logs
+
+The `edge` profile's nginx (`deploy/control-plane/edge.nginx.conf`) keeps its
+connections to the control plane and the web app open between requests. It
+closes an idle one after 4 seconds, before uvicorn and the web app's Node
+server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
+pages, and buffers API answers in memory. The event streams
+(`/api/v1/agent/changes`, `/api/v1/agent/jobs/<job>/stream` and
+`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
+archive pass through unbuffered and uncompressed, because buffering and
+compression can hold a stream's events back. A proxy that takes the edge's place
+must treat those paths the same way. Every event stream also sends
+`X-Accel-Buffering: no`, which nginx obeys on any path.
+
+There are two request logs:
+
+- **Each listener's uvicorn access log**, in its container's log, for example
+  `docker compose logs control-plane`. It has every request: those the hosts
+  send over their tunnels and those the web app's server sends, which never pass
+  the edge, as well as the browsers'. With `AGENT_LOG_FORMAT=json` its lines are
+  JSON too.
+- **The edge's access log**, in `docker compose logs edge`. It has only the
+  requests browsers send through the edge, in nginx's `main` format: the
+  client's `X-Forwarded-For` as the front reported it, the status nginx
+  answered, the bytes sent and the user agent.
+
+Docker keeps each service's log in json-file files of at most 100 MB, five per
+service, and deletes the oldest. `docker compose logs` shows only what is still
+kept, so ship the logs elsewhere to keep them longer. A service's own `logging`
+takes precedence over the Docker daemon's defaults (`log-driver` and `log-opts`
+in `/etc/docker/daemon.json`). To keep another driver or other sizes, set them
+for each service in the Compose override
+(`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`): other sizes merge with these
+options, and a different driver replaces them.
+
 ## Sandbox archive storage
 
 **Archive to S3 and delete** writes to the bucket and region of the

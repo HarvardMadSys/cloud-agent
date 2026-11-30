@@ -1,4 +1,4 @@
-"""``0125_drop_audit_rollout_trigger`` against a real database.
+"""``0126_drop_audit_rollout_trigger`` against a real database.
 
 The trigger and its function go. A row the trigger left without attribution
 gets the one ``0114`` gave an undeclared action, a row with its own keeps it,
@@ -21,8 +21,8 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 #: The revision before the one that added the trigger: upgrading from it adds it again.
 _BEFORE_TRIGGER = "0113_sandbox_incidents"
-_BEFORE = "0124_hot_lease_renewals"
-_THIS = "0125_drop_audit_rollout_trigger"
+_BEFORE = "0125_admin_sandbox_marker_guard"
+_THIS = "0126_drop_audit_rollout_trigger"
 _TRIGGER = "agent_admin_audit_attribute_legacy"
 _COLUMNS = ("target_type", "target_id", "outcome")
 

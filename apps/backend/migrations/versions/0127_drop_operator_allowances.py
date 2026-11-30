@@ -32,16 +32,16 @@ of a provided connection fails. Nothing else it does touches what goes.
 The downgrade puts every column, index and table back as 0118 and 0120 made
 them, empty or at their defaults.
 
-Revision ID: 0126_drop_operator_allowances
-Revises: 0125_drop_audit_rollout_trigger
+Revision ID: 0127_drop_operator_allowances
+Revises: 0126_drop_audit_rollout_trigger
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0126_drop_operator_allowances"
-down_revision = "0125_drop_audit_rollout_trigger"
+revision = "0127_drop_operator_allowances"
+down_revision = "0126_drop_audit_rollout_trigger"
 branch_labels = None
 depends_on = None
 

@@ -21,6 +21,21 @@
 # ENVIRONMENT.md lists the optional overrides; `docs/developer/smoke.md` walks
 # through a first run.
 
+# Every service logs to Docker's json-file driver, which `docker compose logs`
+# and log shippers read, but rotated: Docker's own default keeps one file per
+# container and lets it grow for as long as the container lives. The API's
+# access log alone writes a line per request, about 20 GB a day at 2,000
+# requests a second. Each service keeps at most five files of 100 MB and drops
+# the oldest. A service's `logging` takes precedence over the Docker daemon's
+# defaults, so a deployment that sends container logs elsewhere, or rotates them
+# at other sizes, says so again in its Compose override: other sizes merge with
+# these options, and a different driver replaces them.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "5"
+
 services:
   # Runs to completion before anything that needs a key. It stores each
   # deployment key the environment sets, keeps the stored ones, and generates
@@ -62,6 +77,7 @@ services:
       - agent-keys:/run/cloud-agent/keys
       - agent-postgres:/run/cloud-agent/database:ro
     restart: "no"
+    logging: *logging
 
   # Runs to completion before the API is allowed to start. Alembic owns the
   # schema — the service creates no tables at startup — so an API container
@@ -82,6 +98,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    logging: *logging
     networks: [control-plane]
 
   control-plane:
@@ -89,6 +106,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-control-plane:${AGENT_DEPLOYMENT_SHA:-unknown}
     pull_policy: never
     restart: unless-stopped
+    logging: *logging
     labels:
       io.hybridinference.deployment.sha: ${AGENT_DEPLOYMENT_SHA:?exact commit this control plane serves}
     ports:
@@ -355,6 +373,7 @@ services:
       - --port
       - "8001"
     restart: unless-stopped
+    logging: *logging
     ports:
       # Loopback. The remote host's tunnel forwards to this, and nothing else
       # should be able to.
@@ -411,6 +430,7 @@ services:
       - --ssl-keyfile
       - /etc/cloud-agent/github-relay/relay.key
     restart: unless-stopped
+    logging: *logging
     # A relayed request holds two sockets, the tunnel's and GitHub's, and the
     # relay may hold 1,000 connections to GitHub (`_UPSTREAM_LIMITS` in
     # apps/backend/cloud_agent/api/github_relay.py): more than the 1,024
@@ -476,6 +496,7 @@ services:
       - --port
       - "8002"
     restart: unless-stopped
+    logging: *logging
     # A relayed request holds two sockets, the tunnel's and the provider's, and
     # the relay may hold 1,000 connections to providers (`_UPSTREAM_LIMITS` in
     # apps/backend/cloud_agent/api/model_relay.py): more than the 1,024
@@ -545,6 +566,7 @@ services:
       AGENT_DEPLOYMENT_SHA: ${AGENT_DEPLOYMENT_SHA:-}
       AGENT_WEB_DEPLOYED_AT: ${AGENT_WEB_DEPLOYED_AT:-}
     restart: unless-stopped
+    logging: *logging
     ports:
       # Loopback, like the API: the reverse proxy in front of the host is what
       # terminates TLS and decides who may reach this.
@@ -584,6 +606,7 @@ services:
       - web
     networks: [control-plane]
     restart: unless-stopped
+    logging: *logging
 
   # Optional database UI. No host port: every browser request must cross the
   # control plane's current agent.admin check, then pgAdmin's own login.
@@ -591,6 +614,7 @@ services:
     profiles: [pgadmin]
     image: dpage/pgadmin4:9.18@sha256:c332c5f6dfba995d9ebc4af261d93506d6876085d712eaaa3defc8dd1a3f26de
     restart: unless-stopped
+    logging: *logging
     entrypoint: ["/venv/bin/python3", "/pgadmin-entrypoint.py"]
     group_add: ["10001"]
     environment:
@@ -631,9 +655,57 @@ services:
     # Pinned like the edge's image (see there). Named `postgres:16-alpine`, it
     # took a deployment from 16.15 to 16.16 during an unrelated deploy; a new
     # PostgreSQL now arrives only with a release that changes this line, and
-    # docs/developer/upgrade-notes.md says when one does.
+    # docs/developer/upgrade-notes.md says when one does. A new pin must also
+    # be built with lz4 (`pg_config --configure` lists `--with-lz4`), or the
+    # server refuses `wal_compression=lz4` below and does not start.
     image: postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
     restart: unless-stopped
+    logging: *logging
+    # Production settings instead of PostgreSQL's stock ones, sized to be safe
+    # on a small machine; ENVIRONMENT.md says how to raise each. Durability
+    # stays the default: nothing here changes fsync, synchronous_commit or
+    # full_page_writes.
+    #
+    # - shared_buffers caches table and index pages: 512MB, against the stock
+    #   128MB. A quarter of the machine's memory is the usual size. Memory is
+    #   taken only as pages are read, so a small database uses little of it.
+    # - work_mem bounds each sort and hash before it spills to temporary files.
+    #   At the stock 4MB, the usage read of a 20k-event turn and the project
+    #   list of a 50k-job owner spill; at 16MB they stay in memory.
+    # - A checkpoint every 15 minutes rather than 5, or sooner if the WAL would
+    #   outgrow max_wal_size, 4GB (stock 1GB); lz4 compresses the full-page
+    #   images written after each. The fewer checkpoints, the fewer pages
+    #   written whole again. The WAL grows that large only under sustained
+    #   writes.
+    # - random_page_cost 1.1 prices a random read for an SSD; the stock 4.0
+    #   assumes a spinning disk.
+    #
+    # Settings given here override postgresql.conf and ALTER SYSTEM. Changing
+    # one restarts Postgres on the next deploy.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${AGENT_POSTGRES_SHARED_BUFFERS:-512MB}
+      - -c
+      - work_mem=16MB
+      - -c
+      - max_wal_size=${AGENT_POSTGRES_MAX_WAL_SIZE:-4GB}
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - wal_compression=lz4
+      - -c
+      - random_page_cost=1.1
+    # Parallel queries and parallel VACUUM share memory through /dev/shm.
+    # Docker's 64 MB fails them: a parallel VACUUM of a large table needs
+    # 64 MB of dead-tuple space at the stock maintenance_work_mem, and a
+    # parallel hash join at 16MB up to 96 MB. A limit, not a reservation.
+    shm_size: ${AGENT_POSTGRES_SHM_SIZE:-1g}
+    # A fast shutdown writes out every dirty page first, and with the settings
+    # above there can be more of them. Killed at Docker's default 10 s, the
+    # next start replays the WAL since the last checkpoint before it accepts a
+    # connection.
+    stop_grace_period: 1m
     environment:
       POSTGRES_USER: ${AGENT_POSTGRES_USER:-cloudagent}
       # Read only when the volume is new: the `keys` service stores the
