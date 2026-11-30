@@ -18,6 +18,7 @@ _MIGRATIONS = (
     "0095_memory_retention.py",
     "0100_memory_archive_pages.py",
     "0123_mcp_history_tool_counts.py",
+    "0124_hot_lease_renewals.py",
 )
 
 
