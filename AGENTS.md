@@ -127,11 +127,13 @@ Complexity and size limits only ratchet down (#771):
   not the repository. Create no other top-level folder under `docs/`: tools
   that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
-- Hosts roll out before the control plane, and each side supports the previous
-  release only. Compute hosts the control plane installed (managed servers and
-  attached SSH servers) are the exception: the new control plane rolls them
-  forward ([Compute resources](docs/developer/operations-compute.md)).
-- Mark code kept for an older release with a comment,
+- The product has not been released. Until the first release there is no
+  previous release to support: hosts and the control plane are deployed
+  together, behind the exact-SHA readiness fence, and no code is kept for an
+  older release. Compute hosts the control plane installed (managed servers and
+  attached SSH servers) follow it: the new control plane rolls them forward
+  ([Compute resources](docs/developer/operations-compute.md)).
+- After the first release, mark code kept for an older release with a comment,
   `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
   `tests/unit/test_compat_markers.py` fails after that date: remove the code,
   or move the date and give the reason it must stay.

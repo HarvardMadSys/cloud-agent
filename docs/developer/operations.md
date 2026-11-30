@@ -1880,8 +1880,11 @@ Admission checks free space only through the
 
 Downstream deployment automation runs the host and control-plane scripts; this
 repository publishes neutral artifacts (see
-[the release contract](../../deploy/release/README.md)). The two tracks can run
-in parallel behind an exact-SHA readiness fence.
+[the release contract](../../deploy/release/README.md)). Until the first
+release, hosts and the control plane are deployed together, and neither
+supports the other's previous release
+([AGENTS.md §4](../../AGENTS.md#4-workflow)). The two tracks can run in
+parallel behind an exact-SHA readiness fence.
 
 #### Host and control-plane readiness
 
