@@ -161,12 +161,24 @@ def test_with_another_registry_saved_only_hosts_reporting_it_are_current(monkeyp
     assert runtime_upgrades.registry_url() == "https://npm.example.org"
     hosts = _hosts(
         {"runtime_registry_url": "https://npm.example.org"},
-        None,
         {"runtime_registry_url": ""},
     )
-    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-1", "runner-2"]
+    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-1"]
     # Offline hosts are not waited for.
-    assert runtime_upgrades.registry_lagging_hosts(_hosts(None, status="offline")) == []
+    assert (
+        runtime_upgrades.registry_lagging_hosts(
+            _hosts({"runtime_registry_url": ""}, status="offline")
+        )
+        == []
+    )
+
+
+def test_a_host_that_downloads_nothing_is_not_waited_for(monkeypatch) -> None:
+    """Only a container backend downloads versions, and only it reports a registry."""
+    row = settings.initial_settings()
+    row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org/"}))
+    settings.apply_settings(1, row)
+    assert runtime_upgrades.registry_lagging_hosts(_hosts(None, {})) == []
 
 
 def test_the_registry_cache_is_kept_per_registry(monkeypatch) -> None:
