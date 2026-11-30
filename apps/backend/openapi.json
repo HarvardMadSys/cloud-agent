@@ -7592,26 +7592,12 @@
         "description": "Interactive terminal sessions retained by one live workspace.",
         "properties": {
           "max_input_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Input Bytes"
+            "title": "Max Input Bytes",
+            "type": "integer"
           },
           "max_sessions": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Sessions"
+            "title": "Max Sessions",
+            "type": "integer"
           },
           "profiling": {
             "anyOf": [
@@ -7631,6 +7617,10 @@
             "type": "array"
           }
         },
+        "required": [
+          "max_sessions",
+          "max_input_bytes"
+        ],
         "title": "AgentTerminalSessionListResponse",
         "type": "object"
       },
@@ -40057,7 +40047,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread": {
       "get": {
-        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nVersion 2 retains the message/job arrays and chronological order. Wide\nmessages are explicit previews with a chunked detail endpoint. Queue\nsnapshots advertise completeness; the dedicated queue endpoint is unchanged.",
+        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nMessages and jobs come in chronological order. Wide messages are explicit\npreviews with a chunked detail endpoint. The waiting queue is its own read\n(``/threads/{id}/messages``).",
         "operationId": "get_agent_thread_v1_agent_jobs__job_id__thread_get",
         "parameters": [
           {
