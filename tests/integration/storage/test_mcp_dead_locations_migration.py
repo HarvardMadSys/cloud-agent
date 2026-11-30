@@ -14,12 +14,10 @@ from typing import Any
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool
 from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.mcp_connectors import insert_connector
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
 
@@ -92,12 +90,6 @@ async def _rows(pool: asyncpg.Pool, ids: list[int]) -> dict[int, dict[str, Any]]
 
 def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
-
-
-def test_the_revision_follows_the_thread_pull_requests() -> None:
-    """It extends the one migration line."""
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
 
 
 @pytest.mark.asyncio

@@ -108,6 +108,10 @@ export function TaskRow({
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
+        // No prefetch. Every route is dynamic and none has a `loading.tsx`, so
+        // it would fetch only the route tree: no data and none of the page's
+        // JavaScript, for a request to the web server per row in view.
+        prefetch={false}
         onClick={() => onRead(row)}
         aria-label={
           flat

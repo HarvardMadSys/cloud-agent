@@ -34,7 +34,7 @@ export interface HeatmapWeek {
   cells: HeatmapCell[];
 }
 
-export function utcDay(ms: number): string {
+function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
@@ -101,7 +101,7 @@ export function heatmapWindow(
 }
 
 /** The project filter as one select value: all, one repository, or none. */
-export type ProjectChoice = '' | 'temporary' | `repo:${string}`;
+type ProjectChoice = '' | 'temporary' | `repo:${string}`;
 
 export function projectChoice(
   filters: Pick<ContextInsightsFilters, 'repo' | 'temporary'>,

@@ -224,8 +224,6 @@ class MemberWindowReducer:
     #: Counts a reader may want and no total can express.
     duplicate_exits: int = 0
     regressions: int = 0
-    #: Instances the window saw alive but never saw close.
-    unclosed_instances: int = 0
     _threads: dict[str, _ThreadState] = field(default_factory=dict)
     _cpu_ns: int = 0
     _read_bytes: int = 0
@@ -605,9 +603,6 @@ class MemberWindowReducer:
         the turn rather than about the counters. Keeping them separate is what
         lets a checkpoint be posted without pretending the turn has ended.
         """
-        self.unclosed_instances = sum(
-            1 for state_ in self._threads.values() if not state_.closed and not state_.regressed
-        )
         if not self._readings_complete:
             self._cpu_partial = True
             self._io_partial = True
@@ -1383,17 +1378,30 @@ class WindowAccumulator:
                 open_scan_ms=open_scan_ms,
                 close_scan_ms=close_scan_ms,
             )
-        # Storage I/O is withheld for the reason `reduce_window` records.
-        if True:
-            summary["storage_io"] = {
-                "status": STATUS_UNAVAILABLE,
-                "method": "task_io_accounting",
-                "read_bytes": None,
-                "write_bytes": None,
-                "reason_codes": ["filesystem_attribution_unverified"],
-            }
+        summary["storage_io"] = _storage_io_unmeasured()
         summary["report_seq"] = max(1, report_seq)
         return summary
+
+
+def _storage_io_unmeasured() -> dict[str, Any]:
+    """Storage I/O as every window reports it: unmeasured.
+
+    Task I/O accounting answers with whatever the filesystem chose to record.
+    Two zeroes are indistinguishable between "the member wrote nothing" and
+    "this filesystem never charged the member at all", and the counter
+    existing is not evidence about which one it is. Until a deployment proves
+    attribution on the filesystem it actually serves, the metric is reported
+    as unmeasured rather than as nothing used. This is unconditional on
+    purpose: a flag nobody can set truthfully is a switch that only ever
+    reads as "not yet".
+    """
+    return {
+        "status": STATUS_UNAVAILABLE,
+        "method": "task_io_accounting",
+        "read_bytes": None,
+        "write_bytes": None,
+        "reason_codes": ["filesystem_attribution_unverified"],
+    }
 
 
 def reduce_window(
@@ -1444,21 +1452,6 @@ def reduce_window(
         open_scan_ms=open_scan_ms,
         close_scan_ms=close_scan_ms,
     )
-    # Task I/O accounting answers with whatever the filesystem chose to record.
-    # Two zeroes are indistinguishable between "the member wrote nothing" and
-    # "this filesystem never charged the member at all", and the counter
-    # existing is not evidence about which one it is. Until a deployment proves
-    # attribution on the filesystem it actually serves, the metric is reported
-    # as unmeasured rather than as nothing used. This is unconditional on
-    # purpose: a flag nobody can set truthfully is a switch that only ever
-    # reads as "not yet".
-    if True:
-        summary["storage_io"] = {
-            "status": STATUS_UNAVAILABLE,
-            "method": "task_io_accounting",
-            "read_bytes": None,
-            "write_bytes": None,
-            "reason_codes": ["filesystem_attribution_unverified"],
-        }
+    summary["storage_io"] = _storage_io_unmeasured()
     summary["report_seq"] = max(1, report_seq)
     return summary

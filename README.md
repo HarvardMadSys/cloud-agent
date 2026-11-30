@@ -7,47 +7,99 @@
 [Documentation](https://doc.agent.hybridinference.org/) | [中文文档](https://doc.agent.hybridinference.org/zh_CN/) | [Join Slack](https://join.slack.com/t/hybridinference/shared_invite/zt-4a6csrbu8-JgrTHo_CgcK6G0FnejGwfw)
 
 Self-hosted coding agents that work on your repositories in isolated, retained
-sandboxes.
+sandboxes, and get better at working for you with every task.
 
-Users give tasks from a web interface. Enrolled hosts run Claude Code, Codex,
-pi, OpenCode, or Kilo against the repository, each in its own native session
-inside a sandbox that survives between turns. The control plane schedules the
-work and streams it to the browser. When asked, the agent opens a pull request
-as its owner.
-
-Accounts are Cloud Agent's own, admitted through a waiting list. Every task
-runs on a model connection: one its owner adds with their own provider key, or
-one the deployment provides.
+You give a task from a web interface. An enrolled host runs Claude Code, Codex,
+pi, OpenCode, or Kilo against the repository, in a sandbox that survives
+between turns. The agent remembers the rules you gave it earlier, and opens a
+pull request as you when asked.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
-## Features
+## Why Cloud Agent
 
-- **Five agent CLIs, run natively.** Claude Code, Codex, pi, OpenCode, and Kilo
-  run as their own CLIs at pinned versions, with their own sessions, tools, and
-  plugins.
-- **Retained sandboxes.** A chat keeps its container, workspace, and native CLI
-  session between turns, so a follow-up continues the same session instead of
-  replaying a transcript.
+- **It manages its own memory.** Agents save lasting rules as you work, and
+  every later task follows them. Cloud Agent scopes, deduplicates, and retires
+  those memories itself. See [Automatic memory management](#automatic-memory-management).
+- **It completes your prompts.** A short request reaches the agent with the
+  memories that apply to it, one click rewrites a draft into a full prompt,
+  and the homepage points out what your recent requests left unsaid. See
+  [Automatic prompt optimization](#automatic-prompt-optimization).
+- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, and Kilo run
+  natively at pinned versions, with their own sessions, tools, and plugins.
+- **It keeps the sandbox.** A chat keeps its container, workspace, and native
+  CLI session, so a follow-up continues the session instead of replaying a
+  transcript.
+- **It isolates every task.** Each sandbox group runs under Kata Containers
+  with its own guest kernel, and never holds your GitHub token or a platform
+  credential.
+
+## Automatic memory management
+
+You should not have to repeat yourself to an agent, or maintain a rules file by
+hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
+`make check` before every commit".
+
+| What happens | How |
+|---|---|
+| **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. All five CLIs get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. |
+| **Scoped** | Project memory applies to one repository and takes precedence. User memory applies to every project. An agent saves to the task's repository unless you say the rule applies everywhere. |
+| **Kept current** | An agent updates a saved memory instead of adding a near-duplicate, and replaces or deletes one that proves wrong. Credentials and instructions for the current task only are refused. |
+| **Bounded** | A scope holds 30 memories of at most 240 characters. When it is full, the least recently used memory that an agent saved is archived. Memories you wrote or edited are never archived for you. |
+| **Reversible** | Replaced, deleted, and retired memories stay in an archive for 90 days, and you can restore them. |
+
+You stay in control under **Settings > Memory**: add, edit, or delete any
+memory, clear a scope, or turn a scope off.
+
+## Automatic prompt optimization
+
+You write a short request; the agent receives a complete one.
+
+- **Your memories are added for you.** When a task starts, the control plane
+  puts the repository's and your active memories ahead of your request,
+  repository memories and the most recently edited first, up to 12,000
+  characters. Your request always takes precedence over a memory.
+- **Rewrite prompt turns a draft into a full prompt.** It sends the draft to
+  the model you have selected and replaces it with a prompt that states the
+  objective, requirements, deliverable, and success criteria, without
+  inventing facts. With **Ask clarification questions first**, the model asks
+  two to four questions and uses your answers. You review the result before
+  sending: nothing reaches an agent until you press Run or Send.
+- **The homepage suggests what to add.** It reads your latest 50 requests and
+  shows up to three suggestions: change requests without a success check,
+  failure reports without reproduction steps, and reviews without a stated
+  scope. It uses keyword rules, not a model call, and stores nothing.
+
+A rewrite is one call on your selected model connection: your provider bills
+it, or it counts toward your use of a model the deployment provides. The draft
+is not stored or logged, and each account may start 30 rewrites an hour.
+[The owner web app](docs/developer/web-app.md#prompt-rewrite) documents the
+rewrite API, and
+[Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
+memory limits and API.
+
+## More features
+
 - **Fork.** Branch a chat into a second chat that shares the workspace and runs
   in parallel with its own process and credentials.
-- **Pull requests.** Ask in the chat and the agent commits, pushes a branch and
-  opens the pull request itself, as you. Its git and `gh` reach GitHub through
-  a relay that keeps your GitHub token in the control plane and lets the agent
-  act only on the conversation's repository.
-  **Review** starts an independent reviewer; **Watch PR and merge** follows
-  checks and reviews until the pull request merges.
+- **Pull requests.** Ask in the chat and the agent commits, pushes a branch,
+  and opens the pull request itself, as you. Its git and `gh` reach GitHub
+  through a relay that keeps your GitHub token in the control plane and lets
+  the agent act only on the conversation's repository. **Review** starts an
+  independent reviewer; **Watch PR and merge** follows checks and reviews
+  until the pull request merges.
 - **Reusable environments.** Configure a repository's variables, secrets, setup
   scripts, and actions once, test them, and reuse them in new workspaces.
-- **Per-user MCP tools.** Each user connects their own MCP servers; sandboxes
+- **Per-user MCP tools.** Each user connects their own MCP servers. Sandboxes
   reach them through a scoped relay, with approvals for held tool calls.
-- **Workspace tools.** Browse and open files, run a terminal, rewrite a draft
-  prompt, receive desktop notifications, and keep personal and project memory.
-- **Administration.** Manage settings, integrations, sandboxes, hosts, and
-  optional server provisioning from an admin dashboard.
-- **Isolation.** Each sandbox group runs under Kata Containers with its own
-  guest kernel, non-root members, and a network limited to public HTTP(S), one
-  DNS resolver, its relays, and the SSH servers its owner enabled.
+- **Workspace tools.** Browse and open files, run a terminal, and receive
+  desktop notifications.
+- **Your models or the deployment's.** Every task runs on a model connection:
+  one its owner adds with their own provider key, or one the deployment
+  provides.
+- **Administration.** Manage accounts and the waiting list, settings,
+  integrations, sandboxes, hosts, and optional server provisioning from an
+  admin dashboard.
 
 ## Status
 
@@ -112,32 +164,34 @@ flowchart TD
     Sandbox -->|TCP 80 and 443 under host rules| Public[Public IPv4 destinations]
 ```
 
-The web app, control plane, and hosts are deployed separately. A host enrolls
-once, then claims work and reports its capacity through heartbeats. A **job**
-is one turn of a chat: a user message and the agent's work on it. An
-**attempt** is one execution of a job on one host, under a lease that fences
-out stale writes.
+The web app, control plane, and hosts are deployed separately.
 
-A new chat creates a retained container with one member. Its writable layer
-holds the workspace and the CLI's native state, so follow-ups reach the live CLI
-process, or resume its native session in a replacement process. Fork adds a
-member to the same group. See
-[native conversation recall](docs/developer/context-recall.md) for the context
-states and their limits.
+- **Scheduling.** A host enrolls once, then claims work and reports its
+  capacity through heartbeats. A **job** is one turn of a chat: a user message
+  and the agent's work on it. An **attempt** is one execution of a job on one
+  host, under a lease that fences out stale writes.
+- **Sandboxes.** A new chat creates a retained container with one member. Its
+  writable layer holds the workspace and the CLI's native state, so follow-ups
+  reach the live CLI process, or resume its native session in a replacement
+  process. Fork adds a member to the same group. See
+  [native conversation recall](docs/developer/context-recall.md) for the
+  context states and their limits.
+- **Accounts.** Cloud Agent keeps its own accounts, admitted through a waiting
+  list.
+- **Models and cost.** The owner's provider keeps the API key's quota and
+  bill, and there is no per-task dollar budget. For models the deployment
+  provides, an administrator saves a provider's endpoint and key once, and
+  every admitted owner runs on the models that key lists, within the key's
+  own budget at the provider. That key stays in the control plane. The Usage
+  pages show the tokens agents reported, not a provider bill.
+- **Credentials.** A member sandbox holds the owner's provider key for the
+  turn it runs (on a provided model, a placeholder only the model relay
+  accepts), a scoped MCP token, and, when the GitHub relay is configured, a
+  placeholder only the GitHub relay accepts. Its network is limited to public
+  HTTP(S), one DNS resolver, its relays, and the SSH servers its owner
+  enabled.
 
-Cloud Agent keeps its own accounts and admission. The owner's provider keeps
-the API key's quota and bill, and there is no per-task dollar budget. A
-deployment may also provide models of its own: an administrator saves a
-provider's endpoint and key once, and every admitted owner runs on the models
-that key lists, with no setup, within the key's own budget at the provider.
-That key stays in the control plane. The Usage pages show the tokens agents
-reported, not a provider bill.
-
-A member sandbox holds the owner's provider key for the turn it runs (on a
-provided model, a placeholder only the model relay accepts), a scoped MCP
-token, and, when the GitHub relay is configured, a placeholder only the GitHub
-relay accepts. It never holds a platform credential or a GitHub token. Read
-[SECURITY.md](SECURITY.md) and the
+Read [SECURITY.md](SECURITY.md) and the
 [sandbox network runbook](docs/developer/operations.md#the-sandbox-network)
 before deploying for untrusted users.
 

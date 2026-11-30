@@ -127,17 +127,6 @@ def _truncate(value: Any, limit: int = 4000) -> str:
     return _payload_text(value)[:limit]
 
 
-def _clipped(value: Any, limit: int = 4000) -> bool:
-    """Whether ``_truncate`` would drop any of ``value``.
-
-    A message that was clipped is not the model's whole answer, and the part
-    that was dropped may be the part that matters — the goal report is at the
-    *end* of a final message. The reader has to be able to tell that apart from
-    a message that simply stopped, so the fact travels with the text.
-    """
-    return len(_payload_text(value)) > limit
-
-
 def _payload_text(value: Any) -> str:
     """Render transcript content without silently losing its tail."""
     if value is None:

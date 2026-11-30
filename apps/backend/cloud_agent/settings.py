@@ -757,14 +757,14 @@ def _encode(setting: Setting, value: SettingValue) -> Any:
 
 def _decode(
     encoded: Mapping[str, Any],
-    problems: list[str] | None = None,
+    problems: list[str],
     *,
     changed: Collection[str] = (),
 ) -> dict[str, SettingValue]:
-    """Decrypt and check a snapshot, strictly unless ``problems`` collects.
+    """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
-    With ``problems``, the snapshot is a stored row, read the way the release
-    after the one that saved it must be able to: a value this registry no
+    The snapshot is read the way the release after the one that saved it
+    must be able to: a value this registry no
     longer accepts (a narrower bound, a stricter URL rule) falls back to its
     default, and an ordering a stored pair breaks falls back to both defaults,
     each described in ``problems`` rather than refusing every setting at once.
@@ -791,7 +791,7 @@ def _decode(
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
-            if problems is None or setting.key in changed:
+            if setting.key in changed:
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
@@ -844,11 +844,6 @@ def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
         SETTINGS_BY_KEY[key].storage_key: _encode(SETTINGS_BY_KEY[key], value)
         for key, value in checked.items()
     }
-
-
-def validate_stored_settings(encoded: Mapping[str, Any]) -> None:
-    """Validate a merged snapshot inside the repository's locked transaction."""
-    _decode(encoded)
 
 
 def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:

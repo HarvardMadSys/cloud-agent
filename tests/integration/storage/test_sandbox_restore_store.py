@@ -382,57 +382,6 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(pool, stor
     assert claim["thread_sandbox"]["host"] == "runner-d"
 
 
-async def _run_turn_and_stop(pool, store: Storage, parent: dict) -> dict:
-    """Run one more turn of the chat on ``runner-a`` and let its container stop."""
-    job = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="continue"
-    )
-    assert job is not None
-    claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
-    assert claim is not None and claim["id"] == job["id"]
-    sandbox = await _reserve(store, job, claim, "runner-a")
-    residency = await store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
-        ttl_seconds=1800,
-    )
-    assert residency is not None
-    fence = _fence(job, claim, sandbox)
-    assert await store.sandbox.mark_thread_sandbox_running(
-        **fence, container_id="container-aa", context_status="restored"
-    )
-    assert await store.sandbox.admit_thread_sandbox_turn(
-        **fence, residency_generation=residency["generation"], job_id=job["id"]
-    )
-    assert await store.sandbox.settle_thread_sandbox(
-        **fence,
-        residency_generation=residency["generation"],
-        job_id=job["id"],
-        context_status="live",
-        native_session_id="native-restore",
-        idle_timeout_seconds=15,
-        base_sha=parent["base_sha"],
-    )
-    assert await store.attempt_commands.transition(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="succeeded",
-    )
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL WHERE id = $1",
-            "asbx_restore",
-        )
-    return job
-
-
 async def test_a_stale_host_cannot_touch_a_rehomed_group(pool, store: Storage):
     job, group = await _covered(pool, store)
     await append_follow_up(pool, parent_job_id=job["id"], user_id="user-1", prompt="continue")

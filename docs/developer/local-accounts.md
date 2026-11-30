@@ -98,7 +98,7 @@ its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
 signup domain list), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
-transport (SMTP, Tencent SES or a registered one), phone sign-in with Tencent
+transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
 verification is required and no mail transport is set, email sign-up is
 closed and account recovery answers 503; with verification off, sign-up works

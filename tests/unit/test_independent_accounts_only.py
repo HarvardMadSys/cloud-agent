@@ -9,6 +9,7 @@ no model connection is refused rather than run anywhere else.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +22,6 @@ from tests.support.owners import (
     FakeConnections,
     use_session_secret,
 )
-from tests.support.refusals import raises_http
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -56,7 +56,6 @@ class _UntouchablePool:
         "cloud_agent.visible_models",
         "cloud_agent.model_ttft",
         "cloud_agent.prompt_rewrite",
-        "cloud_agent.api.prompt_rewrite",
         "cloud_agent.api.model_preferences",
         "cloud_agent.api.admin_llm_requests",
         "cloud_agent.api.admin_steps",
@@ -82,7 +81,6 @@ async def test_the_app_serves_no_gateway_route():
         "/v1/session/login",
         "/v1/session/callback",
         "/v1/agent/model-preference",
-        "/v1/agent/prompts/rewrite",
         "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
         "/v1/agent/jobs/{job_id}/usage/refresh",
         "/v1/agent/jobs/{job_id}/thread/model-ttft",
@@ -94,6 +92,22 @@ async def test_the_app_serves_no_gateway_route():
         if "oncall" in path or "llm-request" in path or path.endswith("/model-ttft")
     ]
     assert not [path for path in paths if path.startswith("/admin/agent/steps")]
+
+
+async def test_the_prompt_rewrite_that_came_back_runs_on_a_model_connection():
+    """The Gateway-grant rewrite stays removed; this one calls the owner's chosen connection.
+
+    See ``docs/agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md``.
+    """
+    from cloud_agent.api import prompt_rewrite as api
+    from cloud_agent.application import prompt_rewrite as service
+
+    source = (inspect.getsource(api) + inspect.getsource(service)).lower()
+    assert "gateway" not in source and "grant" not in source
+    assert "/v1/agent/prompts/rewrite" in {
+        route.path
+        for route in api.router.routes  # type: ignore[attr-defined]
+    }
 
 
 @pytest.mark.parametrize("variable", config.RETIRED_GATEWAY_VARIABLES)
@@ -153,14 +167,6 @@ async def test_connections_are_on_unless_switched_off(monkeypatch):
     for off in ("false", "0", "no"):
         monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", off)
         assert model_connections_enabled() is False
-
-
-async def test_a_job_without_a_connection_is_a_verdict_not_an_outage():
-    body = AgentJobCreate(repo=None, task_prompt="fix it", model="any-model")
-    with raises_http() as refused:
-        await _admit_model(body, _OWNER, connections=FakeConnections())
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "model_connection_required"
 
 
 async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):

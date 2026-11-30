@@ -54,8 +54,6 @@ vi.mock('@/lib/api/admin', () => ({
   removeAgentRunnerHost: vi.fn(),
   setAgentRunnerHostSlots: vi.fn(),
   setAgentRunnerHostSettings: vi.fn(),
-  HOST_CONCURRENCY_CAPABILITY: 'host-concurrency-v1',
-  HOST_SETTINGS_CAPABILITY: 'host-settings-v1',
   MIN_HOST_SLOTS: 2,
   MAX_HOST_SLOTS: 128,
 }));
@@ -184,7 +182,7 @@ function host(over: Partial<Record<string, unknown>> = {}) {
     status: 'online',
     enrolled: true,
     labels: {},
-    capabilities: ['kata', 'host-concurrency-v1'],
+    capabilities: ['kata'],
     slots_total: 4,
     slots_used: 0,
     slots_desired: null,
@@ -875,23 +873,6 @@ describe('capacity columns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(mocked.slots).not.toHaveBeenCalled();
-  });
-
-  it('says when a saved number will never be applied', async () => {
-    mocked.list.mockResolvedValue(
-      pool([host({ capabilities: ['kata'], slots_total: 3, slots_desired: 6 })]),
-    );
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    expect(within(row).getByText('0 / 3 in use')).toBeInTheDocument();
-    expect(within(row).getByText('3 free · redeploy to change')).toBeInTheDocument();
-    // The reason is a hover, not a paragraph under the field.
-    expect(within(row).queryByText(/predates remote limits/)).not.toBeInTheDocument();
-    expect(within(row).getByText('0 / 3 in use').closest('div')).toHaveAttribute(
-      'title',
-      expect.stringContaining('predates remote limits'),
-    );
   });
 
   it('counts turns finishing above a limit that came down', async () => {
@@ -1741,7 +1722,6 @@ describe('runtime settings', () => {
 
   function settingsHost(over: Partial<Record<string, unknown>> = {}) {
     return host({
-      capabilities: ['kata', 'host-concurrency-v1', 'host-settings-v1'],
       settings_desired: {},
       settings_applied: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
       settings_local: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
@@ -1891,19 +1871,5 @@ describe('runtime settings', () => {
       .closest('tr')!;
     expect(within(timeout).getByText('deployment default')).toBeInTheDocument();
     expect(within(timeout).queryByText(/applying/)).not.toBeInTheDocument();
-  });
-
-  it('says a server that predates settings needs a redeploy, and offers it no input', async () => {
-    mocked.list.mockResolvedValue(
-      settingsPool([
-        settingsHost({ capabilities: ['kata'], settings_applied: null, settings_local: null }),
-      ]),
-    );
-    renderPage();
-    await openPanel();
-
-    const panel = screen.getByRole('region', { name: 'Sandbox settings for runner-a' });
-    expect(within(panel).getByText(/Redeploy it to manage them here/)).toBeInTheDocument();
-    expect(within(panel).getByLabelText('Turn time limit for runner-a')).toBeDisabled();
   });
 });

@@ -25,11 +25,13 @@ from cloud_agent.application.turn_claim import (
     require_entitled_repository,
     require_owner_agent_access,
 )
+from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED, RUNNING
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.memory import memory_tool
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
+from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 _FENCE = {"job_id": "ajob_1", "attempt_id": 7, "lease_generation": 3}
@@ -169,9 +171,18 @@ async def test_an_environment_that_requires_nothing_is_not_handed_over() -> None
     store.environment_snapshots.snapshot_for_claim.assert_not_awaited()
 
 
-async def test_a_host_that_cannot_apply_the_environment_gets_the_claim_back() -> None:
+async def test_a_host_without_a_sandbox_manager_gets_an_environment_claim_back(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
+        AsyncMock(return_value=None),
+    )
     store = _store()
-    store.environments.environment_for_claim.return_value = SimpleNamespace(required=True)
+    store.environments.environment_for_claim.return_value = BoundEnvironment(
+        binding_id="aenv_1",
+        variables=[EnvironmentVariable(name="TOKEN", value="private-example")],
+    )
 
     with pytest.raises(Unavailable) as raised:
         await claim_environment(store, _claim(environment_binding_id="aenv_1"), [], None)
@@ -192,22 +203,26 @@ async def test_a_revoked_team_environment_ends_the_turn() -> None:
     _failed(store, "left team")
 
 
-async def test_a_group_without_ssh_servers_needs_no_capability() -> None:
+async def test_a_group_without_ssh_servers_hands_over_no_access() -> None:
     store = _store()
 
-    assert await claim_ssh_access(store, _claim(), []) == (None, None)
+    assert await claim_ssh_access(store, _claim()) == (None, None)
 
     store.attempt_commands.release_claim.assert_not_awaited()
 
 
-async def test_a_host_that_cannot_apply_ssh_access_gets_the_claim_back() -> None:
+async def test_ssh_keys_the_deployment_cannot_decrypt_hand_the_claim_back(monkeypatch) -> None:
+    def no_key() -> Any:
+        raise CredentialCipherError("credential encryption key is not configured")
+
+    monkeypatch.setattr(turn_claim, "ssh_key_cipher", no_key)
     store = _store()
-    store.ssh_servers.ssh_group_state.return_value = {"chats": []}
+    store.ssh_servers.ssh_group_state.return_value = {"revision": 1, "members": []}
 
     with pytest.raises(Unavailable) as raised:
-        await claim_ssh_access(store, _claim(), [])
+        await claim_ssh_access(store, _claim())
 
-    assert raised.value.message.startswith("Waiting for an SSH-capable host")
+    assert raised.value.message == "Waiting for available encryption"
     _released(store)
 
 

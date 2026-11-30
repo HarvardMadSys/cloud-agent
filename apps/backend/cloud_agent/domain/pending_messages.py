@@ -29,7 +29,6 @@ PENDING_HELD = "held"
 #: that ends without taking it leaves it here, and the settlement that ending
 #: runs puts it back in line: it goes as the next turn.
 PENDING_SENDING = "sending"
-PENDING_STATES = (PENDING_QUEUED, PENDING_HELD, PENDING_SENDING)
 
 
 #: The owner stopped the turn this queue was waiting behind.
@@ -38,7 +37,6 @@ QUEUE_PAUSED_STOPPED = "stopped"
 QUEUE_PAUSED_FAILED = "failed"
 #: The conversation was archived with messages still waiting.
 QUEUE_PAUSED_ARCHIVED = "archived"
-QUEUE_PAUSE_REASONS = (QUEUE_PAUSED_STOPPED, QUEUE_PAUSED_FAILED, QUEUE_PAUSED_ARCHIVED)
 
 #: The longest refusal kept on a held message. The column enforces the same.
 MAX_PENDING_ERROR_CHARS = 2000

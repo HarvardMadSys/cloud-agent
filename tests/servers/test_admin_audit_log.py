@@ -18,8 +18,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_audit
-from cloud_agent.api.admin_audit import audit_category
-from cloud_agent.domain.audit import PEOPLE, actions_in
+from cloud_agent.domain.audit import PEOPLE, actions_in, audit_action
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -309,10 +308,14 @@ async def test_without_a_database_the_route_says_so(audit_api) -> None:
 
 
 def test_every_action_falls_under_one_filter() -> None:
-    assert audit_category("agent.runner_host.set_settings") == "settings"
-    assert audit_category("agent.sandbox_archive_settings.set") == "settings"
-    assert audit_category("agent.runner_host.set_slots") == "servers"
-    assert audit_category("agent.sandbox.stop") == "sandboxes"
-    assert audit_category("agent.local_signup_domain.add") == "access_control"
-    assert audit_category("agent.runner_host_extra.drain") is None
-    assert audit_category("agent.run.event_content.read") == "sensitive_access"
+    def category(action: str) -> str | None:
+        declared = audit_action(action)
+        return declared.category if declared is not None else None
+
+    assert category("agent.runner_host.set_settings") == "settings"
+    assert category("agent.sandbox_archive_settings.set") == "settings"
+    assert category("agent.runner_host.set_slots") == "servers"
+    assert category("agent.sandbox.stop") == "sandboxes"
+    assert category("agent.local_signup_domain.add") == "access_control"
+    assert category("agent.runner_host_extra.drain") is None
+    assert category("agent.run.event_content.read") == "sensitive_access"

@@ -89,7 +89,7 @@ export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
  * ENVIRONMENT.md. A variable read through `process.env[name]` is invisible to
  * that check, and an undocumented operator knob is one nobody turns.
  */
-export const SITE_CONFIG_ENV = {
+const SITE_CONFIG_ENV = {
   appName: 'AGENT_WEB_APP_NAME',
   orgName: 'AGENT_WEB_ORG_NAME',
   orgUrl: 'AGENT_WEB_ORG_URL',

@@ -19,7 +19,7 @@ const draftKey = (userId?: string) =>
 const MAX_AGE_MS = 30 * 60 * 1000;
 
 /** What the composer had when the owner left it. */
-export interface ComposerDraft {
+interface ComposerDraft {
   task: string;
   repo: string;
   runtime: string;

@@ -2,9 +2,8 @@
 
 Use Admin → Servers to deploy existing SSH machines or CloudLab allocations,
 manage their leases, and choose where new sandboxes run. Operations and renewal
-run in the control plane, so closing the browser does not stop them. The
-[compute lifecycle design](../agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md)
-records the protocol; [ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
+run in the control plane, so closing the browser does not stop them.
+[ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
 lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox
@@ -129,8 +128,8 @@ Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `/etc/fstab` lines and systemd drop-ins
 ([Retained Docker storage on a host](operations.md#retained-docker-storage-on-a-host)).
 The path is saved with the allocation and reused on retries and replacement
-nodes, which need the same mount. Preflight checks the disk without changing the
-host, and deployment checks it again. Setup stops before changing anything when:
+nodes, which need the same mount. Deployment checks the disk before it installs
+anything, and setup stops before changing anything when:
 
 - the mount is missing, read-only or a symlink;
 - a nonempty Docker or containerd store exists outside the selected mount, or a
@@ -318,11 +317,7 @@ CloudLab VMs use the manifest's SSH port, and by default the control plane
 connects without verifying the VM's host key. That allows automatic setup but
 leaves the connection open to impersonation of the node. Select **SSH host-key
 checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned. The previous release cannot
-use this setting: after a rollback, observation, lease and provider operations
-still work, but bootstrap, inventory or retirement that needs SSH waits until
-this release is back. Redeploy forward rather than replacing the marker with
-unverified keys.
+is available and the host identity must be pinned.
 
 ### CloudLab nodes that register their own host keys
 

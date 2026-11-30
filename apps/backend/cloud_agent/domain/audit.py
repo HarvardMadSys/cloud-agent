@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 #: shared ``ADMIN_TOKEN``, first-run setup, the bootstrap command; ``service``
 #: a named automation; ``system`` the control plane acting on its own policy.
 ActorType = Literal["admin", "break_glass", "service", "system", "user", "anonymous"]
-ACTOR_TYPES: tuple[str, ...] = get_args(ActorType)
 
 #: The actors the Audit log shows unless asked for everything: people. A use
 #: of break-glass access is always worth a look, so it is never hidden.
@@ -370,7 +369,6 @@ def attribute(
 
 __all__ = [
     "ACTIONS",
-    "ACTOR_TYPES",
     "ALL",
     "AUDIT_CATEGORIES",
     "OUTCOMES",

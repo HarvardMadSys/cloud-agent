@@ -13,7 +13,7 @@ export const SETTINGS_PATHS = {
   help: '/settings/getting-started',
 } as const;
 
-/** Model connections lived in My Settings under this anchor before they had a page. */
+/** The anchor of the owner's own connections section on the Models page. */
 export const MODEL_CONNECTIONS_ANCHOR = '#settings-connections';
 
 /**

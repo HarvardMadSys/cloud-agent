@@ -51,10 +51,7 @@ import { useComposerDraftStore } from './composer/useComposerDraft';
 import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
-export {
-  INSPECTOR_WIDTH_STORAGE_KEY,
-  WORKSPACE_WIDTH_STORAGE_KEY,
-} from './job-detail/useJobDetailPanels';
+export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];

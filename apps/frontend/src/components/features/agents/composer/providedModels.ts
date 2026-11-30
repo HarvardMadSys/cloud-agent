@@ -29,7 +29,7 @@ export function ownConnections(config: AgentConfigApi | null): ModelConnectionOp
 }
 
 /** The provided source with this id, whether or not it is on offer right now. */
-export function providedSource(
+function providedSource(
   config: AgentConfigApi | null,
   id: string | null | undefined,
 ): ProvidedModelSourceApi | undefined {

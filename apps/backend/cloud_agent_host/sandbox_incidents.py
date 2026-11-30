@@ -1,6 +1,6 @@
 """Observe what goes wrong in retained sandboxes, and hold it until it is stored.
 
-Three sources, one outbox (``docs/agents/specs/2026-11-04-sandbox-incidents.md``):
+Three sources, one outbox ("Sandbox incidents" in ``docs/developer/operations.md``):
 
 - **Docker events.** One long-lived subscription to ``/events`` sees each
   container's ``oom`` (the cgroup's OOM killer killed some process in it) and

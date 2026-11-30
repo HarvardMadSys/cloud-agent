@@ -479,8 +479,7 @@ async def _run_at(db, store, created_at: datetime, *, user_id: str = "owner-one"
 async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
     """Batches read every selected run once, in order, with its attempts' usage.
 
-    The first run an all-time range starts from is the cohort's own: a Fork's
-    copy and another owner's run are neither counted nor where it starts.
+    A Fork's copy and another owner's run are not counted.
     """
     day = datetime(2026, 9, 1, tzinfo=UTC)
     until = day + timedelta(days=3, hours=18)
@@ -498,9 +497,6 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
         )
     await _run_at(db, store, day - timedelta(days=9), user_id="owner-two")
     await _run_at(db, store, until)
-
-    assert await store.admin_usage.first_run_at("owner-one") == day + timedelta(hours=10)
-    assert await store.admin_usage.first_run_at("nobody") is None
 
     async def batches(**changes) -> list[tuple[list[dict], list[dict]]]:
         arguments = {

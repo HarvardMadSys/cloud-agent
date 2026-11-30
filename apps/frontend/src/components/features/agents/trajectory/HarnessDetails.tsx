@@ -21,8 +21,6 @@ import type { HarnessInventory, TrajectoryStep } from './trajectorySteps';
 
 import type { HarnessTab } from './trajectoryInspectorTabs';
 
-export { HARNESS_TABS, type HarnessTab } from './trajectoryInspectorTabs';
-
 /** A value the runtime reported, or the fact that it reported none. */
 function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
   if (value === null) {

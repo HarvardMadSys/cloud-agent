@@ -258,7 +258,7 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     transport.run.side_effect = [
         json.dumps({**PREFLIGHT, "checks": {**PREFLIGHT["checks"], **storage_checks}})
     ]
-    result = await bootstrap.preflight(NODE, profile)
+    result = await bootstrap._preflight(NODE, profile)
     command = shlex.split(transport.run.call_args.args[1])
     assert command[:2] == ["python3", "-c"]
     assert command[2] == _PREFLIGHT

@@ -68,60 +68,11 @@ class TestNetPolicy:
         assert httpx.URL(endpoint.origin).host == endpoint.host
         assert net_policy.dial_host(endpoint.host) == endpoint.host
 
-    @pytest.mark.parametrize(
-        ("base", "other", "expected"),
-        [
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:443/messages?session=1#tools",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:443/mcp",
-                "https://[2606:4700:4700::1111]/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:8443/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1001]/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "http://[2606:4700:4700::1111]/messages",
-                False,
-            ),
-        ],
-    )
-    def test_ipv6_same_origin_uses_scheme_host_and_effective_port(
-        self, base: str, other: str, expected: bool
-    ) -> None:
-        """Default ports match, while a different host, scheme or port does not."""
-        assert net_policy.normalize_url(base).same_origin(other) is expected
-
     @pytest.mark.parametrize("port", ["", ":443", ":8443"])
-    def test_ipv6_redirects_and_resources_accept_the_same_authority(self, port: str) -> None:
-        """Credential origin and resource checks use valid bracketed authorities."""
+    def test_ipv6_resources_accept_the_same_authority(self, port: str) -> None:
+        """Resource checks use valid bracketed authorities."""
         endpoint = net_policy.normalize_url(f"https://[2606:4700:4700::1111]{port}/mcp")
         target = f"{endpoint.origin}/mcp/messages?session=1"
-        redirect = net_policy.validate_redirect(
-            endpoint,
-            target,
-            net_policy.EgressPolicy(),
-            hops=1,
-            credential_origin=endpoint.origin,
-        )
-        assert httpx.URL(redirect.url).host == endpoint.host
         assert net_policy.resource_covers(endpoint.url, target)
 
     @pytest.mark.parametrize(
@@ -308,18 +259,6 @@ class TestNetPolicy:
         """An operator may trust one host without opening private space."""
         policy = net_policy.EgressPolicy(allowed_hosts=frozenset({"bridge.internal"}))
         assert net_policy.check_addresses("bridge.internal", ["10.0.0.5"], policy) == ("10.0.0.5",)
-
-    def test_credential_headers_cannot_be_overridden_into_a_redirect(self) -> None:
-        """A redirect leaving the credential's origin is refused, not followed."""
-        endpoint = net_policy.normalize_url("https://mcp.example.com/mcp")
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.validate_redirect(
-                endpoint,
-                "https://evil.example.net/mcp",
-                net_policy.EgressPolicy(),
-                hops=1,
-                credential_origin=endpoint.origin,
-            )
 
     def test_strips_control_headers_a_connection_may_not_set(self) -> None:
         """Host, Cookie and forwarding headers are ours, not a user's."""

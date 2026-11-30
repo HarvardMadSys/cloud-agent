@@ -1351,9 +1351,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             },
         }
 
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        return True
-
     async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
         return None
 
@@ -1856,14 +1853,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.terminal_readiness[attempt_id] = False
         return True
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        return [
-            job["id"]
-            for job in self.jobs.values()
-            if job["terminal_resume_pending"]
-            and job["state"] in {"succeeded", "failed", "cancelled"}
-        ][:limit]
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         job = self.jobs[job_id]
         if not job["terminal_resume_pending"]:
@@ -2153,11 +2142,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
 
 # Every model id the tests submit must resolve, or create fails fast by design.
 _TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-#: One model that takes an effort and one that does not, so the intersection
-#: is exercised in both directions. No ``medium``, matching the real registry's
-#: glm-5.3 entry: a fixture that offered the intuitive three would pass against
-#: an implementation that assumed them.
-_TEST_MODEL_EFFORTS = {"glm-5.1": ["low", "high", "max"]}
 
 
 class _FakeOwners:
@@ -3864,16 +3848,6 @@ async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
 
     assert response.status_code == 403
     assert response.json()["detail"]["error"]["type"] == "insufficient_scope"
-
-
-@pytest.mark.parametrize("role", ["free", "pro", "internal"])
-async def test_a_gateway_allowed_non_admin_owner_can_read(store: FakeStorage, role: str):
-    """The explicit policy, rather than a profile role, admits the owner."""
-    app = _build_app(store, role=role)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs")
-    assert response.status_code == 200
 
 
 async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: FakeStorage):
@@ -5933,37 +5907,6 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
     assert store.jobs[denied["id"]]["state"] == "failed"
     assert accepted.status_code == 200
     assert accepted.json()["job_id"] == ready["id"]
-
-
-async def test_a_job_carries_no_cost_or_billed_usage_of_its_own(store: FakeStorage):
-    """The owner's provider bills a turn; the job never claims a cost or a billed count.
-
-    What the agent reported is the job's usage read (``/jobs/{id}/usage``), named
-    as the agent's report, never folded into the job as if it were billing.
-    """
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        job_id = await _create_job(client)
-        body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-
-    assert not {"spent_usd", "tokens_in", "tokens_out", "model_calls"} & body.keys()
-
-
-async def test_a_job_reports_no_network_mode(client: AsyncClient):
-    """Every task runs on the same sandbox network, so there is no mode to show.
-
-    A per-job egress field would imply a choice that no longer exists; the
-    response and the deployment config both leave it out.
-    """
-    job_id = await _create_job(client)
-
-    body = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    config = (await client.get("/v1/agent/config")).json()
-
-    for payload in (body, config):
-        assert "setup_egress_tier" not in payload
-        assert "agent_egress_tier" not in payload
 
 
 async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):

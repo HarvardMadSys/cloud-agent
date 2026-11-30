@@ -215,7 +215,10 @@ def test_without_bash_the_sh_wrapper_survives_ctrl_c(terminal, tmp_path):
     tools = tmp_path / "bin"
     tools.mkdir()
     for tool in ("rm", "cut"):
-        (tools / tool).symlink_to(shutil.which(tool))
+        # The system's own program, not whatever comes first on PATH: a session
+        # may put a stand-in for rm there that runs "the next rm on PATH", and
+        # on this test's PATH the next rm is the stand-in itself.
+        (tools / tool).symlink_to(shutil.which(tool, path=os.defpath) or shutil.which(tool))
     shell = terminal(path=str(tools))
     shell.ready()
 

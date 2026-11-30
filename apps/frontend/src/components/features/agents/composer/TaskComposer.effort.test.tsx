@@ -19,7 +19,7 @@ import { composerDraftStorageKey } from './useComposerDraft';
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
 // chosen, keeps it in a draft, and never swaps an unavailable level for another.
-// The regression it replaces: `offeredEfforts` answered `[]` for every model.
+// The regression it replaces: the offered levels were `[]` for every model.
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));

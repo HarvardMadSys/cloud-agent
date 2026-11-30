@@ -8,7 +8,7 @@ that decides which refusal wins:
 2. the turn's repository is still entitled;
 3. the host can apply the chat's environment (and which snapshot it may start
    from);
-4. the host can apply the group's SSH access;
+4. the group's SSH access can be read;
 5. only then are the turn's credentials minted: the runner's control token,
    the owner's model connection and the read-only clone token;
 6. its MCP aliases are resolved and its prompt is assembled.
@@ -62,14 +62,12 @@ from cloud_agent.source_control.entitlement import (
 )
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
     ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
     uses_inference_names,
 )
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
-from cloud_agent_shared.ssh_access import SSH_ACCESS_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -204,7 +202,7 @@ async def _hand_over(
     environment, environment_snapshot = await claim_environment(
         store, claim, capabilities, attestation
     )
-    ssh_state, ssh_access = await claim_ssh_access(store, claim, capabilities)
+    ssh_state, ssh_access = await claim_ssh_access(store, claim)
     credentials = await _mint_credentials(
         store, claim, fence, capabilities, app_credentials=app_credentials
     )
@@ -465,8 +463,6 @@ async def _require_environment_host(
     Raises:
         SandboxManagerError: when either of them cannot.
     """
-    if ENVIRONMENT_CAPABILITY not in capabilities:
-        raise SandboxManagerError(503, "Host cannot execute environment configuration")
     if uses_inference_names(environment) and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities:
         raise SandboxManagerError(503, "Host cannot isolate inference variables")
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
@@ -504,31 +500,27 @@ async def _environment_snapshot(
 
 
 async def claim_ssh_access(
-    store: ClaimStorage, claim: dict[str, Any], capabilities: Sequence[str]
+    store: ClaimStorage, claim: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, SshAccess | None]:
     """The group's SSH state and the access the host applies from it.
 
     The state is ``None`` when none of the group's chats ever selected a
     server, and then there is no access either. Settled before any credential
-    is minted, like the environment: a host that cannot apply it must not
-    start the turn at all.
+    is minted, like the environment: a turn whose keys cannot be read must not
+    start at all.
 
     Raises:
-        Unavailable: after releasing the claim when this host or deployment
-            cannot apply the access.
+        Unavailable: after releasing the claim when this deployment cannot
+            decrypt the keys.
     """
     ssh_state = await store.ssh_servers.ssh_group_state(thread_id=str(claim["thread_id"]))
     if ssh_state is None:
         return None, None
     try:
-        if SSH_ACCESS_CAPABILITY not in capabilities:
-            raise SandboxManagerError(503, "Host cannot apply SSH access")
         ssh_access = build_ssh_access(ssh_state, ssh_key_cipher())
-    except (SandboxManagerError, CredentialCipherError, ValueError):
+    except (CredentialCipherError, ValueError):
         raise await _hand_back(
-            store,
-            claim,
-            Unavailable(None, "Waiting for an SSH-capable host or available encryption"),
+            store, claim, Unavailable(None, "Waiting for available encryption")
         ) from None
     return ssh_state, ssh_access
 

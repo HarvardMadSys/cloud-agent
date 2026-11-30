@@ -13,7 +13,7 @@ import { DEFAULT_GOAL_LIMITS, type GoalLimits } from '@/lib/goalLimits';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 
 /** What the band needs that the goal row does not carry. */
-export interface GoalBandState {
+interface GoalBandState {
   /** A turn of this conversation is queued or running right now. */
   live: boolean;
   /** The turn in flight is a repair round rather than work. */

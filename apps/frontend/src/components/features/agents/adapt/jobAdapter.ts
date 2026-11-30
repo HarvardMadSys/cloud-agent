@@ -57,7 +57,7 @@ function sandboxLabel(events: AgentJobEventApi[], currentAttemptId: number | nul
 }
 
 /** Keep older runtime identifiers readable when they reach the display model. */
-export function sandboxDisplayLabel(backend: string, runtime?: string): string {
+function sandboxDisplayLabel(backend: string, runtime?: string): string {
   if (
     backend === 'kata' ||
     backend === 'io.containerd.kata.v2' ||
@@ -70,7 +70,7 @@ export function sandboxDisplayLabel(backend: string, runtime?: string): string {
   return backend;
 }
 
-export interface AdaptOptions extends WorkspaceGitOptions {
+interface AdaptOptions extends WorkspaceGitOptions {
   events?: AgentJobEventApi[];
   threadEvents?: AgentThreadEventApi[];
   /** Keep complete durable replies visible while activity pages are still arriving. */
