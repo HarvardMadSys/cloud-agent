@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   clearMemories,
@@ -13,6 +13,7 @@ import {
 import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
@@ -763,6 +764,71 @@ describe('IntegrationsView', () => {
     // None left: GitLab's is gone because it is connected, and the MCP section
     // no longer carries a placeholder pill.
     expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
+  });
+});
+
+describe('IntegrationsView in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderInChinese(view: React.ReactNode) {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    return render(<LocaleProvider>{view}</LocaleProvider>);
+  }
+
+  it('names the providers, their state and their actions in Chinese', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[0],
+          manage_url: 'https://github.com/apps/example/installations/new?state=manage',
+        },
+        integrations.providers[1],
+      ],
+    });
+    renderInChinese(<IntegrationsView connectedProvider="github" />);
+
+    expect(await screen.findByText('已连接：HarvardMadSys · 2 个仓库')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '代码托管' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
+    expect(screen.getByText('暂不支持在 GitLab 上运行 Agent 任务和合并请求。')).toBeInTheDocument();
+    expect(screen.getByText('即将推出')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '配置仓库' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '管理' }));
+    expect(screen.getByRole('menu', { name: '管理 GitHub' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: '断开 GitHub' }));
+    expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();
+  });
+
+  it('says GitHub is loading, or needs an admin, in Chinese', async () => {
+    let answer!: (value: AgentIntegrationsApi) => void;
+    mockedGetIntegrations.mockReturnValue(
+      new Promise<AgentIntegrationsApi>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderInChinese(<IntegrationsView />);
+
+    expect(await screen.findByLabelText('正在加载 GitHub')).toBeInTheDocument();
+    expect(screen.getAllByText('正在加载连接状态…')).toHaveLength(2);
+
+    await act(async () => answer({ providers: [] }));
+    expect(await screen.findByText('需要管理员配置')).toBeInTheDocument();
+    expect(screen.getByText('连接 GitHub，用于 Agent 任务并增强代码库上下文')).toBeInTheDocument();
+  });
+
+  it('says in Chinese that the connection status could not be read', async () => {
+    // Not an Error, so the page says what failed in its own words.
+    mockedGetIntegrations.mockRejectedValue('offline');
+    renderInChinese(<IntegrationsView />);
+
+    expect(await screen.findByText('无法加载集成。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(screen.getAllByText('无法获取连接状态')).toHaveLength(2);
+    expect(screen.getAllByText('不可用')).toHaveLength(2);
   });
 });
 
