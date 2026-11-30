@@ -993,11 +993,19 @@ RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL = """
                 """
 
 #: Executed by ``reap_expired_residencies``.
+#:
+#: The page is chosen and locked from the memberships alone, and each group's
+#: host is read only for the rows on it. No index orders the hot set by expiry
+#: (a renewal must not change an indexed column, or it cannot update in
+#: place), so the page is sorted after the scan. Joined to the groups before
+#: the page is cut, the planner may read every group: it cannot estimate a
+#: comparison with ``clock_timestamp()`` and assumes a third of the hot set
+#: has lapsed. A membership never changes group, and its group cannot be
+#: deleted under it, so the rows and the lock are the same.
 REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 WITH expired AS (
-                    SELECT m.thread_id, g.host
+                    SELECT m.thread_id, m.sandbox_id
                     FROM agent_thread_sandbox_memberships m
-                    JOIN agent_sandboxes g ON g.id = m.sandbox_id
                     WHERE m.residency_status = 'hot'
                       AND m.residency_lease_expires_at <= clock_timestamp()
                     ORDER BY m.residency_lease_expires_at, m.thread_id
@@ -1007,8 +1015,9 @@ REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none'
                 FROM expired
+                JOIN agent_sandboxes g ON g.id = expired.sandbox_id
                 WHERE m.thread_id = expired.thread_id
-                RETURNING m.thread_id, m.residency_generation AS generation, expired.host,
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
                           m.residency_grant_id AS grant_id
                 """
 
