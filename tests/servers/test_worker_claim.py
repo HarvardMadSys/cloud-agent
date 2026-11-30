@@ -432,8 +432,8 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     assert store.failed == []
 
 
-@pytest.mark.parametrize("compatibility", ["old-runner", "missing-broker", "old-broker", "ready"])
-async def test_environment_claim_requires_both_actual_runner_and_broker(monkeypatch, compatibility):
+@pytest.mark.parametrize("compatibility", ["missing-broker", "refusing-broker", "ready"])
+async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, compatibility):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -455,7 +455,7 @@ async def test_environment_claim_requires_both_actual_runner_and_broker(monkeypa
         )
     )
     broker = SimpleNamespace(require_environment_capability=AsyncMock())
-    if compatibility == "old-broker":
+    if compatibility == "refusing-broker":
         broker.require_environment_capability.side_effect = SandboxManagerError(
             503, "Broker upgrade required"
         )
@@ -463,12 +463,7 @@ async def test_environment_claim_requires_both_actual_runner_and_broker(monkeypa
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job", route
     )
-    body = {
-        "worker_id": "w1",
-        "attestation": {
-            "runner_capabilities": [] if compatibility == "old-runner" else ["environment-v1"]
-        },
-    }
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["environment-v1"]}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -709,10 +704,7 @@ async def test_owner_inference_credentials_wait_for_a_runner_that_keeps_them_fro
         assert store.connection_reads == []
 
 
-@pytest.mark.parametrize("compatibility", ["old-runner", "ready"])
-async def test_an_ssh_claim_carries_the_groups_state_only_to_a_capable_runner(
-    monkeypatch, compatibility
-):
+async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
     from unittest.mock import AsyncMock
 
     from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
@@ -741,33 +733,21 @@ async def test_an_ssh_claim_carries_the_groups_state_only_to_a_capable_runner(
             "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}],
         }
     )
-    body = {
-        "worker_id": "w1",
-        "attestation": {
-            "runner_capabilities": [] if compatibility == "old-runner" else ["ssh-access-v1"]
-        },
-    }
+    body = {"worker_id": "w1", "attestation": {"runner_capabilities": ["ssh-access-v1"]}}
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
         response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
     store.ssh_group_state.assert_awaited_once_with(thread_id="athr_1")
-    if compatibility == "ready":
-        assert response.status_code == 200, response.text
-        access = response.json()["ssh_access"]
-        assert access["revision"] == 9
-        (member,) = access["members"]
-        assert member["slot_id"] == 2
-        assert member["servers"][0]["private_key"] == private
-        prompt = response.json()["task_prompt"]
-        assert '"login": "ubuntu@93.184.216.34:22"' in prompt and prompt.endswith("fix it")
-        assert private not in prompt
-    else:
-        assert response.status_code == 503, response.text
-        assert private not in response.text
-        assert store.released == [(_JOB, _ATTEMPT)]
-        assert store.retry_delays == [30]
-        assert store.connection_reads == []
+    assert response.status_code == 200, response.text
+    access = response.json()["ssh_access"]
+    assert access["revision"] == 9
+    (member,) = access["members"]
+    assert member["slot_id"] == 2
+    assert member["servers"][0]["private_key"] == private
+    prompt = response.json()["task_prompt"]
+    assert '"login": "ubuntu@93.184.216.34:22"' in prompt and prompt.endswith("fix it")
+    assert private not in prompt
 
 
 async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):

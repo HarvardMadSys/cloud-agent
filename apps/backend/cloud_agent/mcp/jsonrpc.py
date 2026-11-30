@@ -1,4 +1,4 @@
-"""JSON-RPC 2.0 framing and correlation for MCP.
+"""JSON-RPC 2.0 framing for MCP.
 
 The old relay filtered a response by its *shape* -- anything with ``result.tools``
 was treated as a catalogue. That worked while every reply arrived on the POST
@@ -14,9 +14,8 @@ server may answer ``"1"`` to a request sent with ``1``. Ids are normalized to
 their string form for correlation, and the original is echoed back verbatim on
 anything we send.
 
-**A batch is answered as a batch.** Every element is routed independently, and
-only elements that are requests get replies; a batch of notifications produces
-no response at all rather than an empty array.
+**A batch decodes element by element.** Each element becomes its own message,
+and an empty batch is refused rather than read as nothing to say.
 
 **A server's own request is not a response.** ``sampling/createMessage`` and
 ``elicitation/create`` arrive with an id and expect one back. Treating them as
@@ -26,8 +25,8 @@ replies to something we sent is how a correlation table silently loses entries.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 #: JSON-RPC's own codes.
@@ -37,13 +36,7 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
-#: MCP's own codes.
-RESOURCE_NOT_FOUND = -32002
-#: A metadata header did not match the body it mirrors. Stateless era only.
-HEADER_MISMATCH = -32020
-#: The request needed a client capability that was not declared.
-MISSING_REQUIRED_CLIENT_CAPABILITY = -32021
-#: The per-request protocol version is not one the server implements.
+#: MCP's own code: the per-request protocol version is not one the server implements.
 UNSUPPORTED_PROTOCOL_VERSION = -32022
 
 #: Every code the specification reserves for MCP itself. A reply carrying one
@@ -273,119 +266,15 @@ def encode_error(request_id: Any, error: JsonRpcError | Mapping[str, Any]) -> by
     return json.dumps(body, separators=(",", ":")).encode()
 
 
-NotificationHandler = Callable[[Incoming], None]
-RequestHandler = Callable[[Incoming], Any]
-
-
-@dataclass
-class Correlator:
-    """Routes decoded messages to the waiter, handler or slot that owns them.
-
-    Deliberately synchronous: it holds no lock and awaits nothing, so it can be
-    driven from whichever task happens to have the bytes -- the POST that sent a
-    request, or the GET stream that is receiving everyone's replies. Anything
-    that needs to await belongs to the caller, which keeps the routing table
-    impossible to deadlock.
-    """
-
-    notifications: dict[str, NotificationHandler] = field(default_factory=dict)
-    requests: dict[str, RequestHandler] = field(default_factory=dict)
-    _pending: dict[str, _Slot] = field(default_factory=dict, init=False)
-    _unmatched: list[Incoming] = field(default_factory=list, init=False)
-
-    def open(self, key: str) -> _Slot:
-        """Register interest in the reply to ``key``."""
-        slot = _Slot(key=key)
-        self._pending[key] = slot
-        return slot
-
-    def close(self, key: str) -> None:
-        """Forget a pending request, whether or not it was answered."""
-        self._pending.pop(key, None)
-
-    def pending_keys(self) -> list[str]:
-        """Ids still awaiting a reply."""
-        return sorted(self._pending)
-
-    def unmatched(self) -> list[Incoming]:
-        """Replies that arrived with no waiter, in arrival order.
-
-        Kept rather than dropped: a reply can legitimately arrive after its
-        waiter gave up, and a caller draining a stream wants to see that it
-        happened instead of silently discarding a tool result.
-        """
-        return list(self._unmatched)
-
-    def route(self, message: Incoming) -> list[Incoming]:
-        """Deliver one message, returning any peer requests needing a reply."""
-        if message.is_response:
-            slot = self._pending.pop(message.key, None)
-            if slot is None:
-                self._unmatched.append(message)
-            else:
-                slot.deliver(message)
-            return []
-        if message.is_notification:
-            handler = self.notifications.get(message.method or "")
-            if handler is not None:
-                handler(message)
-            return []
-        if message.is_request:
-            handler = self.requests.get(message.method or "")
-            if handler is None:
-                return [message]
-            result = handler(message)
-            slot = self._pending.get(message.key)
-            if slot is not None:
-                slot.deliver_result(result)
-            return []
-        raise ProtocolViolation("a message must be a request, a notification or a response")
-
-    def route_all(self, messages: Iterable[Incoming]) -> list[Incoming]:
-        """Route a batch, returning every peer request that needs an answer."""
-        unanswered: list[Incoming] = []
-        for message in messages:
-            unanswered.extend(self.route(message))
-        return unanswered
-
-
-@dataclass
-class _Slot:
-    """One waiter's mailbox, filled either by a reply or by a local handler."""
-
-    key: str
-    messages: list[Incoming] = field(default_factory=list, init=False)
-    resolved: bool = field(default=False, init=False)
-
-    def deliver(self, message: Incoming) -> None:
-        """Record a reply that arrived from the peer."""
-        self.messages.append(message)
-        self.resolved = True
-
-    def deliver_result(self, result: Any) -> None:
-        """Record a result produced locally for a request we forwarded."""
-        self.messages.append(Incoming(payload={"jsonrpc": "2.0", "id": self.key, "result": result}))
-        self.resolved = True
-
-    @property
-    def answered(self) -> bool:
-        """Whether anything has been delivered."""
-        return self.resolved
-
-
 __all__ = [
-    "HEADER_MISMATCH",
     "INTERNAL_ERROR",
     "INVALID_PARAMS",
     "INVALID_REQUEST",
     "MAX_MESSAGE_BYTES",
     "MCP_RESERVED_CODES",
     "METHOD_NOT_FOUND",
-    "MISSING_REQUIRED_CLIENT_CAPABILITY",
     "PARSE_ERROR",
-    "RESOURCE_NOT_FOUND",
     "UNSUPPORTED_PROTOCOL_VERSION",
-    "Correlator",
     "Incoming",
     "JsonRpcError",
     "ProtocolViolation",

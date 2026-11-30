@@ -4,29 +4,19 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  getAgentJob,
-  getAgentAttemptTelemetry,
-  getAgentTrajectoryTimings,
-  type AgentJobApi,
-  type AgentAttemptTelemetryApi,
-} from '@/lib/api/agents';
+import { getAgentTrajectoryTimings, type AgentJobApi } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 
 afterEach(cleanup);
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentJob: vi.fn(),
-  getAgentAttemptTelemetry: vi.fn(),
   getAgentTrajectoryTimings: vi.fn(),
 }));
 beforeEach(() => {
   vi.mocked(getAgentTrajectoryTimings)
     .mockReset()
     .mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Not found', 405));
-  vi.mocked(getAgentJob).mockReset().mockRejectedValue(new Error('Unavailable'));
-  vi.mocked(getAgentAttemptTelemetry).mockReset().mockRejectedValue(new Error('Unavailable'));
 });
 
 function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
@@ -100,8 +90,6 @@ describe('TrajectoryTimeBreakdown', () => {
       jobs.map((item) => item.id),
       expect.any(AbortSignal),
     );
-    expect(getAgentJob).not.toHaveBeenCalled();
-    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
   });
 
   it('preserves compact message-timing and truncation semantics', async () => {
@@ -141,70 +129,6 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(value('Other work')).toBe('—');
   });
 
-  it('caps legacy detail requests when the bulk route is unavailable', async () => {
-    const jobs = Array.from({ length: 12 }, (_, index) =>
-      job({ id: `job-${index + 1}`, turn_no: index + 1, resources: null }),
-    );
-    let active = 0;
-    let maxActive = 0;
-    vi.mocked(getAgentAttemptTelemetry).mockImplementation(async (_jobId, attemptId) => {
-      active += 1;
-      maxActive = Math.max(maxActive, active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      active -= 1;
-      return {
-        ...jobs[0].attempt_telemetry![0],
-        attempt_id: attemptId,
-        resources: jobs[0].resources,
-      } as AgentAttemptTelemetryApi;
-    });
-
-    render(<TrajectoryTimeBreakdown jobs={jobs} />);
-
-    await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(12));
-    await waitFor(() => expect(active).toBe(0));
-    expect(maxActive).toBe(4);
-    expect(getAgentJob).not.toHaveBeenCalled();
-  });
-
-  it('loads historical summaries and resource timing omitted from the conversation API', async () => {
-    const historical = job();
-    vi.mocked(getAgentJob).mockResolvedValue({ ...historical, resources: null });
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-      ...historical.attempt_telemetry![0],
-      resources: historical.resources,
-    } as AgentAttemptTelemetryApi);
-    render(
-      <TrajectoryTimeBreakdown
-        jobs={[
-          { ...historical, attempt_telemetry: [], resources: null, telemetry_attempt_id: null },
-        ]}
-      />,
-    );
-    await waitFor(() => expect(value('Other work')).toBe('45s'));
-    expect(getAgentJob).toHaveBeenCalledWith('job-1');
-    expect(getAgentAttemptTelemetry).toHaveBeenCalledWith('job-1', 2, expect.any(AbortSignal));
-  });
-
-  it('loads retry timing within its own attempt', async () => {
-    const retry = job();
-    retry.attempt_telemetry!.unshift({
-      attempt_id: 1,
-      attempt_no: 0,
-      duration_ms: 30_000,
-      continuity_mode: null,
-      context_status: null,
-    });
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-      ...retry.attempt_telemetry![0],
-      resources: { ...retry.resources, tool_time_ms: 5_000 },
-    } as AgentAttemptTelemetryApi);
-    render(<TrajectoryTimeBreakdown jobs={[retry]} />);
-    await waitFor(() => expect(value('Using tools')).toBe('20s'));
-    expect(value('Recorded execution')).toBe('1m 30s');
-    expect(value('Other work')).toBe('1m 10s');
-    expect(getAgentAttemptTelemetry).toHaveBeenCalledWith('job-1', 1, expect.any(AbortSignal));
-  });
   it('uses the recorded union of overlapping calls and excludes gaps between turns', () => {
     render(<TrajectoryTimeBreakdown jobs={[job(), job({ id: 'job-2', turn_no: 2 })]} />);
     expect(value('Recorded execution')).toBe('2m');
@@ -278,7 +202,12 @@ describe('TrajectoryTimeBreakdown', () => {
         ]}
       />,
     );
-    await waitFor(() => expect(getAgentJob).toHaveBeenCalledWith('missing'));
+    await waitFor(() =>
+      expect(getAgentTrajectoryTimings).toHaveBeenCalledWith(
+        ['job-1', 'missing'],
+        expect.any(AbortSignal),
+      ),
+    );
     expect(value('Recorded execution')).toBe('≥ 1m');
     expect(value('Using tools')).toBe('≥ 15s');
     expect(value('Other work')).toBe('—');

@@ -5,7 +5,7 @@
 
 import type { TranslationKey } from '@/lib/i18n/translate';
 
-export interface Swatch {
+interface Swatch {
   bg: string;
   fill: string;
   stroke: string;
@@ -31,7 +31,7 @@ export const PALETTE: Record<string, Swatch> = {
 };
 
 /** The reconstruction's (and Insights') category names, as the dashboard keys them. */
-export const RECONSTRUCTED_KEY: Record<string, string> = {
+const RECONSTRUCTED_KEY: Record<string, string> = {
   user_messages: 'user',
   turn_prompts: 'user',
   injected: 'inject',
@@ -46,7 +46,7 @@ export const RECONSTRUCTED_KEY: Record<string, string> = {
   tool_definitions: 'tool_schemas',
 };
 
-export const CATEGORY_LABEL: Record<string, TranslationKey> = {
+const CATEGORY_LABEL: Record<string, TranslationKey> = {
   system_prompt: 'dashboard.cat.system_prompt',
   tool_schemas: 'dashboard.cat.tool_schemas',
   user: 'dashboard.cat.user',

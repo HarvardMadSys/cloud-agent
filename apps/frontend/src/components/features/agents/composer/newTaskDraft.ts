@@ -2,7 +2,7 @@ import type { AgentPluginInputApi } from '@/lib/api/agents';
 import { readDraftPlugins } from '@/lib/pluginConfiguration';
 
 /** What New task keeps of an unsent task between visits. */
-export interface NewTaskDraft {
+interface NewTaskDraft {
   task: string;
   repo: string;
   runtime: string;

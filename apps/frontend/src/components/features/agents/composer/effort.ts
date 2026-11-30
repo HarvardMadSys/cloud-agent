@@ -39,17 +39,6 @@ export function effortOffer(
   );
 }
 
-/** The levels to offer besides Auto, weakest first; `[]` offers Auto alone. */
-export function offeredEfforts(
-  config: AgentConfigApi | null,
-  runtime: string,
-  model: string,
-  connectionId: string | null = null,
-): string[] {
-  const offer = effortOffer(config, runtime, model, connectionId);
-  return offer?.status === 'supported' ? offer.levels : [];
-}
-
 /** Whether `effort` (`''` is Auto) can run on `offer`. */
 export function effortFits(offer: ModelEffortOfferApi | null, effort: string): boolean {
   return !effort || Boolean(offer && offer.status === 'supported' && offer.levels.includes(effort));

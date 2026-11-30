@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from cloud_agent.api import mcp_authorization, mcp_connections, mcp_relay
+from cloud_agent.application import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
     catalog,
@@ -143,8 +144,9 @@ def test_sse_rejects_oversized_retry_values_with_a_bounded_typed_error(value, te
     "name", ["Host", "Cookie", "Content-Length", "X-Forwarded-For", "x-real-ip", "Accept-Encoding"]
 )
 def test_owner_api_rejects_forbidden_static_credential_headers(name):
-    with pytest.raises(HTTPException) as raised:
-        mcp_connections._build_auth("static", name, "")
+    # The owner API validates the choice this way before it saves anything.
+    with pytest.raises(HTTPException) as raised, mcp_connections._answered():
+        mcp_connection_inputs.build_auth("static", name, "")
     assert raised.value.status_code == 400
 
 
@@ -463,7 +465,7 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reader", ["body", "post_stream", "legacy_stream", "event_iterator"])
+@pytest.mark.parametrize("reader", ["body", "post_stream", "legacy_stream"])
 async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader):
     body = _UnconsumedBody()
     response = _compressed_reply(body, "text/event-stream")
@@ -474,11 +476,8 @@ async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader
                 await transports.read_bounded(response)
             elif reader == "post_stream":
                 await transport._drain_sse(response, expect_key=None)
-            elif reader == "legacy_stream":
-                await transport.consume(response)
             else:
-                async for _ in transports.iter_sse(response):
-                    pass
+                await transport.consume(response)
     await response.aclose()
     assert not body.pulled
     assert body.closed

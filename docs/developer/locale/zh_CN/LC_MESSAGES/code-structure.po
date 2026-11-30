@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:18+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -722,20 +722,17 @@ msgid ""
 "(a final archive, an orphan finalization), and the run's fence label. "
 "Only that module's transitions change it, and a test refuses any other "
 "assignment. `supervisor/group_lifecycle.py` is the admission table that "
-"decides what may run now. The [design](../agents/specs/2026-11-05-group-"
-"lifecycle-state.zh-CN.md) lists the reachable combinations and the "
-"invariants the tests check."
+"decides what may run now."
 msgstr ""
 "沙箱组的生命周期是一个值 "
 "`GroupLifecycleState`（`supervisor/group_lifecycle_state.py`）：哪个启动、停止、独占工作区操作和生命周期检查持有它，还欠着哪些屏障（最终归档、孤儿收尾），以及本次运行的栅栏标签。只有这个模块的状态转换能修改它，有测试禁止任何其他赋值。`supervisor/group_lifecycle.py`"
-" 是准入表，决定当下什么可以运行。[设计文档](../agents/specs/2026-11-05-group-lifecycle-state"
-".zh-CN.md)列出了可达的组合以及测试检查的不变量。"
+" 是准入表，决定当下什么可以运行。"
 
-#: ../developer/code-structure.md:208
+#: ../developer/code-structure.md:207
 msgid "Agent CLI adapters"
 msgstr "Agent CLI 适配器"
 
-#: ../developer/code-structure.md:210
+#: ../developer/code-structure.md:209
 msgid "The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:"
 msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 一个包："
 
@@ -850,7 +847,7 @@ msgid ""
 "steps"
 msgstr "每种 CLI 的常驻会话类、打开它的驱动，以及它的启动步骤"
 
-#: ../developer/code-structure.md:225
+#: ../developer/code-structure.md:224
 msgid ""
 "`drivers.py` holds the generic Driver, Session and Turn contract and the "
 "base classes the sessions share. `resident_transport.py` opens member "
@@ -867,7 +864,7 @@ msgstr ""
 "的提交署名），由工厂调用。只有原生 Fork 仍按 CLI 分支。`member_setup/member_homes.py` 存放 "
 "Codex、OpenCode 和 Kilo 成员的私有服务商 home。"
 
-#: ../developer/code-structure.md:234
+#: ../developer/code-structure.md:233
 msgid ""
 "Callers import `cloud_agent_host.runtimes`, which exports the public "
 "dialect API; sessions, `live` and the `member` modules build on "
@@ -882,11 +879,11 @@ msgstr ""
 "`cloud_agent_shared/runtime_catalog.py`，控制平面无需加载主机适配器就能对外声明它们。版本固定值在 "
 "`cloud_agent_shared/shared_protocol.py` 和镜像文件中。"
 
-#: ../developer/code-structure.md:241
+#: ../developer/code-structure.md:240
 msgid "Shared operation profiling"
 msgstr "共用的操作性能剖析"
 
-#: ../developer/code-structure.md:243
+#: ../developer/code-structure.md:242
 msgid ""
 "Producers import `cloud_agent_shared.operation_profiling`, a facade over "
 "`cloud_agent_shared/profiling/` ([its "
@@ -900,11 +897,11 @@ msgstr ""
 "的门面（见[它的说明](../../apps/backend/cloud_agent_shared/profiling/README.md)）。新的分析逻辑放进对应的关注点模块，不要放进门面。时钟访问通过可替换的"
 " `time` 对象进行，这样测试保持确定性，默认关闭的路径也不受影响。"
 
-#: ../developer/code-structure.md:249
+#: ../developer/code-structure.md:248
 msgid "Follow a browser action"
 msgstr "跟着一次浏览器操作走"
 
-#: ../developer/code-structure.md:251
+#: ../developer/code-structure.md:250
 msgid ""
 "Next.js routes live under `apps/frontend/src/app/`. Shared feature UI is "
 "under `components/features/` (`agents` for tasks and conversations, "
@@ -919,7 +916,7 @@ msgstr ""
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
-#: ../developer/code-structure.md:258
+#: ../developer/code-structure.md:257
 msgid ""
 "`lib/api/agents.ts` is the public API facade over the modules in "
 "`lib/api/agents/`: jobs, threads, sessions, goals, configuration, "
@@ -930,7 +927,7 @@ msgstr ""
 "`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` "
 "中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
 
-#: ../developer/code-structure.md:264
+#: ../developer/code-structure.md:263
 msgid "Inside `components/features/agents/`, each concern has its own folder:"
 msgstr "在 `components/features/agents/` 下，每个关注点各有一个目录："
 
@@ -990,7 +987,7 @@ msgstr ""
 msgid "Trajectory view, step inspector, and the protocol and step projections"
 msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
 
-#: ../developer/code-structure.md:275
+#: ../developer/code-structure.md:274
 msgid ""
 "Feature areas such as `context/`, `environment/`, `goal/`, `mcp/` and "
 "`skills/` follow the same rule. The top level keeps what several folders "
@@ -1001,7 +998,7 @@ msgstr ""
 "这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录、读取和推送 "
 "provider，以及任务页面。测试和被测模块放在一起。"
 
-#: ../developer/code-structure.md:280
+#: ../developer/code-structure.md:279
 msgid ""
 "`components/features/agents/JobDetail.tsx` composes the job page from the"
 " modules under `job-detail/`:"
@@ -1071,7 +1068,7 @@ msgstr ""
 msgid "Stop, Fork, and restore actions with request guards"
 msgstr "停止、Fork 和恢复操作，带防重复请求的保护"
 
-#: ../developer/code-structure.md:294
+#: ../developer/code-structure.md:293
 msgid ""
 "Keep state with the concern that owns it. Retained panels keep terminals,"
 " file previews and drafts while hidden, and a scope change must reset the"
@@ -1081,33 +1078,33 @@ msgstr ""
 "状态放在拥有它的关注点里。保留面板在隐藏时保留终端、文件预览和草稿，作用域变化时必须重置受影响的状态。保持 hook "
 "依赖显式，提取组件时保留延迟加载。"
 
-#: ../developer/code-structure.md:299
+#: ../developer/code-structure.md:298
 msgid "Add a feature without losing the structure"
 msgstr "加功能时别把结构弄乱"
 
-#: ../developer/code-structure.md:301
+#: ../developer/code-structure.md:300
 msgid "Find the service and concern that own the behavior in the maps above."
 msgstr "借助上面的各张图，找到负责这项行为的服务和关注点。"
 
-#: ../developer/code-structure.md:302
+#: ../developer/code-structure.md:301
 msgid ""
 "Add a domain rule, wire model or port only where the behavior needs one, "
 "and implement durable operations inside storage."
 msgstr "只在行为确实需要时才添加领域规则、线上模型或 port，持久化操作在存储层内实现。"
 
-#: ../developer/code-structure.md:304
+#: ../developer/code-structure.md:303
 msgid ""
 "Put orchestration in an application flow or owning service, call it from "
 "the HTTP adapter or worker, and wire new resources through bootstrap."
 msgstr "把编排放进应用流程或负责的服务，从 HTTP 适配器或 worker 调用它，并通过 bootstrap 接入新资源。"
 
-#: ../developer/code-structure.md:306
+#: ../developer/code-structure.md:305
 msgid ""
 "Export from a public facade on purpose; inside a package, import "
 "implementation modules directly."
 msgstr "从公开门面导出要有意为之；包内部直接导入实现模块。"
 
-#: ../developer/code-structure.md:308
+#: ../developer/code-structure.md:307
 msgid ""
 "Test the observable behavior and the boundaries it crosses, run the "
 "gates, and update the guide that owns any changed ownership, command or "

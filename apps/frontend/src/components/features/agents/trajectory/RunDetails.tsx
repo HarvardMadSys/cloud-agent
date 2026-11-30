@@ -45,8 +45,6 @@ import { hasLostContext, ownerRunNote } from '../conversationJob';
 
 import type { RunTab } from './trajectoryInspectorTabs';
 
-export { RUN_TABS, type RunTab } from './trajectoryInspectorTabs';
-
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
   running: 'turnNavigation.state.running',

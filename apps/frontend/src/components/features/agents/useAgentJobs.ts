@@ -726,7 +726,7 @@ const partialListing = (truncated: boolean | undefined) =>
 const byPath = <T>(...sources: Array<Record<string, T>>): Record<string, T> =>
   Object.assign(Object.create(null) as Record<string, T>, ...sources);
 
-export interface WorkspaceFilesState {
+interface WorkspaceFilesState {
   /** Loaded directories keyed by path; the workspace root is the empty string. */
   directories: Record<string, WorkspaceDirectory>;
   expanded: Record<string, boolean>;

@@ -1,10 +1,11 @@
 """How sign-in attempts are counted, without a database.
 
 The counters are an in-memory stand-in for ``hit_rate_limit`` that counts the
-way the Postgres one does: every call adds one, refused or not. What is under
-test is which windows an attempt reaches: both per-address windows always,
-and the account's own window only after both let the attempt through, so one
-address cannot lock an account's owner out of every other address.
+way the Postgres one does: every call adds one, refused or not. Which windows
+an attempt reaches, so that one address cannot lock an account's owner out of
+every other address, is tested over HTTP and real Postgres in
+``tests/integration/servers/test_login_lockout.py``; these cases cover how
+addresses are keyed, a counter that cannot be read, and sign-ups.
 """
 
 from __future__ import annotations
@@ -67,63 +68,6 @@ async def _attempt(counters: _Counters, email: str, address: str) -> int:
     except HTTPException as refused:
         return refused.status_code
     return 200
-
-
-async def test_one_address_over_its_limit_never_reaches_the_account_window(counters):
-    statuses = [await _attempt(counters, _OWNER, "198.51.100.7") for _ in range(100)]
-    assert statuses == [200] * 5 + [429] * 95
-    # Every attempt counted per address; only the five let through per account.
-    assert counters.count("login_email_ip", f"{_OWNER}\x00198.51.100.7") == 100
-    assert counters.count("login_ip", "198.51.100.7") == 100
-    assert counters.count("login_email", _OWNER) == 5
-    assert counters.calls.count("login_email") == 5
-    # The owner, anywhere else, still reaches the password check.
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def test_an_address_over_its_hourly_limit_adds_nothing_to_any_account(counters):
-    for index in range(20):
-        assert await _attempt(counters, f"user{index}@example.org", "198.51.100.8") == 200
-    assert await _attempt(counters, _OWNER, "198.51.100.8") == 429
-    assert counters.count("login_email_ip", f"{_OWNER}\x00198.51.100.8") == 1
-    assert counters.count("login_email", _OWNER) == 0
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def _flood(counters: _Counters, addresses: int) -> list[list[int]]:
-    """Each address tries well past its own allowance."""
-    return [
-        [await _attempt(counters, _OWNER, f"198.51.100.{index}") for _ in range(8)]
-        for index in range(1, addresses + 1)
-    ]
-
-
-async def test_nine_addresses_do_not_fill_the_account_window(counters):
-    assert await _flood(counters, 9) == [[200] * 5 + [429] * 3] * 9
-    assert counters.count("login_email", _OWNER) == 45
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def test_ten_addresses_are_what_fills_the_account_window(counters):
-    assert await _flood(counters, 10) == [[200] * 5 + [429] * 3] * 10
-    assert counters.count("login_email", _OWNER) == 50
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 429
-
-
-@pytest.mark.parametrize(
-    "spelling",
-    [
-        "OWNER@EXAMPLE.ORG",
-        "  owner@example.org\t",
-        "owner@\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.org",
-        "Owner@Example.Org",
-    ],
-)
-async def test_every_spelling_of_one_address_shares_its_windows(counters, spelling):
-    for _ in range(5):
-        assert await _attempt(counters, _OWNER, "198.51.100.9") == 200
-    assert await _attempt(counters, spelling, "198.51.100.9") == 429
-    assert counters.count("login_email", _OWNER) == 5
 
 
 async def test_unicode_spellings_of_one_mailbox_share_its_windows(counters):

@@ -34,7 +34,6 @@ import base64
 import contextlib
 import hashlib
 import json
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -1029,11 +1028,6 @@ def decode_arguments(payload: str) -> dict[str, Any]:
     return document if isinstance(document, dict) else {}
 
 
-def new_invocation_id() -> str:
-    """A fresh identifier for a held call."""
-    return uuid.uuid4().hex
-
-
 __all__ = [
     "MAX_CONTENT_BLOCKS",
     "MAX_CONTENT_BYTES",
@@ -1049,5 +1043,4 @@ __all__ = [
     "arguments_digest",
     "decode_arguments",
     "encode_arguments",
-    "new_invocation_id",
 ]

@@ -131,26 +131,6 @@ class RuntimePolicyStore:
                 return ControlState()
             return self._state.state
 
-    def admits(self, run_id: str, *, operations: frozenset[str] | None = None) -> bool:
-        """Whether an inherited selection is still one this process may collect for.
-
-        This is how a downstream producer answers "may I collect for this
-        selection". The caller names the run it inherited; this process answers
-        only if that is the run the configuration still names and that run still
-        selects one of the operations in play. A selection from a previous
-        experiment is refused rather than reported as if this experiment had
-        made it.
-
-        A running measurement is deliberately *not* checked against this: an
-        operation that already started finishes and delivers under the
-        configuration that selected it. This gate is only about *new* work.
-        """
-        with self._lock:
-            state = self._state
-        if state is None or state.run is None or state.run.run_id != run_id:
-            return False
-        return not operations or bool(state.run.operations & operations)
-
 
 class PolicyProvider(Protocol):
     """Supplies the collection configuration for whichever source this process uses.

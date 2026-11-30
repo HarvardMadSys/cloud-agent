@@ -13,7 +13,6 @@ import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
     ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
     uses_inference_names,
@@ -371,19 +370,20 @@ class SandboxManagerClient:
             raise SandboxManagerError(503, unavailable) from None
 
     async def require_environment_capability(self, environment: Any = None) -> list[str]:
-        """Require environment support and return every declared capability.
+        """Require what ``environment`` needs and return every declared capability.
 
         Owner inference credentials need a broker that keeps them from the CLI.
         The complete answer also lets callers send only optional fields and
         wire formats that the authenticated broker replica supports.
         """
-        required = {ENVIRONMENT_CAPABILITY}
-        if environment is not None and uses_inference_names(environment):
-            required.add(ENVIRONMENT_INFERENCE_CAPABILITY)
         capabilities = await self._sandbox_manager_capabilities(
             unavailable="Sandbox manager environment capability is unavailable"
         )
-        if not required <= set(capabilities):
+        if (
+            environment is not None
+            and uses_inference_names(environment)
+            and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities
+        ):
             raise SandboxManagerError(
                 503, "Sandbox manager must be upgraded for environment configuration"
             )

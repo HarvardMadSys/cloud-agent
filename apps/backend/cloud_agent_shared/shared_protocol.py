@@ -21,8 +21,7 @@ GOAL_REPORT_CAPABILITY = "goal_report_v1"
 SANDBOX_BROWSER_CAPABILITY = "sandbox-browser-v1"
 #: Advertised by a runner that takes its concurrency limit from the control
 #: plane's ``slots_desired`` rather than from the count it was deployed with.
-#: The admin page reads it to tell "this host will apply your number" from
-#: "this host needs a redeploy to change".
+#: Only the previous release's admin page reads it.
 HOST_CONCURRENCY_CAPABILITY = "host-concurrency-v1"
 #: Advertised by a host agent that can take its operation-profiling policy from
 #: the control plane at runtime and apply it without a restart. A host without
@@ -32,8 +31,8 @@ HOST_CONCURRENCY_CAPABILITY = "host-concurrency-v1"
 PROFILING_CONTROL_CAPABILITY = "operation-profiling-control-v1"
 #: Advertised by a runner that applies the runtime settings an admin sets on
 #: the Servers page (``cloud_agent_shared.host_settings``) from its heartbeat
-#: answer and reports back what it applied. A host without it keeps the values
-#: in its ``.env`` until it is redeployed, and the page says so.
+#: answer and reports back what it applied. Only the previous release's admin
+#: page reads it.
 HOST_SETTINGS_CAPABILITY = "host-settings-v1"
 #: Advertised once per runtime by a host whose sandbox manager can hand a message to a
 #: running turn of that runtime (``POST /shared-sandboxes/{thread}/input``).
@@ -118,12 +117,6 @@ INPUT_REFUSALS = frozenset(
     }
 )
 
-#: Header the runner uses when it hands its sandbox manager the profiling policy
-#: a control plane sent it. The sandbox manager has no host credential and never will --
-#: the design forbids widening that -- so the policy travels over the existing
-#: sandbox-manager-authenticated channel and is carried in a header whose value is an
-#: opaque, bounded, revision-stamped message rather than a bearer token.
-PROFILING_POLICY_HEADER = "X-Agent-Profiling-Policy"
 #: How many turns at once an operator may ask a host for. Two is the
 #: shared-live floor — a fork's sibling runs beside its parent, not behind it —
 #: and 128 is a typo guard, checked again by the host that would act on it.
@@ -145,7 +138,6 @@ ABANDON_DETAIL_MAX_CHARS = 1000
 #: what takes a host out of the pool.
 HOST_VERSION_MENU_MAX_ITEMS = 64
 SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
-ENV_DEPLOYMENT_SHA = "AGENT_DEPLOYMENT_SHA"
 #: Stored in the legacy-named ``sampler_version`` field for a current retained
 #: member turn.  Sharing this value with the control-plane schema makes the
 #: no-container-attribution invariant a wire-level contract, not a convention

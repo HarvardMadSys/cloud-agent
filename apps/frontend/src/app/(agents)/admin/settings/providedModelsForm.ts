@@ -28,7 +28,7 @@ export interface ProvidedFields {
 /** A field the administrator can fix, as the form and the server name it. */
 export type ProvidedField = 'name' | 'base_url' | 'api_key';
 
-export const PROVIDED_FIELDS: readonly ProvidedField[] = ['name', 'base_url', 'api_key'];
+const PROVIDED_FIELDS: readonly ProvidedField[] = ['name', 'base_url', 'api_key'];
 
 export function initialFields(connection?: OperatorModelConnection): ProvidedFields {
   return { name: connection?.name ?? '', base_url: connection?.base_url ?? '', key: '' };

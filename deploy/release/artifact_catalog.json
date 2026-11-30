@@ -1,8 +1,7 @@
 {
   "manifest_contract": {
     "schema_version": 1,
-    "retired_web_variants": [{"variant": "agents", "base_path": "/agents"}],
-    "artifact_shape_sha256": "10bef9c2b29f19c721153d432ac57828b5f8b62b1e050646f7ea456fe07ad3c5"
+    "artifact_shape_sha256": "0796bc4a2abb7a77f292c751600d285f871b68c67aaa00459257f5d8b47c510f"
   },
   "artifacts": [
     {

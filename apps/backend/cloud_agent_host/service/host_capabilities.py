@@ -140,16 +140,18 @@ def _shared_live_host_capabilities(
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,
-        # This exact replica can accept the deployment-wide DB archive policy
-        # over its authenticated sandbox manager channel. A claim also attests the
-        # exact revision that sandbox manager confirmed.
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks sandbox-archive-settings-v1
+        # The previous one lets only a replica that names it claim while
+        # archives are on, beside the revision its sandbox manager confirmed.
         sandbox_archive_settings.SANDBOX_ARCHIVE_CAPABILITY,
         # The same-deployment sandbox manager understands the policy's
         # checkpoint switch and reports checkpoint receipts.
         sandbox_archive_settings.SANDBOX_CHECKPOINT_CAPABILITY,
-        # ... and archives to whichever bucket the policy names.
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks sandbox-archive-destination-v1
+        # The previous one sends a bucket other than the default only to a
+        # host that names it.
         sandbox_archive_settings.SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-        # ... and recreates a group another host left behind from its
+        # It also recreates a group another host left behind from its
         # checkpoint, so a claim may hand this replica a cold group.
         SANDBOX_RESTORE_CAPABILITY,
         *([SANDBOX_BROWSER_CAPABILITY] if helpers.get("cloud-agent-browser") else []),
@@ -173,9 +175,11 @@ def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any
         return []
     return [
         *capabilities,
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks environment-v1
         ENVIRONMENT_CAPABILITY,
         ENVIRONMENT_INFERENCE_CAPABILITY,
         ENVIRONMENT_SNAPSHOT_CAPABILITY,
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks ssh-access-v1
         SSH_ACCESS_CAPABILITY,
         *HOST_MODEL_CONNECTION_CAPABILITIES,
         # Only a host whose sandboxes reach the model relay runs a turn on a
@@ -194,14 +198,18 @@ def _advertised_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]
 
     The concurrency, profiling-control and host-settings capabilities say this
     runner applies ``slots_desired``, a runtime profiling configuration and the
-    admin's host settings. They let the admin page tell a host that will pick
-    up a new value from one that needs a redeploy. They are advertised beside
-    the shared-live capabilities, never instead of them.
+    admin's host settings. They are advertised beside the shared-live
+    capabilities, never instead of them.
     """
     return [
         *_environment_host_capabilities(backend, stamp),
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks host-concurrency-v1
+        # The previous one's admin page names a host without it as needing a
+        # redeploy to change its limit.
         HOST_CONCURRENCY_CAPABILITY,
         PROFILING_CONTROL_CAPABILITY,
+        # COMPAT(remove-after=2026-12-31): no supported control plane checks host-settings-v1
+        # The previous one's admin page offers no settings for a host without it.
         HOST_SETTINGS_CAPABILITY,
     ]
 

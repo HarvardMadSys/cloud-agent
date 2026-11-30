@@ -31,7 +31,6 @@ import type {
   CapacityInventoryStatus,
   CapacityRange,
 } from '@/lib/api/admin';
-import { HOST_CONCURRENCY_CAPABILITY } from '@/lib/api/admin';
 
 import { isReporting } from './format';
 
@@ -155,12 +154,11 @@ export function executionCeiling(reported: number | null, requested: number | nu
 }
 
 /** Whether the host has taken up the number an operator saved, and if not, why. */
-export type ConcurrencyState =
+type ConcurrencyState =
   | 'default' // nothing saved; the host runs its own
   | 'applied' // saved, and the host reports the same limit
   | 'pending' // saved; the host has not confirmed it yet
-  | 'offline' // saved; nothing will confirm it until the host comes back
-  | 'unsupported'; // saved; this runner changes only by redeployment
+  | 'offline'; // saved; nothing will confirm it until the host comes back
 
 /**
  * What an operator needs to read off one host's concurrency, as facts.
@@ -172,7 +170,7 @@ export type ConcurrencyState =
  * the scheduler will actually admit against, `running` is what is running, and
  * `finishing` is how many of those are above a limit that has since come down.
  */
-export interface ConcurrencyFacts {
+interface ConcurrencyFacts {
   state: ConcurrencyState;
   requested: number | null;
   reported: number | null;
@@ -189,7 +187,7 @@ export interface ConcurrencyFacts {
 export function concurrencyFacts(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
   const requested = host.slots_desired ?? null;
@@ -197,17 +195,12 @@ export function concurrencyFacts(
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
   const launchError = (host.launch_error ?? '').trim() || null;
-  const resizable = host.capabilities.includes(HOST_CONCURRENCY_CAPABILITY);
   const offline = host.status === 'offline' || host.status === 'enrolling';
 
   let state: ConcurrencyState = 'default';
   let explanation: string | null = null;
   if (requested !== null) {
-    if (!resizable) {
-      state = 'unsupported';
-      explanation =
-        "This host's runner predates remote limits. It keeps the number it was deployed with until it is redeployed.";
-    } else if (reported === requested) {
+    if (reported === requested) {
       state = 'applied';
     } else if (offline) {
       state = 'offline';
@@ -237,8 +230,9 @@ export function concurrencyFacts(
  * The denominator is what the scheduler enforces, never the number that was
  * merely saved — a page that showed the saved number would claim a change the
  * host has not made. Everything the two can disagree about is said in the
- * note instead: a saved number still being taken up, one a host cannot take
- * up, and turns that were admitted before a limit came down and are finishing.
+ * note instead: a saved number still being taken up, one an offline host
+ * cannot take up yet, and turns that were admitted before a limit came down
+ * and are finishing.
  *
  * A host with nothing reported and nothing saved has an unknown number of free
  * slots, not zero and not every number: it says `Limit not set` and the
@@ -247,7 +241,7 @@ export function concurrencyFacts(
 export function executionSlotsCell(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): CapacityCell {
   const facts = concurrencyFacts(host);
@@ -257,7 +251,6 @@ export function executionSlotsCell(
   const notes = [`${facts.free} free`];
   if (facts.state === 'pending') notes.push(`applying ${facts.requested}`);
   if (facts.state === 'offline') notes.push(`${facts.requested} not applied`);
-  if (facts.state === 'unsupported') notes.push('redeploy to change');
   if (facts.finishing > 0) notes.push(`${facts.finishing} finishing`);
   if (facts.launchError !== null) notes.push('not claiming');
   return {
@@ -515,13 +508,7 @@ function storageTitle(capacity: AgentHostCapacity): string {
 // ── Retained sandboxes ─────────────────────────────────────────────────
 
 /** Fixed vocabulary of Docker states outside running and exited. */
-export const OTHER_CONTAINER_STATES = [
-  'created',
-  'paused',
-  'restarting',
-  'removing',
-  'dead',
-] as const;
+const OTHER_CONTAINER_STATES = ['created', 'paused', 'restarting', 'removing', 'dead'] as const;
 
 /**
  * Operator-facing text for the bounded reason identifiers a runner may send.
@@ -1092,7 +1079,7 @@ export const CAPACITY_FRESH_SECONDS = 90;
  * the age it reported is what keeps a page that stopped polling from going on
  * presenting an old reading as a current one.
  */
-export function capacityIsStale(capacity: AgentHostCapacity | null, elapsedMs: number): boolean {
+function capacityIsStale(capacity: AgentHostCapacity | null, elapsedMs: number): boolean {
   if (capacity === null) return false;
   if (capacity.freshness === 'stale') return true;
   const age = capacity.sample_age_seconds + Math.max(0, elapsedMs) / 1000;
@@ -1137,7 +1124,7 @@ interface UtcParts {
 }
 
 /** UTC calendar parts, or null for an absent or unparsable instant. */
-export function utcParts(iso: string | null): UtcParts | null {
+function utcParts(iso: string | null): UtcParts | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
@@ -1180,7 +1167,7 @@ export const CAPACITY_RANGES: CapacityRange[] = ['1h', '6h', '24h'];
 
 export type CapacityMetric = 'cpu' | 'memory';
 
-export interface CapacitySeriesPoint {
+interface CapacitySeriesPoint {
   /** ISO-8601 UTC; the start of the minute this point belongs to. */
   bucketAt: string;
   /** ISO-8601 UTC of the observation, or null for a minute nobody observed. */
@@ -1222,7 +1209,7 @@ export function capacitySeries(
   });
 }
 
-export function isObservedPoint(point: CapacitySeriesPoint): boolean {
+function isObservedPoint(point: CapacitySeriesPoint): boolean {
   return (
     point.sampledAt !== null &&
     point.value !== null &&
@@ -1249,7 +1236,7 @@ export function formatPointTooltip(metric: CapacityMetric, point: CapacitySeries
 // ── Chart geometry ─────────────────────────────────────────────────────
 
 /** SVG user units. The chart scales to its container; these set the aspect. */
-export interface ChartView {
+interface ChartView {
   width: number;
   height: number;
   left: number;
@@ -1272,7 +1259,7 @@ export const CHART_VIEW: ChartView = {
   bottom: 30,
 };
 
-export const CHART_PLOT_WIDTH = CHART_VIEW.width - CHART_VIEW.left - CHART_VIEW.right;
+const CHART_PLOT_WIDTH = CHART_VIEW.width - CHART_VIEW.left - CHART_VIEW.right;
 export const CHART_PLOT_HEIGHT = CHART_VIEW.height - CHART_VIEW.top - CHART_VIEW.bottom;
 /** Y grid lines; 0-100 is fixed so two charts can be read against each other. */
 export const CHART_Y_TICKS = [0, 25, 50, 75, 100];
@@ -1295,14 +1282,14 @@ export function chartYForValue(value: number): number {
   return CHART_VIEW.top + (1 - ratio) * CHART_PLOT_HEIGHT;
 }
 
-export interface PlottedPoint {
+interface PlottedPoint {
   point: CapacitySeriesPoint;
   value: number;
   x: number;
   y: number;
 }
 
-export interface ChartGeometry {
+interface ChartGeometry {
   /** Every observed point, in time order; the keyboard and pointer walk this. */
   points: PlottedPoint[];
   /** Contiguous runs of observed points. Each run is one polyline. */
@@ -1413,7 +1400,7 @@ export function svgXFromClientX(
   return Math.min(CHART_VIEW.width, Math.max(0, x));
 }
 
-export interface ChartGap {
+interface ChartGap {
   key: string;
   startX: number;
   endX: number;

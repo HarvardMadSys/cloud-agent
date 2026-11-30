@@ -231,8 +231,7 @@ non-baseline process survives. A new runner installs the helper into an older
 retained container that lacks it.
 
 Public multi-tenant deployments still need the Kata, non-root, capability,
-seccomp and resource boundaries from the
-[security model](2026-09-01-agent-sandbox-security-model.zh.md). The group has
+seccomp and resource boundaries of AGENTS.md §7. The group has
 one network for setup, the agent and every Fork member. What it reaches is in
 the [egress design](2026-09-23-agent-public-egress-design.zh-CN.md) and
 AGENTS.md §7.

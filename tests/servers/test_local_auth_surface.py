@@ -127,9 +127,3 @@ async def test_a_retired_gateway_session_signs_nobody_in(client):
         "/v1/agent/profile", headers={"authorization": f"Bearer {gateway_session}"}
     )
     assert response.status_code == 401
-
-
-async def test_removed_gateway_usage_views_are_gone(client):
-    admin = {"authorization": "Bearer admin-token-for-tests-0123456789abcdef"}
-    for path in ("/admin/agent/runs/j1/llm-requests", "/admin/agent/steps?job_id=j1"):
-        assert (await client.get(path, headers=admin)).status_code == 404

@@ -532,7 +532,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             profiling_service = ProfilingControlService(
                 control=storage.profiling_control,
                 deployment=profiling_control_deployment(),
-                host_pool=storage.host_pool,
             )
             profiling_worker = ProfilingPolicyWorker(service=profiling_service)
             app.state.profiling_policy_worker = profiling_worker

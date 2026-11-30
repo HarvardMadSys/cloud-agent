@@ -29,7 +29,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.schemas import REPO_PATTERN
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
     MAX_IMPORT_BYTES,
     MIN_SECRET_CHARS,
     EnvironmentScripts,
@@ -127,7 +126,7 @@ class SuggestInput(BaseModel):
 
 
 class ClaimTestInput(BaseModel):
-    """Host proof that this process understands the environment contract."""
+    """What the claiming host process can do, and its attestation."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     capabilities: list[str] = Field(default_factory=list, max_length=100)
@@ -391,19 +390,6 @@ async def set_default(
     )
 
 
-@router.delete("/environment-default")
-async def clear_default(
-    repo: str = Query(pattern=REPO_PATTERN),
-    revision: int = Query(ge=0),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Any = Depends(get_storage),
-) -> dict[str, Any]:
-    """Clear an owner-reviewed default choice."""
-    return await require_store(store).environments.set_environment_default(
-        user["user_id"], repo, None, revision
-    )
-
-
 @router.post("/environments/{environment_id}/copy")
 async def copy_environment(
     environment_id: str,
@@ -634,9 +620,7 @@ async def claim_environment_test(
     credentials: Any = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
 ) -> dict[str, Any] | None:
-    """Hand only an environment-capable enrolled host a test or prebuild lease."""
-    if ENVIRONMENT_CAPABILITY not in body.capabilities:
-        return None
+    """Hand an enrolled host a test or prebuild lease."""
     store = require_store(store)
     snapshot_capable = ENVIRONMENT_SNAPSHOT_CAPABILITY in body.capabilities
     run = await store.environments.claim_environment_run(

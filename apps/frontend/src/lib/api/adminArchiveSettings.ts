@@ -4,16 +4,8 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 
 const SANDBOX_ARCHIVE_SETTINGS = '/admin/agent/sandbox-archive-settings';
 
-/** A host with this capability accepts database-backed archive policy. */
-export const SANDBOX_ARCHIVE_SETTINGS_CAPABILITY = 'sandbox-archive-settings-v1';
-
-/** A host with this capability archives to a bucket other than the default. */
-export const SANDBOX_ARCHIVE_DESTINATION_CAPABILITY = 'sandbox-archive-destination-v1';
-
 /** Every archive key starts with this prefix. Only the bucket is a setting. */
 export const SANDBOX_ARCHIVE_PREFIX = 'cloud-agent/sandbox';
-
-export const DEFAULT_SANDBOX_ARCHIVE_URI = `s3://freeinference/${SANDBOX_ARCHIVE_PREFIX}`;
 
 /** Deployment-wide archive settings stored by the control plane. */
 export interface SandboxArchiveSettings {
