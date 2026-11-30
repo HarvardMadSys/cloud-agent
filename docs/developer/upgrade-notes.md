@@ -44,6 +44,95 @@ downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
 followed by `alembic upgrade head` repeats it. It updates, and locks, only the
 rows that name the capability.
 
+### Indexes for the MCP history and the tool counts
+
+`0123_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)`
+and `(thread_id, id)` on `agent_mcp_invocations`, and
+`(job_id) WHERE event_type = 'tool_use'` on `agent_job_events`. It changes no
+rows and blocks no reads or writes; the event index's build reads the whole
+event table, so it takes longer on a long history. The control plane being
+replaced keeps serving while they build. An interrupted build is dropped and
+retried, and the downgrade drops the three indexes concurrently.
+
+### Lease renewals update their rows in place
+
+`0124_hot_lease_renewals` lets lease renewals update their rows in place (HOT
+updates). It builds partial indexes concurrently on `agent_attempts (id)` for
+running attempts and on `agent_thread_sandbox_memberships (thread_id)` for hot
+residencies, then drops `idx_agent_attempts_expiry` and
+`idx_agent_memberships_hot_residency`, whose keys every renewal changed, and
+sets `fillfactor = 85` on both tables. It changes no rows and blocks no reads
+or writes: the builds, the drops and the fillfactor change take only
+`SHARE UPDATE EXCLUSIVE`. The fillfactor applies to pages written from now on
+and nothing rewrites the tables, so a live row on a full page moves once, by an
+ordinary update, before its renewals stay in place. The control plane being
+replaced keeps serving; with many hot residencies, its residency reaper may
+read every sandbox group on its 30-second pass until it is replaced (73 ms
+instead of 10 ms, measured with 10,000 hot residencies among 300,000 groups).
+An interrupted build is dropped and retried, and offline SQL builds the indexes
+plainly. The downgrade restores the expiry indexes concurrently and resets the
+fillfactor; pages already written keep their free space.
+
+### Sandbox groups are marked changed once per transaction
+
+`0125_admin_sandbox_marker_guard` replaces 0097's
+`agent_mark_admin_sandbox_change` so a transaction that writes a sandbox group
+several times marks it changed once: the marker's upsert now skips a marker
+that already names the writing transaction. A host heartbeat writes a running
+group's terminal count and resource reading in one transaction, and rewrote its
+marker for each write. What the admin inventory reads is unchanged. Only the
+function changes, and the control plane being replaced keeps serving under it.
+The downgrade restores the 0097 function.
+
+## The bundled Postgres runs with production settings
+
+The control plane's `postgres` service no longer runs on PostgreSQL's stock
+settings. It sets these on its command line
+([how to change them](../../ENVIRONMENT.md#database)):
+
+| Setting | Before | Now | Change with |
+|---|---|---|---|
+| `shared_buffers` | `128MB` | `512MB` | `AGENT_POSTGRES_SHARED_BUFFERS` |
+| `work_mem` | `4MB` | `16MB` | `ALTER DATABASE` |
+| `max_wal_size` | `1GB` | `4GB` | `AGENT_POSTGRES_MAX_WAL_SIZE` |
+| `checkpoint_timeout` | `5min` | `15min` | |
+| `wal_compression` | `off` | `lz4` | |
+| `random_page_cost` | `4.0` | `1.1` | `ALTER DATABASE` |
+| The container's `/dev/shm` | `64m` | `1g` | `AGENT_POSTGRES_SHM_SIZE` |
+
+Durability is unchanged. The first deploy of this release recreates
+`postgres` once, in the `prepare-database` phase while the previous API is
+still serving, so Postgres is unavailable for the few seconds of the restart;
+the running services reconnect by themselves. Compose now gives Postgres a
+minute to stop instead of ten seconds, so that it can finish its shutdown
+checkpoint. After a crash, Postgres replays the WAL written since the last
+checkpoint before it accepts connections, and with checkpoints a third as
+often that can take longer.
+
+Before deploying:
+
+- Make sure the disk that holds the `agent-postgres` volume has room for 3 GB
+  more WAL: under sustained writes the WAL directory can now grow to 4GB
+  instead of 1GB. On a small disk, set `AGENT_POSTGRES_MAX_WAL_SIZE` lower.
+- Check whether these settings were tuned on this server. Command-line
+  settings override `postgresql.conf` and `ALTER SYSTEM`, so this release
+  replaces any value set there:
+
+  ```bash
+  docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+  SELECT name, setting, unit, sourcefile FROM pg_settings
+  WHERE name IN ('shared_buffers', 'work_mem', 'max_wal_size',
+                 'checkpoint_timeout', 'wal_compression', 'random_page_cost')
+    AND source = 'configuration file';
+  SQL
+  ```
+
+  `shared_buffers` at 128MB and `max_wal_size` at 1GB in `postgresql.conf` are
+  what initdb wrote. Any other row is a value someone chose. Set
+  `shared_buffers` and `max_wal_size` again with their variables, and
+  `work_mem` and `random_page_cost` with `ALTER DATABASE`;
+  `checkpoint_timeout` and `wal_compression` take the values above.
+
 ## Control-plane logs rotate, and the edge reuses its connections
 
 Every service in the control plane's Compose file now logs to Docker's

@@ -15,12 +15,21 @@ only where it changes the row this transaction has locked. A beat that repeats
 what is recorded creates no row version and fires no trigger, so a group's or a
 member's ``updated_at`` marks its last change, not its last observation; the
 host row keeps when the host last reported.
+
+An idle container's beat reports its deadline as the time the host measured is
+left of its idle timeout, counted from the moment the write runs. The host
+measures on its own monotonic clock, so that deadline moves from beat to beat
+only with the beat's latency. Written every time, it rewrote the row and, being
+indexed, every index on it, on every beat. A beat that only moves it a little
+while it is far from due leaves it (:data:`IDLE_DEADLINE_DRIFT_S`); near due,
+every beat writes the deadline it reports (:data:`IDLE_DEADLINE_EXACT_S`).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES, GroupState
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
@@ -92,6 +101,37 @@ WHERE m.thread_id = reported.thread_id AND m.sandbox_id = $1
   AND ({_REPORTED_PROCESS_GENERATION} IS DISTINCT FROM m.process_generation
        OR {_REPORTED_RESIDENT_STATE} IS DISTINCT FROM m.resident_state)
 """
+
+#: How much earlier than the stored idle deadline the one an idle beat reports
+#: may be, and leave it, while the stored one is far from due. Between beats the
+#: reported deadline moves only with the beat's latency and the drift between
+#: the host's clock and the database's, normally milliseconds. A deadline that
+#: moves later is always written, so the stored one is never earlier than the
+#: last one reported, and at most this much later.
+IDLE_DEADLINE_DRIFT_S = 2.0
+
+#: How near falling due a stored idle deadline is written exactly as reported
+#: on every idle beat: two heartbeat intervals. The idle stop a beat answers is
+#: then decided as when every beat wrote the deadline, and so is a stopped
+#: container's report at the next beat, unless the gap to that beat exceeds this
+#: window less :data:`IDLE_DEADLINE_DRIFT_S`. Such a late beat accepts the
+#: report at most the drift later, never earlier.
+IDLE_DEADLINE_EXACT_S = 2 * HEARTBEAT_INTERVAL_S
+
+#: The idle deadline a beat reports: the host's remaining idle time ``$2``
+#: counted from the statement's one reading of the clock, ``beat.now``.
+_REPORTED_DEADLINE = "beat.now + make_interval(secs => $2)"
+
+#: What an idle beat leaves as the deadline: the stored one while it is more
+#: than :data:`IDLE_DEADLINE_EXACT_S` from due and the reported one is no later
+#: and at most :data:`IDLE_DEADLINE_DRIFT_S` earlier, else the reported one.
+_IDLE_DEADLINE = f"""CASE
+    WHEN idle_deadline > beat.now + make_interval(secs => {IDLE_DEADLINE_EXACT_S})
+     AND {_REPORTED_DEADLINE} <= idle_deadline
+     AND {_REPORTED_DEADLINE} >= idle_deadline - make_interval(secs => {IDLE_DEADLINE_DRIFT_S})
+    THEN idle_deadline
+    ELSE {_REPORTED_DEADLINE}
+END"""
 
 _RESIDENT_STATES = frozenset({"stopped", "starting", "live", "restarting", "lost"})
 
@@ -190,7 +230,7 @@ def observation_changes_nothing(
     measurement left, every member in the resident state a stop leaves it in,
     and nothing the host reports of a member that would move its process or
     its state. Every running container takes the fenced path: each refreshes
-    its terminal census, its idle deadline or both.
+    its terminal census, may move its idle deadline, or both.
     """
     if group is None or _fence_refuses(observation, host, group):
         return True
@@ -310,7 +350,8 @@ async def record_running_container(
 
     ``durable_activity`` is a member turn, an operation or a capture the
     database holds open, which no stale host sample may re-arm a deadline
-    under. The answer is the group's state.
+    under. An idle beat writes the deadline it reports only where
+    :data:`_IDLE_DEADLINE` takes it. The answer is the group's state.
     """
     if group["stop_requested_at"] is not None:
         # A heartbeat is an observation of a still-running container, not
@@ -322,7 +363,7 @@ async def record_running_container(
     if activity_active is True or durable_activity:
         deadline_sql = "NULL"
     elif activity_active is False and idle_remaining_seconds is not None:
-        deadline_sql = "clock_timestamp() + make_interval(secs => $2)"
+        deadline_sql = _IDLE_DEADLINE
         deadline_arg = idle_remaining_seconds
     elif activity_active is None:
         # A sandbox manager reconstructed this running container without its old
@@ -331,16 +372,18 @@ async def record_running_container(
         # heartbeat. Once a real terminal/operation closes, the sandbox manager
         # reports its concrete decreasing remainder through the branch above.
         deadline_sql = (
-            "COALESCE(idle_deadline, "
-            "clock_timestamp() + make_interval(secs => idle_timeout_seconds))"
+            "COALESCE(idle_deadline, beat.now + make_interval(secs => idle_timeout_seconds))"
         )
     # A running container has moved past any checkpoint of its last stop. Paths
-    # that start it fence first; this catches one that did not.
+    # that start it fence first; this catches one that did not. The condition
+    # and the write read the clock once, so they agree on the deadline.
     row = await conn.fetchrow(
         f"""
+        WITH beat AS MATERIALIZED (SELECT clock_timestamp() AS now)
         UPDATE agent_sandboxes
         SET state = {GroupState.RUNNING.sql}, idle_deadline = {deadline_sql},
             restore_checkpoint_id = NULL, updated_at = NOW()
+        FROM beat
         WHERE id = $1
           AND (state <> {GroupState.RUNNING.sql}
                OR idle_deadline IS DISTINCT FROM {deadline_sql}
