@@ -27,7 +27,14 @@ from tests.integration.storage.test_attempt_ledger import db as db, store as sto
 from tests.integration.storage.test_sandbox_checkpoint_receipts import _checkpoint
 
 from cloud_agent.api import hosts
+from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S
 from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent.storage._sql.sandbox_observations import (
+    _IDLE_DEADLINE,
+    _REPORTED_DEADLINE,
+    IDLE_DEADLINE_DRIFT_S,
+    IDLE_DEADLINE_EXACT_S,
+)
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -434,6 +441,198 @@ async def test_an_idle_running_group_has_its_deadline_armed_on_every_beat(db, st
         )
         deadlines.append((await _group(db, "asbx_idle"))["idle_deadline"])
     assert deadlines[1] < deadlines[0]
+
+
+# -- an idle container's deadline -----------------------------------------------
+#
+# An idle beat reports its deadline as the host's remaining idle time counted
+# from the write, so it moves from beat to beat only with the beat's latency.
+
+
+async def _updates(db) -> dict[str, tuple[int, int]]:
+    """Updates so far of the group and marker tables, and how many of them were HOT.
+
+    A session reports what it counted by itself at most once a second, so every
+    pooled session is made to report first. These are the committed counts: the
+    view of the current transaction's counts also counts the session's earlier
+    transactions that it has not reported yet.
+    """
+    sessions = [await db.acquire() for _ in range(db.get_max_size())]
+    try:
+        for session in sessions:
+            await session.fetchval("SELECT pg_stat_force_next_flush()")
+        rows = await sessions[0].fetch(
+            "SELECT relname, n_tup_upd, n_tup_hot_upd FROM pg_stat_user_tables "
+            "WHERE relname IN ('agent_sandboxes', 'agent_admin_sandbox_changes')"
+        )
+    finally:
+        for session in sessions:
+            await db.release(session)
+    return {row["relname"]: (row["n_tup_upd"], row["n_tup_hot_upd"]) for row in rows}
+
+
+#: A container reading, as a host sends one.
+_SAMPLE = {
+    "sample_id": "sample-1",
+    "sample_age_ms": 40.0,
+    "cpu_cores": 0.02,
+    "cpu_window_seconds": 30.0,
+    "memory_bytes": 512 * 1024 * 1024,
+}
+
+
+async def _idle_group(db, store, sandbox_id: str, *, due_in: float | None) -> dict:
+    """A running group with a live member, its idle deadline ``due_in`` seconds away."""
+    job = await seed(db, store, sandbox_id)
+    await _member(db, sandbox_id, job, resident_state="live")
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes "
+            "SET idle_deadline = clock_timestamp() + make_interval(secs => $2) WHERE id = $1",
+            sandbox_id,
+            due_in,
+        )
+    return job
+
+
+def _idle(job: dict, sandbox_id: str, remaining: float, **changes: Any) -> dict[str, Any]:
+    """The group as an idle beat reports it, ``remaining`` seconds from idling out."""
+    return _observed(
+        job,
+        sandbox_id,
+        running=True,
+        activity_active=False,
+        idle_remaining_seconds=remaining,
+        **changes,
+    )
+
+
+async def test_an_idle_beat_that_barely_moves_a_distant_deadline_writes_nothing(db, store):
+    """A second earlier, fifteen minutes out, is the beat's latency rather than a change."""
+    job = await _idle_group(db, store, "asbx_steady", due_in=900)
+    before = await _versions(db, "asbx_steady")
+    deadline = (await _group(db, "asbx_steady"))["idle_deadline"]
+
+    assert await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST, observations=[_idle(job, "asbx_steady", 899)]
+    ) == ["running"]
+
+    assert await _versions(db, "asbx_steady") == before
+    assert (await _group(db, "asbx_steady"))["idle_deadline"] == deadline
+
+
+@pytest.mark.parametrize(
+    ("due_in", "remaining"),
+    [
+        # Later, however little: activity re-armed it, and a stored deadline is
+        # never earlier than the last one the host reported.
+        pytest.param(900, 900.5, id="later"),
+        pytest.param(900, 897, id="earlier-by-more-than-the-drift"),
+        pytest.param(900, 600, id="much-earlier"),
+        # Near due, every beat writes the deadline it reports.
+        pytest.param(45, 44, id="near-due"),
+        pytest.param(None, 900, id="none-stored"),
+    ],
+)
+async def test_an_idle_beat_writes_the_deadline_it_reports_where_that_moves_it(
+    db, store, due_in, remaining
+):
+    job = await _idle_group(db, store, "asbx_moved", due_in=due_in)
+    before = await _versions(db, "asbx_moved")
+    async with db.acquire() as conn:
+        earliest = await conn.fetchval("SELECT clock_timestamp()")
+
+    await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST, observations=[_idle(job, "asbx_moved", remaining)]
+    )
+
+    async with db.acquire() as conn:
+        latest = await conn.fetchval("SELECT clock_timestamp()")
+    deadline = (await _group(db, "asbx_moved"))["idle_deadline"]
+    left = timedelta(seconds=remaining)
+    assert earliest + left <= deadline <= latest + left
+    assert (await _versions(db, "asbx_moved"))[0] != before[0]
+
+
+async def test_an_idle_beat_that_keeps_its_deadline_writes_the_group_in_place(db, store):
+    """The census and the sample are the beat's writes to the group, both HOT.
+
+    The deadline is indexed (``idx_agent_sandboxes_idle``): a beat that wrote it
+    added an entry to every index on the table. The census and the sample change
+    no indexed column, and the group is marked changed once for the two.
+    """
+    job = await _idle_group(db, store, "asbx_hot", due_in=900)
+    before = await _updates(db)
+
+    await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST,
+        observations=[_idle(job, "asbx_hot", 899, terminal_count=0, resource_usage=_SAMPLE)],
+    )
+
+    after = await _updates(db)
+    assert {
+        table: (count - before[table][0], hot - before[table][1])
+        for table, (count, hot) in after.items()
+    } == {"agent_sandboxes": (2, 2), "agent_admin_sandbox_changes": (1, 0)}
+    group = await _group(db, "asbx_hot")
+    assert group["terminal_count"] == 0 and group["resource_snapshot"] is not None
+
+
+async def test_a_beat_that_reports_its_deadline_passed_gets_the_stop_as_before(db, store):
+    """Near due, a beat writes the deadline it reports, so the stop comes on that beat.
+
+    That deadline is under two seconds earlier than the stored one, which a
+    beat would leave if the stored one were far from due.
+    """
+    await _enrolled(store)
+    job = await _idle_group(db, store, "asbx_due", due_in=1.5)
+
+    answer = await _beat(
+        store,
+        [_retained(job, "asbx_due", running=True, activity_active=False, idle_remaining_seconds=0)],
+    )
+
+    assert [(stop.thread_id, stop.reason) for stop in answer.retained_sandboxes_stop] == [
+        (job["thread_id"], "idle")
+    ]
+
+
+async def test_a_kept_deadline_decides_every_idle_stop_as_the_reported_one_would(db):
+    """Around every edge of the rule, a stop is due when it was.
+
+    Every idle beat used to store the deadline it reported. What decides on it
+    happens at beats: whether this beat's answer carries an idle stop, and
+    whether a later beat accepts a stopped container's report. Up to the exact
+    window less the drift after this beat, both decide as the reported deadline
+    would; a beat later than that may decide at most the drift later, never
+    earlier.
+    """
+    now = datetime(2026, 11, 29, 12, tzinfo=UTC)
+    drift, exact = IDLE_DEADLINE_DRIFT_S, IDLE_DEADLINE_EXACT_S
+    kept = 0
+    async with db.acquire() as conn:
+        for due_in in (-5.0, 0.0, 30.0, exact - 0.1, exact, exact + 0.1, 900.0):
+            for moved in (-drift - 0.1, -drift, -drift + 0.1, -1.0, -0.001, 0.0, 0.001, 1.0):
+                if due_in + moved < 0:
+                    continue  # a host reports no less than nothing left
+                reported, left = await conn.fetchrow(
+                    f"SELECT {_REPORTED_DEADLINE}, {_IDLE_DEADLINE} "
+                    "FROM (SELECT $1::timestamptz AS idle_deadline) AS g, "
+                    "(SELECT $3::timestamptz AS now) AS beat",
+                    now + timedelta(seconds=due_in),
+                    due_in + moved,
+                    now,
+                )
+                case = (due_in, moved)
+                kept += left != reported
+                assert reported <= left <= reported + timedelta(seconds=drift), case
+                for after in (0.0, HEARTBEAT_INTERVAL_S, exact - drift):
+                    at = now + timedelta(seconds=after)
+                    assert (left <= at) == (reported <= at), (*case, after)
+                for after in (exact - drift + 0.1, exact + 1):
+                    at = now + timedelta(seconds=after)
+                    assert reported <= at or not left <= at, (*case, after)
+    assert kept
 
 
 async def test_a_container_observed_running_leaves_the_archive_and_a_stopped_one_does_not(

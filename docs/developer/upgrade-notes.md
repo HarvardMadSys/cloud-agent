@@ -73,6 +73,17 @@ An interrupted build is dropped and retried, and offline SQL builds the indexes
 plainly. The downgrade restores the expiry indexes concurrently and resets the
 fillfactor; pages already written keep their free space.
 
+### Sandbox groups are marked changed once per transaction
+
+`0125_admin_sandbox_marker_guard` replaces 0097's
+`agent_mark_admin_sandbox_change` so a transaction that writes a sandbox group
+several times marks it changed once: the marker's upsert now skips a marker
+that already names the writing transaction. A host heartbeat writes a running
+group's terminal count and resource reading in one transaction, and rewrote its
+marker for each write. What the admin inventory reads is unchanged. Only the
+function changes, and the control plane being replaced keeps serving under it.
+The downgrade restores the 0097 function.
+
 ## The former Sandbox Manager names are no longer read
 
 Hosts, the control plane, the local stack and automatic setup read only the
