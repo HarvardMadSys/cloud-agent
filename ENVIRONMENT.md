@@ -331,7 +331,7 @@ Every variable here except `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` and
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_GITHUB_APP_ID` | The GitHub App used for repository access. Setting it turns on key loading; an unreadable key makes GitHub unavailable and is retried every 30 seconds. Configure the App's callback and setup URLs for this deployment ([credentials](docs/developer/operations.md#2-credentials)). |
+| `AGENT_GITHUB_APP_ID` | The GitHub App used for repository access. Setting it turns on key loading; an unreadable key makes GitHub unavailable and is retried every 30 seconds. Set the App's Callback URL for this deployment; it needs no Setup URL ([credentials](docs/developer/operations.md#2-credentials)). |
 | `AGENT_GITHUB_APP_CLIENT_ID` | GitHub App OAuth client ID for users connecting their own GitHub account. |
 | `AGENT_GITHUB_APP_CLIENT_SECRET` | GitHub App OAuth client secret. Store outside Git; rotate when changing the App's audience. |
 | `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` | *Bootstrap.* Path inside the container to a read-only PEM key; the supported Compose file mounts it at `/etc/cloud-agent/github-app.pem`. A key saved in Admin Settings takes precedence. Keep private keys out of environment variables, `docker inspect` output and logs. |
