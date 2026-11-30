@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SANDBOX = "asbx_restore"
-_CHECKPOINT = "c" * 32
 
 
 async def _group(pool) -> dict[str, Any]:

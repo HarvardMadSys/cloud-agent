@@ -25,7 +25,6 @@ from cloud_agent.api.deps import ENV_TRUST_PROXY_HEADERS
 pytestmark = pytest.mark.asyncio
 
 _OWNER = "owner@example.org"
-_OWNER_ADDRESS = "203.0.113.200"
 
 
 class _Counters:

@@ -35,7 +35,6 @@ from cloud_agent.api.deps import get_storage
 
 pytestmark = pytest.mark.asyncio
 
-_SESSION_SECRET = "session-signing-secret-long-enough-for-hs256"
 _USER = "user_1"
 _API_KEY = "hyi-programmatic-client"
 
