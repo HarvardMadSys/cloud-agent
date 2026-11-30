@@ -412,6 +412,15 @@ services:
       - --ssl-keyfile
       - /etc/cloud-agent/github-relay/relay.key
     restart: unless-stopped
+    # A relayed request holds two sockets, the tunnel's and GitHub's, and the
+    # relay may hold 1,000 connections to GitHub (`_UPSTREAM_LIMITS` in
+    # apps/backend/cloud_agent/api/github_relay.py): more than the 1,024
+    # descriptors a container can otherwise start with, past which every new
+    # socket fails.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       # Loopback, like the MCP relay: only the hosts' github-tunnel reaches it.
       - "${AGENT_GITHUB_RELAY_BIND:-127.0.0.1}:${AGENT_GITHUB_RELAY_PORT:-8443}:8443"
@@ -468,6 +477,15 @@ services:
       - --port
       - "8002"
     restart: unless-stopped
+    # A relayed request holds two sockets, the tunnel's and the provider's, and
+    # the relay may hold 1,000 connections to providers (`_UPSTREAM_LIMITS` in
+    # apps/backend/cloud_agent/api/model_relay.py): more than the 1,024
+    # descriptors a container can otherwise start with, past which every new
+    # socket fails.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       # Loopback, like the other relays: only the hosts' model-tunnel reaches it.
       - "${AGENT_MODEL_RELAY_BIND:-127.0.0.1}:${AGENT_MODEL_RELAY_PORT:-8002}:8002"

@@ -17,9 +17,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
 
+// jsdom never prefetches, so the anchor shows the prefetch the link asked for.
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...props }: React.ComponentProps<'a'>) => (
-    <a href={typeof href === 'string' ? href : ''} {...props}>
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
       {children}
     </a>
   ),
@@ -210,6 +216,13 @@ describe('archived session management', () => {
       expect.any(AbortSignal),
     );
     expect(mocks.setArchived).not.toHaveBeenCalled();
+  });
+
+  it('links archived history without prefetching it', async () => {
+    render(<ArchivedTasksView />);
+    const title = await screen.findByRole('link', { name: /Session one/ });
+    expect(title).toHaveAttribute('href', '/job-one');
+    expect(title).toHaveAttribute('data-prefetch', 'false');
   });
 
   it('marks an archived live session waiting for an answer beside its activity and archive date', async () => {
