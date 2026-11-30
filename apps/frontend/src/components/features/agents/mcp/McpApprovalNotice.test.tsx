@@ -20,9 +20,11 @@ afterEach(() => {
 });
 
 it('shows a pending approval beside the conversation and opens its tools pane', async () => {
-  list.mockResolvedValue({ invocations: [{ status: 'pending' }] } as Awaited<
-    ReturnType<typeof list>
-  >);
+  list.mockResolvedValue({
+    invocations: [{ status: 'pending' }],
+    has_more: false,
+    next_before_id: null,
+  } as Awaited<ReturnType<typeof list>>);
   const onReview = vi.fn();
   await act(async () => {
     render(<McpApprovalNotice jobId="job-1" active onReview={onReview} />);
@@ -31,7 +33,7 @@ it('shows a pending approval beside the conversation and opens its tools pane', 
   expect(list).toHaveBeenCalledWith({ jobId: 'job-1', pendingOnly: true });
   fireEvent.click(screen.getByRole('button', { name: 'Review tools' }));
   expect(onReview).toHaveBeenCalledOnce();
-  list.mockResolvedValue({ invocations: [] });
+  list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(3000);
   });
@@ -46,18 +48,22 @@ it('does not show a stale decision after switching jobs', async () => {
     }),
   );
   const { rerender } = render(<McpApprovalNotice jobId="old-job" active onReview={() => {}} />);
-  list.mockResolvedValue({ invocations: [] });
+  list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   await act(async () => {
     rerender(<McpApprovalNotice jobId="new-job" active onReview={() => {}} />);
   });
   await act(async () => {
-    finish({ invocations: [{ status: 'pending' }] } as Awaited<ReturnType<typeof list>>);
+    finish({
+      invocations: [{ status: 'pending' }],
+      has_more: false,
+      next_before_id: null,
+    } as Awaited<ReturnType<typeof list>>);
   });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('stops polling when the job is no longer active', async () => {
-  list.mockResolvedValue({ invocations: [] });
+  list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   const { rerender } = render(<McpApprovalNotice jobId="job-1" active onReview={() => {}} />);
   await act(async () => {
     rerender(<McpApprovalNotice jobId="job-1" active={false} onReview={() => {}} />);
@@ -70,7 +76,7 @@ it('stops polling when the job is no longer active', async () => {
 });
 
 it('shows a call held for approval as soon as it is pushed, not at the next poll', async () => {
-  list.mockResolvedValue({ invocations: [] });
+  list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   act(() => setAgentPushLive(true));
   await act(async () => {
     render(<McpApprovalNotice jobId="job-1" active onReview={() => {}} />);
@@ -80,9 +86,11 @@ it('shows a call held for approval as soon as it is pushed, not at the next poll
   });
   expect(list).toHaveBeenCalledTimes(1);
 
-  list.mockResolvedValue({ invocations: [{ status: 'pending' }] } as Awaited<
-    ReturnType<typeof list>
-  >);
+  list.mockResolvedValue({
+    invocations: [{ status: 'pending' }],
+    has_more: false,
+    next_before_id: null,
+  } as Awaited<ReturnType<typeof list>>);
   await act(async () => {
     receiveHint('mcp', 'job-1');
     await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);

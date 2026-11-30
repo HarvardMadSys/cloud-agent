@@ -28,7 +28,9 @@ beforeEach(() => {
   pathname = '/';
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
-  vi.mocked(listMcpInvocations).mockReset().mockResolvedValue({ invocations: [] });
+  vi.mocked(listMcpInvocations)
+    .mockReset()
+    .mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   vi.mocked(cancelAgentJob).mockReset();
   router.replace.mockReset();
   logout.mockReset();
@@ -927,7 +929,7 @@ describe('AgentsLayout owner approval navigation', () => {
       </AgentsLayout>,
     );
     expect(screen.queryByRole('link', { name: 'Approvals (1 pending)' })).not.toBeInTheDocument();
-    await act(async () => finish({ invocations: [] }));
+    await act(async () => finish({ invocations: [], has_more: false, next_before_id: null }));
     expect(screen.getByRole('link', { name: 'Approvals' })).toBeInTheDocument();
     access = { allowed: true, permissions: [] };
     vi.mocked(listMcpInvocations).mockClear();

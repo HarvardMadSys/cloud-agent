@@ -62,7 +62,17 @@ test.beforeEach(async ({ page, request }) => {
     }),
   );
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({ json: { hosts: [], host_setting_definitions: [], runtime_versions: {} } }),
+    route.fulfill({
+      json: {
+        hosts: [],
+        active_host: null,
+        execution_profile: 'untrusted-kata-v1',
+        host_settings: {},
+        host_setting_definitions: [],
+        runtime_versions: {},
+        observed_at: null,
+      },
+    }),
   );
   await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
     route.fulfill({ json: null }),

@@ -87,6 +87,7 @@ const connection: McpConnectionApi = {
   support: {},
   created_at: null,
   updated_at: null,
+  enabled: true,
 };
 
 beforeEach(() => {

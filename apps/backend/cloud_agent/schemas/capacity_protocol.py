@@ -603,7 +603,7 @@ class AgentHostCapacity(BaseModel):
     storage_source: str | None = None
     storage_target: str | None = None
     storage_missing_reason: StorageAdminMissingReason | None = None
-    inventory: HostCapacityInventory | None = None
+    inventory: HostCapacityInventory
     received_at: datetime
     sampled_at: datetime
     sample_age_seconds: float

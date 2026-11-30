@@ -63,13 +63,11 @@ function inventory(over: Partial<AgentHostCapacityInventory> = {}): AgentHostCap
 }
 
 /**
- * An observation with no storage block, because that is what most of these
+ * An observation with no storage reading, because that is what most of these
  * tests are about.
  *
- * The storage fields are left off rather than set to null on purpose: it is
- * the shape a control plane older than this client sends, and every caller
- * that does not care about storage is then also asserting that its absence
- * does not disturb CPU, memory or the sandbox counts.
+ * Every caller that does not care about storage is then also asserting that
+ * its absence does not disturb CPU, memory or the sandbox counts.
  */
 function capacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapacity {
   return {
@@ -86,6 +84,14 @@ function capacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapacity {
     memory_used_bytes: 42 * GIB,
     memory_used_percent: 32.8,
     memory_missing_reason: null,
+    storage_total_bytes: null,
+    storage_free_bytes: null,
+    storage_available_bytes: null,
+    storage_used_bytes: null,
+    storage_used_percent: null,
+    storage_source: null,
+    storage_target: null,
+    storage_missing_reason: 'not_reported',
     inventory: inventory(),
     received_at: '2026-09-11T12:34:31Z',
     sampled_at: '2026-09-11T12:34:01Z',
@@ -400,32 +406,18 @@ describe('storage cell', () => {
     // memory's `42 / 128 GiB` does.
     expect(empty.text).toBe('0% · 0 / 500 GiB');
     expect(empty.note).toBe('500 GiB available');
-    // The absence of a measurement is not that reading. This is the case an
-    // older control plane produces, and `0%` here would be an empty disk
-    // reported for a machine nobody asked about.
+    // The absence of a measurement is not that reading: `0%` here would be an
+    // empty disk reported for a machine nobody asked about.
     const missing = storageCell(capacity({ storage_missing_reason: 'not_reported' }));
     expect(missing.text).toBe('Not measured');
     expect(missing.note).toBeNull();
     expect(missing.text).not.toBe('0%');
   });
 
-  it('reads a control plane that predates the storage block as not measured', () => {
-    // The UI ships independently of the collector: an older control plane
-    // omits the keys entirely rather than sending nulls, so `undefined` has to
-    // land on the same branch as null. A `0%` here would invent a full answer
-    // from a field that was never sent.
-    const legacy = capacity();
-    expect(legacy.storage_used_percent).toBeUndefined();
-    const cell = storageCell(legacy);
-    expect(cell.text).toBe('Not measured');
-    expect(cell.note).toBeNull();
-    expect(cell.title).toBe('Storage is not measured: reason not reported.');
-    // Half a payload is still not a reading: a percentage whose bytes did not
-    // arrive renders as the percentage alone, as memory does.
-    expect(storageCell(storageCapacity({ storage_used_bytes: undefined })).text).toBe('35%');
-    expect(storageCell(storageCapacity({ storage_total_bytes: undefined })).note).toBe(
-      '650 GiB available',
-    );
+  it('reads a percentage without its bytes as the percentage alone', () => {
+    // Half a payload is still not a reading: a percentage whose bytes are null
+    // renders as the percentage alone, as memory does.
+    expect(storageCell(storageCapacity({ storage_used_bytes: null })).text).toBe('35%');
   });
 
   it('names every missing reason rather than printing a zero', () => {
@@ -731,8 +723,9 @@ describe('retained sandboxes', () => {
   });
 
   it('bounds the total from below when an enrollment reported nothing', () => {
-    // An older runner on the same machine holds containers this server cannot
-    // see, so the machines that did report are not the whole machine.
+    // A runner on the same machine that has sent no observation yet holds
+    // containers this server cannot see, so the machines that did report are
+    // not the whole machine.
     const summary = summarizeSandboxes([
       host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
       host({ host: 'runner-b', capacity: null }),
@@ -745,9 +738,9 @@ describe('retained sandboxes', () => {
   it('does not count a record that is neither reporting nor reporting anything', () => {
     // The row a rename leaves behind: the machine's previous identity, offline
     // since it stopped answering under that name, and never having sent an
-    // observation because it ran code older than the collector. It is not a
-    // source this page can be short of — its containers, if it has any, are on
-    // this same Docker host under the name that is still reporting.
+    // observation. It is not a source this page can be short of — its
+    // containers, if it has any, are on this same Docker host under the name
+    // that is still reporting.
     const summary = summarizeSandboxes([
       host({
         host: 'rtx6000b-kata',
@@ -762,11 +755,11 @@ describe('retained sandboxes', () => {
     expect(summary.reasons).toEqual([]);
   });
 
-  it('still bounds the total when a *reporting* enrollment sent no inventory', () => {
-    // The case the lower bound exists for: a runner alive on this machine,
-    // running code older than the collector, holding containers the page
-    // cannot see. Silence from a machine that is answering is a gap; silence
-    // from a record that is not answering is not.
+  it('still bounds the total when a *reporting* enrollment sent no observation', () => {
+    // The case the lower bound exists for: a runner alive on this machine whose
+    // first observation has not arrived, holding containers the page cannot
+    // see. Silence from a machine that is answering is a gap; silence from a
+    // record that is not answering is not.
     const summary = summarizeSandboxes([
       host({ host: 'runner-a', status: 'online', capacity: capacity({ inventory: inventory() }) }),
       host({ host: 'runner-b', status: 'online', capacity: null }),

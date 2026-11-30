@@ -212,7 +212,7 @@ export function createFixture() {
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/agent/mcp/invocations')
-      json(res, { invocations: [], next_cursor: null, pending_count: 0 });
+      json(res, { invocations: [], has_more: false, next_before_id: null });
     else if (api === '/v1/agent/environments')
       json(res, { environments: [], globals: globalEnvironment, snapshots_enabled: false });
     else if (api === '/v1/agent/projects')

@@ -122,35 +122,35 @@ export interface AgentHostCapacity {
    * in `df` terms: `statvfs` on the runner's own overlay root, whose reported
    * capacity is the filesystem carrying the upper layer.
    */
-  storage_total_bytes?: number | null;
+  storage_total_bytes: number | null;
   /**
    * `f_bfree`. Includes the blocks the filesystem reserves for root, which is
    * why it is *not* the same number as `storage_available_bytes` and why used
    * space may never be computed as `total - available`.
    */
-  storage_free_bytes?: number | null;
+  storage_free_bytes: number | null;
   /** `f_bavail`: what an unprivileged writer may still use. Excludes reserved blocks. */
-  storage_available_bytes?: number | null;
+  storage_available_bytes: number | null;
   /**
    * `total - free`: the blocks actually in use. The reserved-but-unused
    * blocks are in neither this figure nor `available` — they are free, just
    * not to an unprivileged writer — which is why used plus available need
    * not add up to the total.
    */
-  storage_used_bytes?: number | null;
+  storage_used_bytes: number | null;
   /**
    * `100 × used / (used + available)`, the denominator GNU `df` prints, and
    * left unrounded by the API so that a cell can round it and a tooltip can
    * keep a tenth.
    */
-  storage_used_percent?: number | null;
+  storage_used_percent: number | null;
   /** Probe identifier, e.g. `linux_overlay_root_statvfs`. A string, never an enum. */
-  storage_source?: string | null;
+  storage_source: string | null;
   /** Host mount root the numbers came from, e.g. `/mnt/agent-docker`. Tooltip only. */
-  storage_target?: string | null;
+  storage_target: string | null;
   /** Null when a figure was measured; see `StorageMissingReason` otherwise. */
-  storage_missing_reason?: StorageMissingReason | null;
-  inventory: AgentHostCapacityInventory | null;
+  storage_missing_reason: StorageMissingReason | null;
+  inventory: AgentHostCapacityInventory;
   /** ISO-8601 UTC; when the control plane accepted the block. */
   received_at: string;
   /** ISO-8601 UTC; when the observation was taken. */
@@ -302,7 +302,8 @@ export interface HostSettingDefinition {
 export type HostSettingValues = Record<string, number>;
 
 export interface AgentRunnerHostPool {
-  execution_profile?: string;
+  /** The isolation policy new conversations get. */
+  execution_profile: string;
   hosts: AgentRunnerHost[];
   /** New-chat placement host, or null when any runner may materialize one. */
   active_host: string | null;
@@ -313,12 +314,11 @@ export interface AgentRunnerHostPool {
   runtime_versions: Record<string, string>;
   /**
    * Runtime settings set for every server. A server's own value wins over
-   * these; a setting set nowhere uses each host's own. Absent from a control
-   * plane older than settings.
+   * these; a setting set nowhere uses each host's own.
    */
-  host_settings?: HostSettingValues;
+  host_settings: HostSettingValues;
   /** Every runtime setting an admin may set, with its unit and bounds. */
-  host_setting_definitions?: HostSettingDefinition[];
+  host_setting_definitions: HostSettingDefinition[];
   /**
    * The database instant this read was taken at, by the server's clock. Every
    * age on the page is measured from it, plus locally observed elapsed time,

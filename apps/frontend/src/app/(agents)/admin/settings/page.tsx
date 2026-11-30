@@ -594,7 +594,7 @@ function SettingsView() {
                 <GlobalSettingsCard
                   title="Sandbox"
                   definitions={definitions}
-                  values={pool.host_settings ?? {}}
+                  values={pool.host_settings}
                   servers={servers}
                   busy={busy}
                   // No notice: each setting's own line says how far a saved

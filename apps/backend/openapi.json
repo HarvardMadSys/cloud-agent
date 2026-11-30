@@ -4403,14 +4403,7 @@
             "type": "string"
           },
           "inventory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostCapacityInventory"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/HostCapacityInventory"
           },
           "linux_boot_id": {
             "anyOf": [
@@ -4605,6 +4598,7 @@
           "schema_version",
           "source",
           "sample_id",
+          "inventory",
           "received_at",
           "sampled_at",
           "sample_age_seconds",
