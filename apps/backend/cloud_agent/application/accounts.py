@@ -115,7 +115,6 @@ class AccountSuspended(_AccountRefusal):
     def __init__(self, message: str | None = None, *, account_id: str | None = None) -> None:
         """Keep the administrator's message for the sign-in page."""
         super().__init__(message or "This account is suspended.", account_id=account_id)
-        self.admin_message = message
 
 
 class AccountDeleted(_AccountRefusal):

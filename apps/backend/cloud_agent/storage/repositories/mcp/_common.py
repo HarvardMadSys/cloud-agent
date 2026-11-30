@@ -24,7 +24,7 @@ class McpRepositoryBase:
         "auth_kind, auth_config, status, enabled, error_kind, error_detail, "
         "access_token_ciphertext, refresh_token_ciphertext, client_secret_ciphertext, "
         "expires_at, scopes, issuer, resource, refresh_rotates, token_endpoint, "
-        "revocation_endpoint, registration_endpoint, client_auth_method, "
+        "registration_endpoint, client_auth_method, "
         "registration, credential_version, config_revision, authorization_epoch, "
         "oauth_generation, capability_revision, account_label, last_checked_at, "
         "request_timeout_s, refresh_generation, refresh_lease_expires_at, "

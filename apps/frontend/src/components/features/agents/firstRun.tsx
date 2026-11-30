@@ -70,7 +70,7 @@ export function firstRunSteps(config: AgentConfigApi): { id: FirstRunStepId; don
   return steps;
 }
 
-export interface FirstRun {
+interface FirstRun {
   /** No conversation yet. False until the answer is in, so nothing flashes. */
   newcomer: boolean;
   /** The owner's only conversation, while there is exactly one. */

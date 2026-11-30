@@ -8,7 +8,6 @@ process has in flight.
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -28,7 +27,7 @@ from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Mapping
 
 # Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
@@ -258,88 +257,6 @@ def deliver_measurement_record(
             )
             break
         time.sleep(min(2.0, 0.25 * attempt))
-    return counts
-
-
-def deliver_measurements(
-    *,
-    control: ControlPlane,
-    job_id: str,
-    measurement_ids: Iterable[str] | None = None,
-) -> dict[str, int]:
-    """Drain selected records from the optional JSONL baseline sink.
-
-    The live runtime delivers its frozen record directly and does not require
-    this file. This reader remains for explicit sink drains and recovery tests;
-    delivery, retry, and timeout still happen after the measurement boundary.
-
-    Delivery is best effort by design. A refused or undeliverable record is
-    counted and the turn ends normally -- the measurement is diagnostic, and
-    losing one must never fail the work it described. What it must not do is
-    *silently* lose one, which is what the counts are for.
-
-    Returns:
-        ``{"delivered", "duplicate", "dropped", "retried"}`` for this call.
-    """
-    sink = (os.environ.get(operation_profiling.ENV_PROFILING_SINK) or "").strip()
-    counts = {"delivered": 0, "duplicate": 0, "dropped": 0, "retried": 0}
-    if not sink:
-        return counts
-    wanted = set(measurement_ids or ())
-    # Drained *before* the sink is looked for. The exporter writes on its own
-    # thread, so a record can be frozen and queued in this process while the
-    # file does not exist yet -- and treating that as "nothing to send" lost
-    # the record for good, because the turn's exit only joins a send that has
-    # already finished. An empty scan must not be read as a completed send.
-    operation_profiling.flush_sink()
-    if not os.path.exists(sink):
-        return counts
-    try:
-        with open(sink, encoding="utf-8") as handle:
-            lines = [line for line in handle if line.strip()]
-    except OSError as exc:
-        logger.warning(
-            "agent_measurement_sink_unreadable",
-            extra={"event": "agent_measurement_sink_unreadable", "error": str(exc)},
-        )
-        return counts
-
-    delivered: set[str] = set()
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except ValueError:
-            # A truncated line is a record the exporter could not finish
-            # writing. It is dropped from the sink and counted, not retried:
-            # re-reading bytes that will never parse cannot help.
-            counts["dropped"] += 1
-            continue
-        measurement_id = str(record.get("measurement_id") or "")
-        if wanted and measurement_id not in wanted:
-            continue
-        if measurement_id in _DELIVERED_MEASUREMENT_IDS:
-            continue
-        manifest = operation_profiling.manifest_for_run(operation_profiling.active_run())
-        if manifest is None:
-            counts["dropped"] += 1
-            delivered.add(measurement_id)
-            continue
-        outcome_counts = deliver_measurement_record(
-            control=control,
-            job_id=job_id,
-            record=record,
-            manifest=manifest,
-        )
-        for key, value in outcome_counts.items():
-            counts[key] += value
-        delivered.add(measurement_id)
-
-    # Remembered in this process rather than erased from the file. The sink can
-    # be shared -- several runners on one host pointed at one state directory --
-    # and a read-modify-write of it would silently drop whatever another
-    # process appended between this call's read and its write.
-    with _DELIVERY_STATE_LOCK:
-        _DELIVERED_MEASUREMENT_IDS.update(delivered)
     return counts
 
 

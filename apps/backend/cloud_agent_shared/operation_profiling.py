@@ -11,9 +11,8 @@ keeps the experiment's original manifest until its end boundary; a Stop ends
 new selection, while expiry truncates already selected work. Log and JSONL
 writes happen on the export thread.
 
-Field semantics and boundaries are specified in
-``docs/agents/specs/2026-09-14-sandbox-startup-measurement-design.zh-CN.md`` and
-``docs/agents/specs/2026-09-14-platform-operation-measurement-inventory.zh-CN.md``.
+Field semantics and operation boundaries are defined in ``profiling.schema`` and
+``profiling.models``.
 """
 
 from __future__ import annotations

@@ -4,6 +4,7 @@ import {
   chatOnly,
   connectionView,
   messagesOnly,
+  offers,
   refusedStatus,
   verificationRefusal,
 } from './modelConnectionFixtures';
@@ -251,10 +252,10 @@ for (const locale of ['en', 'zh-CN'] as const) {
                 id: connectionId,
                 name,
                 models: ['chat-model', 'claude-model'],
-                model_runtimes: {
+                ...offers({
                   'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
                   'claude-model': ['claude-code'],
-                },
+                }),
               },
             ],
           },

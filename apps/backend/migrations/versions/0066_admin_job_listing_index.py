@@ -16,9 +16,8 @@ transaction, and one that is interrupted leaves an invalid index behind, so the
 upgrade drops any index of this name first and builds it again.
 
 Offline SQL builds it plainly instead. It is applied to a database nothing is
-serving from yet, and ``scripts/convert_legacy_database_copy.py`` runs every
-revision's SQL inside its one conversion transaction, where a concurrent build
-is refused.
+serving from yet, and may run every revision's SQL inside one transaction,
+where a concurrent build is refused.
 """
 
 from alembic import context, op

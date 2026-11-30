@@ -143,7 +143,7 @@ function satisfiedLabel(step: EnvironmentStep): TranslationKey | null {
   return step.snapshot_id ? 'environment.fromSnapshot' : 'environment.keptAfterRestore';
 }
 
-export function formatDuration(seconds: number): string {
+function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const whole = Math.round(seconds);
   return `${Math.floor(whole / 60)}m ${whole % 60}s`;

@@ -124,7 +124,7 @@ child chat, not on the child's first message.
 
 The anchor is any settled native turn of the source chat, including an old one.
 It needs a positive `native_turn_no`, an owner host that advertises
-`native-fork-at-anchor-v1`, and a group image that can take the anchor (§9).
+`shared-sandbox-v1`, and a group image that can take the anchor (§9).
 Failed, cancelled and unsettled turns are never anchors. Siblings keep running
 during a Fork. Only the source session is quiesced while its prefix is forked.
 
@@ -231,8 +231,7 @@ non-baseline process survives. A new runner installs the helper into an older
 retained container that lacks it.
 
 Public multi-tenant deployments still need the Kata, non-root, capability,
-seccomp and resource boundaries from the
-[security model](2026-09-01-agent-sandbox-security-model.zh.md). The group has
+seccomp and resource boundaries of AGENTS.md §7. The group has
 one network for setup, the agent and every Fork member. What it reaches is in
 the [egress design](2026-09-23-agent-public-egress-design.zh-CN.md) and
 AGENTS.md §7.
@@ -326,9 +325,9 @@ A usable host needs:
 - a sandbox manager URL the control plane can reach;
 - the expected Docker data root and sandbox image digest;
 - exact runtime and helper versions;
-- `native-fork-at-anchor-v1` from the current host image. For each retained
-  group, either that same image, or the exact CLI version the group's container
-  runs plus its recorded compatible fork helper;
+- `shared-sandbox-v1` from the current host image. For each retained group,
+  either that same image, or the exact CLI version the group's container runs
+  plus its recorded compatible fork helper;
 - at least two host slots and enough runner replicas to run siblings at once;
 - the isolation configuration, and the sandbox network's host rules installed
   and read back.

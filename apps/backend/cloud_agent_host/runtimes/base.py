@@ -397,8 +397,8 @@ class AgentRuntime:
     Each adapter builds its CLI's resident live process (``prepare_live``,
     whose arguments differ between dialects) and describes what the CLI can
     do. ``reasoning_effort`` is ``None`` for "let the CLI and the model
-    decide", which is every turn that predates the control and every pair
-    that cannot offer it; any other value must be one the runtime declared
+    decide", which is Auto and every pair that cannot offer it; any other
+    value must be one the runtime declared
     (:meth:`_check_effort`).
     """
 

@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import launch_connection
 
 from cloud_agent_host import resident_transport
@@ -348,8 +349,9 @@ def test_other_runtime_installers_receive_private_env_before_launch(monkeypatch,
     assert events == ["install", "launch"]
 
 
-def test_claim_validates_runtime_plugin_specs_and_preserves_legacy_claims():
+def test_claim_validates_runtime_plugin_specs():
     body = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_plugins",
         "thread_id": "athr_origin",
         "attempt_id": 1,

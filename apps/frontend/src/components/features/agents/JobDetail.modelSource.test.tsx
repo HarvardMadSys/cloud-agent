@@ -9,6 +9,7 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
+import { undeclaredEfforts } from '@/test/connectionConfig';
 
 // A follow-up inherits its model *and* that model's source, and a switch
 // between two sources of the same model name is a switch. Gateway-only
@@ -64,12 +65,14 @@ const CONFIG: AgentConfigApi = {
       name: 'My provider',
       models: ['shared', 'mine'],
       model_runtimes: { shared: ['codex'], mine: ['codex'] },
+      model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
     },
     {
       id: OTHER,
       name: 'Other provider',
       models: ['shared'],
       model_runtimes: { shared: ['codex'] },
+      model_efforts: undeclaredEfforts({ shared: ['codex'] }),
     },
   ],
   github_connected: true,
@@ -255,6 +258,7 @@ describe('a conversation on a model the deployment provides', () => {
           name: 'House models',
           models: ['shared', 'house-fast'],
           model_runtimes: { shared: ['codex'], 'house-fast': ['codex'] },
+          model_efforts: undeclaredEfforts({ shared: ['codex'], 'house-fast': ['codex'] }),
         },
       ],
     });

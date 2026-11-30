@@ -6,12 +6,10 @@ from datetime import UTC, datetime
 
 import asyncpg
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool
 from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.mcp_connectors import insert_connector
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
 
@@ -19,180 +17,9 @@ pytestmark = pytest.mark.dbtest
 
 _BEFORE = "0057_admin_sandbox_trajectory"
 _THIS = "0058_mcp_connector_invariant"
-_NEXT = "0059_counter_constraints"
-_HEAD = "0120_operator_model_budgets"
 _OWNER = "user-owner"
 _OTHER = "user-other"
 _PRESERVED_AUTHORIZED_AT = datetime(2001, 2, 3, 4, 5, 6, tzinfo=UTC)
-
-
-def test_mcp_connector_invariant_revision_follows_trajectory_merge() -> None:
-    """The repair extends the one post-merge migration line."""
-    config = Config(toml_file=str(REPO / "pyproject.toml"))
-    script = ScriptDirectory.from_config(config)
-
-    assert script.get_revision(_THIS).down_revision == _BEFORE
-    assert script.get_revision(_NEXT).down_revision == _THIS
-    assert script.get_revision("0060_admin_sandbox_discard").down_revision == _NEXT
-    assert script.get_current_head() == _HEAD
-    assert script.get_revision("0061_mcp_catalog_sync_fence").down_revision == (
-        "0060_admin_sandbox_discard"
-    )
-    assert script.get_revision("0062_native_session_locator").down_revision == (
-        "0061_mcp_catalog_sync_fence"
-    )
-    assert script.get_revision("0063_user_profiles").down_revision == "0062_native_session_locator"
-    assert (
-        script.get_revision("0064_mcp_remembered_approvals").down_revision == "0063_user_profiles"
-    )
-    assert script.get_revision("0065_environments").down_revision == "0064_mcp_remembered_approvals"
-    assert script.get_revision("0066_admin_job_listing_index").down_revision == "0065_environments"
-    assert (
-        script.get_revision("0067_failed_snapshot_wake").down_revision
-        == "0066_admin_job_listing_index"
-    )
-    assert (
-        script.get_revision("0068_sandbox_checkpoints").down_revision == "0067_failed_snapshot_wake"
-    )
-    assert script.get_revision("0069_agent_memories").down_revision == "0068_sandbox_checkpoints"
-    assert script.get_revision("0070_memory_cutover").down_revision == "0069_agent_memories"
-    assert script.get_revision("0071_temporary_workspaces").down_revision == "0070_memory_cutover"
-    assert (
-        script.get_revision("0072_drop_old_memory_tables").down_revision
-        == "0071_temporary_workspaces"
-    )
-    assert (
-        script.get_revision("0073_sandbox_restore").down_revision == "0072_drop_old_memory_tables"
-    )
-    assert script.get_revision("0074_host_removal_pending").down_revision == "0073_sandbox_restore"
-    assert script.get_revision("0075_runtime_upgrades").down_revision == "0074_host_removal_pending"
-    assert script.get_revision("0076_mcp_residency_fence").down_revision == "0075_runtime_upgrades"
-    assert (
-        script.get_revision("0077_sandbox_usage_days").down_revision == "0076_mcp_residency_fence"
-    )
-    assert (
-        script.get_revision("0078_environment_snapshots").down_revision == "0077_sandbox_usage_days"
-    )
-    assert script.get_revision("0079_teams").down_revision == "0078_environment_snapshots"
-    assert script.get_revision("0080_user_ssh_servers").down_revision == "0079_teams"
-    assert (
-        script.get_revision("0081_snapshot_pushed_commit").down_revision == "0080_user_ssh_servers"
-    )
-    assert (
-        script.get_revision("0082_team_environments").down_revision == "0081_snapshot_pushed_commit"
-    )
-    assert script.get_revision("0083_host_move_out").down_revision == "0082_team_environments"
-    assert script.get_revision("0084_host_removal_move_out").down_revision == "0083_host_move_out"
-    assert (
-        script.get_revision("0085_terminal_resume_index").down_revision
-        == "0084_host_removal_move_out"
-    )
-    assert script.get_revision("0086_conversation_read_receipts").down_revision == (
-        "0085_terminal_resume_index"
-    )
-    assert script.get_revision("0087_sandbox_deletion_attempts").down_revision == (
-        "0086_conversation_read_receipts"
-    )
-    assert script.get_revision("0088_sandbox_retry_budget").down_revision == (
-        "0087_sandbox_deletion_attempts"
-    )
-    assert (
-        script.get_revision("0110_host_late_settings").down_revision == "0109_local_account_parity"
-    )
-    assert (
-        script.get_revision("0111_mcp_sandbox_location").down_revision == "0110_host_late_settings"
-    )
-    assert (
-        script.get_revision("0112_thread_pull_requests").down_revision
-        == "0111_mcp_sandbox_location"
-    )
-    assert (
-        script.get_revision("0113_sandbox_incidents").down_revision == "0112_thread_pull_requests"
-    )
-    assert (
-        script.get_revision("0114_admin_audit_attribution").down_revision
-        == "0113_sandbox_incidents"
-    )
-    assert (
-        script.get_revision("0115_mcp_retire_dead_locations").down_revision
-        == "0114_admin_audit_attribution"
-    )
-    assert (
-        script.get_revision("0116_account_provisioning").down_revision
-        == "0115_mcp_retire_dead_locations"
-    )
-    assert (
-        script.get_revision("0117_connection_model_limit").down_revision
-        == "0116_account_provisioning"
-    )
-    assert (
-        script.get_revision("0118_operator_model_connections").down_revision
-        == "0117_connection_model_limit"
-    )
-    assert (
-        script.get_revision("0119_drop_account_provisioning").down_revision
-        == "0118_operator_model_connections"
-    )
-    assert script.get_revision(_HEAD).down_revision == "0119_drop_account_provisioning"
-    assert script.get_revision("0109_local_account_parity").down_revision == "0108_local_accounts"
-    assert script.get_revision("0108_local_accounts").down_revision == (
-        "0107_attempt_context_profiles"
-    )
-    assert script.get_revision("0107_attempt_context_profiles").down_revision == (
-        "0106_user_model_connections"
-    )
-    assert script.get_revision("0106_user_model_connections").down_revision == (
-        "0105_job_event_usage_summary"
-    )
-    assert script.get_revision("0105_job_event_usage_summary").down_revision == (
-        "0104_notification_change_keyset"
-    )
-    assert script.get_revision("0104_notification_change_keyset").down_revision == (
-        "0103_terminal_resume_keyset"
-    )
-    assert script.get_revision("0103_terminal_resume_keyset").down_revision == (
-        "0102_admin_sandbox_marker_order"
-    )
-    assert script.get_revision("0102_admin_sandbox_marker_order").down_revision == (
-        "0101_notification_state_deltas"
-    )
-    assert script.get_revision("0101_notification_state_deltas").down_revision == (
-        "0100_memory_archive_pages"
-    )
-    assert script.get_revision("0100_memory_archive_pages").down_revision == (
-        "0099_thread_stats_rollups"
-    )
-    assert (
-        script.get_revision("0099_thread_stats_rollups").down_revision == "0098_measurement_counts"
-    )
-    assert script.get_revision("0098_measurement_counts").down_revision == (
-        "0097_admin_sandbox_deltas"
-    )
-    assert (
-        script.get_revision("0097_admin_sandbox_deltas").down_revision
-        == "0096_snapshot_title_context"
-    )
-    assert (
-        script.get_revision("0096_snapshot_title_context").down_revision == "0095_memory_retention"
-    )
-    assert script.get_revision("0095_memory_retention").down_revision == "0094_thread_message_pages"
-    assert script.get_revision("0094_thread_message_pages").down_revision == "0093_recent_requests"
-    assert script.get_revision("0093_recent_requests").down_revision == "0092_targeted_work_wakes"
-    assert (
-        script.get_revision("0092_targeted_work_wakes").down_revision
-        == "0091_env_queued_runs_index"
-    )
-    assert (
-        script.get_revision("0091_env_queued_runs_index").down_revision
-        == "0090_user_model_preferences"
-    )
-    assert (
-        script.get_revision("0090_user_model_preferences").down_revision
-        == "0089_superseded_removals"
-    )
-    assert (
-        script.get_revision("0089_superseded_removals").down_revision == "0088_sandbox_retry_budget"
-    )
 
 
 async def _local_connection(

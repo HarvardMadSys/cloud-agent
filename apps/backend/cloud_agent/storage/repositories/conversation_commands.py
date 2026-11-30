@@ -18,7 +18,6 @@ from cloud_agent.domain.ids import new_job_id, new_thread_id
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.requests import check_client_request
-from cloud_agent.goals.models import GOAL_REPORT_PROTOCOL
 from cloud_agent.storage._sql.attachments import claim_attachments
 from cloud_agent.storage._sql.goals import (
     CANCEL_QUEUED_GOAL_ROUNDS_SQL,
@@ -41,28 +40,6 @@ from cloud_agent.task_titles import fallback_title
 
 if TYPE_CHECKING:
     from cloud_agent.schemas.goals import GoalInput
-
-
-def _goal_round_metadata(inherited: Any) -> dict[str, Any]:
-    """The parent turn's metadata, plus what an automatic round requires.
-
-    A goal round is only useful on a host that can deliver a turn's final
-    assistant message before any log truncation, because that message is the
-    only place the report exists. The claim path already routes work by
-    ``metadata.requires`` against the host's advertised capabilities, so saying
-    so here is what keeps a round off a host that would run it and report
-    nothing — which is a goal that spends its budget in silence.
-
-    ``requires`` is a reserved key: it is not part of what a client may set, and
-    the controller is the only writer of an automatic round.
-    """
-    metadata = dict(inherited) if isinstance(inherited, dict) else {}
-    requires = metadata.get("requires")
-    required = list(requires) if isinstance(requires, list) else []
-    if GOAL_REPORT_PROTOCOL not in required:
-        required.append(GOAL_REPORT_PROTOCOL)
-    metadata["requires"] = required
-    return metadata
 
 
 class PostgresConversationCommands:
@@ -712,7 +689,10 @@ class PostgresConversationCommands:
             parent["model"],
             parent["reasoning_effort"],
             QUEUED,
-            json.dumps(_goal_round_metadata(load_json(parent["metadata"]))),
+            # The parent's, as a person's follow-up copies it. Every shared-live
+            # host reports a turn's final message whole, so a round needs no
+            # host of its own to read its report from.
+            json.dumps(load_json(parent["metadata"]) or {}),
             client_request_id,
             client_request_fingerprint,
             parent["skills"],

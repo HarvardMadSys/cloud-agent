@@ -20,6 +20,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
 from cloud_agent_host.container.exact_container import ProvenContainers
@@ -176,6 +177,7 @@ def test_the_claim_masks_this_members_token_with_the_key():
     access = _access()
     job = ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "ajob_1",
             "thread_id": "athr_member",
             "attempt_id": 1,

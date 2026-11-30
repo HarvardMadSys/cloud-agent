@@ -61,7 +61,7 @@ export function runtimeMenu(hosts: AgentRunnerHost[]): [string, string[]][] {
 }
 
 /** Physical inventory only. Deployment IDs remain the targets for every action. */
-export function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
+function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
   const groups = new Map<string, AgentRunnerHost[]>();
   for (const host of hosts) {
     const reported = host.labels?.physical_host;

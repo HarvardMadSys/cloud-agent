@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { chatOnly, connectionView } from './modelConnectionFixtures';
+import { chatOnly, connectionView, offers } from './modelConnectionFixtures';
 
 const id = `mconn_${'b'.repeat(32)}`;
 
@@ -10,7 +10,7 @@ function composerConnections(connection: ReturnType<typeof connectionView> | nul
       id,
       name: connection.name,
       models: connection.models,
-      model_runtimes: { 'fixture-model': ['codex'] },
+      ...offers({ 'fixture-model': ['codex'] }),
     },
   ];
 }

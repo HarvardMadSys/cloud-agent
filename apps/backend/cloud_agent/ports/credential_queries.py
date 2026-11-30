@@ -1,7 +1,7 @@
-"""Port: resolving the model credential an attempt runs with.
+"""Port: the MCP relay's credential lookups.
 
-One operation, because the credential lookup is the only piece of the store
-the MCP relay needs.
+Which attempt a resident process is serving, and that attempt's owner and MCP
+bindings under the live fence: the only pieces of the store the relay needs.
 
 Declared here, beside the code that calls it, so a caller depends on the
 operations it needs rather than on the whole persistence surface.
@@ -13,7 +13,7 @@ from typing import Any, Protocol
 
 
 class CredentialQueries(Protocol):
-    """Port: resolving the model credential an attempt runs with."""
+    """Port: the MCP relay's credential lookups."""
 
     async def resolve_model_credential(
         self,

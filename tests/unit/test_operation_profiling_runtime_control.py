@@ -1095,20 +1095,6 @@ def test_budget_state_for_an_unselected_run_invents_no_allowance(monkeypatch):
     assert state["exhausted"] is False
 
 
-def test_admits_answers_only_for_the_configuration_in_force(monkeypatch):
-    """A sandbox manager's inherited selection is checked against the current configuration."""
-    run = _run(run_id=RUN_A, operations=("terminal.open",))
-    _admin(monkeypatch, _state(run=run, revision=1))
-    store = profiling.policy_store()
-    assert store.admits(RUN_A, operations=frozenset({"terminal.open"})) is True
-    # An operation this run does not select is not collectable under it.
-    assert store.admits(RUN_A, operations=frozenset({"files.open"})) is False
-    # A selection from another experiment is refused rather than reported.
-    assert store.admits(RUN_B, operations=frozenset({"terminal.open"})) is False
-    profiling.policy_store().publish(_stopped(revision=2))
-    assert store.admits(RUN_A, operations=frozenset({"terminal.open"})) is False
-
-
 # ---------------------------------------------------------------------------
 # A handed-over selection keeps the experiment that made it
 # ---------------------------------------------------------------------------

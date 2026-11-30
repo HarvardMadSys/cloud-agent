@@ -1,6 +1,6 @@
 import { expect, test } from './network-change';
 
-import { chatOnly, connectionView } from './modelConnectionFixtures';
+import { chatOnly, connectionView, offers } from './modelConnectionFixtures';
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -103,7 +103,7 @@ test('personal connections fold beneath available models and keep a half-filled 
             id: 'oconn_fixture',
             name: 'Fixture models',
             models: ['fixture-provided'],
-            model_runtimes: { 'fixture-provided': ['codex'] },
+            ...offers({ 'fixture-provided': ['codex'] }),
           },
         ],
       },

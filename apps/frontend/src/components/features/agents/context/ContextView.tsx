@@ -28,8 +28,6 @@ import {
   useThreadContextData,
 } from './threadContextData';
 
-export { CONTEXT_REFRESH_MS } from './threadContextData';
-
 type ContextViewProps = {
   job: Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'>;
   onOpenPoint: OpenPoint;

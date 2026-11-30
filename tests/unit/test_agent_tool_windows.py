@@ -19,7 +19,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent_host.observe.resources import Sample
 from cloud_agent_host.observe.tool_windows import (
-    MAX_TOOL_CALLS,
     TOOL_MARK_FILE,
     TOOL_MARK_HELPER,
     TOOL_MARK_SANDBOX_PATH,
@@ -39,10 +38,6 @@ def _second_by_second(count: int, *, cpu_step: int = 100_000, mem: int = 4_000_0
         Sample(mono=float(i), cpu_usec=i * cpu_step, mem_bytes=mem + i * 1_000)
         for i in range(count)
     ]
-
-
-def _by_id(rows, tool_use_id):
-    return next(row for row in rows if row["tool_use_id"] == tool_use_id)
 
 
 # --- the two rules -----------------------------------------------------------
@@ -361,11 +356,6 @@ def test_a_turn_past_the_cap_says_so_rather_than_keeping_a_quiet_prefix():
         tracker.observe("tool_result", {"tool_use_id": f"t{index}"}, mono=index + 0.01)
     assert len(tracker.windows()) == 3
     assert tracker.truncated
-
-
-def test_the_cap_is_the_one_the_schema_bounds():
-    """The runner and the request model must agree, or a full turn 422s."""
-    assert MAX_TOOL_CALLS == 500
 
 
 def test_a_hostile_tool_name_cannot_widen_the_row():

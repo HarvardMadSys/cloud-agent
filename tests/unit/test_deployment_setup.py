@@ -190,13 +190,13 @@ def test_fallback_ciphertext_survives_same_value_dedicated_root(
     encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
 
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", FALLBACK)
-    settings.validate_stored_settings(encoded)
+    settings.validate_settings_update({}, encoded)
     response = settings.settings_response(1, encoded)
     assert response["secret_configured"]["github_app_private_key"] is True
 
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", OTHER_ROOT)
     with pytest.raises(SettingsEncryptionError):
-        settings.validate_stored_settings(encoded)
+        settings.validate_settings_update({}, encoded)
     with pytest.raises(SettingsEncryptionError):
         settings.settings_response(1, encoded)
 

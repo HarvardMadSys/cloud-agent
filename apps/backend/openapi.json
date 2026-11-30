@@ -7173,7 +7173,7 @@
                 "type": "null"
               }
             ],
-            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host predates database-backed archive settings or has not synchronized yet.",
+            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host has not synchronized yet.",
             "title": "Sandbox Archive Settings Applied Revision"
           },
           "sandbox_image_digest": {
@@ -7260,7 +7260,7 @@
                 "type": "null"
               }
             ],
-            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has never reported — a runner that predates admin settings, or one that has not beaten since it enrolled.",
+            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has not reported them since it enrolled.",
             "title": "Settings Applied"
           },
           "settings_desired": {
@@ -10134,7 +10134,7 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "Host proof that this process understands the environment contract.",
+        "description": "What the claiming host process can do, and its attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
@@ -14813,29 +14813,6 @@
         "title": "GitHubAppManifestStart",
         "type": "object"
       },
-      "GitHubConnectRequest": {
-        "description": "The callback values GitHub hands back after the user authorizes.",
-        "properties": {
-          "code": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Code",
-            "type": "string"
-          },
-          "state": {
-            "maxLength": 512,
-            "minLength": 16,
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "state"
-        ],
-        "title": "GitHubConnectRequest",
-        "type": "object"
-      },
       "GitHubConnectionResponse": {
         "description": "Which GitHub installations this user has connected.",
         "properties": {
@@ -15296,7 +15273,7 @@
         "type": "object"
       },
       "HostCapacityMissing": {
-        "description": "Why each measurement is absent, independently of the others.\n\n``storage`` is absent as well as null on a runner that predates the\nsub-block: silence about a capability that does not exist is not the same\nstatement as a runner that has the capability and reported a gap, and the\nadmin view is where those two are told apart (``not_reported``).",
+        "description": "Why each measurement is absent, independently of the others.\n\n``storage`` is null when the runner reports no storage gap: with no\nstorage reading either, that is silence, not a gap the runner reported,\nand the admin view is where those two are told apart (``not_reported``).",
         "properties": {
           "cpu": {
             "anyOf": [
@@ -15715,7 +15692,7 @@
                 "type": "null"
               }
             ],
-            "description": "The archive-policy revision the authenticated sandbox manager confirmed. Explicit null clears a stale confirmation after restart; omitting the field keeps the last observation for compatibility with older runners.",
+            "description": "The archive-policy revision the authenticated sandbox manager confirmed. Null, or a beat without the field, clears a stale confirmation after a restart.",
             "title": "Sandbox Archive Settings Applied Revision"
           },
           "sandbox_image_digest": {
@@ -15841,7 +15818,7 @@
                 "type": "null"
               }
             ],
-            "description": "`accepted` when every sandbox incident this beat carried is stored: the host forgets those rows only then. Absent from a control plane that does not store incidents, or when one could not be stored.",
+            "description": "`accepted` when every sandbox incident this beat carried is stored: the host forgets those rows only then. Null when one could not be stored.",
             "title": "Incidents"
           },
           "residencies_lost": {
@@ -15881,19 +15858,12 @@
                 "type": "null"
               }
             ],
-            "description": "The npm registry this deployment downloads agent versions from; empty is the public registry. Absent from a control plane that does not manage it, in which case the host keeps its own environment value.",
+            "description": "The npm registry this deployment downloads agent versions from; empty is the public registry.",
             "title": "Runtime Registry Url"
           },
           "sandbox_archive_settings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostSandboxArchiveSettings"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The archive policy this host should apply. Null for a host that cannot apply it: an enabled policy with a bucket other than the default goes only to a host advertising sandbox-archive-destination-v1."
+            "$ref": "#/components/schemas/HostSandboxArchiveSettings",
+            "description": "The archive policy this host should apply."
           },
           "sandbox_manager_error": {
             "anyOf": [
@@ -24754,52 +24724,6 @@
             "title": "Executions",
             "type": "integer"
           },
-          "executions_split": {
-            "default": 0,
-            "title": "Executions Split",
-            "type": "integer"
-          },
-          "gateway": {
-            "const": "not_recorded",
-            "default": "not_recorded",
-            "title": "Gateway",
-            "type": "string"
-          },
-          "gateway_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gateway Reason"
-          },
-          "model_requests": {
-            "default": 0,
-            "title": "Model Requests",
-            "type": "integer"
-          },
-          "output_tps": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tps"
-          },
-          "requests": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Requests",
-            "type": "array"
-          },
           "segments": {
             "items": {
               "$ref": "#/components/schemas/TimingSegment"
@@ -26840,61 +26764,6 @@
           "event_ids"
         ],
         "title": "WorkerEventBatchResponse",
-        "type": "object"
-      },
-      "WorkerEventRequest": {
-        "description": "One normalized event reported by a worker.",
-        "properties": {
-          "event_seq": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The worker's own monotonically increasing number for this upload within its attempt. A replayed number is answered with the already-stored event's id instead of a duplicate row, which is what makes retrying a dropped response safe. Omitted by workers that predate it; those keep today's at-least-once behaviour.",
-            "title": "Event Seq"
-          },
-          "event_type": {
-            "description": "thinking|message|tool_use|...|lifecycle",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Event Type",
-            "type": "string"
-          },
-          "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
-          }
-        },
-        "required": [
-          "event_type"
-        ],
-        "title": "WorkerEventRequest",
-        "type": "object"
-      },
-      "WorkerEventResponse": {
-        "description": "Accepted event id (the SSE cursor value).",
-        "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "event_id"
-        ],
-        "title": "WorkerEventResponse",
         "type": "object"
       },
       "WorkerFinishRequest": {
@@ -32599,7 +32468,7 @@
     },
     "/admin/agent/runner-hosts/{host}/slots": {
       "put": {
-        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline or\nwhen its runner predates remote sizing and needs a redeploy to change.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
+        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
         "operationId": "set_agent_runner_host_slots_admin_agent_runner_hosts__host__slots_put",
         "parameters": [
           {
@@ -33963,65 +33832,6 @@
           }
         },
         "summary": "Get Admin Sandbox Trajectory"
-      }
-    },
-    "/admin/agent/server-preflights": {
-      "post": {
-        "description": "Queue read-only connection and deployment prerequisite checks.",
-        "operationId": "preflight_admin_agent_server_preflights_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddServerRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preflight Admin Agent Server Preflights Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Preflight"
       }
     },
     "/admin/agent/servers": {
@@ -36654,76 +36464,6 @@
       }
     },
     "/v1/agent/environment-default": {
-      "delete": {
-        "description": "Clear an owner-reviewed default choice.",
-        "operationId": "clear_default_v1_agent_environment_default_delete",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "repo",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
-              "title": "Repo",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "revision",
-            "required": true,
-            "schema": {
-              "minimum": 0,
-              "title": "Revision",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Clear Default V1 Agent Environment Default Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Clear Default",
-        "tags": [
-          "environments"
-        ]
-      },
       "put": {
         "description": "Set an owned environment as this repository's default.",
         "operationId": "set_default_v1_agent_environment_default_put",
@@ -38100,119 +37840,6 @@
         "tags": [
           "environments"
         ]
-      }
-    },
-    "/v1/agent/github/connect": {
-      "post": {
-        "description": "Record the installations this user proved they can reach.\n\nThe browser sends the code GitHub handed it; the platform exchanges it for\na token that speaks *as that user* and asks GitHub which installations they\ncan see. Nothing the browser asserts is trusted — an installation id posted\ndirectly would be exactly the confused deputy this whole path exists to\nprevent, so the id is only ever taken from GitHub's own answer.",
-        "operationId": "connect_github_v1_agent_github_connect_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GitHubConnectRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Connect Github"
-      }
-    },
-    "/v1/agent/github/connect/{installation_id}": {
-      "delete": {
-        "description": "Drop one connection. Uninstalling on GitHub is the other half.\n\nWorks while the App is unavailable: the grant is this service's own row.",
-        "operationId": "disconnect_github_v1_agent_github_connect__installation_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "installation_id",
-            "required": true,
-            "schema": {
-              "title": "Installation Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Disconnect Github"
       }
     },
     "/v1/agent/host/heartbeat": {
@@ -48593,7 +48220,7 @@
     },
     "/v1/agent/worker/environment-runs/claim": {
       "post": {
-        "description": "Hand only an environment-capable enrolled host a test or prebuild lease.",
+        "description": "Hand an enrolled host a test or prebuild lease.",
         "operationId": "claim_environment_test_v1_agent_worker_environment_runs_claim_post",
         "parameters": [
           {
@@ -49197,75 +48824,9 @@
         "summary": "Worker Report Environment Snapshot"
       }
     },
-    "/v1/agent/worker/jobs/{job_id}/events": {
-      "post": {
-        "description": "Append one normalized event to the job's append-only log.",
-        "operationId": "worker_append_event_v1_agent_worker_jobs__job_id__events_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerEventRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerEventResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Worker Append Event"
-      }
-    },
     "/v1/agent/worker/jobs/{job_id}/events:batch": {
       "post": {
-        "description": "Append several normalized events, oldest first, in one fenced transaction.\n\nWhat a runner sends instead of one request per event: one token check, one\nlease check and one commit for the batch. Every event is stored or none\nis, and a replayed ``event_seq`` answers with the stored event's id, so a\nbatch whose answer was lost is sent again whole. A control plane without\nthis route answers 404, and the runner then posts each event on its own.",
+        "description": "Append normalized events, oldest first, in one fenced transaction.\n\nOne token check, one lease check and one commit for the batch. Every event\nis stored or none is, and a replayed ``event_seq`` answers with the stored\nevent's id, so a batch whose answer was lost is sent again whole.",
         "operationId": "worker_append_events_v1_agent_worker_jobs__job_id__events_batch_post",
         "parameters": [
           {
@@ -50311,7 +49872,7 @@
     },
     "/v1/agent/worker/wait": {
       "post": {
-        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job it may take is queued, requeued or ends, or after ``timeout_seconds``.\nThe answer is the token for its next wait, never a job: only a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work, which is also what a control plane predating this answers, so a\nhost treats both the same way and polls.",
+        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job it may take is queued, requeued or ends, or after ``timeout_seconds``.\nThe answer is the token for its next wait, never a job: only a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.",
         "operationId": "worker_wait_v1_agent_worker_wait_post",
         "parameters": [
           {

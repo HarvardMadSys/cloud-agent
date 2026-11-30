@@ -148,24 +148,6 @@ class PostgresResidencyRepository:
         result["model_connection_id"] = earns["model_connection_id"]
         return result
 
-    async def heartbeat_residency(
-        self, *, thread_id: str, generation: int, ttl_seconds: float, host: str | None = None
-    ) -> str | None:
-        """Extend a residency's lease — only the generation that holds it.
-
-        Returns ``None`` when nothing was extended (lost/taken over), else the
-        residency's grant id — ``""`` when it runs without one — so the caller
-        can renew the credential in the same pass. ``host`` narrows the write
-        to the machine the row names: a beat is a holder's statement, and a
-        guessed (thread, generation) from anywhere else must extend nothing.
-        Expiry is equally final: a hot row waiting for the reaper cannot use a
-        late beat to regain authority.
-        """
-        extended = await self.heartbeat_residencies(
-            residencies=[(thread_id, generation)], ttl_seconds=ttl_seconds, host=host
-        )
-        return extended.get((thread_id, generation))
-
     async def heartbeat_residencies(
         self,
         *,
@@ -173,11 +155,17 @@ class PostgresResidencyRepository:
         ttl_seconds: float,
         host: str | None = None,
     ) -> dict[tuple[str, int], str]:
-        """Extend several residencies' leases at once, each as :meth:`heartbeat_residency` does.
+        """Extend several residencies' leases at once.
 
         Returns the grant id of every residency extended, by ``(thread_id,
-        generation)``; one missing from the answer was not extended. One
-        transaction for the whole beat: it locks the rows in thread order
+        generation)`` (``""`` for one without a grant); one missing from the
+        answer was not extended. Only the generation that holds a residency
+        extends it. ``host`` narrows the write to the machine the row names: a
+        beat is a holder's statement, and a guessed (thread, generation) from
+        anywhere else must extend nothing. Expiry is equally final: a hot row
+        waiting for the reaper cannot use a late beat to regain authority.
+
+        One transaction for the whole beat: it locks the rows in thread order
         first, the order the storage lock order sets for several memberships.
         Every writer that takes several takes them so, before writing any:
         host revocation, the writes to all of a group's members, Fork and

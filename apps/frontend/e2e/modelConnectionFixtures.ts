@@ -112,3 +112,21 @@ export function connectionView(fields: {
     runtimes: [...new Set(fields.model_status.flatMap((status) => status.runtimes))].sort(),
   };
 }
+
+/**
+ * What `/config` offers a composer for one connection: the agents that can run
+ * each model and, beside them, each pair's reasoning levels. These providers
+ * declared none, so every pair offers Auto alone.
+ */
+export function offers(modelRuntimes: Record<string, string[]>) {
+  const auto = { status: 'unknown', levels: [] as string[], reason: 'not_read' };
+  return {
+    model_runtimes: modelRuntimes,
+    model_efforts: Object.fromEntries(
+      Object.entries(modelRuntimes).map(([model, runtimes]) => [
+        model,
+        Object.fromEntries(runtimes.map((runtime) => [runtime, auto])),
+      ]),
+    ),
+  };
+}

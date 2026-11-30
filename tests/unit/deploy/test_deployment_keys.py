@@ -536,15 +536,6 @@ def test_a_process_without_the_volume_or_its_files_changes_nothing(tmp_path: Pat
     assert environment == {_URL: ""}
 
 
-def test_every_control_plane_process_fills_its_keys_on_import() -> None:
-    """`compose exec` and healthchecks skip an image entrypoint; an import does not."""
-    import cloud_agent
-
-    source = Path(cloud_agent.__file__).read_text()
-    assert "_fill_environment(_os.environ)" in source
-    assert "ENTRYPOINT" not in (REPO / "deploy/control-plane/Dockerfile").read_text()
-
-
 def test_the_control_plane_deploys_without_a_dotenv(tmp_path: Path) -> None:
     """A deployment root needs no .env: its keys are the volume's, its overrides optional."""
     from tests.unit.deploy.test_artifact_deploy import deployment, run

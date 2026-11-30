@@ -28,10 +28,10 @@ const BOTTOM_EPSILON_PX = 2;
  */
 const GESTURE_WINDOW_MS = 500;
 
-export type ConversationScrollMode = 'following' | 'reading' | 'jumping';
+type ConversationScrollMode = 'following' | 'reading' | 'jumping';
 
 /** One turn's anchor, in the scroll container's content coordinates. */
-export interface TurnBox {
+interface TurnBox {
   key: string;
   top: number;
   element: HTMLElement;
@@ -50,7 +50,7 @@ export interface BlockBox {
  * kept beside the row so a row that disappears — an attempt switch, a folded
  * tool result — still falls back inside the turn the reader was reading.
  */
-export interface ReadingAnchor {
+interface ReadingAnchor {
   blockKey?: string;
   turnKey: string;
   /** Position of that turn in the transcript, for the clamped fallback. */
@@ -70,12 +70,12 @@ interface ViewportMetrics {
   composerHeight: number;
 }
 
-export interface ConversationScrollViewport extends ViewportMetrics {
+interface ConversationScrollViewport extends ViewportMetrics {
   /** Whether the pointer is precise enough for the rail's thin marks. */
   finePointer: boolean;
 }
 
-export interface ConversationScrollOptions {
+interface ConversationScrollOptions {
   /** Turn anchors in transcript order. Their keys are the rail's entries. */
   turnKeys: readonly string[];
   /** Identity of the conversation on screen; a change resets the position. */
@@ -84,7 +84,7 @@ export interface ConversationScrollOptions {
   active?: boolean;
 }
 
-export interface ConversationScroll {
+interface ConversationScroll {
   containerRef: (element: HTMLElement | null) => void;
   /** The sticky composer, whose height is not part of the reading area. */
   composerRef: (element: HTMLElement | null) => void;
@@ -207,7 +207,7 @@ export function restoreScrollTop(
 }
 
 /** Which attempt the transcript is showing, and for which turn. */
-export interface AttemptSelection {
+interface AttemptSelection {
   jobId: string;
   /** Display number of the selected attempt; 0 means "every attempt". */
   attemptNo: number;

@@ -122,6 +122,3 @@ export function accountProviderSnapshot(
     ...over,
   };
 }
-
-/** Every account field label, for asserting which ones a page shows. */
-export const ACCOUNT_FIELD_LABELS = ACCOUNT_FIELDS.map(([, label]) => label);

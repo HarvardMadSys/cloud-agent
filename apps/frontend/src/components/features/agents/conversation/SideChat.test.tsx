@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 import { installSideChatLocks } from './sideChatTestSupport';
 import '@testing-library/jest-dom/vitest';
@@ -1015,6 +1015,7 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
             name: 'Mine',
             models: ['model-a'],
             model_runtimes: { 'model-a': ['codex'] },
+            model_efforts: undeclaredEfforts({ 'model-a': ['codex'] }),
           },
         ],
       }}
