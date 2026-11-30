@@ -181,8 +181,6 @@ export const accountAdminEn = {
   'adminAccounts.mail.preview': 'Preview',
   'adminAccounts.mail.test': 'Send me a test',
   'adminAccounts.mail.testSent': 'A test was sent to your own verified address.',
-  'adminAccounts.mail.unavailable':
-    'This deployment cannot send email, so messages cannot be sent, scheduled or tested. Set up account email under Admin → Settings → Accounts.',
   'adminAccounts.mail.send': 'Send',
   'adminAccounts.mail.schedule': 'Schedule',
   'adminAccounts.mail.stale':

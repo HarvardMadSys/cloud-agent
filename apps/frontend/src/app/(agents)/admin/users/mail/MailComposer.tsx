@@ -8,7 +8,6 @@
 import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
-import { useAuthOptions } from '@/components/features/auth/useAuthOptions';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { WaitlistStatus } from '@/lib/api/accounts';
 import {
@@ -209,7 +208,7 @@ function ComposerActions({
   busy: boolean;
   ready: boolean;
   sendable: boolean;
-  /** False while the deployment has no mail transport: every send answers 503. */
+  /** False while the current preview reports a problem: a send or a test would be refused. */
   canMail: boolean;
   scheduled: boolean;
   onPreview: () => void;
@@ -255,10 +254,6 @@ const EMPTY: MailMessage = {
 
 export function MailComposer({ onSent }: { onSent: () => void }) {
   const t = useT();
-  // Without a mail transport, sending, scheduling and the test each answered
-  // 503 only after the message was written, previewed and confirmed. Unread
-  // options leave the composer as it was; the server refuses either way.
-  const canMail = useAuthOptions()?.email_delivery !== false;
   const [message, setMessage] = useState<MailMessage>(EMPTY);
   const [when, setWhen] = useState('');
   // A preview, and the exact message and audience it showed.
@@ -283,11 +278,13 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   const key = JSON.stringify(message);
   const current = shown?.key === key ? shown.preview : null;
   const sendable = ready && current !== null && !current.delivery_problem;
+  // The preview says why the server would refuse this message, a missing mail
+  // transport included: then the test, which it would refuse too, is off.
+  const canMail = !current?.delivery_problem;
   const scheduledAt = when ? new Date(when) : null;
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-base font-semibold">{t('adminAccounts.mail.new')}</h2>
-      {!canMail && <AccountNotice>{t('adminAccounts.mail.unavailable')}</AccountNotice>}
       <MessageFields
         message={message}
         onMessage={(change) => setMessage((previous) => ({ ...previous, ...change }))}
