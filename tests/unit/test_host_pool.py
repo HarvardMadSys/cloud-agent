@@ -17,7 +17,6 @@ from cloud_agent.domain.host_pool import (
     HOST_OFFLINE,
     HOST_ONLINE,
     HOST_STATUSES,
-    allowed_targets,
     hash_secret,
     new_enroll_token,
     normalize_capabilities,
@@ -71,7 +70,6 @@ def test_disabled_is_a_sink():
         if status == HOST_DISABLED:
             continue
         assert not transition_allowed(HOST_DISABLED, status), status
-    assert allowed_targets(HOST_DISABLED) == frozenset({HOST_DISABLED})
 
 
 def test_every_live_status_can_be_disabled():
@@ -94,7 +92,6 @@ def test_enrolling_cannot_be_drained():
 def test_an_unrecognised_status_moves_nowhere():
     """A row written by a version this code is not answers 'no', not 'sure'."""
     assert not transition_allowed("quantum", HOST_ONLINE)
-    assert allowed_targets("quantum") == frozenset()
 
 
 # ── Capabilities ───────────────────────────────────────────────────────

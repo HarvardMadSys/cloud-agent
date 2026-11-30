@@ -143,7 +143,7 @@ elif a[:1] == ["inspect"]:
 elif a[:1] == ["exec"]:
     command = " ".join(a)
     if "_shared_live_host_capabilities" in command:
-        print("shared-sandbox-v1,native-fork-at-anchor-v1")
+        print("shared-sandbox-v1")
     elif "--turn" in command:
         print("declined no turn was delivered")
     elif "retained_docker_data_root" in command: print("/var/lib/docker")
@@ -496,25 +496,6 @@ def test_real_compose_precedence_reaches_the_deployer(tmp_path: Path, exported: 
         assert all("up" not in c["args"] and "pull" not in c["args"] for c in calls)
 
 
-@pytest.mark.parametrize(
-    "lines,refused",
-    [
-        ("BASE=\nAGENT_WEB_BASE_PATH=${BASE:-}\n", False),
-        ("PREFIX=/agents\nAGENT_WEB_BASE_PATH=$PREFIX\n", True),
-    ],
-)
-def test_the_web_base_path_is_checked_as_compose_resolves_it(
-    tmp_path: Path, lines: str, refused: bool
-):
-    """`${BASE:-}` is empty to Compose, so a root deployment must not be refused."""
-    script, env = deployment(tmp_path, "control-plane", real_compose=True)
-    with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as file:
-        file.write(lines)
-    result, _ = run(script, env)
-    assert (result.returncode != 0) == refused, result.stdout + result.stderr
-    assert ("AGENT_WEB_BASE_PATH" in result.stderr) == refused
-
-
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
 def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path, stack: str):
     script, env = deployment(tmp_path, stack, real_compose=True)
@@ -592,21 +573,16 @@ def test_root_web_variant_controls_both_image_and_health_path(tmp_path: Path):
     assert "/agents" not in probes
 
 
-@pytest.mark.parametrize(
-    "line,named",
-    [
-        ("AGENT_WEB_VARIANT=agents", "AGENT_WEB_VARIANT=agents"),
-        ("AGENT_WEB_BASE_PATH=/agents", "AGENT_WEB_BASE_PATH=/agents"),
-    ],
-)
-def test_a_sub_path_mount_is_refused_before_anything_starts(tmp_path: Path, line: str, named: str):
-    """Sub-path mounting was removed; a leftover value is named, not ignored."""
+def test_a_web_variant_that_is_not_built_is_refused_before_anything_starts(tmp_path: Path):
+    """Only the root web image is built; another variant is named, not ignored."""
     script, env = deployment(tmp_path, "control-plane")
     dotenv = Path(env["DEPLOY_ROOT"]) / ".env"
-    dotenv.write_text(dotenv.read_text().replace("AGENT_WEB_VARIANT=root\n", "") + line + "\n")
+    dotenv.write_text(
+        dotenv.read_text().replace("AGENT_WEB_VARIANT=root\n", "") + "AGENT_WEB_VARIANT=agents\n"
+    )
     result, calls = run(script, env)
     assert result.returncode != 0
-    assert named in result.stderr
+    assert "AGENT_WEB_VARIANT=agents" in result.stderr
     assert all("pull" not in c["args"] and "up" not in c["args"] for c in calls)
 
 

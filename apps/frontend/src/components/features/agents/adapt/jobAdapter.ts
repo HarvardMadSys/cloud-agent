@@ -57,7 +57,7 @@ function sandboxLabel(events: AgentJobEventApi[], currentAttemptId: number | nul
 }
 
 /** Keep older runtime identifiers readable when they reach the display model. */
-export function sandboxDisplayLabel(backend: string, runtime?: string): string {
+function sandboxDisplayLabel(backend: string, runtime?: string): string {
   if (
     backend === 'kata' ||
     backend === 'io.containerd.kata.v2' ||
@@ -70,7 +70,7 @@ export function sandboxDisplayLabel(backend: string, runtime?: string): string {
   return backend;
 }
 
-export interface AdaptOptions extends WorkspaceGitOptions {
+interface AdaptOptions extends WorkspaceGitOptions {
   events?: AgentJobEventApi[];
   threadEvents?: AgentThreadEventApi[];
   /** Keep complete durable replies visible while activity pages are still arriving. */
@@ -321,23 +321,7 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
   );
   const attempts = attemptIds.map((id, index): AgentAttempt => {
     const recorded = telemetryByAttemptId.get(id);
-    // Only legacy servers need the top-level fallback. Its identity belongs
-    // to the fetched snapshot, not whichever attempt SSE has since started.
-    let telemetry: AgentAttempt['telemetry'];
-    if (recorded) {
-      telemetry = toAttemptTelemetry(recorded);
-    } else if (
-      job.attempt_telemetry === undefined &&
-      id ===
-        (job.telemetry_attempt_id === undefined ? job.current_attempt_id : job.telemetry_attempt_id)
-    ) {
-      telemetry = {
-        ...(job.continuity_mode ? { continuityMode: job.continuity_mode } : {}),
-        ...(job.context_status ? { contextStatus: job.context_status } : {}),
-        ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
-        ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
-      };
-    }
+    const telemetry = recorded ? toAttemptTelemetry(recorded) : undefined;
     return {
       id,
       no: index + 1,

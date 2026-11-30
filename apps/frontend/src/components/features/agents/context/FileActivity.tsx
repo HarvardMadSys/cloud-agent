@@ -22,7 +22,6 @@ import {
   type FileActivityRowApi,
   type FileActivitySort,
 } from '@/lib/api/agents';
-import type { TranslationKey } from '@/lib/i18n/translate';
 import { compactCount } from '@/components/features/settings/usagePresent';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileRow } from './FileActivityRows';
@@ -33,7 +32,7 @@ const PAGE = 25;
 /** A search is sent once typing has paused, as the other lists do. */
 export const FILE_SEARCH_DEBOUNCE_MS = 250;
 /** How often a shown section re-reads while its conversation has a running turn. */
-export const ACTIVE_REFRESH_MS = 60_000;
+const ACTIVE_REFRESH_MS = 60_000;
 
 interface Query {
   sort: FileActivitySort;
@@ -530,5 +529,3 @@ function Coverage({ view }: { view: FileActivityApi }) {
     </p>
   );
 }
-
-export type { TranslationKey };

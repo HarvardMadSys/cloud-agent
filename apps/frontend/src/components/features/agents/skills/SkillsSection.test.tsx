@@ -6,7 +6,7 @@ import * as api from '@/lib/api/skills';
 import { getAgentConfig } from '@/lib/api/agents';
 import { DEFAULT_SKILL_LIMITS } from '@/lib/skillLimits';
 import { SkillsSection } from './SkillsSection';
-import { SkillPicker } from './SkillPicker';
+import { SkillSelectionDialog } from './SkillPicker';
 import { SkillImportDialog } from './SkillImportDialog';
 
 vi.mock('@/lib/api/skills', () => ({
@@ -178,18 +178,17 @@ it('shows when a skill was added and keeps its complete description in details',
 });
 
 it('shows only names and switches in the conversation picker without changing account defaults', async () => {
-  const changed = vi.fn();
-  render(<SkillPicker selected={[]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
+  const applied = vi.fn();
+  render(<SkillSelectionDialog selected={[]} onApply={applied} onClose={vi.fn()} />);
   const toggle = await screen.findByRole('switch', { name: skill.name });
   expect(toggle).not.toBeChecked();
   expect(screen.queryByText(skill.description)).not.toBeInTheDocument();
   expect(screen.queryByText(/KB selected/)).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(toggle).toBeChecked();
-  expect(changed).not.toHaveBeenCalled();
+  expect(applied).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([skill]);
+  expect(applied).toHaveBeenCalledWith([skill]);
   expect(api.updateSkill).not.toHaveBeenCalled();
 });
 
@@ -251,56 +250,46 @@ it('previews uploaded SKILL.md and saves the reviewed instructions only after co
 });
 
 it('keeps the current selection on cancel and applies an explicit empty selection', async () => {
-  const changed = vi.fn();
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  const applied = vi.fn();
+  const closed = vi.fn();
+  const view = render(
+    <SkillSelectionDialog selected={[skill]} onApply={applied} onClose={closed} />,
+  );
   fireEvent.click(await screen.findByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  expect(closed).toHaveBeenCalledOnce();
+  expect(applied).not.toHaveBeenCalled();
+  view.unmount();
+  render(<SkillSelectionDialog selected={[skill]} onApply={applied} onClose={closed} />);
   expect(await screen.findByRole('switch')).toBeChecked();
   fireEvent.click(screen.getByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([]);
+  expect(applied).toHaveBeenCalledWith([]);
 });
 
 it('requires deselecting a removed saved skill before applying changes', async () => {
   vi.mocked(api.listSkills).mockResolvedValue([]);
-  const changed = vi.fn();
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  const applied = vi.fn();
+  render(<SkillSelectionDialog selected={[skill]} onApply={applied} onClose={vi.fn()} />);
   await screen.findByText(/Removed from library/);
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   fireEvent.click(screen.getByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([]);
+  expect(applied).toHaveBeenCalledWith([]);
 });
 
 it('closes on Escape without letting the conversation shortcut handle it', async () => {
   const outside = vi.fn();
+  const closed = vi.fn();
   render(
     <div onKeyDown={outside}>
-      <SkillPicker selected={[]} onChange={vi.fn()} />
+      <SkillSelectionDialog selected={[]} onApply={vi.fn()} onClose={closed} />
     </div>,
   );
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
   await screen.findByRole('switch');
   fireEvent.keyDown(screen.getByRole('button', { name: 'Apply' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(closed).toHaveBeenCalledOnce();
   expect(outside).not.toHaveBeenCalled();
-});
-
-it('keeps inherited content when Apply leaves the selected IDs unchanged', async () => {
-  const changed = vi.fn();
-  vi.mocked(api.listSkills).mockResolvedValue([
-    { ...skill, revision: 9, description: 'New revision' },
-  ]);
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
-  await screen.findByRole('switch');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('blocks oversized combinations and allows a selection at the limit', async () => {
@@ -310,8 +299,7 @@ it('blocks oversized combinations and allows a selection at the limit', async ()
     { ...skill, id: 2, name: 'Large two', instruction_bytes: 64 * 1024 },
     { ...skill, id: 3, name: 'Large three', instruction_bytes: 1 },
   ]);
-  render(<SkillPicker selected={[]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
+  render(<SkillSelectionDialog selected={[]} onApply={changed} onClose={vi.fn()} />);
   const checkboxes = await screen.findAllByRole('switch');
   for (const checkbox of checkboxes) fireEvent.click(checkbox);
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();

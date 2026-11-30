@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
@@ -25,13 +26,9 @@ from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,
 )
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     import builtins
@@ -116,8 +113,8 @@ def _error_detail(response: httpx.Response, refused: str) -> str:
     A refusal the sandbox manager anticipated carries its reason as a string
     ``detail``. Anything else used to collapse into ``refused`` alone, which
     named neither the call nor the cause: a request the sandbox manager's models
-    rejected, whose ``detail`` is a list, or a crash an older sandbox manager answered
-    as plain text. The status, and the fields a validation error names, are
+    rejected, whose ``detail`` is a list, or a crash answered as plain text.
+    The status, and the fields a validation error names, are
     what make that line findable in the sandbox manager's log.
     """
     try:
@@ -186,17 +183,10 @@ class SandboxManagerClient:
         activation_owner: str | None = None,
         cancelled: Any = None,
     ) -> dict[str, Any]:
-        """Verify broker capability and prepare the exact bound workspace."""
+        """Prepare the exact bound workspace, with the fields this sandbox manager reads."""
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
         capabilities = [str(c) for c in health.json().get("capabilities", [])]
-        required = {ENVIRONMENT_CAPABILITY}
-        if uses_inference_names(environment):
-            required.add(ENVIRONMENT_INFERENCE_CAPABILITY)
-        if not required <= set(capabilities):
-            raise SandboxManagerError(
-                503, "Sandbox manager does not support environment configuration"
-            )
         stop = threading.Event()
 
         def monitor() -> None:
@@ -216,7 +206,7 @@ class SandboxManagerClient:
             response = self._client.post(
                 f"{self._base_url}/workspaces/{quote(thread_id, safe='')}/environment/prepare",
                 json={
-                    # A sandbox manager a release behind refuses fields it lacks.
+                    # Snapshot fields only for one that can start from a snapshot.
                     "environment": environment_payload(environment, capabilities),
                     "activation_owner": activation_owner,
                 },
@@ -722,8 +712,8 @@ class SandboxManagerClient:
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:
     """A client for this host's sandbox manager, at the address and token it was started with."""
-    url = (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip()
-    token = (manager_env("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
+    url = (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip()
+    token = (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
     if not url or not token:
         raise SandboxError(
             "restartable chat execution needs AGENT_SANDBOX_MANAGER_URL and "

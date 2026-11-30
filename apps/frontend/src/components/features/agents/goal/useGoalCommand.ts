@@ -22,7 +22,7 @@ export const GOAL_COMMAND_PREFIX = '/goal ';
  * — so those are the two things they pass in. Everything else about the
  * command, including the rule for what is one, is the same on both.
  */
-export interface GoalCommandWiring {
+interface GoalCommandWiring {
   /** The text in the box right now. */
   value: string;
   /**

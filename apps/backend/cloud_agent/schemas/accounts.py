@@ -65,13 +65,6 @@ class AuthOptionsResponse(BaseModel):
     max_accounts_per_browser: int = 5
 
 
-class EmailPasswordRequest(_Request):
-    """Sign-in, and the original sign-up body."""
-
-    email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
-    password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
-
-
 class LoginRequest(_Request):
     """Sign-in with an email or a login name. ``email`` is the older name of the field."""
 
@@ -538,7 +531,6 @@ __all__ = [
     "ChangePasswordRequest",
     "CreateBroadcastRequest",
     "DeleteAccountRequest",
-    "EmailPasswordRequest",
     "EmailRequest",
     "EraseAccountRequest",
     "EraseAccountResponse",

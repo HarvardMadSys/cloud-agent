@@ -494,10 +494,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Revocations whose cleanup is not yet acknowledged: ``(account, generation)``."""
         ...
 
-    async def termination_open(self, account_id: str) -> bool:
-        """Whether a termination of the account still waits for its cleanup."""
-        ...
-
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
         """The record's current revision, read by a pass before it starts its cleanup."""
         ...

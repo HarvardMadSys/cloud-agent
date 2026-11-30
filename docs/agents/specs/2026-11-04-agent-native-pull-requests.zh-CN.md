@@ -2,7 +2,7 @@
 
 状态：已实现。
 
-相关：[公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[sandbox 安全模型](2026-09-01-agent-sandbox-security-model.zh.md)。
+相关：[公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)。
 
 ## 1. 决定
 

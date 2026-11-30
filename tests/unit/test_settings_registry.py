@@ -78,7 +78,7 @@ def test_secrets_are_encrypted_imported_write_only_and_bound_to_their_key(monkey
     assert secret not in json.dumps(view)
     moved = {**encoded, "serper_api_key": encoded["mcp_github_client_secret"]}
     with pytest.raises(SettingsEncryptionError):
-        settings.validate_stored_settings(moved)
+        settings.validate_settings_update(encoded, moved)
 
 
 def test_secret_configuration_requires_a_stable_key(monkeypatch):
@@ -139,28 +139,28 @@ def test_invalid_numeric_values_are_refused_without_echo(value):
 
 
 def test_what_an_owner_may_keep_cannot_be_less_than_one_turn():
-    values = settings.initial_settings()
-    values.update(settings.encode_changes({"attachments.max_user_bytes": 1024}))
+    initial = settings.initial_settings()
+    values = {**initial, **settings.encode_changes({"attachments.max_user_bytes": 1024})}
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
+        settings.validate_settings_update(initial, values)
     values.update(settings.encode_changes({"attachments.max_total_bytes": 1024}))
     values.update(settings.encode_changes({"attachments.max_file_bytes": 1024}))
-    settings.validate_stored_settings(values)
+    settings.validate_settings_update(initial, values)
 
 
 def test_merged_validation_refuses_inconsistent_limits():
-    values = settings.initial_settings()
-    values.update(settings.encode_changes({"attachments.max_total_bytes": 100}))
+    initial = settings.initial_settings()
+    values = {**initial, **settings.encode_changes({"attachments.max_total_bytes": 100})}
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
-    values = settings.initial_settings()
-    values.update(
-        settings.encode_changes(
+        settings.validate_settings_update(initial, values)
+    values = {
+        **initial,
+        **settings.encode_changes(
             {"goals.arm_after_seconds": 1000, "goals.stalled_after_seconds": 60}
-        )
-    )
+        ),
+    }
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
+        settings.validate_settings_update(initial, values)
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -687,25 +687,3 @@ async def test_credentials_at_the_floor_are_not_reported(monkeypatch, caplog):
         await settings.initialize_settings(Repository())
     assert settings.weak_credentials() == []
     assert "agent_weak_credential" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://localhost:8080",
-        "http://gateway.localhost",
-        "http://127.0.0.1:8080/v1/identity/jwks",
-        "http://[::1]:8080",
-        "http://local-gateway:8080",
-    ],
-)
-def _bound_gateway() -> dict[str, Any]:
-    return {
-        **settings.initial_settings(),
-        **settings.encode_changes(
-            {
-                "gateway_base_url": "https://gateway.example",
-                "sandbox_manager_token": "test-dispatch-token-for-this-gateway",
-            }
-        ),
-    }

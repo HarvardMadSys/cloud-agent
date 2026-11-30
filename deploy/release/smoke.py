@@ -20,7 +20,7 @@ check:
 
 * **control** — migrates a real database and answers `/healthz`. Does not prove
   an account can sign in; that needs the web app and a browser.
-* **web** (both variants) — serves its sign-in page and renders the identity it
+* **web** — serves its sign-in page and renders the identity it
   was configured with at *runtime*. Does not prove sign-in; that needs the
   control plane.
 * **runner** — imports its modules and finds the Docker CLI it shells out to,
@@ -35,7 +35,7 @@ check:
 Run it on a machine with a Docker daemon and this repository checked out:
 
     uv run --with-editable . python deploy/release/smoke.py \\
-        --role web --variant agents --image cloud-agent-web:ci-123-1 --suffix 123-1
+        --role web --variant root --image cloud-agent-web:ci-123-1 --suffix 123-1
 """
 
 from __future__ import annotations
@@ -829,7 +829,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Not `required=True`: `--list` answers what the roles are, and demanding a
     # role to ask that is a puzzle rather than a check.
     parser.add_argument("--role", choices=sorted(ROLES))
-    parser.add_argument("--variant", default=None, help="web only: root or agents")
+    parser.add_argument("--variant", default=None, help="web only: root")
     parser.add_argument("--image", help="The image reference to start.")
     parser.add_argument(
         "--suffix",

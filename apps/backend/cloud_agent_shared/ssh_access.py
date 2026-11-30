@@ -29,8 +29,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from cloud_agent_shared.egress import PROTECTED_IPV4
 from cloud_agent_shared.secret_redaction import MASKED
 
-SSH_ACCESS_CAPABILITY = "ssh-access-v1"
-
 #: What an agent types after ``ssh``. No dot, so it never shadows a real host
 #: name such as ``github.com``.
 SERVER_NAME = re.compile(r"[a-z][a-z0-9-]{1,31}")
@@ -254,7 +252,6 @@ __all__ = [
     "HOST_KEY_TYPES",
     "MAX_SLOT_ID",
     "SERVER_NAME",
-    "SSH_ACCESS_CAPABILITY",
     "USERNAME",
     "SshAccess",
     "SshAccessError",

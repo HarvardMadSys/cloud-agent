@@ -103,7 +103,7 @@ export function isRuntimeNotification(notification: Record<string, unknown>): bo
 }
 
 /** A piece of an answer, reported while the model was still writing it. */
-export interface ReplyPreviewPiece {
+interface ReplyPreviewPiece {
   previewId: string;
   text: string;
   /** The text replaces what was shown so far instead of extending it. */

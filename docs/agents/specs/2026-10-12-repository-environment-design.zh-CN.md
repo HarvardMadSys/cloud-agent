@@ -2,7 +2,7 @@
 
 状态：已实现。后续扩展见 [环境安装快照](../../developer/operations.md#environment-installation-snapshots) 和 [Team 共享工作区](2026-10-15-team-shared-workspace-design.zh-CN.md)（团队环境）。
 
-相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[Agent 统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[沙盒安全模型](2026-09-01-agent-sandbox-security-model.zh.md)、[原生会话与共享工作区](2026-08-31-native-session-fork-shared-workspace-design.md)。
+相关：[AGENTS.md](../../../AGENTS.md) §6–§7、[Agent 统一公网出口](2026-09-23-agent-public-egress-design.zh-CN.md)、[原生会话与共享工作区](2026-08-31-native-session-fork-shared-workspace-design.md)。
 
 ## 1. 目标
 
@@ -155,7 +155,7 @@ Docker 客户端名单放在 `cloud_agent_shared`，控制面和 host 共用，�
 | --- | --- |
 | `GET/POST /environments`、`GET/PATCH/DELETE /environments/{id}` | 列出（可按 `repo` 过滤）、创建、读取、CAS 保存整份编辑、归档。PATCH 里 Secret 可保持、替换或删除，不能把遮罩串当值 |
 | `GET/PATCH /environment-globals` | 个人全局变量 |
-| `PUT/DELETE /environment-default?repo=` | CAS 设置或清除仓库默认 |
+| `PUT /environment-default?repo=` | CAS 设置仓库默认，不带环境即清除 |
 | `POST /environments/{id}/copy` | 复制到本人指定的仓库和名称，不复制测试状态 |
 | `GET /environments/{id}/versions`、`POST .../restore` | 历史（不含 Secret 值的 diff）与恢复；全局变量在 `environment-globals/versions` 和 `.../restore`，恢复须通过所有活跃环境的合并校验 |
 | `POST /environment-import/preview`、`POST /environment-import` | `.env` 预览（只返回变量名与结果）和原子导入（服务端重新解析，不信任前端的 `secret_allowed` 提示；`ordinary_names` 只能引用同次导入的变量） |
@@ -175,11 +175,10 @@ Docker 客户端名单放在 `cloud_agent_shared`，控制面和 host 共用，�
 
 ### 7.1 能力门控
 
-`cloud_agent_shared` 定义 `ENVIRONMENT_CAPABILITY = "environment-v1"`，表示完整支持绑定版本、阶段变量、准备流程、测试和操作。
+环境没有自己的能力名：能通过 claim 版本校验的 runner，以及同一部署的 Sandbox Manager，都完整支持绑定版本、阶段变量、准备流程、测试和操作。
 
 - claim 返回固定的 `binding_id`、解析后的脚本和操作、分阶段变量。带值字段 `repr=False`，不参与普通事件序列化。每次 claim 解密同一份安装绑定和显式选择的运行期快照，未点击更新就不读最新配置。
-- 能力必须验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明，并与当前部署/进程代次关联。只有 ContainerBackend 和 shared-live/Sandbox Manager 都支持完整时才宣告，失去支持即撤销。
-- 需要该能力而领取方不支持时，归还 claim 并短暂退避，不消耗重试预算，不缺变量继续运行。调度优先过滤不兼容的 host，界面显示"等待支持环境配置的 host"。终端和操作直接返回可重试的能力错误，不发送会被旧 Sandbox Manager 静默忽略的字段。
+- 绑定需要并非每个 host 都支持的能力时（目前只有安装快照，`environment-snapshot-v1`，取决于 Sandbox Manager 的归档配置），能力要验证到实际执行的 runner 和 Sandbox Manager：claim attestation 和 Sandbox Manager 握手都要声明。不支持快照的一方收到的绑定里没有快照字段。
 - 解密失败按环境不可用处理，有界退避，不持续占用执行槽位。
 
 ### 7.2 准备步骤与恢复
@@ -276,8 +275,6 @@ runtime 适配器用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 等标准名字把�
 - 安装、启动、验证脚本、终端和快捷操作不经过 CLI，直接按阶段注入用户的值。
 
 这依赖各 CLI 用 bash 执行命令。`tests/external/test_cli_inference_variables.py` 用真实 CLI 和假网关验证：CLI 发往网关的请求只带平台 grant，命令看到的是用户的值。升级 CLI 时重跑它。
-
-执行这样的绑定需要 `environment-inference-v1` 能力，旧 host 会拒绝这些名字。领取任务、控制面直连 Sandbox Manager 和 runner 准备环境前都检查该能力，缺少时按 §7.1 退回等待，不把带值配置发给旧版本。
 
 用户的值照常参与脱敏和发布扫描，风险同 §10。本设计不含用用户自己的 key 为 coding agent 付费，也不开放 `CLAUDE_*`、`CODEX_*`、`ANTHROPIC_MODEL` 等配置 CLI 本身的名字。
 

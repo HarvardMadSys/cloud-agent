@@ -211,9 +211,7 @@ class AgentRunnerHost(BaseModel):
         None,
         description=(
             "The runtime settings this host reported applying on its last "
-            "heartbeat. Null means it has never reported — a runner that "
-            "predates admin settings, or one that has not beaten since it "
-            "enrolled."
+            "heartbeat. Null means it has not reported them since it enrolled."
         ),
     )
     settings_local: dict[str, int | float] | None = Field(
@@ -229,7 +227,7 @@ class AgentRunnerHost(BaseModel):
         ge=0,
         description=(
             "Archive-policy revision this host's sandbox manager confirmed applying. Null means "
-            "the host predates database-backed archive settings or has not synchronized yet."
+            "the host has not synchronized yet."
         ),
     )
     untrusted_without_disk_quota: bool = Field(

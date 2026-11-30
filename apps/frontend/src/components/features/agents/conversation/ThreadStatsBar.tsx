@@ -16,14 +16,61 @@
 //      presenting itself as execution time.
 //
 // Every number comes from events the platform already stored, so a thread
-// that ran months ago fills this bar in as completely as one running now.
+// that ran months ago fills this bar in as completely as one running now. For
+// the same reason the numbers change only when an event is stored, which is
+// what keeps them current while a turn runs: see `useThreadStats`.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatDuration } from './TurnFooter';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { getAgentThreadStats, type AgentThreadStatsApi } from '@/lib/api/agents';
+import {
+  isJobStreamOpen,
+  onJobStreamActivity,
+  type JobStreamActivity,
+} from '@/lib/api/agents/streamActivity';
+
+/**
+ * The longest the totals wait to show events that arrived while a turn runs.
+ *
+ * The bar is the conversation's running total, read before sending another
+ * message. The turn's own progress is the transcript above it, and the final
+ * totals are read the moment the turn ends, so a running total up to this old
+ * misleads no one. Each read reduces the running attempt's events again on the
+ * server (220–270 ms for 50k events), so this window is what a running turn
+ * costs: four reads a minute where a two-second clock made thirty. The turn's
+ * usage line reads its tokens on the same 15 s clock when pushes do not flow.
+ */
+export const STATS_REFRESH_WINDOW_MS = 15_000;
+/** A read follows the event that asked for it by at least this, to see the rest of its burst. */
+export const STATS_SETTLE_MS = 2_000;
+/** How often the totals are read while live work has no open stream to say when. */
+export const STATS_FALLBACK_POLL_MS = 30_000;
+
+interface RefreshClock {
+  now: number;
+  /** When the last read began. */
+  lastRead: number;
+  /** Something the shown totals may not include yet: events, or a failed read. */
+  owed: boolean;
+  /** Since when no stream reports the live turn's events here; null while one does. */
+  downSince: number | null;
+}
+
+/**
+ * Milliseconds until the next read, or null to wait until something happens.
+ *
+ * A throttle, not a debounce: the window runs from the last read, so a steady
+ * flow of events is shown once a window instead of being put off by each one.
+ */
+export function nextReadDelay({ now, lastRead, owed, downSince }: RefreshClock): number | null {
+  const due: number[] = [];
+  if (owed) due.push(Math.max(lastRead + STATS_REFRESH_WINDOW_MS, now + STATS_SETTLE_MS));
+  if (downSince !== null) due.push(Math.max(lastRead, downSince) + STATS_FALLBACK_POLL_MS);
+  return due.length > 0 ? Math.max(0, Math.min(...due) - now) : null;
+}
 
 /** Compact count: 5_800_000 → "5.8M", 89_700 → "89.7k". */
 export function formatCount(value: number | null | undefined): string | null {
@@ -126,50 +173,128 @@ export function statSegments(stats: AgentThreadStatsApi): Segment[] {
   return segments;
 }
 
-export function ThreadStatsBar({ job }: { job: AgentJob }) {
+/**
+ * The conversation's totals, kept current while anything in it runs.
+ *
+ * Read on mount, at every change of the turn's or the conversation's state
+ * (the final totals at a turn's end among them), and when the tab is shown
+ * again while work runs. In between, the running turn's own event stream says
+ * when there is something new: one read a window while events arrive, none
+ * while they do not. Where no stream says so, because it is down or
+ * reconnecting or because the running turn is a follow-up to the one shown, a
+ * slow clock reads instead. A hidden tab reads nothing until it is shown,
+ * except a conversation's first totals.
+ */
+function useThreadStats(job: AgentJob): AgentThreadStatsApi | null {
   const [snapshot, setSnapshot] = useState<{
     jobId: string;
     stats: AgentThreadStatsApi | null;
   } | null>(null);
-  const active = isActiveJobState(job.state) || isActiveConversationState(job.conversationState);
+  // The job whose totals were last read: a hidden tab still loads a
+  // conversation it has not read yet, and defers only the reads after that.
+  const readJob = useRef<string | null>(null);
+  // Only the turn on screen streams its events here. A follow-up running while
+  // an older turn is selected changes the totals with no stream to say so.
+  const turnLive = isActiveJobState(job.state);
+  const live = turnLive || isActiveConversationState(job.conversationState);
 
-  // The aggregate endpoint includes the running turn, but streaming events
-  // do not change job.state. Refresh all totals together while work is active,
-  // including a follow-up running while an older turn is selected.
   useEffect(() => {
+    const jobId = job.id;
     const controller = new AbortController();
-    let inFlight = false;
-    const refresh = async () => {
-      if (inFlight || controller.signal.aborted) return;
-      inFlight = true;
+    const streamed = () => turnLive && isJobStreamOpen(jobId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reading = false;
+    let owed = false;
+    let lastRead = -Infinity;
+    // Every event after the last read came through the stream only if that
+    // read began with the stream open and it has stayed open since.
+    let covered = false;
+    let downSince = live && !streamed() ? Date.now() : null;
+
+    const schedule = () => {
+      if (timer !== undefined || reading || !live || document.hidden) return;
+      const delay = nextReadDelay({ now: Date.now(), lastRead, owed, downSince });
+      if (delay !== null) timer = setTimeout(fire, delay);
+    };
+    const reschedule = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      schedule();
+    };
+    const read = async () => {
+      // One read at a time: what arrives meanwhile is read after it.
+      if (reading) {
+        owed = true;
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      reading = true;
+      owed = false;
+      lastRead = Date.now();
+      covered = streamed();
+      readJob.current = jobId;
       try {
-        const stats = await getAgentThreadStats(job.id, controller.signal);
-        if (!controller.signal.aborted) setSnapshot({ jobId: job.id, stats });
+        const stats = await getAgentThreadStats(jobId, controller.signal);
+        if (!controller.signal.aborted) setSnapshot({ jobId, stats });
       } catch {
-        // Keep the last snapshot through a transient failure and retry on the
-        // next tick. An unavailable summary does not need a composer banner.
+        // Keep the last snapshot through a transient failure and read again
+        // later. An unavailable summary does not need a composer banner.
+        owed = true;
       } finally {
-        inFlight = false;
+        reading = false;
+        if (!controller.signal.aborted) schedule();
       }
     };
-    const refreshVisible = () => {
-      if (!document.hidden) void refresh();
+    const fire = () => {
+      timer = undefined;
+      if (!document.hidden) void read();
     };
+    // Coming back to the tab shows current totals at once while work runs,
+    // and any read deferred while it was hidden.
+    const onVisibility = () => {
+      if (!document.hidden && (live || owed)) void read();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
-    // State transitions also fetch immediately, including the final totals.
-    void refresh();
-    const timer = active ? setInterval(refreshVisible, 2_000) : undefined;
-    if (active) document.addEventListener('visibilitychange', refreshVisible);
+    const onActivity = (activity: JobStreamActivity) => {
+      if (activity === 'event') {
+        owed = true;
+        schedule();
+        return;
+      }
+      if (activity === 'open') {
+        // What was stored while no stream was open here, or before a read
+        // that began without one, is in no event this stream will deliver.
+        if (!covered) owed = true;
+        downSince = null;
+      } else {
+        covered = false;
+        downSince = Date.now();
+      }
+      reschedule();
+    };
+    const unsubscribe = turnLive ? onJobStreamActivity(jobId, onActivity) : undefined;
+
+    // A state change reads at once, the final totals at a turn's end among
+    // them; a hidden tab defers that read, but not a conversation's first.
+    if (!document.hidden || readJob.current !== jobId) void read();
+    else owed = true;
     return () => {
       controller.abort();
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshVisible);
+      clearTimeout(timer);
+      unsubscribe?.();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [job.id, job.state, job.conversationState, active]);
+  }, [job.id, job.state, job.conversationState, live, turnLive]);
 
   // A delayed response or failed load for another conversation must never
   // leave that conversation displaying the previous one's totals.
-  const stats = snapshot?.jobId === job.id ? snapshot.stats : null;
+  return snapshot?.jobId === job.id ? snapshot.stats : null;
+}
+
+export function ThreadStatsBar({ job }: { job: AgentJob }) {
+  const stats = useThreadStats(job);
   if (!stats) return null;
   const segments = statSegments(stats);
   if (segments.length === 0) return null;

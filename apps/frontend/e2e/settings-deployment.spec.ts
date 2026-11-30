@@ -75,41 +75,6 @@ test.afterEach(async ({ request }) => {
 });
 
 for (const width of [1440, 390]) {
-  test(`legacy links and drafts work without a deployment section at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto('/admin/settings#application-bootstrap-AGENT_COMPUTE_CONFIG');
-    const panel = page.getByRole('tabpanel', { name: 'Operations', exact: true });
-    await expect(panel).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Deployment', exact: true })).toHaveCount(0);
-    await expect(page.getByText('Deployment setup', { exact: true })).toHaveCount(0);
-    await expect(page).not.toHaveURL(/#application-bootstrap-/);
-    const bounds = await panel.boundingBox();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-    expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-      true,
-    );
-    await page.screenshot({ path: testInfo.outputPath('deployment-setup.png'), fullPage: true });
-
-    await page.goto('/admin/settings?tab=deployment#deployment-pgadmin_bootstrap');
-    await expect(page.locator('#application-setting-pgadmin_url')).toBeFocused();
-    await expect(page).toHaveURL(/#application-setting-pgadmin_url$/);
-    await page.getByRole('button', { name: 'Edit Database tools settings', exact: true }).click();
-    const field = page.getByRole('textbox', { name: 'pgAdmin URL', exact: true });
-    await field.fill('https://pgadmin.example.test');
-    await page.getByRole('tab', { name: 'Sandbox', exact: true }).click();
-    await expect(page.getByRole('tabpanel', { name: 'Sandbox', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: 'Operations', exact: true }).click();
-    await expect(field).toHaveValue('https://pgadmin.example.test');
-    await page.reload();
-    await expect(page.getByRole('tabpanel', { name: 'Operations', exact: true })).toBeVisible();
-    await expect(page.locator('#application-setting-pgadmin_url')).toBeFocused();
-  });
-}
-
-for (const width of [1440, 390]) {
   test(`a previously advanced field is visible and keeps its draft across tabs at ${width}px`, async ({
     page,
   }) => {

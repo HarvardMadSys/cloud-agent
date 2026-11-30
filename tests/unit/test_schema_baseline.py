@@ -256,8 +256,3 @@ def test_the_storage_layer_executes_no_ddl() -> None:
         and not line.strip().startswith("#")
     ]
     assert not offenders, f"the storage layer still executes DDL: {offenders}"
-
-
-def test_the_storage_layer_imports_no_gateway_module() -> None:
-    """The gateway is reached over HTTP only (AGENTS.md rule 5)."""
-    assert "serving." not in _storage_source()

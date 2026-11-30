@@ -52,11 +52,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent.tokens import InvalidHostToken, mint_host_token, parse_host_token
 from cloud_agent_shared.host_settings import merge_admin_values, reported_values
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-    SANDBOX_ARCHIVE_S3_URI,
-    SANDBOX_CHECKPOINT_CAPABILITY,
-)
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 
 if TYPE_CHECKING:
@@ -288,9 +283,9 @@ async def heartbeat_host(
         settings_applied=reported_values(body.settings_applied),
         settings_local=reported_values(body.settings_local),
         sandbox_archive_settings_applied_revision=(body.sandbox_archive_settings_applied_revision),
-        sandbox_archive_settings_revision_reported=(
-            "sandbox_archive_settings_applied_revision" in body.model_fields_set
-        ),
+        # Every beat states it, null included: a host that stopped confirming
+        # the policy must not keep a confirmation it no longer makes.
+        sandbox_archive_settings_revision_reported=True,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
     )
@@ -363,10 +358,7 @@ async def heartbeat_host(
         # The whole set every time: this server's values over global values
         # and built-in defaults, so clearing an override never revives its .env.
         settings=merge_admin_values(host_settings, updated.get("settings_desired")),
-        sandbox_archive_settings=_host_archive_settings(
-            archive,
-            updated.get("capabilities") or body.capabilities or [],
-        ),
+        sandbox_archive_settings=HostSandboxArchiveSettings.model_validate(archive),
         runtime_downloads=runtime_downloads,
         # The saved registry, so every host downloads from the one the
         # Settings page lists versions from (runtime_upgrades.registry_url).
@@ -595,40 +587,6 @@ async def _record_checkpoints(
                 },
                 exc_info=True,
             )
-
-
-def _host_archive_settings(
-    values: dict[str, Any],
-    capabilities: list[str],
-) -> HostSandboxArchiveSettings | None:
-    """Return the policy one host can apply, or ``None`` for one that cannot.
-
-    A host whose sandbox manager predates checkpoints rejects the unknown key,
-    so an opt-out is reduced to the default (which serializes to nothing) for
-    it. It receives the same revision and keeps archiving without checkpoints.
-
-    A host whose sandbox manager predates the bucket setting refuses any bucket
-    but the default. A disabled policy is reduced to the default bucket for it:
-    it creates no S3 service and starts no new archive (a final already fenced
-    under an earlier enabled revision still uploads under that revision), and
-    the host confirms the revision and keeps taking work. An enabled one has no
-    such reduction, since archiving to the default would write somewhere the
-    policy does not say, so that host gets no policy. Until it is redeployed,
-    its sandbox manager keeps the last policy it applied and goes on archiving
-    the groups it holds, checkpoints included, into the previous bucket, and
-    with no confirmed revision the host takes no work at all.
-    """
-    settings = HostSandboxArchiveSettings.model_validate(values)
-    if (
-        settings.s3_uri != SANDBOX_ARCHIVE_S3_URI
-        and SANDBOX_ARCHIVE_DESTINATION_CAPABILITY not in capabilities
-    ):
-        if settings.enabled:
-            return None
-        settings = settings.model_copy(update={"s3_uri": SANDBOX_ARCHIVE_S3_URI})
-    if SANDBOX_CHECKPOINT_CAPABILITY not in capabilities:
-        settings = settings.model_copy(update={"checkpoints_enabled": settings.enabled})
-    return settings
 
 
 async def _probed_sandbox_manager_error(

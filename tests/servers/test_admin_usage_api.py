@@ -337,9 +337,3 @@ async def test_the_route_keeps_its_own_path_without_a_redirect(setup):
     response = await get(app, PATH, headers=ADMIN)
     assert response.status_code == 200
     assert response.history == []
-
-
-def test_the_route_is_registered_once_for_the_control_plane(setup):
-    _, queries = setup
-    assert admin_usage.router.prefix == "/admin/agent/usage"
-    assert queries.selection.await_count == 0

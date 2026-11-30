@@ -44,7 +44,6 @@ vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
   setAgentRuntimeVersion: vi.fn(),
-  HOST_SETTINGS_CAPABILITY: 'host-settings-v1',
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -285,7 +284,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     active: false,
     sandbox_runtime: 'io.containerd.kata.v2',
     labels: {},
-    capabilities: ['host-settings-v1', 'sandbox-archive-settings-v1'],
+    capabilities: [],
     runtime_versions: { 'claude-code': '2.1.220' },
     runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
     settings_desired: {},
@@ -1300,20 +1299,6 @@ describe('global limits', () => {
     expect(await advancedField('Terminals per server for all servers')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Use deployment default' }));
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ terminal_max_sessions: null }));
-  });
-
-  it('reports unsupported servers for each setting', async () => {
-    list.mockResolvedValue(
-      pool({
-        hosts: [host({ capabilities: [], settings_applied: null })],
-        host_setting_definitions: [definitions[0], definitions[6]],
-      }),
-    );
-    renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit for all servers');
-    expect(await advancedField('Terminals per server for all servers')).toBeVisible();
-    const sandboxCard = screen.getByRole('heading', { name: 'Sandbox' }).parentElement!;
-    expect(within(sandboxCard).getAllByText(/runner-a needs a redeploy/)).toHaveLength(2);
   });
 
   it('retains a draft after a rejected save so it can be retried', async () => {

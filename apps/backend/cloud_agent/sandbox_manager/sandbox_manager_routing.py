@@ -195,9 +195,6 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
         for entry in (setting_env(ENV_SANDBOX_MANAGER_HOSTS) or "").split(",")
         if entry.strip()
     ]
-    # Both names resolve to the same Compose service during its rename.
-    if "workspace-broker" in allowed:
-        allowed.append("sandbox-manager")
     origin = _origin(parsed.scheme, parsed.hostname, port)
     if allowed and not any(_allowlisted(entry, parsed.hostname, origin) for entry in allowed):
         raise SandboxManagerUrlRefused(
