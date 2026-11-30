@@ -130,7 +130,8 @@
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
+        "src/lib/api/client.ts"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -140,8 +141,7 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
         "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/lib/api/client.ts"
+        "src/components/features/agents/composer/PendingMessageQueue.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]
