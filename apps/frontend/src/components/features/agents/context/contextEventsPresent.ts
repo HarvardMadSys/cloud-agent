@@ -70,7 +70,7 @@ export function filterEvents<T extends { event: ContextEventApi }>(
 }
 
 /** An event row, with the reported compaction it shows when it is one. */
-export interface EventItem {
+interface EventItem {
   event: ContextEventApi;
   /** The view's record of the same compaction, with the requests observed around it. */
   compaction: ContextCompactionApi | null;

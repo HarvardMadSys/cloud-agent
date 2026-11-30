@@ -71,7 +71,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     status: 'online',
     enrolled: true,
     labels: {},
-    capabilities: ['host-settings-v1'],
+    capabilities: [],
     slots_total: 3,
     slots_used: 0,
     runner_version: null,
@@ -154,13 +154,10 @@ describe('settingFact', () => {
     expect(factNote(waiting)).toBe('deployment default · applying 1 h');
   });
 
-  it('never claims a value for a server that has not reported, or cannot apply it', () => {
+  it('never claims a value for a server that has not reported', () => {
     expect(
       settingFact(TIMEOUT, { agent_timeout_s: 7200 }, host({ settings_applied: null })).state,
     ).toBe('unreported');
-    const old = settingFact(TIMEOUT, { agent_timeout_s: 7200 }, host({ capabilities: [] }));
-    expect(old.state).toBe('unsupported');
-    expect(factNote(old)).toBe('Redeploy this server to manage it here');
   });
 });
 
@@ -170,16 +167,14 @@ describe('globalRollout', () => {
       host({ host: 'a', settings_applied: { agent_timeout_s: 7200 } }),
       host({ host: 'b' }),
       host({ host: 'c', settings_desired: { agent_timeout_s: 900 } }),
-      host({ host: 'd', capabilities: [] }),
     ];
     expect(globalRollout(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toEqual({
       applied: 1,
       waiting: 1,
       overridden: 1,
-      unsupported: 1,
     });
     expect(rolloutText(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toBe(
-      'Applied on 1 of 2 servers · c sets its own (15 min) · d needs a redeploy',
+      'Applied on 1 of 2 servers · c sets its own (15 min)',
     );
   });
 
@@ -191,10 +186,6 @@ describe('globalRollout', () => {
     );
     expect(rolloutText(TIMEOUT, {}, [own('a'), own('b'), own('c')])).toBe(
       'Deployment default: 1 h · 3 servers set their own',
-    );
-    const old = (name: string) => host({ host: name, capabilities: [] });
-    expect(rolloutText(TIMEOUT, {}, [old('a'), old('b'), old('c')])).toBe(
-      'Deployment default: 1 h · 3 servers need a redeploy',
     );
   });
 

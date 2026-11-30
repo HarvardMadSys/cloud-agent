@@ -2,9 +2,8 @@
 
 Use Admin → Servers to deploy existing SSH machines or CloudLab allocations,
 manage their leases, and choose where new sandboxes run. Operations and renewal
-run in the control plane, so closing the browser does not stop them. The
-[compute lifecycle design](../agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md)
-records the protocol; [ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
+run in the control plane, so closing the browser does not stop them.
+[ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
 lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox
@@ -129,8 +128,8 @@ Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `/etc/fstab` lines and systemd drop-ins
 ([Retained Docker storage on a host](operations.md#retained-docker-storage-on-a-host)).
 The path is saved with the allocation and reused on retries and replacement
-nodes, which need the same mount. Preflight checks the disk without changing the
-host, and deployment checks it again. Setup stops before changing anything when:
+nodes, which need the same mount. Deployment checks the disk before it installs
+anything, and setup stops before changing anything when:
 
 - the mount is missing, read-only or a symlink;
 - a nonempty Docker or containerd store exists outside the selected mount, or a
@@ -318,11 +317,7 @@ CloudLab VMs use the manifest's SSH port, and by default the control plane
 connects without verifying the VM's host key. That allows automatic setup but
 leaves the connection open to impersonation of the node. Select **SSH host-key
 checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned. The previous release cannot
-use this setting: after a rollback, observation, lease and provider operations
-still work, but bootstrap, inventory or retirement that needs SSH waits until
-this release is back. Redeploy forward rather than replacing the marker with
-unverified keys.
+is available and the host identity must be pinned.
 
 ### CloudLab nodes that register their own host keys
 
@@ -502,8 +497,7 @@ Inside the window the Host gets a `move_out` admission hold only when its groups
 can move:
 
 - lifecycle archives and checkpoints are on, and every Host of the allocation
-  advertises `sandbox-checkpoints-v1` and has applied the current archive
-  revision;
+  has applied the current archive revision;
 - another online Host that restores and archives on that revision would pass
   admission for new groups now. A Host under a `new_groups` hold, in its own
   lease window or with a stale observation does not count, and of two Hosts
@@ -529,7 +523,7 @@ member as _moving out_, and it is released at its lease end.
 
 | Alert | When |
 | --- | --- |
-| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `host_without_checkpoints` (the Host's release predates checkpoints), `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
+| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
 | `compute_move_out_unfinished` | Once, if groups are still unmoved five minutes before the lease ends, or the claim-stop lead if longer. |
 | `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays for **Remove from pool**. |
 

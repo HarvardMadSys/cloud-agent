@@ -74,8 +74,6 @@ MAX_OUTPUT_PREVIEW = 2_000
 #: the response says how many there are in total; a capped subset is never
 #: presented as the whole conversation.
 MAX_COMMAND_EXECUTIONS = 2_000
-#: Results and polls fetched beside the covered calls.
-MAX_RELATED_EVENTS = 20_000
 #: Programs listed in the histogram.
 MAX_PROGRAMS = 200
 #: Characters of a program name retained (defined in command_program).
@@ -112,14 +110,6 @@ _POLL_TOOLS = frozenset(
 #: Input keys a recorded command may sit under, in the order tried.
 _COMMAND_KEYS = ("command", "cmd")
 CONTEXT_COMMANDS_CURSOR_VERSION = 1
-
-
-def command_tool_names() -> tuple[str, ...]:
-    """Every recorded tool name the query should fetch, for all runtimes."""
-    names = set(_GENERIC_COMMAND_TOOLS)
-    for tools in _COMMAND_TOOLS.values():
-        names.update(tools)
-    return tuple(sorted(names))
 
 
 def poll_tool_names() -> tuple[str, ...]:

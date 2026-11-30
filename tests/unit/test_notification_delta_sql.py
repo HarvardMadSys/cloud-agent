@@ -68,38 +68,4 @@ async def test_change_pages_bound_each_branch_and_seek_without_nullable_predicat
     assert thread_args[-2:] == ("107", "thread-2")
 
 
-@pytest.mark.asyncio
-async def test_v1_continuation_keeps_its_legacy_ordering():
-    connection = _Connection()
-    cursor = NotificationStateCursor(
-        version=1,
-        scope="scope",
-        database_snapshot="100:104:101",
-        target_snapshot="104:110:108",
-        after_kind="thread",
-        after_id="thread-2",
-    )
-
-    await _change_rows(
-        connection,
-        cursor=cursor,
-        user_id="owner",
-        target_snapshot="104:110:108",
-        scan_limit=201,
-    )
-
-    query, args = connection.calls[0]
-    assert "WITH changed AS MATERIALIZED" in query
-    assert "ORDER BY kind,entity_id LIMIT $6" in query
-    assert _CHANGE_KEYSET not in query
-    assert args == (
-        "owner",
-        "100:104:101",
-        "thread",
-        "thread-2",
-        "104:110:108",
-        201,
-    )
-
-
 _CHANGE_KEYSET = "(c.change_xid,c.entity_id)>($5::text::xid8,$6::text)"

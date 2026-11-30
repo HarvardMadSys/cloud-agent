@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
 DeploymentState = Literal["configured", "missing", "weak", "fallback", "not_used", "unknown"]
 
-DEPLOYMENT_STATES = frozenset({"configured", "missing", "weak", "fallback", "not_used", "unknown"})
 
 #: The application-owned navigation targets that may appear in an action.
 #: The frontend resolves these fixed names; it never follows a backend URL.

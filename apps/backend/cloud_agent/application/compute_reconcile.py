@@ -325,9 +325,6 @@ class ComputeReconciler:
         """Execute one claimed operation; public diagnostics contain no remote output."""
         try:
             kind = operation["kind"]
-            if kind == "preflight":
-                await self.acquisition.preflight(operation)
-                return
             allocation = await self.repository.get_allocation(operation["allocation_id"])
             if allocation is None:
                 raise ProviderError("allocation_not_found", "The allocation no longer exists")
@@ -378,8 +375,7 @@ class ComputeReconciler:
                     retry=30,
                 )
             elif code == "result_unknown" and (
-                operation["kind"] == "preflight"
-                or operation.get("result", {}).get("resource_ref")
+                operation.get("result", {}).get("resource_ref")
                 or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
             ):
                 await self._finish(

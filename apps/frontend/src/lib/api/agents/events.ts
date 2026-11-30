@@ -2,8 +2,15 @@
 // IDs let reconnects resume after the last received event without losing history.
 // The control plane ends each owner SSE stream after a fixed time (15 minutes),
 // so a job that outlives one connection is normal, not exceptional.
+import {
+  reportJobStreamClosed,
+  reportJobStreamEvent,
+  reportJobStreamOpened,
+} from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
 import { config } from '@/config/env';
+import { APIError } from '@/lib/utils/errors';
 
 const API_BASE = config.apiBase;
 
@@ -67,6 +74,11 @@ export async function listAllAgentThreadEvents(
 export interface StreamAgentJobOptions {
   onEvent: (event: AgentJobEventApi) => void;
   onFinished?: (info: { state: string; published_pr_url: string | null }) => void;
+  /**
+   * A connection that dropped, after which the stream reconnects by itself,
+   * or the failure it then returns on: a request that got no answer, or a
+   * `StreamRefusedError` with the server's status and `Retry-After`.
+   */
   onError?: (error: unknown) => void;
   /** Each connection the server accepts, before any of its frames. */
   onOpen?: () => void;
@@ -115,13 +127,16 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
   // Empty or repeatedly failing streams must not create a reconnect storm.
   // New event progress restores the short delay for the next dropped stream.
+  // Each wait is random in the upper half of a ceiling that doubles from 100 ms
+  // to 5 s (`reconnectDelay`), so streams that ended together do not return
+  // together.
   const waitToReconnect = () =>
     new Promise<void>((resolve) => {
       if (opts.signal?.aborted) {
         resolve();
         return;
       }
-      const delayMs = Math.min(100 * 2 ** reconnectAttempts, 5_000);
+      const delayMs = reconnectDelay(Math.min(100 * 2 ** reconnectAttempts, 5_000));
       reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
       const finish = () => {
         clearTimeout(timer);
@@ -149,7 +164,13 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     }
 
     if (!resp.ok || !resp.body) {
-      await jsonOrThrow(resp).catch((err) => opts.onError?.(err));
+      // Refused. Whoever opened the stream decides when to open it again, so
+      // the error says what the server answered and how long it asked for.
+      await jsonOrThrow(resp).catch((err: unknown) =>
+        opts.onError?.(
+          err instanceof APIError ? new StreamRefusedError(err, retryAfterMs(resp)) : err,
+        ),
+      );
       return;
     }
     opts.onOpen?.();
@@ -157,6 +178,8 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    // Closed in `finally`, which every way out of the read below passes.
+    reportJobStreamOpened(jobId);
 
     try {
       while (true) {
@@ -190,6 +213,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
             if (nextCursor > cursor) reconnectAttempts = 0;
             cursor = nextCursor;
             opts.onEvent(parsed);
+            reportJobStreamEvent(jobId);
           } catch {
             // A frame we cannot parse is dropped rather than aborting the
             // stream: losing one row beats losing the rest of the job.
@@ -203,6 +227,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
       // through `done` above.
       opts.onError?.(err);
     } finally {
+      reportJobStreamClosed(jobId);
       try {
         await reader.cancel();
       } catch {

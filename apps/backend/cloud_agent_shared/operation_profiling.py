@@ -11,9 +11,8 @@ keeps the experiment's original manifest until its end boundary; a Stop ends
 new selection, while expiry truncates already selected work. Log and JSONL
 writes happen on the export thread.
 
-Field semantics and boundaries are specified in
-``docs/agents/specs/2026-09-14-sandbox-startup-measurement-design.zh-CN.md`` and
-``docs/agents/specs/2026-09-14-platform-operation-measurement-inventory.zh-CN.md``.
+Field semantics and operation boundaries are defined in ``profiling.schema`` and
+``profiling.models``.
 """
 
 from __future__ import annotations
@@ -91,7 +90,6 @@ from .profiling.schema import (
     COVERAGE_SERVER_REQUEST as COVERAGE_SERVER_REQUEST,
     DEFAULT_PRODUCER as DEFAULT_PRODUCER,
     DEFAULT_ROOT_STAGE as DEFAULT_ROOT_STAGE,
-    ENV_PROFILING_ENABLED as ENV_PROFILING_ENABLED,
     ENV_PROFILING_MODE as ENV_PROFILING_MODE,
     ENV_PROFILING_RUN as ENV_PROFILING_RUN,
     ENV_PROFILING_SINK as ENV_PROFILING_SINK,
@@ -197,7 +195,6 @@ __all__ = [
     "COVERAGE_SERVER_REQUEST",
     "DEFAULT_PRODUCER",
     "DEFAULT_ROOT_STAGE",
-    "ENV_PROFILING_ENABLED",
     "ENV_PROFILING_MODE",
     "ENV_PROFILING_RUN",
     "ENV_PROFILING_SINK",

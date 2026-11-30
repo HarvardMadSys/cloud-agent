@@ -214,7 +214,8 @@ async def test_a_member_who_leaves_loses_it_and_their_chats_stop(store, pool):
     # still find its values in what bob's chat already wrote.
     masked = await store.environments.get_environment_binding("bob", binding, include_secrets=False)
     assert masked.environment_id == env["id"]
-    assert await store.environments.get_job_environment(job["id"]) is not None
+    unmasked = await store.environments.get_environment_binding("bob", binding, for_masking=True)
+    assert unmasked.environment_id == env["id"]
     [step] = await store.environments.redact_environment_steps(
         "bob", binding, [{"phase": "setup", "state": "succeeded", "output": "team-service-token"}]
     )

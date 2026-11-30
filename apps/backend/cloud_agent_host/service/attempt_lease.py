@@ -1,9 +1,11 @@
 """An attempt's lease while its turn runs: renewal, and the receipts retried while it holds.
 
-Heartbeats are how cancellation arrives: a background thread renews the lease
-and watches the reply for ``cancel_requested``. Losing the lease (409) is
-fatal by design -- an attempt that was superseded must stop rather than race
-its replacement.
+A background thread renews the lease and watches the reply for
+``cancel_requested``. The answers to event uploads carry the same flag and
+arrive far more often while a turn's output flows, so the heartbeat surfaces
+whichever says so first; a silent turn still learns of a Stop from its next
+renewal. Losing the lease (409) is fatal by design -- an attempt that was
+superseded must stop rather than race its replacement.
 """
 
 from __future__ import annotations
@@ -126,8 +128,23 @@ class Heartbeater:
         self._interval = interval
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self.cancel_requested = False
+        # What the renewals said; the uploads' answers are read off the client.
+        self._cancel_requested = False
         self.lease_lost = False
+
+    @property
+    def cancel_requested(self) -> bool:
+        """Whether the owner asked this turn to stop.
+
+        A renewal's answer says so, and so does an event upload's
+        (:attr:`ControlPlane.cancel_requested`), which comes far sooner while
+        the turn's output flows. Either is enough, and neither is taken back.
+        """
+        return self._cancel_requested or self._control.cancel_requested
+
+    @cancel_requested.setter
+    def cancel_requested(self, requested: bool) -> None:
+        self._cancel_requested = requested
 
     @property
     def ttl(self) -> float:

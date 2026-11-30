@@ -20,9 +20,16 @@ it cannot see whole (a patch, a MultiEdit pair) as unknown. The line counts of
 the three principal text fields are computed here, on the whole recorded text,
 so a clipped preview never produces a wrong number.
 
-**One result per call.** A call's result is joined by LATERAL with the oldest
-matching ``tool_result``, so a duplicated result row can never multiply one
-call into two operations.
+**One result per call.** A call's result is the oldest ``tool_result`` of its
+own attempt that names the call's id: the lowest event id, wherever it was
+recorded in the attempt. A duplicated result row can never multiply one call
+into two operations.
+
+**The page is chosen before anything is paired.** A page is the newest
+candidate rows below its cursor, picked from the rows alone. Only then are
+its calls paired, by reading each attempt the page holds once for the oldest
+result of every call that attempt answered. Pairing every candidate before
+choosing the page read a long attempt's events once per call, on every page.
 """
 
 from __future__ import annotations
@@ -250,8 +257,40 @@ CANDIDATE_SQL = f"""(
     OR {CWD_SQL.strip()}
 )"""
 
+#: One page of the scan, newest first. ``page`` picks it with the joins,
+#: predicates, order and bound the read has always used, and pairs nothing.
+#: ``answers`` then reads each attempt the page holds once, mapping every
+#: ``tool_use_id`` the attempt recorded to its oldest ``tool_result``; the
+#: aggregate keeps that lateral from being flattened into a search per call.
+#: Each page row takes its result from the map by its own call id: the same
+#: row a search of its whole attempt for the oldest match finds.
 FILE_ACTIVITY_EVENT_SQL = rf"""
     /* file_activity_events */
+    WITH page AS MATERIALIZED (
+        SELECT e.id, e.attempt_id
+        FROM agent_job_events e
+        JOIN agent_jobs j ON j.id = e.job_id AND j.thread_id = $1 AND j.user_id = $2
+        JOIN agent_threads t ON t.id = j.thread_id AND t.deleted_at IS NULL
+        WHERE {CANDIDATE_SQL}
+          AND e.id < $4
+        ORDER BY e.id DESC
+        LIMIT $5
+    ),
+    answers AS MATERIALIZED (
+        SELECT attempt.attempt_id, oldest.result_ids
+        FROM (SELECT DISTINCT page.attempt_id FROM page) attempt
+        CROSS JOIN LATERAL (
+            SELECT jsonb_object_agg(answered.tool_use_id, answered.result_id)
+                       FILTER (WHERE answered.tool_use_id IS NOT NULL) AS result_ids
+            FROM (
+                SELECT r.payload->>'tool_use_id' AS tool_use_id, min(r.id) AS result_id
+                FROM agent_job_events r
+                WHERE r.attempt_id = attempt.attempt_id
+                  AND r.event_type = 'tool_result'
+                GROUP BY r.payload->>'tool_use_id'
+            ) answered
+        ) oldest
+    )
     SELECT e.id, e.event_type, e.attempt_id, e.seq, e.job_id, e.created_at,
            {PAYLOAD_SQL} AS payload,
            result.id AS result_id,
@@ -273,23 +312,14 @@ FILE_ACTIVITY_EVENT_SQL = rf"""
                  '"content"[ \t\r\n]*:[ \t\r\n]*"(?:[^"\\[:cntrl:]]|\\["\\/bfnrt]|\\u[0-9A-Fa-f]{{4}})*"',
                  '"content":""', 'g'),
                  4000) AS result_skeleton
-    FROM agent_job_events e
-    JOIN agent_jobs j ON j.id = e.job_id AND j.thread_id = $1 AND j.user_id = $2
-    JOIN agent_threads t ON t.id = j.thread_id AND t.deleted_at IS NULL
+    FROM page
+    JOIN agent_job_events e ON e.id = page.id
+    JOIN agent_jobs j ON j.id = e.job_id
     LEFT JOIN agent_attempts a ON a.id = e.attempt_id
-    LEFT JOIN LATERAL (
-        SELECT r.id, r.payload
-        FROM agent_job_events r
-        WHERE r.attempt_id = e.attempt_id
-          AND r.event_type = 'tool_result'
-          AND r.payload->>'tool_use_id' = e.payload->>'id'
-        ORDER BY r.id
-        LIMIT 1
-    ) result ON TRUE
-    WHERE {CANDIDATE_SQL}
-      AND e.id < $4
+    LEFT JOIN answers ON answers.attempt_id = e.attempt_id
+    LEFT JOIN agent_job_events result
+           ON result.id = (answers.result_ids ->> (e.payload->>'id'))::bigint
     ORDER BY e.id DESC
-    LIMIT $5
 """
 
 #: The cwd each attempt recorded, for the attempts a recent window holds.

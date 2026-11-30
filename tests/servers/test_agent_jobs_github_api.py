@@ -114,9 +114,6 @@ class _FakeGitHubApp:
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
 
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        return self.repos.get(installation_id, [])
-
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
 
@@ -263,7 +260,7 @@ async def test_connecting_records_only_what_github_attests(store: FakeStorage, m
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -290,7 +287,7 @@ async def test_a_connected_user_may_run_only_their_own_repos(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         mine = await client.post(
@@ -330,7 +327,7 @@ async def test_a_failed_exchange_grants_nothing(store: FakeStorage, monkeypatch)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "stolen", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -359,10 +356,10 @@ async def test_disconnecting_removes_the_entitlement(store: FakeStorage, monkeyp
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        await client.delete("/v1/agent/github/connect/77")
+        await client.delete("/v1/agent/integrations/github/connections/77")
         after = await client.post(
             "/v1/agent/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),

@@ -13,7 +13,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 
-import { providedSource } from '@/test/connectionConfig';
+import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { FirstRunProvider, NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
 import { GettingStarted, UNDO_SKIP_MS } from './GettingStarted';
@@ -43,13 +43,15 @@ import { githubAccessUrl, leaveFor } from '../githubAccess';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['claude-code'],
     github_connected: false,
     github_install_url: '/agents/integrations',
+    // Unless a test offers them, this deployment offers no model connections.
+    model_connections_enabled: false,
     ...overrides,
-  };
+  });
 }
 
 function conversation(archived = false): AgentConversationApi {

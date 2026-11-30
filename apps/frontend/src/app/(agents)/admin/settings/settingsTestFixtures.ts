@@ -1,4 +1,5 @@
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 
 export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
   return {
@@ -123,5 +124,7 @@ export function accountProviderSnapshot(
   };
 }
 
-/** Every account field label, for asserting which ones a page shows. */
-export const ACCOUNT_FIELD_LABELS = ACCOUNT_FIELDS.map(([, label]) => label);
+/** Every agent's update state, with no server waiting on the agent package registry. */
+export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
+  return { runtimes, registry_waiting_on: [] };
+}

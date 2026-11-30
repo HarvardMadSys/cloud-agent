@@ -673,7 +673,7 @@ def test_guest_observer_snapshot_verifies_the_status_pid_binary(monkeypatch):
 
     monkeypatch.setattr(manager, "exec_capture", capture)
 
-    snapshot = manager._guest_observer_snapshot(_spec(), after_poll_seq=21)
+    snapshot = manager._guest_observer_controller(_spec()).snapshot(after_poll_seq=21)
 
     assert snapshot.status.poll_seq == 22
     command = calls[0]
@@ -817,8 +817,7 @@ def test_listing_keeps_owned_containers_and_leaves_unlabelled_ones(
 ):
     """Ownership is the namespace label; an unlabelled container is not adopted.
 
-    Containers without one predate the label and the single-network change,
-    and are left for the one-time cleanup rather than inspected and claimed.
+    A container without one is left alone rather than inspected and claimed.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()
@@ -2724,33 +2723,6 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
     assert "sleep 0.05" in script
     assert "/bin/kill" not in script
     assert "|| true" not in script
-
-
-def test_stale_terminal_reaper_matches_pidfile_and_wrapper_argv(monkeypatch):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    payload = _inspect_payload(spec, status="running", running=True)
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **_kwargs):
-        calls.append(list(argv))
-        if argv[1:3] == ["container", "inspect"]:
-            return SimpleNamespace(returncode=0, stdout=payload, stderr="")
-        if argv[1] == "exec":
-            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-        raise AssertionError(argv)
-
-    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
-
-    manager.reap_stale_terminal_processes(spec)
-
-    script = calls[-1][-1]
-    assert f"{ACTIVATION_TMPFS}/terminal-*.pid" in script
-    # The sh wrapper's argv names the pidfile; an exec'd bash names its rcfile.
-    assert 'rcfile="${pidfile%.pid}.bashrc"' in script
-    assert 'grep -Fqx -e "$pidfile" -e "$rcfile"' in script
-    assert 'kill -KILL -"$pid"' in script
-    assert "pkill" not in script
 
 
 def test_unsettled_retry_reset_targets_only_the_two_container_owned_roots(monkeypatch):

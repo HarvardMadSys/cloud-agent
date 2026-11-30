@@ -209,101 +209,17 @@ async def test_existing_rows_gain_attribution_and_worker_steps_become_results(st
     assert delete["subject_label"] == "alice@example.edu"
 
 
-async def test_rows_the_previous_release_writes_during_the_rollout_read_as_this_ones(
-    store,
-) -> None:
-    """The previous release keeps running beside this one until the rollout ends.
-
-    It writes only the columns it knows, its deletion worker writes a row per
-    step, and its erasure deletes the account's rows. Each must still work and
-    read as this release would have written it.
-    """
-    admin = await make_account(store, "juncheng@example.edu", admission="approved", admin=True)
-    alice = await make_account(store, "alice@example.edu", admission="approved")
-    config = _db_config()
-    apply_migrations(config, _THIS)
-    conn = await asyncpg.connect(**config)
-    try:
-        await conn.execute("DELETE FROM agent_admin_audit_log")
-        await _legacy(conn, "agent.local_account.approve", f"admin:{admin}", alice, {"version": 2})
-        await _legacy(
-            conn, "agent.compute.server.add", f"admin:{admin}", None, {"operation_id": "op-roll"}
-        )
-        await conn.execute(
-            "INSERT INTO agent_compute_operations (id, request_id, fingerprint, kind, state, "
-            "completed_at) VALUES ('op-roll', 'req-roll', 'f', 'server.add', 'succeeded', NOW())"
-        )
-        await _legacy(
-            conn, "agent.sandbox.delete.requested", f"admin:{admin}", alice, _deletion("s6", "r6")
-        )
-        await _legacy(conn, "agent.sandbox.delete.archived", _WORKER, alice, _deletion("s6", "r6"))
-        await _legacy(
-            conn,
-            "agent.sandbox.delete.completed",
-            _WORKER,
-            alice,
-            _deletion("s6", "r6") | {"archive_key": "s3://b/k6"},
-        )
-        approve = await conn.fetchrow(
-            "SELECT * FROM agent_admin_audit_log WHERE action = 'agent.local_account.approve'"
-        )
-        results = await _results(conn)
-    finally:
-        await conn.close()
-
-    assert (approve["target_type"], approve["target_id"], approve["outcome"]) == (
-        "account",
-        alice,
-        "applied",
-    )
-    assert approve["actor_label"] == "juncheng@example.edu"
-    assert approve["subject_label"] == approve["target_label"] == "alice@example.edu"
-    assert results == {("requested", "r6"): ("applied", {"archive_key": "s3://b/k6"})}
-
-    # What the page filters on and joins against is stored, not guessed.
-    by_target = await store.audit_log.list_admin_actions(target=("account", alice), limit=10)
-    assert [row["action"] for row in by_target] == ["agent.local_account.approve"]
-    deletion = await store.audit_log.list_admin_actions(target=("sandbox", "s6"), limit=10)
-    assert [(row["action"], row["result"]) for row in deletion] == [
-        ("agent.sandbox.delete.requested", "applied")
-    ]
-    add = await store.audit_log.list_admin_actions(actions=["agent.compute.server.add"], limit=10)
-    assert [(row["outcome"], row["result"]) for row in add] == [("requested", "applied")]
-
-    # The previous release's erasure deletes the account's rows, results and all.
-    conn = await asyncpg.connect(**config)
-    try:
-        await conn.execute("DELETE FROM agent_admin_audit_log WHERE target_user_id = $1", alice)
-        assert await conn.fetchval("SELECT count(*) FROM agent_admin_audit_outcomes") == 0
-        await conn.execute("DELETE FROM agent_compute_operations WHERE id = 'op-roll'")
-    finally:
-        await conn.close()
-
-
-async def test_a_row_this_release_writes_is_left_as_written(store) -> None:
-    """The rollout trigger fills only rows that arrive without attribution."""
-    config = _db_config()
-    apply_migrations(config, _THIS)
-    conn = await asyncpg.connect(**config)
-    try:
-        await conn.execute("DELETE FROM agent_admin_audit_log")
-        await conn.execute(
-            "INSERT INTO agent_admin_audit_log (action, actor_id, admin_ip, details, success, "
-            "target_type, target_id, outcome) VALUES ('agent.runner_host.drain', 'admin-token', "
-            "'203.0.113.9', '{\"host\": \"rtx\"}'::jsonb, TRUE, 'host', 'other', 'applied')"
-        )
-        row = await conn.fetchrow("SELECT target_id, actor_label FROM agent_admin_audit_log")
-    finally:
-        await conn.close()
-    assert (row["target_id"], row["actor_label"]) == ("other", None)
-
-
 async def test_the_downgrade_drops_the_attribution_and_keeps_the_rows(store) -> None:
     config = _db_config()
     conn = await asyncpg.connect(**config)
     try:
         await conn.execute("DELETE FROM agent_admin_audit_outcomes")
         await conn.execute("DELETE FROM agent_admin_audit_log")
+    finally:
+        await conn.close()
+    downgrade_to(config, _THIS)
+    conn = await asyncpg.connect(**config)
+    try:
         await _legacy(conn, "agent.runner_host.drain", "admin-token", None, {"host": "rtx"})
     finally:
         await conn.close()

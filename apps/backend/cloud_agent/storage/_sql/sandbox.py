@@ -22,14 +22,14 @@ from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RET
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     MID_TURN_INPUT_CAPABILITY_PREFIX,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
+    SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-NATIVE_FORK_CAPABILITY_JSON = json.dumps([NATIVE_FORK_AT_ANCHOR_CAPABILITY], separators=(",", ":"))
+SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separators=(",", ":"))
 
 # Host ``h`` ships the exact Agent CLI version group ``g``'s container runs:
 # the version its drivers were built and tested against. A release that only
@@ -39,7 +39,8 @@ NATIVE_FORK_CAPABILITY_JSON = json.dumps([NATIVE_FORK_AT_ANCHOR_CAPABILITY], sep
 HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runtime_version"
 
 # Whether the host holding group ``g`` can fork one of its members at a
-# historical anchor. The host must advertise it, and the fork must run the way
+# historical anchor. The host must prove the shared-live contract, which
+# includes forking at an anchor, and the fork must run the way
 # it was tested: the container's own fork helper understands the anchor (the
 # original helper ignored it and silently forked the latest message), and the
 # host drives the CLI version the container runs. A host running the very image
@@ -50,7 +51,7 @@ NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
       AND h.status = 'online'
-      AND h.capabilities @> '{NATIVE_FORK_CAPABILITY_JSON}'::jsonb
+      AND h.capabilities @> '{SHARED_SANDBOX_CAPABILITY_JSON}'::jsonb
       AND (
           h.sandbox_image_digest = g.sandbox_image_digest
           OR (

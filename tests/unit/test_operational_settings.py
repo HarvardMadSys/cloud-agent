@@ -33,7 +33,7 @@ def test_oauth_callbacks_and_repository_access_use_current_settings(monkeypatch)
     assert entitlement.repo_is_allowed("team/second")
     assert entitlement.repo_is_allowed("other/repo", {"AGENT_REPO_ALLOWLIST": "other/repo"})
     redirect = mcp_authorization._callback_redirect("github", ok=True, message="")
-    assert redirect.headers["location"].startswith("https://new.example/work/integrations?")
+    assert redirect.headers["location"].startswith("https://new.example/work/settings/plugins?")
 
 
 async def test_capacity_retention_uses_the_current_limit(monkeypatch):

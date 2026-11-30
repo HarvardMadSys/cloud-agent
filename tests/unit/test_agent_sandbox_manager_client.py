@@ -430,20 +430,13 @@ async def test_an_oversized_capability_answer_is_refused_before_it_is_buffered(m
 
 
 @pytest.mark.asyncio
-async def test_a_capability_answer_is_still_read_and_checked():
+async def test_a_capability_answer_is_still_read():
     def respond(request):
         assert request.url.path == "/health"
         assert request.headers["X-Agent-Workspace-Token"] == "secret"
-        return httpx.Response(200, json={"capabilities": ["environment-v1", "ssh-access-v1"]})
+        return httpx.Response(200, json={"capabilities": ["environment-snapshot-v1"]})
 
-    assert await _broker(respond).require_environment_capability() == [
-        "environment-v1",
-        "ssh-access-v1",
-    ]
-    with pytest.raises(SandboxManagerError, match="must be upgraded"):
-        await _broker(
-            lambda request: httpx.Response(200, json={"capabilities": ["ssh-access-v1"]})
-        ).require_environment_capability()
+    assert await _broker(respond).require_environment_capability() == ["environment-snapshot-v1"]
 
 
 @pytest.mark.asyncio

@@ -415,7 +415,7 @@ export function isAdvancedSetting(definition: AdminSettingDefinition): boolean {
   return placement(definition).advanced;
 }
 
-export interface OrganizedGroup {
+interface OrganizedGroup {
   title: string;
   fields: AdminSettingDefinition[];
 }

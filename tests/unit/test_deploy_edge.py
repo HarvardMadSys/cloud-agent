@@ -1,0 +1,448 @@
+"""The standalone edge's connections and answers, and the control plane's logs.
+
+`deploy/control-plane/edge.nginx.conf` splits one hostname between the API and
+the web app. What it must get right besides the split (which
+`test_deploy_config.py` pins):
+
+- **Connections are reused, and nginx lets go first.** Each upstream keeps idle
+  connections, and closes one before the server behind it would: a request
+  written to a connection the server is closing fails, and nginx does not
+  retry a POST.
+- **Streams stay streams.** The SSE routes and the workspace archive are
+  neither buffered nor compressed, so each event leaves when it arrives.
+- **Everything else is buffered in memory and JSON is gzipped**, except
+  pgAdmin's pages, which carry its CSRF token.
+
+And the control plane's Docker logs rotate, while the API keeps the access log
+that is the only record of requests that never pass the edge.
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from fastapi.routing import APIRoute
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
+COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
+API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
+WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
+
+#: The main API's streams: answers that arrive a piece at a time, which the
+#: edge must pass on as they come. Three are SSE; the archive can be gigabytes.
+STREAMS = {
+    "/v1/agent/changes",
+    "/v1/agent/jobs/{job_id}/stream",
+    "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
+    "/v1/agent/jobs/{job_id}/workspace/archive",
+}
+
+#: Node's http server closes an idle connection after `keepAliveTimeout`, 5 s
+#: by default, and the web app's standalone `server.js` changes that only when
+#: `KEEP_ALIVE_TIMEOUT` (milliseconds) is set.
+NODE_KEEP_ALIVE_TIMEOUT_S = 5.0
+
+
+# --- A small reader for the nginx file --------------------------------------
+
+
+def _parse(text: str) -> list[tuple[list[str], list | None]]:
+    """The file as (arguments, children) pairs; children is None for a directive."""
+    tokens = re.findall(r"'[^']*'|\"[^\"]*\"|[{};]|[^\s{};'\"]+", re.sub(r"#[^\n]*", "", text))
+
+    def block(position: int) -> tuple[list, int]:
+        items: list = []
+        arguments: list[str] = []
+        while position < len(tokens):
+            token = tokens[position]
+            if token == ";":
+                items.append((arguments, None))
+                arguments = []
+            elif token == "{":
+                children, position = block(position + 1)
+                items.append((arguments, children))
+                arguments = []
+            elif token == "}":
+                return items, position
+            else:
+                arguments.append(token)
+            position += 1
+        return items, position
+
+    return block(0)[0]
+
+
+def _unquote(value: str) -> str:
+    return value[1:-1] if value[:1] in {"'", '"'} and value[-1:] == value[:1] else value
+
+
+def _directives(items: list, name: str) -> list[list[str]]:
+    """Each directive called `name` directly in this block, without its name."""
+    return [
+        arguments[1:] for arguments, children in items if children is None and arguments[0] == name
+    ]
+
+
+def _directive(items: list, name: str) -> list[str] | None:
+    found = _directives(items, name)
+    assert len(found) <= 1, f"{name} is set {len(found)} times in one block"
+    return found[0] if found else None
+
+
+def _blocks(items: list, *heading: str) -> list[list]:
+    return [
+        children
+        for arguments, children in items
+        if children is not None and arguments[: len(heading)] == list(heading)
+    ]
+
+
+def _block(items: list, *heading: str) -> list:
+    found = _blocks(items, *heading)
+    assert len(found) == 1, f"expected one {' '.join(heading)} block, found {len(found)}"
+    return found[0]
+
+
+@pytest.fixture(scope="module")
+def edge() -> list:
+    return _parse(EDGE.read_text())
+
+
+@pytest.fixture(scope="module")
+def server(edge: list) -> list:
+    return _block(edge, "server")
+
+
+@pytest.fixture(scope="module")
+def api(server: list) -> list:
+    return _block(server, "location", "/api/")
+
+
+def _stream_location(api: list) -> tuple[re.Pattern[str], list]:
+    regular = [
+        (arguments, children)
+        for arguments, children in api
+        if children is not None and arguments[:2] == ["location", "~"]
+    ]
+    assert len(regular) == 1, "the streams need exactly one location of their own"
+    arguments, children = regular[0]
+    return re.compile(_unquote(arguments[2])), children
+
+
+def _locations(items: list, inherited: dict[str, list[str]] | None = None):
+    """Every location with the proxy directives it sets or inherits, nested ones included."""
+    for arguments, children in items:
+        if children is None or arguments[0] != "location":
+            continue
+        settings = dict(inherited or {})
+        for name in ("proxy_http_version",):
+            value = _directive(children, name)
+            if value is not None:
+                settings[name] = value
+        headers = _directives(children, "proxy_set_header")
+        if headers:
+            # nginx inherits proxy_set_header only into a level that sets none.
+            settings["proxy_set_header"] = headers
+        yield arguments[1:], children, settings
+        yield from _locations(children, settings)
+
+
+# --- Where the servers' idle timeouts come from ------------------------------
+
+
+def _api_command() -> list[str]:
+    text = API_DOCKERFILE.read_text()
+    command = re.search(r"^CMD (\[.*?\])", text, re.MULTILINE | re.DOTALL)
+    assert command is not None
+    return json.loads(command.group(1).replace("\\\n", " "))
+
+
+def _uvicorn_keep_alive_s() -> float:
+    """What the control plane's uvicorn waits before closing an idle connection."""
+    command = _api_command()
+    if "--timeout-keep-alive" in command:
+        return float(command[command.index("--timeout-keep-alive") + 1])
+    import uvicorn
+
+    return float(uvicorn.Config(app="cloud_agent.app:create_app").timeout_keep_alive)
+
+
+def _web_keep_alive_s() -> float:
+    """What the web app's Node server waits before closing an idle connection."""
+    web = yaml.safe_load(COMPOSE.read_text())["services"]["web"]
+    configured = (web.get("environment") or {}).get("KEEP_ALIVE_TIMEOUT")
+    image = re.search(r"KEEP_ALIVE_TIMEOUT=(\d+)", WEB_DOCKERFILE.read_text())
+    milliseconds = configured or (image.group(1) if image else None)
+    return int(milliseconds) / 1000 if milliseconds else NODE_KEEP_ALIVE_TIMEOUT_S
+
+
+def _seconds(value: str) -> float:
+    number, unit = re.fullmatch(r"(\d+)(ms|s|m)?", value).groups()
+    return int(number) * {"ms": 0.001, "s": 1, "m": 60, None: 1}[unit]
+
+
+# --- Connections --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("upstream", "server_idle_s"),
+    [("cloud_agent_api", _uvicorn_keep_alive_s), ("cloud_agent_web", _web_keep_alive_s)],
+)
+def test_each_upstream_reuses_connections_and_lets_an_idle_one_go_first(
+    edge: list, upstream: str, server_idle_s
+) -> None:
+    """Without `keepalive` the edge opens a connection per request.
+
+    With it, nginx keeps idle connections for `keepalive_timeout` (60 s unless
+    set), while uvicorn and Node close theirs after 5 s. A request nginx writes
+    to a connection the server is closing fails, and nginx does not retry a
+    POST, so nginx must always close first.
+    """
+    block = _block(edge, "upstream", upstream)
+    idle = _directive(block, "keepalive")
+    assert idle is not None and int(idle[0]) > 0, f"{upstream} keeps no idle connections"
+    timeout = _directive(block, "keepalive_timeout")
+    assert timeout is not None, f"{upstream} keeps idle connections for nginx's default 60 s"
+    assert _seconds(timeout[0]) < server_idle_s()
+
+
+def test_no_request_asks_an_upstream_to_close_its_connection(edge: list, server: list) -> None:
+    """A kept-alive upstream connection needs HTTP/1.1 and no `Connection: close`.
+
+    The map turns an upgrade into `Connection: upgrade` and anything else into
+    an empty value, which nginx does not send.
+    """
+    maps = [
+        children
+        for arguments, children in edge
+        if children is not None and arguments == ["map", "$http_upgrade", "$connection_upgrade"]
+    ]
+    assert len(maps) == 1
+    entries = {_unquote(arguments[0]): _unquote(arguments[1]) for arguments, _ in maps[0]}
+    assert entries == {"default": "upgrade", "": ""}
+
+    proxied = [entry for entry in _locations(server) if _directive(entry[1], "proxy_pass")]
+    assert proxied
+    for where, children, settings in proxied:
+        target = _directive(children, "proxy_pass")[0]
+        assert re.fullmatch(r"http://cloud_agent_(api|web)(/.*)?", target), (where, target)
+        assert settings.get("proxy_http_version") == ["1.1"], where
+        headers = settings.get("proxy_set_header", [])
+        connection = [header for header in headers if header[0] == "Connection"]
+        assert connection == [["Connection", "$connection_upgrade"]], where
+
+
+# --- Buffering and streams ----------------------------------------------------
+
+
+def test_api_answers_are_buffered_in_memory_and_never_spooled_to_disk(
+    edge: list, api: list
+) -> None:
+    """Buffered, nginx takes a whole answer and frees the upstream connection.
+
+    `proxy_max_temp_file_size 0` keeps that in memory: an answer larger than
+    the buffers streams through instead of being written to the container's
+    disk with a warning per answer. And nothing may tell nginx to ignore
+    `X-Accel-Buffering`, which every SSE answer sends.
+    """
+    assert _directive(api, "proxy_buffering") in (None, ["on"])
+    assert _directive(api, "proxy_max_temp_file_size") == ["0"]
+    ignored = " ".join(
+        " ".join(arguments)
+        for arguments, _ in _walk(edge)
+        if arguments[:1] == ["proxy_ignore_headers"]
+    )
+    assert "X-Accel-Buffering" not in ignored
+
+
+def _walk(items: list):
+    for arguments, children in items:
+        yield arguments, children
+        if children is not None:
+            yield from _walk(children)
+
+
+def _main_api_streams() -> set[str]:
+    """The routes of the main listener whose endpoints answer with a stream."""
+    from cloud_agent.app import create_app
+
+    def routes(entries, prefix=""):
+        for entry in entries:
+            if type(entry).__name__ == "_IncludedRouter":
+                nested = getattr(entry.include_context, "prefix", "") or ""
+                yield from routes(entry.original_router.routes, prefix + nested)
+            else:
+                yield prefix, entry
+
+    found = set()
+    for prefix, route in routes(create_app().router.routes):
+        if not isinstance(route, APIRoute):
+            continue
+        annotation = inspect.signature(route.endpoint).return_annotation
+        if "StreamingResponse" in str(getattr(annotation, "__name__", annotation)):
+            found.add(prefix + route.path)
+    return found
+
+
+def test_the_listed_streams_are_every_stream_the_main_api_serves() -> None:
+    assert _main_api_streams() == STREAMS
+
+
+@pytest.mark.parametrize("route", sorted(STREAMS))
+def test_every_stream_is_neither_buffered_nor_compressed(api: list, route: str) -> None:
+    """Buffered and gzipped, a stream waits for gzip's buffer to fill.
+
+    Measured through the edge: buffered and gzipped, events sent 0.3 s apart all
+    arrived at the end; unbuffered, nginx flushes each one as it arrives. The
+    stream location turns both off and strips the `/api` prefix, as
+    `proxy_pass http://cloud_agent_api/` does for the rest.
+    """
+    pattern, location = _stream_location(api)
+    concrete = re.sub(r"\{[^}]+\}", "0f3c2a9e-1b7d-4e6a-9c58-2d4b7a1e6f90", route)
+    assert pattern.fullmatch("/api" + concrete), f"{route} would be buffered and compressed"
+    assert not pattern.fullmatch("/api" + concrete + "/x"), (
+        "the location should match only the stream"
+    )
+    assert _directive(location, "proxy_buffering") == ["off"]
+    assert _directive(location, "gzip") == ["off"]
+    assert _directive(location, "rewrite") == ["^/api(/.*)$", "$1", "break"]
+    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api"]
+
+
+class _Connected:
+    async def is_disconnected(self) -> bool:
+        return False
+
+
+async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
+    """`X-Accel-Buffering: no` keeps an SSE answer unbuffered on any path.
+
+    It covers a stream the edge's location does not list yet, and a parent
+    site's nginx that has no such location at all.
+    """
+    from cloud_agent.api import changes, threads, workspace
+    from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+
+    owner = {"user_id": "edge-buffering-owner"}
+
+    async def get_job(job_id: str) -> dict:
+        return {"id": job_id, "user_id": owner["user_id"]}
+
+    job_stream = await threads.stream_agent_job_events(
+        job_id="j1",
+        request=_Connected(),  # type: ignore[arg-type]
+        last_event_id=None,
+        after=0,
+        user=owner,
+        store=SimpleNamespace(conversation_queries=SimpleNamespace(get_job=get_job)),
+        signal=None,
+    )
+    change_stream = await changes.stream_owner_changes(
+        request=_Connected(),  # type: ignore[arg-type]
+        user=owner,
+        store=SimpleNamespace(conversation_queries=None),
+        signal=OwnerChangeSignal(),
+    )
+    for response in (job_stream, change_stream):
+        assert response.media_type == "text/event-stream"
+        assert response.headers["x-accel-buffering"] == "no"
+    # The terminal relay answers with the job stream's headers.
+    assert workspace._SSE_HEADERS is threads._SSE_HEADERS
+
+
+# --- Compression --------------------------------------------------------------
+
+
+def test_the_api_gzips_json_but_no_stream_or_archive(api: list) -> None:
+    """Compression is chosen by content type, so a stream is never compressed.
+
+    `gzip_proxied any`, because nginx's default compresses nothing for a
+    request that arrives through a proxy (one with `Via`), which a tunnel or
+    load balancer in front may add.
+    """
+    assert _directive(api, "gzip") == ["on"]
+    types = _directive(api, "gzip_types")
+    assert types is not None and "application/json" in types
+    for never in ("text/event-stream", "application/gzip", "application/octet-stream", "*"):
+        assert never not in types, never
+    assert _directive(api, "gzip_proxied") == ["any"]
+    assert _directive(api, "gzip_vary") == ["on"]
+
+
+def test_pgadmin_pages_are_never_compressed(api: list) -> None:
+    """BREACH reads a secret from a compressed page that reflects the request.
+
+    pgAdmin's pages carry its CSRF token, and nginx compresses `text/html`
+    whenever gzip is on, whatever `gzip_types` says.
+    """
+    location = _block(api, "location", "/api/admin/agent/pgadmin/")
+    assert _directive(location, "gzip") == ["off"]
+    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/admin/agent/pgadmin/"]
+
+
+# --- Logs -----------------------------------------------------------------------
+
+
+def _bytes(size: str) -> int:
+    number, unit = re.fullmatch(r"(\d+)([kmg]?)", size.lower()).groups()
+    return int(number) * {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}[unit]
+
+
+def test_every_control_plane_service_rotates_its_docker_log() -> None:
+    """Docker's default json-file log grows for as long as its container lives.
+
+    The API's access log alone writes a line per request.
+    """
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    for name, service in services.items():
+        logging = service.get("logging")
+        assert logging is not None, f"{name} logs without rotation"
+        assert logging["driver"] == "json-file", name
+        options = logging["options"]
+        kept = _bytes(options["max-size"]) * int(options["max-file"])
+        assert 0 < kept <= 1024**3, f"{name} keeps {kept} bytes of log"
+
+
+def test_another_log_driver_named_in_an_override_replaces_the_rotation() -> None:
+    """The upgrade notes tell a deployment that ships logs through another
+    driver to name it again in its Compose override; that must not leave the
+    json-file options behind for a driver that refuses them."""
+    docker = shutil.which("docker")
+    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+        pytest.skip("Docker Compose CLI is needed for its actual merge")
+    override = "services:\n  control-plane:\n    logging:\n      driver: journald\n"
+    stack = [docker, "compose", "-p", "edge-logs", "-f", str(COMPOSE), "-f", "-"]
+    rendered = subprocess.run(
+        [*stack, "config", "--format", "json"],
+        input=override,
+        env={"PATH": os.environ["PATH"], "AGENT_DEPLOYMENT_SHA": "0" * 40},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = json.loads(rendered.stdout)["services"]
+    assert services["control-plane"]["logging"] == {"driver": "journald"}
+    assert services["web"]["logging"]["driver"] == "json-file"
+
+
+def test_the_api_keeps_its_access_log() -> None:
+    """The edge sees only what browsers send through it, and only where it runs.
+
+    Hosts reach the API over their tunnels and the web app's server over the
+    Compose network, so uvicorn's access log is the only record of their
+    requests, and of every request where no edge runs.
+    """
+    assert "command" not in yaml.safe_load(COMPOSE.read_text())["services"]["control-plane"]
+    command = _api_command()
+    assert command[:2] == ["uvicorn", "cloud_agent.app:create_app"]
+    assert "--no-access-log" not in command

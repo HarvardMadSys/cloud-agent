@@ -1,13 +1,51 @@
 import { en, type TranslationKey } from './dictionaries/en';
-import { zhCN } from './dictionaries/zh-CN';
-import { DEFAULT_LOCALE, type Locale } from './locales';
+import type { Locale } from './locales';
 
 export type { TranslationKey };
 
-export const DICTIONARIES: Record<Locale, Record<TranslationKey, string>> = {
-  en,
-  'zh-CN': zhCN,
+export type Dictionary = Record<TranslationKey, string>;
+
+/**
+ * How each language's strings reach the page.
+ *
+ * English is the source and the fallback, so it ships with every page. Every
+ * other language is a chunk of its own, fetched only for a reader who uses it:
+ * bundled together, the Chinese was about 45 KB (gzipped) of every page's
+ * first load, `/login` included, for readers who never see it.
+ */
+const IMPORTERS: Record<Locale, () => Promise<Dictionary>> = {
+  en: async () => en,
+  'zh-CN': () => import('./dictionaries/zh-CN').then((module) => module.zhCN),
 };
+
+const loaded = new Map<Locale, Dictionary>([['en', en]]);
+const loading = new Map<Locale, Promise<Dictionary>>();
+
+/** Whether `translate` can answer in `locale` now, rather than in English. */
+export function isDictionaryLoaded(locale: Locale): boolean {
+  return loaded.has(locale);
+}
+
+/**
+ * Fetch `locale`'s dictionary, once. Callers that ask while it is on its way
+ * share that one request. A failed request is forgotten, so the next call
+ * tries again rather than failing for the rest of the page's life.
+ */
+export function loadDictionary(locale: Locale): Promise<Dictionary> {
+  const ready = loaded.get(locale);
+  if (ready) return Promise.resolve(ready);
+  let pending = loading.get(locale);
+  if (!pending) {
+    pending = IMPORTERS[locale]()
+      .then((dictionary) => {
+        loaded.set(locale, dictionary);
+        return dictionary;
+      })
+      .finally(() => loading.delete(locale));
+    loading.set(locale, pending);
+  }
+  return pending;
+}
 
 /** Values a placeholder can take. Numbers are formatted by the caller's locale. */
 export type TranslationVars = Record<string, string | number>;
@@ -17,13 +55,15 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 /**
  * Look up `key` in `locale` and substitute `{placeholders}`.
  *
+ * A language whose dictionary has not loaded yet answers in English, as it
+ * does for a key it lacks.
+ *
  * A placeholder with no matching variable is left in the output verbatim rather
  * than blanked. `Show {count} more` is a visible bug worth fixing; `Show  more`
  * reads like a design choice and survives to production.
  */
 export function translate(locale: Locale, key: TranslationKey, vars?: TranslationVars): string {
-  const dictionary = DICTIONARIES[locale] ?? DICTIONARIES[DEFAULT_LOCALE];
-  const template = dictionary[key] ?? en[key] ?? key;
+  const template = loaded.get(locale)?.[key] ?? en[key] ?? key;
   if (!vars) return template;
   return template.replace(PLACEHOLDER, (match, name: string) =>
     name in vars ? String(vars[name]) : match,

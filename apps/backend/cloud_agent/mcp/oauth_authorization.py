@@ -358,7 +358,6 @@ async def _persist_flow(
         scopes=list(flow.scopes),
         authorization_endpoint=metadata.authorization_endpoint,
         token_endpoint=metadata.token_endpoint,
-        revocation_endpoint=metadata.revocation_endpoint,
         registration_endpoint=metadata.registration_endpoint,
         expires_at=datetime.now(UTC) + oauth.FLOW_LIFETIME,
     )

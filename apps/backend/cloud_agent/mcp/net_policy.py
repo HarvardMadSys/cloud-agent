@@ -25,11 +25,13 @@ The default is public-only.
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 #: The addresses each name was validated at in the current task, for the dial
 #: that follows the check. A context variable rather than a module-level map:
@@ -125,10 +127,7 @@ _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 #: the prefix but are the unspecified and loopback addresses, checked as such.
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
 
-#: Redirects are followed only to these schemes, and only this many times. A
-#: redirect chain is a way to spend our credential on somebody else's host, so
-#: the limit is a control rather than a robustness measure.
-MAX_REDIRECTS = 3
+#: The schemes a connection may dial.
 ALLOWED_SCHEMES = frozenset({"https"})
 #: Plain HTTP is refused for a remote server: the credential would travel in
 #: the clear. A deployment may allow it for servers on a private network,
@@ -171,10 +170,6 @@ class EgressPolicy:
     #: For a private server the operator has decided to trust. These remain
     #: bounded by ALWAYS_BLOCKED_NETWORKS.
     allowed_hosts: frozenset[str] = frozenset()
-    max_redirects: int = MAX_REDIRECTS
-    #: Hosts a redirect may land on, on top of the request's own origin. Empty
-    #: means "the origin only".
-    allowed_redirect_hosts: frozenset[str] = frozenset()
 
     @property
     def schemes(self) -> frozenset[str]:
@@ -195,19 +190,6 @@ class NormalizedEndpoint:
     #: The addresses the name resolved to at validation time. Recorded so a
     #: caller can pin the connection to them and defeat a rebinding answer.
     addresses: tuple[str, ...] = field(default_factory=tuple)
-
-    def same_origin(self, other: str) -> bool:
-        """Whether ``other`` has this endpoint's scheme, host and port."""
-        try:
-            parts = urlsplit(other)
-        except ValueError:
-            return False
-        port = parts.port or _default_port(parts.scheme)
-        return (
-            parts.scheme == self.scheme
-            and (parts.hostname or "").lower() == self.host.lower()
-            and port == self.port
-        )
 
 
 def _default_port(scheme: str) -> int:
@@ -447,35 +429,6 @@ def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
     return endpoint
 
 
-def validate_redirect(
-    from_endpoint: NormalizedEndpoint,
-    location: str,
-    policy: EgressPolicy,
-    *,
-    hops: int,
-    credential_origin: str,
-) -> NormalizedEndpoint:
-    """Validate one redirect hop, and say whether the credential may follow.
-
-    A redirect that leaves the credential's origin is refused outright rather
-    than followed without the header: following it would make this service an
-    open request forwarder for anyone who can add a connection, and the honest
-    answer to "your server redirected me somewhere else" is a diagnosis.
-    """
-    if hops >= policy.max_redirects:
-        raise EndpointRejected(f"more than {policy.max_redirects} redirects")
-    target = validate_endpoint(location, policy)
-    permitted = {credential_origin} | set(policy.allowed_redirect_hosts)
-    if target.origin not in permitted:
-        raise EndpointRejected(
-            f"the server redirected to {target.origin}, which is not the origin this "
-            "connection's credential belongs to"
-        )
-    if target.origin != from_endpoint.origin and target.origin != credential_origin:
-        raise EndpointRejected(f"the server redirected to {target.origin}")
-    return target
-
-
 def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> dict[str, str]:
     """Strip headers a connection may not set, and bound what is left.
 
@@ -552,37 +505,12 @@ def policy_from_environment() -> EgressPolicy:
     )
 
 
-def parse_header_pairs(raw: Any) -> dict[str, str]:
-    """Accept the several shapes a user's header list arrives in.
-
-    Imported configuration uses a JSON object; a hand-written form sometimes
-    sends ``[{"name": ..., "value": ...}]``. Both are accepted so that an
-    import failure never looks like an unsupported server.
-    """
-    if raw is None:
-        return {}
-    if isinstance(raw, Mapping):
-        return {str(key): str(value) for key, value in raw.items()}
-    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        pairs: dict[str, str] = {}
-        for item in raw:
-            if not isinstance(item, Mapping):
-                raise EndpointRejected("each header must be an object with a name and a value")
-            name = item.get("name")
-            if not name:
-                raise EndpointRejected("each header must have a name")
-            pairs[str(name)] = str(item.get("value", ""))
-        return pairs
-    raise EndpointRejected("headers must be an object or a list of name/value pairs")
-
-
 __all__ = [
     "ALLOWED_SCHEMES",
     "ALLOWED_SCHEMES_INSECURE",
     "ALWAYS_BLOCKED_NETWORKS",
     "FORBIDDEN_HEADER_NAMES",
     "FORBIDDEN_HEADER_PREFIXES",
-    "MAX_REDIRECTS",
     "PRIVATE_NETWORKS",
     "EgressPolicy",
     "EndpointRejected",
@@ -593,11 +521,9 @@ __all__ = [
     "dial_host",
     "dial_spellings",
     "normalize_url",
-    "parse_header_pairs",
     "pinned_addresses",
     "policy_from_environment",
     "resource_covers",
     "sanitize_headers",
     "validate_endpoint",
-    "validate_redirect",
 ]

@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-import { translate, type Translator } from '@/lib/i18n/translate';
+import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import { activityLabel } from './relativeTime';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 const now = Date.parse('2026-09-10T12:00:00Z');
 const ago = (ms: number) => new Date(now - ms).toISOString();

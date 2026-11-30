@@ -46,8 +46,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-import httpx
-
+from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_shared.operation_profiling import (
     MODE_ADMIN,
     SOURCE_ADMIN,
@@ -59,7 +58,6 @@ from cloud_agent_shared.operation_profiling import (
     policy_store,
     profile_mode,
 )
-from cloud_agent_shared.shared_protocol import PROFILING_POLICY_HEADER
 
 logger = logging.getLogger("cloud_agent_host.profiling_policy")
 
@@ -165,7 +163,7 @@ class ProfilingPolicySync:
         self._sandbox_manager_ok: bool | None = None
         self._sandbox_manager_detail = ""
         self._interval = IDLE_INTERVAL_S
-        self._client = httpx.Client(timeout=REQUEST_TIMEOUT_S)
+        self._client = keepalive_client(timeout=REQUEST_TIMEOUT_S)
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -443,7 +441,6 @@ __all__ = [
     "ERROR_INTERVAL_S",
     "IDLE_INTERVAL_S",
     "JITTER_FRACTION",
-    "PROFILING_POLICY_HEADER",
     "REQUEST_TIMEOUT_S",
     "SANDBOX_MANAGER_PUSH_ATTEMPTS",
     "PolicyProvider",

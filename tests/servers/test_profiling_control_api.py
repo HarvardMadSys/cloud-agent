@@ -41,7 +41,6 @@ from cloud_agent_shared import operation_profiling
 
 ADMIN = {"Authorization": "Bearer test-admin-token"}
 HOST = "gpu-1"
-HOST_CREDENTIAL = "host-credential-for-the-test"
 
 
 class _FakeControl:
@@ -266,7 +265,6 @@ def _control_app(storage: _FakeStorage) -> FastAPI:
 def _default_admin_mode(monkeypatch):
     """Admin control works without a profiling mode or static experiment."""
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
@@ -713,9 +711,7 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 def test_a_host_is_told_the_configuration_in_force() -> None:
     """The exchange answers with the experiment, its operations and its end."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None
 
@@ -744,9 +740,7 @@ def test_a_host_poll_never_counts_the_runs_samples() -> None:
     two-second budget that is also how a Stop reaches the host.
     """
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
 
     with TestClient(_host_app(storage, None)) as client:
@@ -760,9 +754,7 @@ def test_a_host_poll_never_counts_the_runs_samples() -> None:
 def test_the_configuration_exchange_records_nothing_about_the_host() -> None:
     """Sync is allowed to lag, so there is no acknowledgement to record."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     _run_sync(service.start, service, now=datetime.now(UTC))
     before = dict(storage.profiling_control.control or {})
     with TestClient(_host_app(storage, None)) as client:
@@ -802,9 +794,7 @@ def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
 def test_a_stopped_deployment_hands_the_host_no_run() -> None:
     """A policy with no run is a command to stop, not an absence of news."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None and started.run_id
     _run_sync(
