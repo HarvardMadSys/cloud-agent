@@ -717,8 +717,7 @@ async def set_agent_runner_host_slots(
     takes effect when the host confirms, which is one heartbeat away.
 
     **Saving is not applying.** This stores the number and says so; the page
-    shows whether the host has confirmed it, and says when a host is offline or
-    when its runner predates remote sizing and needs a redeploy to change.
+    shows whether the host has confirmed it, and says when a host is offline.
     ``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.
     """
     job_store = _require_store(store)

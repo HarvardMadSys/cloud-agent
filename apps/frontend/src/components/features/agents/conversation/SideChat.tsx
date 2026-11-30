@@ -107,15 +107,7 @@ function SideChatContent({
     : '';
   const [draft, setDraft] = useState(() => {
     try {
-      if (!draftKey) return '';
-      const legacy = `agent-side-chat:${userId}:${sourceJob.threadId ?? sourceJob.id}:draft`;
-      const migrateLegacy = !tab || tab.id === 'side-chat';
-      const value =
-        sessionStorage.getItem(draftKey) ??
-        (migrateLegacy ? sessionStorage.getItem(legacy) : null) ??
-        '';
-      if (migrateLegacy) sessionStorage.removeItem(legacy);
-      return value;
+      return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
     } catch {
       return '';
     }

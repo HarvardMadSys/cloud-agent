@@ -27,6 +27,7 @@ from fastapi import Depends, Header, HTTPException, Request
 
 from cloud_agent.accounts.session_cookie import local_session_from_cookies
 from cloud_agent.api.deps import (
+    app_owner_directory,
     bearer_token,
     get_current_user,
     get_owner_directory,
@@ -78,7 +79,7 @@ def owner_stream_guard(request: Request, user_id: str) -> Callable[[], Awaitable
             owner = await local_session_owner(request, request.headers.get("authorization"))
             if owner is None or owner.account.id != user_id:
                 return False
-            decision = await resolve_agent_access(get_owner_directory(request), user_id)
+            decision = await resolve_agent_access(app_owner_directory(request), user_id)
         except HTTPException:
             return False
         return decision.permits("agent.use")

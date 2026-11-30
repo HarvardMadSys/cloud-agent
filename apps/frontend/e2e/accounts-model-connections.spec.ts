@@ -1,5 +1,5 @@
 import { expect, test } from './network-change';
-import { chatOnly, connectionView } from './modelConnectionFixtures';
+import { chatOnly, connectionView, offers } from './modelConnectionFixtures';
 
 const id = `mconn_${'b'.repeat(32)}`;
 
@@ -10,7 +10,7 @@ function composerConnections(connection: ReturnType<typeof connectionView> | nul
       id,
       name: connection.name,
       models: connection.models,
-      model_runtimes: { 'fixture-model': ['codex'] },
+      ...offers({ 'fixture-model': ['codex'] }),
     },
   ];
 }
@@ -100,7 +100,7 @@ for (const text of variants) {
     let saved: ReturnType<typeof connectionView> | null = null;
     const retiredCalls: string[] = [];
     context.on('request', (request) => {
-      if (/model-preference|prompt-rewrite/.test(request.url())) retiredCalls.push(request.url());
+      if (/model-preference/.test(request.url())) retiredCalls.push(request.url());
     });
     await context.route('**/api/v1/agent/config*', (route) =>
       route.fulfill({

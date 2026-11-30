@@ -19,12 +19,11 @@ from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -41,8 +40,12 @@ _ARCHIVES = {
     "multipart_threshold_bytes": 8 * 1024**2,
     "multipart_part_bytes": 8 * 1024**2,
 }
-_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
-_RESTORE_HOST = [*_ARCHIVE_HOST, SANDBOX_RESTORE_CAPABILITY]
+_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES]
+#: Every shared-live host restores a group from its checkpoint.
+_RESTORE_HOST = _ARCHIVE_HOST
+#: A host row that does not say the host is shared-live, whatever its replica
+#: attests: the row is the host's last word, so it restores nothing.
+_ROW_NOT_SHARED_LIVE = [c for c in _ARCHIVE_HOST if c != SHARED_SANDBOX_CAPABILITY]
 
 
 async def _enable_archives(store: Storage) -> None:
@@ -241,8 +244,8 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(pool, s
     assert await store.host_pool.remove_host(host="runner-a") == "ok"
     assert (await _state(pool))["state"] == "cold"
 
-    # A host that cannot restore never takes the group.
-    await _host(store, "runner-b", _ARCHIVE_HOST)
+    # A host whose own row does not say it is shared-live never takes the group.
+    await _host(store, "runner-b", _ROW_NOT_SHARED_LIVE)
     assert await _claim(store, "runner-b", _ARCHIVE_HOST) is None
 
     await _host(store, "runner-c", _RESTORE_HOST)
@@ -380,57 +383,6 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(pool, stor
     claim = await _claim(store, "runner-d", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
     assert claim["thread_sandbox"]["host"] == "runner-d"
-
-
-async def _run_turn_and_stop(pool, store: Storage, parent: dict) -> dict:
-    """Run one more turn of the chat on ``runner-a`` and let its container stop."""
-    job = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="continue"
-    )
-    assert job is not None
-    claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
-    assert claim is not None and claim["id"] == job["id"]
-    sandbox = await _reserve(store, job, claim, "runner-a")
-    residency = await store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
-        ttl_seconds=1800,
-    )
-    assert residency is not None
-    fence = _fence(job, claim, sandbox)
-    assert await store.sandbox.mark_thread_sandbox_running(
-        **fence, container_id="container-aa", context_status="restored"
-    )
-    assert await store.sandbox.admit_thread_sandbox_turn(
-        **fence, residency_generation=residency["generation"], job_id=job["id"]
-    )
-    assert await store.sandbox.settle_thread_sandbox(
-        **fence,
-        residency_generation=residency["generation"],
-        job_id=job["id"],
-        context_status="live",
-        native_session_id="native-restore",
-        idle_timeout_seconds=15,
-        base_sha=parent["base_sha"],
-    )
-    assert await store.attempt_commands.transition(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="succeeded",
-    )
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL WHERE id = $1",
-            "asbx_restore",
-        )
-    return job
 
 
 async def test_a_stale_host_cannot_touch_a_rehomed_group(pool, store: Storage):

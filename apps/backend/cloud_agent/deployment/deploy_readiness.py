@@ -40,7 +40,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
 )
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability,
 )
@@ -84,7 +83,6 @@ def _host_rejection(
     required_status: str = HOST_ONLINE,
     require_idle: bool = False,
     require_target_deployment: bool = True,
-    require_native_fork: bool = True,
     require_two_slots: bool = True,
 ) -> str | None:
     """Return why a host cannot be the deployment barrier, or ``None``."""
@@ -99,8 +97,6 @@ def _host_rejection(
     capabilities = row.get("capabilities")
     if not isinstance(capabilities, list) or SHARED_SANDBOX_CAPABILITY not in capabilities:
         return f"host has not advertised {SHARED_SANDBOX_CAPABILITY}"
-    if require_native_fork and NATIVE_FORK_AT_ANCHOR_CAPABILITY not in capabilities:
-        return f"host has not advertised {NATIVE_FORK_AT_ANCHOR_CAPABILITY}"
     deployment_capability = shared_deployment_capability(expected_deployment_sha)
     if require_target_deployment and deployment_capability not in capabilities:
         return f"host has not completed target deployment {expected_deployment_sha}"
@@ -138,19 +134,18 @@ def _placement_rows(
         ]
         add_draining = draining_host is not None and draining_host != active_host
     else:
-        # With no pin, every online host advertising the current historical-
-        # fork surface may claim one of the new jobs this rollout enables.
-        # Proving only one of them would leave an older eligible host in the
-        # scheduler pool. A v1-only host cannot materialize a new sandbox;
-        # replica-local claim attestation admits it only for an existing group
-        # it owns. The retained-owner probe below still covers that case.
+        # With no pin, every online shared-live host may claim one of the new
+        # jobs this rollout enables. Proving only one of them would leave an
+        # older eligible host in the scheduler pool. A host without the target
+        # deployment cannot materialize a new sandbox; replica-local claim
+        # attestation admits it only for an existing group it owns. The
+        # retained-owner probe below still covers that case.
         placement = [
             row
             for row in rows
             if row.get("status") == HOST_ONLINE
             and isinstance(row.get("capabilities"), list)
             and SHARED_SANDBOX_CAPABILITY in row["capabilities"]
-            and NATIVE_FORK_AT_ANCHOR_CAPABILITY in row["capabilities"]
             and not _follows_control_plane(row)
         ]
         # The all-claims deployment fence deliberately takes this host out
@@ -232,7 +227,6 @@ def _retained_probe_rows(
             not_before=not_before,
             expected_deployment_sha=expected_deployment_sha,
             require_target_deployment=False,
-            require_native_fork=False,
             require_two_slots=False,
         )
         if reason is not None:
@@ -288,7 +282,6 @@ def _probed_host_change(
             required_status=HOST_DRAINING if host == draining_host else HOST_ONLINE,
             require_idle=host == draining_host,
             require_target_deployment=placement,
-            require_native_fork=placement,
             require_two_slots=placement,
         )
         if reason is not None:
@@ -390,8 +383,8 @@ def _ready_verdict(
     return SharedLiveReadiness(
         True,
         f"new-chat placement hosts {placement_hosts} completed target deployment "
-        f"{expected_deployment_sha}, sent fresh {SHARED_SANDBOX_CAPABILITY} and "
-        f"{NATIVE_FORK_AT_ANCHOR_CAPABILITY} heartbeats, and their sandbox_managers answered"
+        f"{expected_deployment_sha}, sent fresh {SHARED_SANDBOX_CAPABILITY} heartbeats, "
+        "and their sandbox_managers answered"
         f"{retained_detail}",
         host=ready_hosts[0],
     )
@@ -458,9 +451,8 @@ async def shared_live_readiness(
     # A host switch does not move retained Docker writable layers. An online
     # previous owner may therefore keep serving follow-ups even though it is no
     # longer eligible to materialize a new chat. It need not carry this target
-    # SHA or the v2 historical-fork capability (v1 retained containers may
-    # serve ordinary follow-ups), but the new control plane must prove a fresh
-    # compatible heartbeat and that it can still authenticate to that sandbox manager.
+    # SHA, but the new control plane must prove a fresh compatible heartbeat
+    # and that it can still authenticate to that sandbox manager.
     probe_rows = _retained_probe_rows(
         placement_rows,
         rows_by_host,

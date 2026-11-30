@@ -44,7 +44,7 @@ export interface ResourceCell {
 }
 
 //: Measurement context for the detail panel's concise rows.
-export interface ResourceReading {
+interface ResourceReading {
   value: string;
   /** How the number was measured, retained in the value's accessible description. */
   method: string | null;
@@ -53,7 +53,7 @@ export interface ResourceReading {
 }
 
 //: One concise row of the detail panel's resource summary.
-export interface TurnSummaryRow {
+interface TurnSummaryRow {
   label: string;
   value: string;
   /** Measurement context available on hover and to assistive technology. */
@@ -61,8 +61,8 @@ export interface TurnSummaryRow {
 }
 
 //: Said when a run has no summary at all, and for a metric with no number.
-export const NOT_COLLECTED = 'Not collected';
-export const UNAVAILABLE = 'Unavailable';
+const NOT_COLLECTED = 'Not collected';
+const UNAVAILABLE = 'Unavailable';
 
 /**
  * One fixed sentence per reason code.
@@ -271,7 +271,7 @@ export function memoryCell(
 }
 
 /** How much of the run the numbers cover, when the run has more than one execution. */
-export function attemptScope(measured = 0, total = 0): { covered: boolean; label: string } {
+function attemptScope(measured = 0, total = 0): { covered: boolean; label: string } {
   return {
     covered: total > 1 && measured < total,
     label: `${measured.toLocaleString()} of ${total.toLocaleString()} executions measured`,
@@ -298,7 +298,7 @@ export function attemptCoverageNote(measured = 0, total = 0): string | null {
  * measurement must not promote an unmeasured one. So the metrics are not
  * folded in here — `runStateLabel` decides what a finished window reads as.
  */
-export function completenessOf(state: TurnResourceState | 'interrupted'): ResourceCompleteness {
+function completenessOf(state: TurnResourceState | 'interrupted'): ResourceCompleteness {
   if (state === 'collecting') return 'collecting';
   if (state === 'interrupted') return 'interrupted';
   return 'complete';
@@ -324,7 +324,7 @@ export function runStateLabel(summary: {
 }
 
 /** The capitalized form of a completeness, for a table cell. */
-export function completenessLabel(completeness: ResourceCompleteness): string {
+function completenessLabel(completeness: ResourceCompleteness): string {
   if (completeness === 'complete') return 'Complete';
   if (completeness === 'partial') return 'Partial';
   if (completeness === 'collecting') return 'Collecting';
@@ -365,7 +365,7 @@ export function collectingSentence(observedThroughMs: number | null): string {
  * metrics agree are separate questions, and both are left to the cells beside
  * it so a settled turn with an unsupported metric is not called complete.
  */
-export function stateCell(summary: {
+function stateCell(summary: {
   state: TurnResourceState | 'interrupted';
   observed_through_ms: number | null;
   attempts_measured?: number;
@@ -383,7 +383,7 @@ export function stateCell(summary: {
 }
 
 /** The cell for a run whose attempts carry no summary at all. */
-export function notCollectedStateCell(attempts_measured = 0, attempts_total = 0): ResourceCell {
+function notCollectedStateCell(attempts_measured = 0, attempts_total = 0): ResourceCell {
   const coverage = attemptCoverageNote(attempts_measured, attempts_total);
   return {
     text: NOT_COLLECTED,
@@ -428,7 +428,7 @@ export function runResourceCells(
 }
 
 /** What a peak is, so a sampled maximum is never mistaken for a physical total. */
-export const MEMORY_BASIS =
+const MEMORY_BASIS =
   'Proportional resident memory, shared between users of the same pages; it is not machine memory and not a sum over executions';
 
 function memoryBasis(metric: TurnMemoryResourcesApi): string {
@@ -530,7 +530,7 @@ function storageReading(summary: TurnResourceSummaryApi): ResourceReading {
 }
 
 /** Turn-level measurement context, in the contract's order. */
-export function turnSummaryReadings(summary: TurnResourceSummaryApi): ResourceReading[] {
+function turnSummaryReadings(summary: TurnResourceSummaryApi): ResourceReading[] {
   return [cpuReading(summary), memoryReading(summary), storageReading(summary)];
 }
 

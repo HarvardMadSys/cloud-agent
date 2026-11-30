@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access, residency_connection
 
 from cloud_agent_host import control_plane_client, github_relay_env
@@ -40,6 +41,7 @@ _JOB = ClaimedJob(
 )
 
 _PAYLOAD = {
+    **CLAIM_DEFAULTS,
     "job_id": "ajob_1",
     "thread_id": "athr_1",
     "attempt_id": 7,

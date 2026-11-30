@@ -399,7 +399,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_EVENT_NAME": event,
-        "GITHUB_REPOSITORY": "HarvardMadSys/hybridInference-cloud-agent",
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_ENV": str(github_env),
@@ -411,10 +411,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
     outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
     if event == "pull_request":
         assert outputs["BUILDX_CONFIG"] == str(runner_temp / "buildx")
-        assert (
-            outputs["BUILDER"]
-            == "ci-pr-harvardmadsys-hybridinference-cloud-agent-trusted-runner-123-2-sandbox"
-        )
+        assert outputs["BUILDER"] == "ci-pr-harvardmadsys-cloud-agent-trusted-runner-123-2-sandbox"
         assert not runner_workspace.parent.exists()
     else:
         assert outputs["BUILDX_CONFIG"] == str(

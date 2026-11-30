@@ -28,7 +28,7 @@ export function formatCpu(value: number | null | undefined): string {
   return amount === null ? 'Unavailable' : `${amount.toFixed(2)} cores`;
 }
 
-export type SandboxDeletionStatus = 'pending' | 'deleted' | 'failed';
+type SandboxDeletionStatus = 'pending' | 'deleted' | 'failed';
 
 /**
  * Where an administrator's deletion of a sandbox stands, or null when none was requested.

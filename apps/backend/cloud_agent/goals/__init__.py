@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from cloud_agent.goals.decision import GoalContext, decide
 from cloud_agent.goals.models import (
-    GOAL_REPORT_PROTOCOL,
     GOAL_REPORT_RUNTIMES,
     MAX_OBJECTIVE_CHARS,
     MAX_REASON_CHARS,
@@ -47,7 +46,6 @@ from cloud_agent.goals.report import (
 
 __all__ = [
     "GOAL_REPORT_FENCE",
-    "GOAL_REPORT_PROTOCOL",
     "GOAL_REPORT_RUNTIMES",
     "MAX_OBJECTIVE_CHARS",
     "MAX_REASON_CHARS",

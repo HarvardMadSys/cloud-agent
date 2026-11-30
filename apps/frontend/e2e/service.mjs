@@ -8,6 +8,10 @@ const connection = {
   name: 'Fixture provider',
   models: ['fixture-model'],
   model_runtimes: { 'fixture-model': ['codex'] },
+  // Beside each model and agent: the provider declared no levels, so Auto alone.
+  model_efforts: {
+    'fixture-model': { codex: { status: 'unknown', levels: [], reason: 'not_read' } },
+  },
 };
 
 function job(id, prompt = id) {
@@ -194,6 +198,9 @@ export function createFixture() {
             task_count: state.jobs.size,
             active_count: 0,
             last_activity_at: timestamp,
+            // Opaque to the page; they change when the project's tasks do.
+            refresh_token: [...state.jobs.keys()].join(' '),
+            membership_token: [...state.jobs.keys()].join(' '),
           },
         ],
       });

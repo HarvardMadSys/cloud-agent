@@ -174,7 +174,7 @@ async def test_a_claim_names_a_prebuilds_snapshot_only_to_a_capable_host(monkeyp
     if capable:
         snapshots.capture_target.return_value = {"snapshot_id": "5" * 32, "owner": "o" * 64}
     store = _claimed(monkeypatch, run, snapshots)
-    capabilities = ["environment-v1"] + (["environment-snapshot-v1"] if capable else [])
+    capabilities = ["environment-snapshot-v1"] if capable else []
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
         body = (
             await http.post(
@@ -197,7 +197,7 @@ async def test_a_prebuild_whose_snapshot_was_deleted_is_ended_at_its_claim(monke
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
         response = await http.post(
             "/v1/agent/worker/environment-runs/claim",
-            json={"capabilities": ["environment-v1", "environment-snapshot-v1"], "attestation": {}},
+            json={"capabilities": ["environment-snapshot-v1"], "attestation": {}},
         )
     assert response.status_code == 200 and response.json() is None
     store.environments.fail_environment_preflight.assert_awaited_once_with(

@@ -36,7 +36,7 @@ from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import SensitiveRoute
-from cloud_agent.api.deps import get_client_ip, get_storage, require_store
+from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import (
     AgentConfigurationError,
     typed_error,
@@ -282,7 +282,7 @@ def sms_sender(request: Request) -> SmsSender | None:
 
 def local_accounts(request: Request) -> LocalAccountRepository:
     """The local-account repository, or 503 without a database."""
-    return require_store(get_storage(request)).local_accounts
+    return require_store(app_storage(request)).local_accounts
 
 
 def _web_base_or_none() -> str | None:

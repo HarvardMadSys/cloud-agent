@@ -34,14 +34,14 @@ const WORKSPACE_MAX_WIDTH = 1200;
 const TRANSCRIPT_MIN_WIDTH = 400;
 // The inspector is narrower than the workspace: it holds one step's detail,
 // not a terminal. It still has to leave the trajectory list enough room to scan.
-export const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
 const INSPECTOR_DEFAULT_WIDTH = 400;
 const INSPECTOR_MIN_WIDTH = 320;
 const INSPECTOR_MAX_WIDTH = 640;
 const TRAJECTORY_MIN_WIDTH = 420;
 
 /** The conversation's main views: its chat, its trajectory of steps, and its context. */
-export type ConversationView = 'chat' | 'trajectory' | 'context';
+type ConversationView = 'chat' | 'trajectory' | 'context';
 
 /** A delegated agent, named by the turn that started it and its overview key. */
 export interface SubagentTarget {

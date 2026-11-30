@@ -105,7 +105,7 @@ export function resolvedChoice(config: AgentConfigApi): ModelChoice {
   return storedChoice(config.default_model, config.default_model_connection_id);
 }
 
-export interface LabelOptions {
+interface LabelOptions {
   /** Not on offer here: marked, never swapped for another source. */
   unavailable?: boolean;
   /** The agent it would run with. Kept for callers; which API it uses is never shown. */
@@ -151,7 +151,7 @@ export function choiceLabel(
   return unavailable ? t('modelSource.unavailable', { label }) : label;
 }
 
-export interface ModelPickerProps {
+interface ModelPickerProps {
   value: string;
   options: string[];
   optionLabels: Record<string, string>;
@@ -239,5 +239,18 @@ export function modelOverride(
   return {
     model: choice.model,
     ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
+  };
+}
+
+/**
+ * What the prompt rewriter is given: the model the composer shows and the
+ * connection it is on. Hidden while connections are switched off, when no
+ * model can be called.
+ */
+export function rewriteSource(config: AgentConfigApi | null, choice: ModelChoice) {
+  return {
+    model: choice.model,
+    connectionId: choice.connectionId,
+    hidden: config?.model_connections_enabled === false,
   };
 }

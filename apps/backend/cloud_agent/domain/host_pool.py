@@ -94,11 +94,6 @@ def transition_allowed(current: str, target: str) -> bool:
     return target in _TRANSITIONS.get(current, frozenset())
 
 
-def allowed_targets(current: str) -> frozenset[str]:
-    """Every status reachable from ``current`` — the table, read directly."""
-    return _TRANSITIONS.get(current, frozenset())
-
-
 def new_enroll_token() -> str:
     """Mint a one-time enrollment secret.
 

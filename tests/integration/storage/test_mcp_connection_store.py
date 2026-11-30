@@ -603,7 +603,6 @@ async def test_consuming_an_oauth_flow_has_exactly_one_winner(store: Storage) ->
         scopes=["read"],
         authorization_endpoint="https://issuer.example.com/authorize",
         token_endpoint="https://issuer.example.com/token",
-        revocation_endpoint=None,
         registration_endpoint=None,
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
@@ -649,7 +648,6 @@ def _oauth_start(row: dict[str, Any], *, state_hash: str) -> dict[str, Any]:
         "scopes": ["read"],
         "authorization_endpoint": "https://issuer.example.com/authorize",
         "token_endpoint": "https://issuer.example.com/token",
-        "revocation_endpoint": None,
         "registration_endpoint": None,
         "expires_at": datetime.now(UTC) + timedelta(minutes=10),
     }
@@ -1381,7 +1379,6 @@ async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(stor
         scopes=["read"],
         authorization_endpoint="https://issuer.example.com/authorize",
         token_endpoint="https://issuer.example.com/token",
-        revocation_endpoint=None,
         registration_endpoint=None,
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
@@ -1427,7 +1424,6 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
         client_auth_method="client_secret_basic" if oauth else None,
         registration="dcr" if oauth else None,
         token_endpoint="https://issuer.example.com/token" if oauth else None,
-        revocation_endpoint="https://issuer.example.com/revoke" if oauth else None,
         registration_endpoint="https://issuer.example.com/register" if oauth else None,
         auth_config_patch=(
             {"client_id": "old-target-client", "managed_github_oauth": True}
@@ -1474,7 +1470,6 @@ async def test_a_new_target_does_not_inherit_the_old_targets_credential(store, a
         "issuer",
         "resource",
         "token_endpoint",
-        "revocation_endpoint",
         "registration_endpoint",
         "client_auth_method",
         "registration",

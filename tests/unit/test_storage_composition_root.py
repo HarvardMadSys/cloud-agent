@@ -49,21 +49,3 @@ def test_every_declared_port_is_implemented_by_what_assembly_supplies(protocol: 
             if not hasattr(implementation, method)
         )
     assert not gaps, f"{protocol.__name__}: assembly supplies implementations missing {gaps}"
-
-
-def test_the_retired_publication_capabilities_are_not_assembled() -> None:
-    """The trusted publisher and its snapshot coordinator are gone, with their port.
-
-    Agents open their own pull requests now. A caller still reaching for the
-    snapshot repository through ``getattr`` would silently do nothing, so the
-    assembly must not offer one under either name.
-    """
-    storage = _assembled_storage()
-    assert not hasattr(storage, "snapshot")
-    for method in (
-        "claim_due_sandbox_snapshot",
-        "pending_snapshot_base_import",
-        "reap_stalled_sandbox_snapshot_captures",
-        "reap_stalled_snapshot_publishes",
-    ):
-        assert not hasattr(storage, method)

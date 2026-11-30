@@ -9,32 +9,16 @@ the two claim gates cannot drift.
 
 from __future__ import annotations
 
+#: Advertised by a runner replica that proves the shared-live contract from its
+#: own facts: the container backend, its sandbox manager, the image's labels
+#: and pins, the slots and the live-session drivers. Everything a shared-live
+#: group needs (native forks at an anchor, a turn's final message for a goal
+#: report, checkpoints and their restore) comes with it, so nothing asks for
+#: those separately.
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
-NATIVE_FORK_AT_ANCHOR_CAPABILITY = "native-fork-at-anchor-v1"
-#: Advertised by a host that can deliver the final assistant message of a turn
-#: before any log truncation, so the platform can read the goal report block
-#: out of it. An automatic conversation-goal round may be routed only to a
-#: host that declares this; a host without it keeps running ordinary turns.
-GOAL_REPORT_CAPABILITY = "goal_report_v1"
 #: Advertised by a host whose sandbox image carries the browser service
 #: (``cloud-agent-browser``): a chat's first prompt then says the browser is there.
 SANDBOX_BROWSER_CAPABILITY = "sandbox-browser-v1"
-#: Advertised by a runner that takes its concurrency limit from the control
-#: plane's ``slots_desired`` rather than from the count it was deployed with.
-#: The admin page reads it to tell "this host will apply your number" from
-#: "this host needs a redeploy to change".
-HOST_CONCURRENCY_CAPABILITY = "host-concurrency-v1"
-#: Advertised by a host agent that can take its operation-profiling policy from
-#: the control plane at runtime and apply it without a restart. A host without
-#: it is reported by the Admin page as *unsupported* rather than as one that has
-#: not answered yet, because the two need different fixes: a redeploy and a
-#: network, respectively.
-PROFILING_CONTROL_CAPABILITY = "operation-profiling-control-v1"
-#: Advertised by a runner that applies the runtime settings an admin sets on
-#: the Servers page (``cloud_agent_shared.host_settings``) from its heartbeat
-#: answer and reports back what it applied. A host without it keeps the values
-#: in its ``.env`` until it is redeployed, and the page says so.
-HOST_SETTINGS_CAPABILITY = "host-settings-v1"
 #: Advertised once per runtime by a host whose sandbox manager can hand a message to a
 #: running turn of that runtime (``POST /shared-sandboxes/{thread}/input``).
 #: Per runtime because each CLI takes mid-turn input through its own channel,
@@ -118,12 +102,6 @@ INPUT_REFUSALS = frozenset(
     }
 )
 
-#: Header the runner uses when it hands its sandbox manager the profiling policy
-#: a control plane sent it. The sandbox manager has no host credential and never will --
-#: the design forbids widening that -- so the policy travels over the existing
-#: sandbox-manager-authenticated channel and is carried in a header whose value is an
-#: opaque, bounded, revision-stamped message rather than a bearer token.
-PROFILING_POLICY_HEADER = "X-Agent-Profiling-Policy"
 #: How many turns at once an operator may ask a host for. Two is the
 #: shared-live floor — a fork's sibling runs beside its parent, not behind it —
 #: and 128 is a typo guard, checked again by the host that would act on it.
@@ -145,7 +123,6 @@ ABANDON_DETAIL_MAX_CHARS = 1000
 #: what takes a host out of the pool.
 HOST_VERSION_MENU_MAX_ITEMS = 64
 SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
-ENV_DEPLOYMENT_SHA = "AGENT_DEPLOYMENT_SHA"
 #: Stored in the legacy-named ``sampler_version`` field for a current retained
 #: member turn.  Sharing this value with the control-plane schema makes the
 #: no-container-attribution invariant a wire-level contract, not a convention
@@ -161,8 +138,8 @@ SHARED_SANDBOX_RUNTIME_PINS = {
 #: The in-image helper that forks a native Claude session. Only a Fork runs it,
 #: inside the group's own container, so the control plane asks for it before a
 #: replica creates a group and never before a follow-up. That is also what lets
-#: a host still on the release from before this helper had a label keep
-#: serving the groups it owns during a rolling deployment.
+#: a host keep serving the groups it owns while a release that changes the
+#: helper rolls forward.
 FORK_HELPER = "claude-session-fork"
 SHARED_SANDBOX_HELPER_PINS = {
     "claude-agent-sdk": "0.2.148",

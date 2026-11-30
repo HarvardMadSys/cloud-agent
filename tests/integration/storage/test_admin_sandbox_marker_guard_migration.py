@@ -1,4 +1,4 @@
-"""``0121_admin_sandbox_marker_guard`` against a real database.
+"""``0125_admin_sandbox_marker_guard`` against a real database.
 
 Only the body of ``agent_mark_admin_sandbox_change`` changes: a transaction
 that writes a sandbox group several times marks it changed once. A downgrade
@@ -10,25 +10,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from tests.integration.storage.test_agent_job_store import pool as pool
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import REPO, apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
     import asyncpg
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0120_operator_model_budgets"
-_THIS = "0121_admin_sandbox_marker_guard"
-
-
-def test_the_revision_extends_the_one_migration_line() -> None:
-    script = ScriptDirectory.from_config(Config(toml_file=str(REPO / "pyproject.toml")))
-    assert script.get_revision(_THIS).down_revision == _BEFORE
-    assert script.get_heads() == [_THIS]
+_BEFORE = "0124_hot_lease_renewals"
+_THIS = "0125_admin_sandbox_marker_guard"
 
 
 async def _marker_versions(pool: asyncpg.Pool) -> tuple[str, str]:

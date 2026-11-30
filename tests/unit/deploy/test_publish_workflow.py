@@ -344,7 +344,7 @@ def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "DOCKER_CALLS": str(calls),
         "EXISTING_CONTAINERS": " ".join(existing),
-        "GITHUB_REPOSITORY": "HarvardMadSys/hybridInference-cloud-agent",
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_ENV": str(github_env),
@@ -372,7 +372,7 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
     layers it reuses are the release cache's, read from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
-    builder = "publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-1-123-2-sandbox"
+    builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
     assert outputs["BUILDER"] == builder
     assert outputs["BUILDX_CONFIG"] == str(tmp_path / "job-temp" / "buildx")
     assert not (tmp_path / "persistent-runner").exists(), "touched the runner's _work state"
@@ -382,11 +382,11 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
 
 
 def test_a_cell_sweeps_only_its_own_runners_orphaned_publish_builders(tmp_path: Path) -> None:
-    prefix = "buildx_buildkit_publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-1-"
+    prefix = "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-1-"
     orphan = f"{prefix}99-1-web-root0"
     kept = [
         "buildx_buildkit_ci-image-verify-x64-10",
-        "buildx_buildkit_publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-2-7-1-tunnel0",
+        "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-2-7-1-tunnel0",
         f"{prefix}b-7-1-tunnel0",
     ]
     _, calls = run_builder_step(tmp_path, existing=[orphan, *kept])

@@ -166,7 +166,9 @@ def test_the_claim_schema_and_the_host_agree_on_the_servers():
     field = WorkerClaimResponse.model_fields["sandbox_mcp_servers"]
     assert field.default_factory() == []
     assert parse_sandbox_mcp_servers(wire) == (PLAYWRIGHT,)
-    assert parse_sandbox_mcp_servers(None) == ()
+    assert parse_sandbox_mcp_servers([]) == ()
+    with pytest.raises(ValueError):
+        parse_sandbox_mcp_servers(None)
     with pytest.raises(ValueError):
         parse_sandbox_mcp_servers([*wire, *wire])
     # A key is named in ``env`` and carried, by the claim alone, in ``secret_env``.

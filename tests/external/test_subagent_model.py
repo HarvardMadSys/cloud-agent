@@ -163,7 +163,7 @@ class _SubagentGateway:
                         response = _answer("msg_child", "inspected", model)
                     else:
                         response = _answer("msg_parent_done", "done", model)
-                # Enforce the same one-model boundary as an inference grant.
+                # Refuse any model but the turn's own.
                 if request.get("model") != model:
                     response = json.dumps(
                         {

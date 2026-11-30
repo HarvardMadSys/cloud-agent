@@ -39,7 +39,7 @@
 import { agentApiBase } from '@/config/env';
 import { themeBootScript } from '@/lib/theme';
 
-export interface ContentSecurityPolicyOptions {
+interface ContentSecurityPolicyOptions {
   /** This request's script nonce, base64. */
   nonce: string;
   /** The theme boot script's CSP hash source, e.g. `sha256-…`. */

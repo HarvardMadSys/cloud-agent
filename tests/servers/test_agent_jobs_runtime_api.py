@@ -809,13 +809,13 @@ async def test_a_thread_read_returns_what_earlier_turns_did(
     ).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/events",
-        json={"event_type": "tool_use", "payload": {"id": "t1", "name": "Bash"}},
-        headers=auth,
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/events",
-        json={"event_type": "message", "payload": {"text": "done"}},
+        f"/v1/agent/worker/jobs/{first_id}/events:batch",
+        json={
+            "events": [
+                {"event_type": "tool_use", "payload": {"id": "t1", "name": "Bash"}, "event_seq": 1},
+                {"event_type": "message", "payload": {"text": "done"}, "event_seq": 2},
+            ]
+        },
         headers=auth,
     )
     # With the worker's credential: the first turn has to have finished for
