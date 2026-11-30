@@ -2,7 +2,10 @@
 
 The runner constructs this client at its orchestration boundary. This module
 owns request payloads, fencing responses, event delivery and replay, and
-request deadlines; lease renewal and turn scheduling remain in the runner.
+request deadlines; lease renewal and turn scheduling remain in the runner. It
+also builds every client the host keeps for the control plane
+(:func:`keepalive_client`), so each lets an idle connection go before the
+control plane does.
 """
 
 from __future__ import annotations
@@ -39,8 +42,21 @@ _EVENT_RETRY_BUDGET_S = 60.0
 _EVENT_RETRY_MAX_DELAY_S = 8.0
 _EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 _JSON_CONTENT = {"Content-Type": "application/json"}
+#: The control plane's uvicorn closes a connection after five idle seconds
+#: (``--timeout-keep-alive`` at its default, which
+#: ``deploy/control-plane/Dockerfile`` leaves), and a request sent on a
+#: connection as the server closes it is lost with it. Kept a second shorter,
+#: it is always this side that lets a connection go. The sizes are httpx's own.
+_CONTROL_PLANE_LIMITS = httpx.Limits(
+    max_connections=100, max_keepalive_connections=20, keepalive_expiry=4.0
+)
 
 logger = get_logger(__name__)
+
+
+def keepalive_client(**kwargs: Any) -> httpx.Client:
+    """A client for the host's control-plane calls that keeps its connection."""
+    return httpx.Client(limits=_CONTROL_PLANE_LIMITS, **kwargs)
 
 
 def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
@@ -81,7 +97,9 @@ class ControlPlane:
 
     def __init__(self, base_url: str, token: str, *, timeout: float = 30.0) -> None:
         self._base = base_url.rstrip("/")
-        self._client = httpx.Client(timeout=timeout, headers={"Authorization": f"Bearer {token}"})
+        self._client = keepalive_client(
+            timeout=timeout, headers={"Authorization": f"Bearer {token}"}
+        )
         # This client serves exactly one attempt (one claim, one token), so a
         # plain counter is the whole numbering scheme. It makes each upload
         # idempotent server-side, which is what licenses the retry below.
