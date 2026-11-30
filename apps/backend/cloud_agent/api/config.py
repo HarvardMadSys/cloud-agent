@@ -204,10 +204,10 @@ async def get_agent_config(
         provided_sources=sources,
         mcp_runtimes=runtimes_supporting_mcp(),
         github_connected=github_connected,
-        # OAuth must start on the authenticated integrations page so the
-        # server can issue state bound to this user. Never expose the old raw
-        # operator URL here: it had no CSRF binding.
-        github_install_url="/agents/integrations" if github.credentials is not None else None,
+        # OAuth starts on the signed-in integrations settings, so the server
+        # issues state bound to this user. Never the App's own install URL:
+        # it carries no such binding.
+        github_install_url="/settings/integrations" if github.credentials is not None else None,
         github_load_status=github.load_status,
     )
 

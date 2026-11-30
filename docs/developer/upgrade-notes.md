@@ -69,6 +69,18 @@ names the variable it misses, and automatic setup refuses such a profile as
 missing its sandbox manager settings. A Sandbox manager host allowlist that
 names `workspace-broker` no longer admits `sandbox-manager`.
 
+## The old web addresses are gone
+
+`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
+that had moved, and the web app no longer serves them. An MCP authorization
+now returns straight to `/settings/plugins`, and `GET /v1/agent/config`
+reports `/settings/integrations` as its `github_install_url`. A bookmark of an
+old address, or a link to one in mail sent before the pages moved, now gets
+the web app's 404 page: use **Settings** and **Admin → Users** instead. If a
+GitHub App's optional Setup URL points at `/integrations`, point it at
+`/settings/integrations`; its Callback URL, `/connected?provider=github`, does
+not change.
+
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 
 The bundled `postgres` service's healthcheck, pgAdmin's bundled server and the

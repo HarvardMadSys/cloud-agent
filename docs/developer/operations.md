@@ -740,7 +740,7 @@ stores the configuration and the credential, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under an MCP-specific domain, and
 discovery stores a capability snapshot. Templates only prefill the form. MCP
 OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
-`AGENT_WEB_BASE_URL` for the browser's return to `/integrations`, for example
+`AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
 Of the optional protocol capabilities, the platform answers only `roots`. When a
@@ -1300,7 +1300,7 @@ sharding.
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
-Start either OAuth flow only from the signed-in `/agents/integrations` page. The
+Start either OAuth flow only from the signed-in `/settings/integrations` page. The
 OAuth state is bound to that user and provider, expires after ten minutes and
 works once; GitLab also uses PKCE. GitLab tokens are encrypted at rest, rotated
 on refresh, never returned to the browser, and revoked best-effort on

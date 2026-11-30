@@ -246,7 +246,7 @@ describe('sidebar navigation interactions', () => {
     expect(screen.queryByRole('link', { name: /^Integrations?$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    api.pathname = '/integrations';
+    api.pathname = '/settings/my-settings';
     view.rerender(<AgentsSidebar />);
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalled();
@@ -796,7 +796,7 @@ describe('sidebar navigation interactions', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Task b' }));
     await waitFor(() => expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument());
     api.list.mockResolvedValue({ conversations: base, next_cursor: null });
-    api.pathname = '/integrations';
+    api.pathname = '/settings/integrations';
     rerender(<AgentsSidebar />);
     await waitFor(() => expect(screen.queryByLabelText('Running')).not.toBeInTheDocument());
     expect(screen.getAllByLabelText('Unread result')).toHaveLength(1);

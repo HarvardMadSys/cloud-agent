@@ -1382,7 +1382,7 @@ class TestAuthorization:
             )
         assert callback.status_code == 302
         assert callback.headers["location"].startswith(
-            "https://web.example.com/agents/integrations?"
+            "https://web.example.com/agents/settings/plugins?"
         )
         assert parse_qs(urlsplit(callback.headers["location"]).query)["mcp_authorized"] == ["1"]
         assert exchange.call_args.args[0].form()["redirect_uri"] == expected
@@ -1501,7 +1501,7 @@ class TestAuthorization:
                 refused = finish(session)
                 assert refused.status_code == 302
                 assert refused.headers["location"].startswith(
-                    "https://example.com/agents/integrations?"
+                    "https://example.com/agents/settings/plugins?"
                 )
                 result = parse_qs(urlsplit(refused.headers["location"]).query)
                 assert result["mcp_authorized"] == ["0"]
@@ -1554,13 +1554,13 @@ class TestTheDynamicClientIdentity:
         "web_base", ["https://agents.example.com", "https://example.com/agents/", ""]
     )
     @pytest.mark.parametrize("ok", [True, False])
-    def test_callback_returns_to_the_web_integrations_page(self, monkeypatch, web_base, ok):
+    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base, ok):
         monkeypatch.setenv("AGENT_WEB_BASE_URL", web_base)
         monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com/agents/api")
         message = "authorization denied & retry allowed" if not ok else ""
         response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
         target = response.headers["location"]
-        assert target.split("?")[0] == f"{web_base.rstrip('/')}/integrations"
+        assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
         query = parse_qs(urlsplit(target).query)
         assert query["mcp_authorized"] == ["1" if ok else "0"]
         assert query["mcp_connection"] == ["3"]

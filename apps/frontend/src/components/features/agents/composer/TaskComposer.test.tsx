@@ -277,7 +277,7 @@ function disconnected(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return config({
     repos: [],
     github_connected: false,
-    github_install_url: '/agents/integrations',
+    github_install_url: '/settings/integrations',
     ...overrides,
   });
 }
@@ -956,7 +956,7 @@ describe('TaskComposer source-control onboarding', () => {
   // meanwhile, and the trip to GitHub keeps what was typed.
   it('asks for repository access, not a second connection, when none came with it', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ repos: [], github_install_url: '/agents/integrations' }),
+      config({ repos: [], github_install_url: '/settings/integrations' }),
     );
     vi.mocked(githubAccessUrl).mockResolvedValue(
       'https://github.test/apps/agent/installations/new',
@@ -1089,7 +1089,7 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('adds repositories on GitHub from the repository list', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ github_install_url: '/agents/integrations' }),
+      config({ github_install_url: '/settings/integrations' }),
     );
     vi.mocked(githubAccessUrl).mockResolvedValue(
       'https://github.test/apps/agent/installations/new',
