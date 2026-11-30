@@ -507,6 +507,7 @@ def test_a_persistent_builder_caps_its_cache_and_is_recreated_when_the_cap_chang
         "RUNNER_TEMP": str(tmp_path / "job-temp"),
         "RUNNER_WORKSPACE": str(runner_workspace),
         "RUNNER_NAME": "trusted-runner",
+        "RUNNER_ENVIRONMENT": "self-hosted",
         "REMOVAL_FAILS": str(tmp_path / "removal-fails"),
     }
     config = runner_workspace.parent / "buildx" / "trusted-runner" / "buildkitd.toml"
