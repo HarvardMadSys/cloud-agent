@@ -10,14 +10,14 @@ from typing import Any, Protocol
 
 
 class LedgerRepository(Protocol):
-    """Port: a job's runtime usage inputs."""
+    """Port: a job's reported usage."""
 
     async def job_usage_reads(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
         """Everything an owner's read of a job's usage is made of, from one snapshot.
 
-        ``job`` and its usage ``inputs``, and the
-        snapshot's ``version``: of two reads of a job's usage, the one whose
-        version is greater saw everything the other did. ``None`` when the job
-        is not this owner's, or its conversation was deleted.
+        ``job``, its attempts' thread-stats ``rollups``, and the snapshot's
+        ``version``: of two reads of a job's usage, the one whose version is
+        greater saw everything the other did. ``None`` when the job is not
+        this owner's, or its conversation was deleted.
         """
         ...

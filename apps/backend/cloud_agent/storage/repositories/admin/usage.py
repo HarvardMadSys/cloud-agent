@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.storage._sql.attempt_rollups import (
+    STALE_STATE_SQL,
     partition_attempt_rollups,
     refresh_attempt_rollups,
     store_attempt_rollups,
@@ -93,15 +94,17 @@ _ATTEMPT_COUNT_SQL = """
     WHERE a.job_id = ANY($1::text[])
 """
 
-#: Each attempt of the cohort, its newest event and its cached rollup.
-_ATTEMPT_ROLLUPS_SQL = """
+#: Each attempt of the cohort, its newest event, its cached rollup and, when
+#: that is stale, the state to resume it from.
+_ATTEMPT_ROLLUPS_SQL = f"""
     SELECT a.job_id,
            a.id AS attempt_id,
            a.attempt_no,
            latest.event_seq,
            rollup.event_seq AS rollup_event_seq,
            rollup.reducer_version,
-           rollup.rollup
+           rollup.rollup,
+           {STALE_STATE_SQL}
     FROM agent_attempts a
     LEFT JOIN LATERAL (
         SELECT e.seq AS event_seq

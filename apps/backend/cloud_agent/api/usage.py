@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.usage.turn_report import JobUsageResponse, summarize_job_usage, usage_source
+from cloud_agent.usage.turn_report import JobUsageResponse, summarize_job_rollups, usage_source
 
 if TYPE_CHECKING:
     from cloud_agent.ports import ConversationQueries, LedgerRepository
@@ -40,15 +40,17 @@ async def job_usage_response(
     """An owner's job usage, as they read it here and are pushed it on change.
 
     Read from one snapshot, whose version it carries, so that a tab holding two
-    of them, one read and one pushed, keeps the newer. ``None`` when the job is
-    not theirs.
+    of them, one read and one pushed, keeps the newer. Summed from the job's
+    attempt rollups, each reduced only from the events it had not yet seen, so
+    a push after every model call no longer reads the whole turn. ``None`` when
+    the job is not theirs.
     """
     reads = await store.ledger.job_usage_reads(job_id=job_id, user_id=user_id)
     if reads is None:
         return None
     job = reads["job"]
-    usage = summarize_job_usage(
-        runtime_inputs=reads["inputs"],
+    usage = summarize_job_rollups(
+        rollups=reads["rollups"],
         runtime=job.get("runtime"),
         external_provider=bool(job.get("model_connection_id")),
         source=usage_source(job.get("model_connection_id")),

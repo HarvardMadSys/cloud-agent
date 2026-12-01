@@ -7,10 +7,9 @@ from one snapshot and given that snapshot's version.
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.thread_stats import SUMMARY_PAYLOAD_KEYS
-from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
     import asyncpg
@@ -59,9 +58,10 @@ def usage_summary_sql(payload: str) -> str:
 
 #: The payload of event ``e`` as a usage read needs it. Events record that
 #: projection when they are stored, and a read takes it from there without
-#: opening the payload: a long turn's usage is read again each time a model
-#: call is counted, by every tab the owner has open. Rows stored before
-#: migration ``0105``, or under a projection since changed, are projected here.
+#: opening the payload: an attempt's rollup reads each of its events this way,
+#: once when it is first reduced and afterwards only the events it has not
+#: seen. Rows stored before migration ``0105``, or under a projection since
+#: changed, are projected here.
 USAGE_EVENT_PAYLOAD_SQL = f"""
 CASE WHEN e.usage_summary ->> '{_USAGE_SUMMARY_VERSION_KEY}' = '{USAGE_SUMMARY_VERSION}'
      THEN e.usage_summary - '{_USAGE_SUMMARY_VERSION_KEY}'
@@ -80,33 +80,6 @@ SELECT agent_notify_owner(j.user_id, 'usage', j.id) FROM agent_jobs j WHERE j.id
 def carries_model_usage(event_type: str, payload: dict[str, object] | None) -> bool:
     """Whether a runtime event reports a model call's usage (as thread stats reads it)."""
     return event_type == "usage" or isinstance((payload or {}).get("usage"), dict)
-
-
-async def fetch_job_usage_inputs(conn: asyncpg.Connection, job_id: str) -> dict[str, Any]:
-    """A job's runtime usage events, in the caller's one-snapshot transaction.
-
-    Attempts and events are read apart, so the transaction must be
-    ``REPEATABLE READ`` for the two to agree.
-    """
-    attempts = await conn.fetch(
-        "SELECT job_id, started_at FROM agent_attempts WHERE job_id = $1",
-        job_id,
-    )
-    events = await conn.fetch(
-        f"""
-        SELECT e.job_id, e.attempt_id, e.seq, e.event_type, e.created_at,
-               {USAGE_EVENT_PAYLOAD_SQL} AS payload
-        FROM agent_job_events e
-        WHERE e.job_id = $1
-        ORDER BY e.attempt_id, e.seq
-        """,
-        job_id,
-    )
-    return {
-        "job_ids": [job_id],
-        "attempts": [dict(row) for row in attempts],
-        "events": [{**dict(row), "payload": load_json(row["payload"])} for row in events],
-    }
 
 
 #: Fewer transactions still running is a later snapshot at the same ``xmax``;

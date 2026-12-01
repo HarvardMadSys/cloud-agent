@@ -115,6 +115,21 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
 
+### Thread statistics resume from a stored reduction
+
+`0131_thread_stats_resume_state` adds a nullable `state` column to
+`agent_attempt_thread_stats`, the cache of each attempt's thread statistics.
+It rewrites no row and holds the table's lock only for the catalog change. The
+cache now keeps, beside each rollup, the reduction it came from, so a
+thread-statistics read and the usage push that follows each model call reduce
+only the events after it, not the whole attempt. Rows cached before name the
+previous reducer version, so each attempt is reduced once more from its first
+event the next time it is read, which takes as long as every read did before.
+The control plane being replaced neither reads nor writes the column and keeps
+serving; while both serve, each treats the other's rows as stale and reduces
+them again, and every answer stays exact. The downgrade drops the column, and
+an earlier release reduces the rows this one wrote once more.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock

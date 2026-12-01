@@ -24,7 +24,7 @@ from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.usage.turn_report import summarize_job_usage
+from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -333,7 +333,8 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
     thread = await store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
     assert reads is not None and thread is not None
 
-    inputs = reads["inputs"]
+    # The projection the rollups read each event through.
+    inputs = await job_usage_inputs(db, job_id=job["id"])
     assert max(len(json.dumps(event["payload"])) for event in inputs["events"]) < 256
     expected = summarize_thread(job_ids=inputs["job_ids"], attempts=inputs["attempts"], events=full)
     assert summarize_thread(**inputs) == expected
@@ -347,8 +348,9 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
     assert len(cached) == 2
     assert all(len(row["rollup"]) < 512 for row in cached)
     assert all(output not in row["rollup"] for row in cached)
-    usage = summarize_job_usage(runtime_inputs=reads["inputs"], runtime="claude-code")
+    usage = summarize_job_rollups(rollups=reads["rollups"], runtime="claude-code")
     assert usage == summarize_job_usage(
-        runtime_inputs={**reads["inputs"], "events": full}, runtime="claude-code"
+        runtime_inputs={**inputs, "events": full}, runtime="claude-code"
     )
+    assert usage == summarize_job_usage(runtime_inputs=inputs, runtime="claude-code")
     assert (usage.runtime.input_tokens, usage.runtime.output_tokens) == (142, 60)

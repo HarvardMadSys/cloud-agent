@@ -27,7 +27,7 @@ from tests.integration.storage.test_agent_job_store import (
 from tests.integration.storage.test_mcp_connection_store import _connect, _invocation
 from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.migrations import apply_migrations, downgrade_to
-from tests.support.usage import job_usage_inputs
+from tests.support.usage import job_usage_inputs, rollups_from_events
 
 from cloud_agent.workers.mcp_decision_signal import CHANNEL as DECISIONS
 from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
@@ -127,13 +127,14 @@ async def test_an_owners_usage_is_read_from_one_snapshot_whose_version_orders_it
     first = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
     assert first is not None
     assert first["job"]["state"] == "running" and first["job"]["runtime"] == job["runtime"]
-    assert set(first) == {"job", "inputs", "version"}
-    assert first["inputs"] == await job_usage_inputs(pool, job_id=job["id"])
+    assert set(first) == {"job", "rollups", "version"}
+    inputs = await job_usage_inputs(pool, job_id=job["id"])
+    assert first["rollups"] == rollups_from_events(inputs["events"])
     assert await store.ledger.job_usage_reads(job_id=job["id"], user_id="someone-else") is None
 
     # A usage event lands while the read is under way, after its first
     # statement: it is not in it.
-    real_inputs = ledger_repository.fetch_job_usage_inputs
+    real_rollups = ledger_repository.read_job_rollups
 
     async def a_commit_lands_first(conn, job_id):
         async with pool.acquire() as other:
@@ -143,18 +144,21 @@ async def test_an_owners_usage_is_read_from_one_snapshot_whose_version_orders_it
                 job["id"],
                 claim["attempt_id"],
             )
-        return await real_inputs(conn, job_id)
+        return await real_rollups(conn, job_id)
 
-    monkeypatch.setattr(ledger_repository, "fetch_job_usage_inputs", a_commit_lands_first)
+    monkeypatch.setattr(ledger_repository, "read_job_rollups", a_commit_lands_first)
     during = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    monkeypatch.setattr(ledger_repository, "fetch_job_usage_inputs", real_inputs)
+    monkeypatch.setattr(ledger_repository, "read_job_rollups", real_rollups)
     assert during is not None
-    assert during["inputs"]["events"] == [], "the event committed mid-read is not in it"
+    assert during["rollups"] == [], "the event committed mid-read is not in it"
     assert during["version"] >= first["version"]
 
     after = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
     assert after is not None
-    assert [event["event_type"] for event in after["inputs"]["events"]] == ["usage"]
+    assert [(rollup.saw_usage, rollup.input_tokens) for rollup in after["rollups"]] == [(True, 9)]
+    assert after["rollups"] == rollups_from_events(
+        (await job_usage_inputs(pool, job_id=job["id"]))["events"]
+    )
     assert after["version"] > during["version"], "it saw a commit the other did not"
     again = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
     assert again is not None and again["version"] >= after["version"]

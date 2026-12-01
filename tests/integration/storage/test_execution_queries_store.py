@@ -467,7 +467,12 @@ async def test_the_stats_read_persists_and_reuses_attempt_rollups(
 
 
 async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: Storage) -> None:
-    """Cold and stale reductions stay bounded while preserving a fixed target."""
+    """Cold and stale reductions stay bounded while preserving a fixed target.
+
+    A stale read resumes from the state the last reduction stored and reads only
+    the events after it; one without a usable state starts at the first event,
+    in the same bounded pages.
+    """
     job = await _create_job(store, user_id=_OWNER)
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -564,6 +569,52 @@ async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: S
             == 100_000
         )
 
+    # The cold read stored its reduction's state at the sequence it reached, so
+    # the read after the concurrent append resumes there and reads that event.
+    resumed_counts = _new_measurements()
+    measured = PostgresExecutionQueries(_MeasuredPool(db, resumed_counts))
+    gc.collect()
+    tracemalloc.start()
+    try:
+        resumed = await measured.thread_stats(job_id=job["id"], user_id=_OWNER)
+        _, resumed_peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert resumed is not None
+    assert resumed_counts == {
+        "queries": 3,
+        "event_rows": 1,
+        "event_pages": 1,
+        "max_event_rows": 1,
+    }
+    assert resumed_peak_bytes < 16 * 1024 * 1024
+    assert resumed["stats"] == replace(cold["stats"], tool_calls=101)
+    async with db.acquire() as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1",
+                claim["attempt_id"],
+            )
+            == 100_001
+        )
+        # A row an earlier reducer wrote has no state to resume from.
+        await conn.execute(
+            "UPDATE agent_attempt_thread_stats SET state = NULL WHERE attempt_id = $1",
+            claim["attempt_id"],
+        )
+        await conn.execute(
+            """
+            INSERT INTO agent_job_events
+                (job_id, attempt_id, seq, event_type, payload, created_at)
+            VALUES (
+                $1, $2, 100002, 'tool_use', '{"id":"after-resume"}'::jsonb,
+                TIMESTAMPTZ '2026-01-01 00:00:00+00' + 100000 * INTERVAL '1 millisecond'
+            )
+            """,
+            job["id"],
+            claim["attempt_id"],
+        )
+
     stale_counts = _new_measurements()
     measured = PostgresExecutionQueries(_MeasuredPool(db, stale_counts))
     gc.collect()
@@ -576,19 +627,19 @@ async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: S
     assert stale is not None
     assert stale_counts == {
         "queries": 103,
-        "event_rows": 100_001,
+        "event_rows": 100_002,
         "event_pages": 101,
         "max_event_rows": THREAD_STATS_EVENT_PAGE_SIZE,
     }
     assert stale_peak_bytes < 16 * 1024 * 1024
-    assert stale["stats"] == replace(cold["stats"], tool_calls=101)
+    assert stale["stats"] == replace(cold["stats"], tool_calls=102)
     async with db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1",
                 claim["attempt_id"],
             )
-            == 100_001
+            == 100_002
         )
 
     warm_counts = _new_measurements()
