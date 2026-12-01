@@ -58,6 +58,10 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     _signed_in_owner,
 )
 from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.process_state import (
+    forget_applied_profiling_policy,
+    forget_measurement_deliveries,
+)
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.api.deps import get_agent_app_credentials
@@ -182,10 +186,9 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
 
     from cloud_agent.measurement import operation_measurement
     from cloud_agent.sandbox_manager import sandbox_manager_routing
-    from cloud_agent_host.service import measurement_sender
 
     operation_measurement.reset()
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -213,9 +216,8 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     # below is the real route with the real credential check in front of it.
     from cloud_agent_host.container.sandbox import ProcessBackend
     from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
-    from cloud_agent_host.sandbox_manager_profiling_policy import reset_applied_state
 
-    reset_applied_state()
+    forget_applied_profiling_policy()
     sandbox_manager_app = create_sandbox_manager_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="acceptance-sandbox-manager-token",

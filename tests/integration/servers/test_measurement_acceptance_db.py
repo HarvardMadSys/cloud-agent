@@ -53,6 +53,7 @@ import pytest_asyncio
 from tests.support.db import reset_agent_tables
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.migrations import apply_migrations
+from tests.support.process_state import forget_measurement_deliveries
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.accounts.session_cookie import LOCAL_SESSION_COOKIE, LOCAL_SESSION_COOKIE_INSECURE
@@ -524,7 +525,7 @@ async def _running_chain(
     operation_measurement.reset()
     # This process remembers which measurements it delivered, and which
     # interactions it minted; a test must not inherit the previous one's.
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -558,7 +559,7 @@ async def _running_chain(
         await pool.close()
         operation_profiling.reset_cache()
         operation_measurement.reset()
-        measurement_sender.reset_delivery_state()
+        forget_measurement_deliveries()
 
 
 @pytest_asyncio.fixture

@@ -27,6 +27,7 @@ import pytest
 import pytest_asyncio
 from tests.support.db import reset_agent_tables
 from tests.support.migrations import apply_migrations
+from tests.support.process_state import forget_measurement_deliveries
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
@@ -172,12 +173,10 @@ async def chain(monkeypatch, tmp_path, expires_at):
         ),
     )
     operation_profiling.reset_cache()
-    from cloud_agent_host.service import measurement_sender
-
     # This process remembers which measurements it has delivered, so a test
     # inherits the previous one's decisions unless it clears them -- and a
     # record the earlier test sent would look like a retry here.
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     app = create_app()
     app.dependency_overrides[get_storage] = lambda: _ChainStorage(Storage(pool))
