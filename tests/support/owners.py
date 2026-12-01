@@ -11,7 +11,7 @@ server test over an in-memory store installs these three pieces:
   reads, so a real browser cookie or bearer authenticates through the real
   dependencies;
 - :class:`FakeConnections`, the part of the connection store admission reads,
-  holding one verified connection per owner by default.
+  holding one verified connection per owner.
 """
 
 from __future__ import annotations
@@ -207,43 +207,16 @@ def connection_row(
 
 
 class FakeConnections:
-    """The connection-store reads admission and the composer make, in memory.
+    """The connection-store read admission makes, in memory.
 
-    Every owner has :data:`CONNECTION_ID` unless a test removes it with
-    :meth:`remove` or replaces it with :meth:`put`.
+    Every owner has :data:`CONNECTION_ID`, and no other connection.
     """
-
-    def __init__(self) -> None:
-        """No connection is overridden yet."""
-        self.rows: dict[tuple[str, str], dict[str, Any] | None] = {}
-
-    def put(self, row: dict[str, Any]) -> None:
-        """Store ``row`` as its owner's connection."""
-        self.rows[(row["user_id"], row["id"])] = row
-
-    def remove(self, user_id: str, connection_id: str = CONNECTION_ID) -> None:
-        """``user_id`` no longer has that connection."""
-        self.rows[(user_id, connection_id)] = None
 
     async def get_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
         """The owner's connection, scoped to them."""
-        key = (user_id, connection_id)
-        if key in self.rows:
-            return self.rows[key]
         return connection_row(user_id) if connection_id == CONNECTION_ID else None
-
-    async def list_model_connections(self, *, user_id: str) -> list[dict[str, Any]]:
-        """The owner's live connections."""
-        listed = [
-            row
-            for (owner, _), row in self.rows.items()
-            if owner == user_id and row is not None and row.get("deleted_at") is None
-        ]
-        if (user_id, CONNECTION_ID) not in self.rows:
-            listed.insert(0, connection_row(user_id))
-        return listed
 
 
 def on_connection(body: dict[str, Any]) -> dict[str, Any]:
