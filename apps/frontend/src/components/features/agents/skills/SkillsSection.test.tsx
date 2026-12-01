@@ -91,13 +91,6 @@ it('checks the current server upload limit before reading a skill document', asy
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
 it('says a binary file is not a SKILL.md before sending it', async () => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: DEFAULT_SKILL_LIMITS,
-  });
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
   // A PNG's header read as text: NUL bytes among the rest.
