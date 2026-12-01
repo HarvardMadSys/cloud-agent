@@ -73,8 +73,10 @@ def _preview(value: Any, byte_budget: int) -> str:
 class EncodedEventPayload(dict[str, Any]):
     """A bounded payload, with the JSON text it was measured as.
 
-    The text is what the store writes, so the mapping is read-only: it cannot
-    change after the text was taken from it.
+    The text is what the store writes, so the mapping is read-only. The guard
+    is shallow: nested values are the parsed objects themselves, and nothing
+    may change them in place either, or the store would write something other
+    than what the reads of the mapping saw.
     """
 
     __slots__ = ("json",)

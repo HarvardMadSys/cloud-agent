@@ -49,8 +49,10 @@ _INSERT_EVENT_SQL = f"""
 #:   their rows' ids and insert nothing. The array lookup keeps both columns
 #:   in the index condition whatever the planner estimates.
 #: * The rest are ranked in order after that filter, so each takes the next
-#:   ``seq`` past the attempt's newest, as one insert after another did, and
-#:   ``ORDER BY`` gives them their ids in the same order.
+#:   ``seq`` past the attempt's newest, as one insert after another did.
+#:   ``ORDER BY`` draws their ids in that order too, as PostgreSQL does in
+#:   practice without promising it, so nothing relies on it: rows are matched
+#:   back to their events by ``seq``.
 #:
 #: The rows come back with ``seq``, those already stored with none. There is no
 #: conflict clause: the caller holds the attempt's row lock, which every writer
@@ -112,6 +114,10 @@ async def insert_event(
     not run the thread-message mirror again — it ran when the row landed.
     The insert finds that out itself, so a first delivery costs one
     statement and only a retry pays for reading the stored id.
+
+    The caller holds the attempt's row lock, as every writer of an attempt's
+    events must: :func:`insert_events` numbers a batch on it, with no conflict
+    clause to fall back on.
     """
     event_id, landed = await _insert_row(
         conn,
@@ -166,7 +172,15 @@ async def insert_events(
         [events[index][2] for index in sent],
     )
     held = {row["client_seq"]: int(row["id"]) for row in rows if row["seq"] is None}
-    fresh = iter(sorted((row for row in rows if row["seq"] is not None), key=itemgetter("seq")))
+    inserted = sorted((row for row in rows if row["seq"] is not None), key=itemgetter("seq"))
+    if len(inserted) != len(sent) - len(held):
+        # Each number sent is either held or inserted, under the attempt's
+        # lock. Say so if that ever breaks, rather than run out of rows below.
+        raise RuntimeError(
+            f"a batch of {len(sent)} events inserted {len(inserted)} rows"
+            f" and found {len(held)} stored"
+        )
+    fresh = iter(inserted)
     answers: list[tuple[int, bool]] = []
     for index, (_, _, client_seq) in enumerate(events):
         if client_seq in held:
