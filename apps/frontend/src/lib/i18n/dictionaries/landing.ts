@@ -1,9 +1,12 @@
-// The signed-out home page, and the drawing of the app it plays.
+// The signed-out home page, and the drawing of the app it plays. The site's
+// footer and its page-not-found, which anyone can reach, come with it.
 
+import { notFoundEn } from './notFound';
 import { siteFooterEn } from './siteFooter';
 
 export const landingEn = {
   ...siteFooterEn,
+  ...notFoundEn,
   'landing.nav': 'Account',
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',

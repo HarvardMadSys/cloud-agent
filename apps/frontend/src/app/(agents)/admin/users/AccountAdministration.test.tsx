@@ -337,6 +337,25 @@ describe('mail to accounts', () => {
     expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says at preview that the deployment cannot send mail, and offers no send or test', async () => {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+      delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    expect(screen.getByRole('button', { name: 'Send me a test' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    // The preview still shows the message and its audience, and why it cannot go.
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    expect(screen.getByText(/Account mail is not configured/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send me a test' })).toBeDisabled();
+  });
   it('offers no deleted accounts as an audience', () => {
     render(<MailComposer onSent={vi.fn()} />);
     expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();

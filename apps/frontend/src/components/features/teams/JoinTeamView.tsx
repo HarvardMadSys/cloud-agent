@@ -7,7 +7,7 @@
 // visitor to sign in if needed, and only claims when they choose to.
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import {
@@ -39,25 +39,57 @@ export function JoinTeamView() {
   const [error, setError] = useState<string | null>(null);
   const [membership, setMembership] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which link the page answers for. A claim or a refresh started for an
+  // earlier link may finish after a new one is opened here; it must not put
+  // the old link's answer on screen, or clear the new link from storage.
+  const generation = useRef(0);
 
   useEffect(() => {
-    const fromHash = tokenFromHash(window.location.hash);
-    if (fromHash) stashInvitationToken(fromHash);
-    if (window.location.hash) {
-      // Out of the address bar, history and anything that copies the URL.
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
-    setToken(fromHash ?? readInvitationToken());
+    // Moves a token in the address bar into tab storage; the token, if there was one.
+    const adopt = () => {
+      const fromHash = tokenFromHash(window.location.hash);
+      if (fromHash) stashInvitationToken(fromHash);
+      if (window.location.hash) {
+        // Out of the address bar, history and anything that copies the URL.
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}`,
+        );
+      }
+      return fromHash;
+    };
+    setToken(adopt() ?? readInvitationToken());
+    // Without a link, and after a refused one, the page says to open the full
+    // link in this tab. Doing so changes only the fragment, which does not load
+    // the page again, so the link is read here: it replaces what the page was
+    // answering for.
+    const onHashChange = () => {
+      const fromHash = adopt();
+      if (!fromHash) return;
+      generation.current += 1;
+      setToken(fromHash);
+      setRequest(null);
+      setError(null);
+      setMembership(null);
+      setBusy(false);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const claim = async () => {
     if (!token || busy) return;
+    const current = generation.current;
     setBusy(true);
     setError(null);
     try {
-      setRequest(await claimInvitation(token));
+      const claimed = await claimInvitation(token);
+      if (current !== generation.current) return;
+      setRequest(claimed);
       clearInvitationToken();
     } catch (cause) {
+      if (current !== generation.current) return;
       const answer = cause instanceof APIError && MEMBERSHIP_ANSWERS.has(cause.code);
       if (cause instanceof APIError && cause.statusCode === 403) {
         setError(t('teams.join.noAccess'));
@@ -71,21 +103,24 @@ export function JoinTeamView() {
         setMembership(answer ? teamErrorMessage(t, cause) : null);
       }
     } finally {
-      setBusy(false);
+      if (current === generation.current) setBusy(false);
     }
   };
 
   const checkAgain = async () => {
     if (!request || busy) return;
+    const current = generation.current;
     setBusy(true);
     setError(null);
     try {
       const mine = await listOwnJoinRequests();
+      if (current !== generation.current) return;
       setRequest(mine.find((item) => item.id === request.id) ?? request);
     } catch (cause) {
+      if (current !== generation.current) return;
       setError(teamErrorMessage(t, cause));
     } finally {
-      setBusy(false);
+      if (current === generation.current) setBusy(false);
     }
   };
 

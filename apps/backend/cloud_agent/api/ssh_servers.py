@@ -9,6 +9,7 @@ owner and counted against an hourly limit shared by every replica.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
 import uuid
 import weakref
@@ -23,6 +24,7 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.application.ssh_servers import (
     CheckFailed,
     check_login,
+    extra_protected,
     generate_key_pair,
     install_command,
     key_comment,
@@ -40,7 +42,9 @@ from cloud_agent.domain.ssh_servers import (
     SshServerUnavailable,
 )
 from cloud_agent_shared.ssh_access import (
+    SshAccessError,
     host_key_fingerprint,
+    require_public_ipv4,
     require_server_name,
     require_username,
 )
@@ -88,10 +92,28 @@ def _refused(status: int, kind: str, message: str) -> HTTPException:
 
 
 def _address(value: str) -> str:
+    """A host name as written, or a public IPv4 address.
+
+    A literal is checked now, against the ranges the first check refuses: the
+    built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
+    So one no sandbox can reach (private, loopback, link-local, protected here,
+    or not an address at all, such as ``999.1.1.1`` or the octal ``010.0.0.5``)
+    is refused when it is saved rather than at that check. A host name is
+    resolved by that check instead, since what it points to can change.
+    """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
         raise ValueError("Only IPv4 addresses and host names are supported")
-    if not (_IPV4.fullmatch(address) or _HOSTNAME.fullmatch(address)):
+    if _IPV4.fullmatch(address):
+        try:
+            canonical = str(ipaddress.IPv4Address(address))
+        except ValueError:
+            raise ValueError("Enter a host name or an IPv4 address") from None
+        try:
+            return require_public_ipv4(canonical, extra_protected())
+        except SshAccessError as exc:
+            raise ValueError(str(exc)) from None
+    if not _HOSTNAME.fullmatch(address):
         raise ValueError("Enter a host name or an IPv4 address")
     return address
 

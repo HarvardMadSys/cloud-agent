@@ -183,6 +183,11 @@ async def get_agent_config(
             any(option.model_runtimes for option in options)
             or any(source.model_runtimes for source in sources)
         ),
+        # A disabled connection that could run is one Enable away: the composer
+        # says so instead of asking for a connection the owner already has.
+        disabled_model_connections=sum(
+            1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
+        ),
         # What each runtime can express, in its own vocabulary.
         runtime_reasoning_efforts=runtime_reasoning_efforts(),
         # This user's connected servers, not the deployment's: same reason the

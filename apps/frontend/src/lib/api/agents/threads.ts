@@ -77,6 +77,9 @@ export interface AgentConversationApi {
   last_activity_at: string | null;
 }
 
+/** The longest `q` the conversation list accepts; a longer one is refused (422). */
+export const CONVERSATION_SEARCH_MAX_CHARS = 200;
+
 export async function listAgentConversations(
   options: {
     q?: string;

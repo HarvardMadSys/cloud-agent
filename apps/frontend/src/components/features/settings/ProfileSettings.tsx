@@ -9,6 +9,25 @@ import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+/** The server's bound (`MAX_PROFILE_IMAGE_PIXELS`). */
+const MAX_IMAGE_PIXELS = 16_000_000;
+
+/**
+ * Whether the browser can show this image and the server would keep it. A
+ * file's type comes from its name, so a renamed file that is no image reached
+ * the preview as a broken picture and was refused only at Save.
+ */
+function decodes(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => {
+      const pixels = probe.naturalWidth * probe.naturalHeight;
+      resolve(pixels > 0 && pixels <= MAX_IMAGE_PIXELS);
+    };
+    probe.onerror = () => resolve(false);
+    probe.src = url;
+  });
+}
 const ROW =
   'grid gap-3 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6';
 const INPUT =
@@ -107,10 +126,15 @@ function ProfileEditor({ userId }: { userId: string }) {
     setReadingImage(true);
     next.onload = () => {
       if (reader.current !== next) return;
-      if (typeof next.result === 'string') setImage(next.result);
-      else setImageError('read');
-      setReadingImage(false);
-      reader.current = null;
+      const url = next.result;
+      void (typeof url === 'string' ? decodes(url) : Promise.resolve(false)).then((ok) => {
+        // Another file, or leaving the page, took over meanwhile.
+        if (reader.current !== next) return;
+        if (ok) setImage(url as string);
+        else setImageError('read');
+        setReadingImage(false);
+        reader.current = null;
+      });
     };
     next.onerror = () => {
       if (reader.current !== next) return;

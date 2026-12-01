@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import type { AgentJob } from '../types';
+import { JobDetailHeader } from './JobDetailHeader';
+import type { JobDetailPanels } from './useJobDetailPanels';
+
+// The parts of the panels and the job the header reads; the rest is unused here.
+const panels = {
+  tab: 'chat',
+  setTab: vi.fn(),
+  openWorkspace: vi.fn(),
+  workspaceOpen: false,
+  toggleWorkspace: vi.fn(),
+  workspaceShortcut: null,
+} as unknown as JobDetailPanels;
+
+const job = {
+  id: 'job-a',
+  threadId: 'thread-a',
+  repo: 'owner/repository',
+  state: 'queued',
+  archivedAt: null,
+  diffFiles: ['src/app.ts'],
+} as unknown as AgentJob;
+
+function header() {
+  return (
+    <LocaleProvider>
+      <JobDetailHeader
+        panels={panels}
+        job={job}
+        title="Fix the issue"
+        canForkCurrent={false}
+        forking={false}
+        onFork={vi.fn()}
+        onRename={vi.fn()}
+        presentation="standard"
+        onPresentationChange={vi.fn()}
+        hasActivity
+        activityVisible={false}
+        activityToggleRef={createRef()}
+        toggleActivity={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
+      />
+    </LocaleProvider>
+  );
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+it('names the views, Stop, the workspace toggle and Changes in Chinese', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  render(header());
+
+  const views = await screen.findByRole('navigation', { name: '运行视图' });
+  expect(
+    within(views)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['聊天', '轨迹', '上下文']);
+  expect(screen.getByRole('button', { name: '停止' })).toHaveAttribute('title', '停止运行（Esc）');
+  expect(screen.getByRole('button', { name: '打开工作区' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '显示任务和子 Agent' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
+});
+
+it('keeps the English names people and the page tests already use', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+  render(header());
+
+  const views = await screen.findByRole('navigation', { name: 'Run views' });
+  expect(
+    within(views)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['chat', 'trajectory', 'context']);
+  expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop run (Esc)');
+  expect(screen.getByRole('button', { name: 'Open workspace' })).toBeInTheDocument();
+});

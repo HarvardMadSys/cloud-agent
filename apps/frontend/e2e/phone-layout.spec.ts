@@ -58,6 +58,18 @@ test.describe('on a phone', () => {
     expect(reading).toBeGreaterThanOrEqual(568 / 4);
   });
 
+  test('a turn’s View execution is a touch-sized target', async ({ page }) => {
+    await page.goto('/source');
+    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+    const view = page.getByRole('button', { name: 'View execution' }).first();
+    await expect(view).toBeVisible();
+    // It was 21 px tall, under the 24 px minimum and far from the 44 px the
+    // app gives its other touch controls.
+    expect((await box(page, 'button:has-text("View execution")')).height).toBeGreaterThanOrEqual(
+      44,
+    );
+  });
+
   test('a conversation row keeps room for its touch actions when touched', async ({ page }) => {
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();

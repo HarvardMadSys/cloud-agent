@@ -75,6 +75,20 @@ describe('creating the App', () => {
     });
   });
 
+  it('refuses an organization login of only spaces rather than use the admin’s own account', async () => {
+    render(<GitHubAppSetupPage />);
+
+    await screen.findByLabelText('App name');
+    fireEvent.change(screen.getByLabelText('Organization login'), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Enter the organization's GitHub login, such as my-org.",
+    );
+    expect(startGitHubAppManifest).not.toHaveBeenCalled();
+    expect(postManifestToGitHub).not.toHaveBeenCalled();
+  });
+
   it('creates it on the administrator’s own account, private when asked', async () => {
     render(<GitHubAppSetupPage />);
 

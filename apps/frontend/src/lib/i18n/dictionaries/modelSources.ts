@@ -8,6 +8,10 @@ export const modelSourcesEn = {
   'modelSource.setupDescriptionProvided':
     '{name}, which this deployment provides, has no model this account can use right now. To start a task, add a connection of your own: the Base URL, API key and model ID from your provider, which manages its billing and usage limits.',
   'modelSource.setupAction': 'Set up a model connection',
+  'modelSource.connectionOffTitle': 'Enable a model connection to start a task',
+  'modelSource.connectionOffDescription':
+    'You have a connection that can run a model, but it is disabled. Enable it in your model connections; nothing needs to be set up again.',
+  'modelSource.connectionOffAction': 'Open model connections',
   'modelSource.disabledTitle': 'Model connections are unavailable',
   'modelSource.disabledDescription':
     'The operator has disabled personal model connections for this deployment. Contact them to enable access before starting a task.',

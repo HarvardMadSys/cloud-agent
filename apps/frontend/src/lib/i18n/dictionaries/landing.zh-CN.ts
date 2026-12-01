@@ -1,12 +1,14 @@
 // The Chinese for `./landing.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
+import { notFoundZh } from './notFound.zh-CN';
 import { siteFooterZh } from './siteFooter.zh-CN';
 
 import type { landingEn } from './landing';
 
 export const landingZh: Record<keyof typeof landingEn, string> = {
   ...siteFooterZh,
+  ...notFoundZh,
   'landing.nav': '账号',
   'landing.signIn': '登录',
   'landing.signUp': '注册',

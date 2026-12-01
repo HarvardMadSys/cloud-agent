@@ -2,6 +2,8 @@
 
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import type { ModelSignInOffer } from '@/lib/api/modelConnections';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
 import { ModelSignInButton } from '@/components/features/settings/ModelSignInButton';
 import { leadingProvidedSource, modelSetupRequired } from './providedModels';
@@ -13,31 +15,64 @@ import { leadingProvidedSource, modelSetupRequired } from './providedModels';
  * Where a provided source exists but offers this owner nothing, the notice
  * names it instead of suggesting a provider. Where the deployment offers a
  * provider to sign in to for a key, that comes first, and adding a connection
- * by hand stays beside it.
+ * by hand stays beside it. An owner whose connection could run but is disabled
+ * is asked to enable it: they have a connection already.
  */
+type Translate = ReturnType<typeof useT>;
+
+interface NoticeCopy {
+  title: TranslationKey;
+  description: string;
+  /** The link to model connections, if this owner can act there. */
+  action: TranslationKey | null;
+  signIn: ModelSignInOffer | null;
+}
+
+function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
+  if (config.model_connections_enabled !== true) {
+    return {
+      title: 'modelSource.disabledTitle',
+      description: t('modelSource.disabledDescription'),
+      action: null,
+      signIn: null,
+    };
+  }
+  if ((config.disabled_model_connections ?? 0) > 0) {
+    // A connection of theirs could run once enabled: no new one is needed.
+    return {
+      title: 'modelSource.connectionOffTitle',
+      description: t('modelSource.connectionOffDescription'),
+      action: 'modelSource.connectionOffAction',
+      signIn: null,
+    };
+  }
+  const provided = leadingProvidedSource(config);
+  const signIn = config.model_sign_in ?? null;
+  const description = provided
+    ? t('modelSource.setupDescriptionProvided', { name: provided.name })
+    : signIn
+      ? t('modelSignIn.noticeDescription', { name: signIn.name })
+      : t('modelSource.setupDescription');
+  return {
+    title: 'modelSource.setupTitle',
+    description,
+    action: signIn ? 'modelSignIn.manual' : 'modelSource.setupAction',
+    signIn,
+  };
+}
+
 export function ModelConnectionNotice({ config }: { config: AgentConfigApi | null }) {
   const t = useT();
   if (!config || !modelSetupRequired(config)) return null;
-  const enabled = config.model_connections_enabled === true;
-  const provided = leadingProvidedSource(config);
-  const signIn = enabled ? config.model_sign_in : null;
-  const description = !enabled
-    ? t('modelSource.disabledDescription')
-    : provided
-      ? t('modelSource.setupDescriptionProvided', { name: provided.name })
-      : signIn
-        ? t('modelSignIn.noticeDescription', { name: signIn.name })
-        : t('modelSource.setupDescription');
+  const copy = noticeCopy(config, t);
   return (
     <div role="status" className="my-3 min-w-0 space-y-2 rounded-xl border border-border p-4">
-      <p className="text-sm font-medium">
-        {t(enabled ? 'modelSource.setupTitle' : 'modelSource.disabledTitle')}
-      </p>
-      <p className="text-sm leading-6 text-muted">{description}</p>
-      {signIn ? <ModelSignInButton offer={signIn} /> : null}
-      {enabled ? (
+      <p className="text-sm font-medium">{t(copy.title)}</p>
+      <p className="text-sm leading-6 text-muted">{copy.description}</p>
+      {copy.signIn ? <ModelSignInButton offer={copy.signIn} /> : null}
+      {copy.action ? (
         <ModelConnectionsLink className="ui-button ui-button-secondary inline-flex min-h-11 max-w-full items-center whitespace-normal">
-          {t(signIn ? 'modelSignIn.manual' : 'modelSource.setupAction')}
+          {t(copy.action)}
         </ModelConnectionsLink>
       ) : null}
     </div>

@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, bound_event_payload
+from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
 
 # Normalized event kinds (issue #1041) plus the control events the platform
 # appends. The pattern is the security-relevant part: an event type is
@@ -68,8 +68,11 @@ class WorkerEventRequest(BaseModel):
     @field_validator("payload")
     @classmethod
     def bound_payload(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
-        """Keep stored events bounded, whatever the worker sent."""
-        return bound_event_payload(value) if value is not None else None
+        """Keep stored events bounded, whatever the worker sent, and encode each once.
+
+        The payload keeps the JSON its bound measured, which the store writes.
+        """
+        return encode_event_payload(value) if value is not None else None
 
 
 class WorkerBatchEvent(WorkerEventRequest):

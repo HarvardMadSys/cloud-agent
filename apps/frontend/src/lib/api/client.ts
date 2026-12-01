@@ -98,6 +98,56 @@ export async function fetchWithAuth(
   return resp;
 }
 
+/** Where FastAPI found a rejected value: the leading entry of a `loc`. */
+const REQUEST_PARTS = new Set(['body', 'query', 'path', 'header', 'cookie']);
+
+/** How many rejected fields one message names before it counts the rest. */
+const VALIDATION_FIELDS_SHOWN = 3;
+
+/** `["body", "variables", 0]` as "variables 1"; a rejected body or query as a whole has no name. */
+function validationField(loc: unknown): string {
+  if (!Array.isArray(loc)) return '';
+  const named = typeof loc[0] === 'string' && REQUEST_PARTS.has(loc[0]) ? loc.slice(1) : loc;
+  return named
+    .map((part) => (typeof part === 'number' ? String(part + 1) : String(part).replace(/_/g, ' ')))
+    .join(' ');
+}
+
+/**
+ * A request FastAPI could not validate is answered with a list, one entry per
+ * rejected field: `{ loc, msg, type, input }`. Printed as JSON it reads as a
+ * crash and repeats what was typed, a key or a whole prompt included. This
+ * says what each entry says, names its field, and never repeats the input.
+ *
+ * Returns null for a list that is not that shape, which is then shown as sent.
+ */
+function validationMessage(detail: unknown[]): string | null {
+  const messages: string[] = [];
+  for (const entry of detail) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { loc, msg } = entry as { loc?: unknown; msg?: unknown };
+    if (typeof msg !== 'string' || !msg.trim()) continue;
+    // Pydantic puts this before a validator's own sentence.
+    const text = msg.trim().replace(/^(Value error|Assertion failed), /, '');
+    const field = validationField(loc);
+    const message = field ? `${field}: ${text}` : text;
+    if (!messages.includes(message)) messages.push(message);
+  }
+  if (messages.length === 0) return null;
+  const shown = messages.slice(0, VALIDATION_FIELDS_SHOWN).join('; ');
+  const more = messages.length - VALIDATION_FIELDS_SHOWN;
+  return more > 0 ? `${shown} (and ${more} more)` : shown;
+}
+
+/**
+ * What a FastAPI `detail` with no typed error in it says: the sentence of an
+ * HTTPException as sent, or the fields of a request it could not validate.
+ */
+function detailMessage(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  return (Array.isArray(detail) ? validationMessage(detail) : null) ?? JSON.stringify(detail);
+}
+
 export async function jsonOrThrow<T>(resp: Response): Promise<T> {
   if (resp.ok) return resp.json() as Promise<T>;
 
@@ -155,12 +205,14 @@ export async function jsonOrThrow<T>(resp: Response): Promise<T> {
       errorCode = detail.code;
       errorMessage = detail.message;
     } else if (data.detail) {
-      // FastAPI validation error format: { detail: "..." }
+      // FastAPI's own formats: { detail: "..." } for an HTTPException, and
+      // { detail: [{ loc, msg, ... }] } for a request it could not validate.
       //
-      // Shown as sent, with no code inferred from the wording. Which sign-in
-      // flow a refusal belongs to is carried by the status; a 401 is announced
-      // by fetchWithAuth (AUTH_EXPIRED_EVENT), not by string matching.
-      errorMessage = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+      // A string is shown as sent, with no code inferred from the wording.
+      // Which sign-in flow a refusal belongs to is carried by the status; a
+      // 401 is announced by fetchWithAuth (AUTH_EXPIRED_EVENT), not by string
+      // matching.
+      errorMessage = detailMessage(data.detail);
     } else if (data.error_code && typeof data.error_code === 'string') {
       // Legacy format
       errorCode = data.error_code;
