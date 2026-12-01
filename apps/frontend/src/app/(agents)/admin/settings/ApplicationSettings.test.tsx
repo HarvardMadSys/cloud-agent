@@ -1112,6 +1112,28 @@ describe('application settings', () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
+  it('lands a refused secret clear on the secret, which says why', async () => {
+    const refusal = 'Service token is required while the upstream service is on.';
+    write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'token' }));
+    render(<ApplicationSettings />);
+    await screen.findByLabelText('Product name');
+    selectCategory('Connections');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Connections settings' }));
+    fireEvent.click(screen.getByLabelText('More actions for Service token'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Service token' }));
+    const dialog = screen.getByRole('dialog', { name: 'Clear saved secret?' });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear secret' }));
+    });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
+    // The secret shows no input until it is replaced: Cancel lands on its value.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const secret = screen.getByLabelText('Service token');
+    expect(secret).toHaveTextContent('Configured');
+    expect(secret).toHaveFocus();
+    expect(secret).toHaveAccessibleDescription(expect.stringContaining(refusal));
+  });
+
   it('hides fields and stops reading after admin access is revoked', async () => {
     vi.useFakeTimers();
     const denied = vi.fn();

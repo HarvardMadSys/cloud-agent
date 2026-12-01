@@ -631,7 +631,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={`${id}-help`}
+                        aria-describedby={describedBy(id, error)}
                         className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
                       >
                         {field.secret ? (
