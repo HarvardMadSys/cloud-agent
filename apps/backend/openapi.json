@@ -3998,6 +3998,13 @@
             "description": "The connection `default_model` last ran on; set exactly when `default_model` is.",
             "title": "Default Model Connection Id"
           },
+          "disabled_model_connections": {
+            "default": 0,
+            "description": "How many of this owner's disabled model connections have a model this owner could run once enabled. While model_connection_required is true, the composer asks to enable one rather than to set up a new one.",
+            "minimum": 0.0,
+            "title": "Disabled Model Connections",
+            "type": "integer"
+          },
           "environment_limits": {
             "additionalProperties": true,
             "title": "Environment Limits",

@@ -115,6 +115,8 @@ class ReaperMixin(AttemptCommandsBase):
             "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1",
             attempt_id,
         )
+        # The attempt's row is locked above, as every writer of its events
+        # locks it first: the batch insert (``_sql/events.py``) relies on that.
         await insert_event(
             conn,
             job_id=job_id,

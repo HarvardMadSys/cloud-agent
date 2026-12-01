@@ -159,6 +159,7 @@ export type {
 
 export {
   listAgentSessions,
+  AGENT_SESSION_SEARCH_MAX_CHARS,
   AGENT_SESSION_SELECTION_LIMIT,
   setAgentSessionsArchived,
   deleteAgentSessions,

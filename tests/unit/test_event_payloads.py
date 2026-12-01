@@ -1,11 +1,19 @@
 """Regression coverage for bounded, visibly incomplete event payloads."""
 
+import copy
 import json
+import pickle
 
 import pytest
 
 from cloud_agent.schemas import WorkerEventRequest
+from cloud_agent.storage._sql.events import payload_json
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_shared.event_payloads import (
+    EncodedEventPayload,
+    bound_event_payload,
+    encode_event_payload,
+)
 
 _LIMIT = 256 * 1024
 
@@ -127,3 +135,54 @@ def test_a_claude_tool_result_cut_inside_a_surrogate_pair_is_still_an_event():
     event = ClaudeCodeRuntime().parse_event(line)
     assert event is not None
     assert event.payload["content"] == _STORED
+
+
+#: What a request's payload can hold, each case through the path it takes:
+#: nothing to replace, something to replace, and too large.
+_REQUEST_PAYLOADS = {
+    "ascii": {"text": "fix the flaky test", "usage": {"input_tokens": 3}, "is_error": False},
+    "unicode": {"text": "界😀 — naïve", "input": {"name": "Edit", "lines": [1, 2.5, None]}},
+    "nul": {"content": _UNSTORABLE, "input": {"file_path\x00": ["/workspace/\udcff.txt"]}},
+    "escaped-backslash": {"text": "a literal \\u0000 is six characters, not a NUL"},
+    "oversized-ascii": {"text": "a" * (2 * _LIMIT), "id": "tool-1"},
+    "oversized-unicode-nul": {"content": "界\x00" * _LIMIT, "tool_use_id": "toolu_1"},
+}
+
+
+@pytest.mark.parametrize("payload", _REQUEST_PAYLOADS.values(), ids=_REQUEST_PAYLOADS.keys())
+def test_a_request_payload_is_bounded_as_before_and_encoded_once(payload):
+    """The control plane keeps what the bound keeps, and stores the text it measured."""
+    original = copy.deepcopy(payload)
+
+    encoded = encode_event_payload(payload)
+    validated = WorkerEventRequest(event_type="tool_result", payload=payload).payload
+
+    assert encoded == bound_event_payload(original)
+    assert json.loads(encoded.json) == encoded
+    assert len(encoded.json.encode("utf-8")) <= _LIMIT
+    assert payload == original  # Do not alter the native record.
+    assert isinstance(validated, EncodedEventPayload) and validated == encoded
+    assert payload_json(validated) is validated.json, "the store writes the request's own text"
+
+
+def test_an_encoded_payload_cannot_change_under_its_text():
+    """The store writes the text, so the mapping it was taken from stays as it was."""
+    encoded = encode_event_payload({"text": "kept"})
+    changes = (
+        lambda: encoded.__setitem__("text", "changed"),
+        lambda: encoded.__delitem__("text"),
+        lambda: encoded.__ior__({"text": "changed"}),
+        lambda: encoded.update(text="changed"),
+        lambda: encoded.pop("text"),
+        lambda: encoded.setdefault("other", 1),
+        encoded.popitem,
+        encoded.clear,
+    )
+    for change in changes:
+        with pytest.raises(TypeError, match="read-only"):
+            change()
+
+    assert encoded == {"text": "kept"} and json.loads(encoded.json) == encoded
+    for copied in (copy.copy(encoded), copy.deepcopy(encoded), pickle.loads(pickle.dumps(encoded))):
+        assert type(copied) is EncodedEventPayload
+        assert copied == encoded and copied.json == encoded.json

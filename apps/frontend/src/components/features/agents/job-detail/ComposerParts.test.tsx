@@ -89,6 +89,23 @@ it('keeps secondary controls mounted but hidden until the options are opened', (
   expect(trigger).toHaveFocus();
 });
 
+it('closes on Escape from its own button, where focus stays after opening', () => {
+  render(<Options />);
+  const trigger = screen.getByRole('button', { name: 'Prompt options' });
+  fireEvent.click(trigger);
+  trigger.focus();
+
+  // dispatchEvent answers false once a handler has claimed the key. The task
+  // page's Stop shortcut leaves a claimed Escape alone; unclaimed, this press
+  // cancelled the running turn.
+  expect(fireEvent.keyDown(trigger, { key: 'Escape' })).toBe(false);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(trigger).toHaveFocus();
+
+  // Closed, the button has nothing to put away and leaves the key alone.
+  expect(fireEvent.keyDown(trigger, { key: 'Escape' })).toBe(true);
+});
+
 it('stays open while its work is active, and closes again only once it ends', () => {
   render(<Options initiallyActive />);
   const trigger = screen.getByRole('button', { name: 'Prompt options' });

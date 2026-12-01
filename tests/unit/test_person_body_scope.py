@@ -14,6 +14,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from cloud_agent.api import _parameters
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.app import install_admin_no_store
@@ -71,3 +72,20 @@ def test_a_host_body_and_a_clean_body_pass(client: TestClient):
         _post(client, "/owner", {"prompt": "a\x00b"}, "application/merge-patch+json").status_code
         == 422
     )
+
+
+def test_only_a_persons_body_is_walked(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """A host's body is not read at all, since nothing in it would be refused."""
+    walked: list[Any] = []
+    strings = _parameters._strings
+
+    def walk(body: Any) -> Any:
+        walked.append(body)
+        return strings(body)
+
+    monkeypatch.setattr(_parameters, "_strings", walk)
+
+    assert _post(client, "/host", {"events": [{"delta": "naïve — ✓"}]}).status_code == 200
+    assert walked == []
+    assert _post(client, "/owner", {"prompt": "naïve — ✓"}).status_code == 200
+    assert walked == [{"prompt": "naïve — ✓"}]
