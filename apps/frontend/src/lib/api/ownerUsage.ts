@@ -78,8 +78,7 @@ export type UsageBucket = 'day' | 'week' | 'month';
 
 /** The interval a read covers, as the server resolved it. */
 export interface UsageRange {
-  preset: UsageRangePreset | null;
-  days: number | null;
+  preset: UsageRangePreset;
   since: string;
   until: string;
   day_timezone: 'UTC';

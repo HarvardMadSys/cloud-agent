@@ -295,7 +295,6 @@ describe('ranges and buckets', () => {
   it('writes a range’s first and last UTC days', () => {
     const week = {
       preset: '7d' as const,
-      days: null,
       since: '2026-10-09T00:00:00Z',
       until: '2026-10-15T12:00:00Z',
       day_timezone: 'UTC' as const,
