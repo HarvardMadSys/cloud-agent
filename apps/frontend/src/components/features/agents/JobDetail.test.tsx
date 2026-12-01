@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -1385,13 +1386,12 @@ describe('JobDetail', () => {
       patch: '',
       commits: [],
     });
-    // Absent by default: the stats bar is additive, and every case here
-    // predates it. The bar's own file covers what it renders when present.
+    // None by default: the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
     vi.mocked(createAgentTerminal).mockReset();
     vi.mocked(deleteAgentTerminal).mockReset();
-    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
     vi.mocked(resizeAgentTerminal).mockReset();
     vi.mocked(streamAgentTerminal).mockReset();
     vi.mocked(writeAgentTerminalInput).mockReset();
@@ -4575,9 +4575,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(terminal).not.toHaveTextContent('pytest -q');
     expect(terminal).not.toHaveTextContent('2 passed');
     expect(terminal).not.toHaveTextContent('Terminal input is available after the agent finishes');
@@ -4610,9 +4608,7 @@ describe('JobDetail', () => {
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
   });
 
