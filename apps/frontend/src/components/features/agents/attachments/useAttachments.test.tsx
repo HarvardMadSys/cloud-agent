@@ -126,6 +126,26 @@ describe('useAttachments reservation ownership', () => {
     },
   );
 
+  it('says an empty file is empty without sending it or spending a slot', async () => {
+    const upload = deferredUpload();
+    vi.mocked(uploadAttachment).mockReturnValueOnce(upload.promise);
+    const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
+
+    // As a dropped folder brings them: an empty __init__.py beside real files.
+    const empty = new File([], '__init__.py');
+    act(() => result.current.add([empty, file('main.py')]));
+
+    expect(uploadAttachment).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'main.py');
+    expect(result.current.entries).toMatchObject([
+      { path: '__init__.py', status: 'rejected', error: 'attach.errorEmpty' },
+      { path: 'main.py', status: 'uploading' },
+    ]);
+    // max_files is 1 here: the empty file left the one slot to main.py.
+    expect(result.current.count).toBe(1);
+    await act(async () => upload.resolve(saved(3)));
+    expect(result.current.ids).toEqual([3]);
+  });
+
   it('preserves a visible failure and admits a retry with the released slot', async () => {
     const first = deferredUpload();
     const retry = deferredUpload();

@@ -1,6 +1,7 @@
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
+import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 
@@ -663,6 +664,7 @@ export const en = {
   'settings.projectMemory.noProjects': 'Repositories you work in appear here.',
   'settings.projectMemory.confirmTitle': 'Clear the memory of {repo}?',
   ...composerEn,
+  ...attachmentsEn,
   ...modelSelectionEn,
   'settings.notifications.title': 'Notifications',
   'settings.notifications.description':
@@ -953,13 +955,6 @@ export const en = {
     '{runtime} does not support plugins. Remove the selected plugins or choose a supported agent to start this task.',
   'plugins.incompatible':
     'Selected plugins do not match {runtime}. Remove them or choose the agent they were added for.',
-  'attach.uploading': 'uploading…',
-  'attach.fileCount': '{count} files',
-  'attach.remove': 'Remove {name}',
-  'attach.errorPath': 'unusable path',
-  'attach.errorFileTooLarge': 'over {limit}, not attached',
-  'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
-  'attach.errorTooMany': 'over {limit} files, not attached',
 
   // ── Skills, for one conversation ────────────────────────────────────────
   'skills.title': 'Skills',

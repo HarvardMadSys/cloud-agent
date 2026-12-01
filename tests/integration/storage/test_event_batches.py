@@ -6,7 +6,8 @@ stored as a single append stores it. Each of those is a property of the SQL and
 of the transaction around it, which a fake cannot have: the batch is one
 transaction (one notification, and all of it or none), a batch sent again whole
 stores nothing twice, its side effects run in its order, and a lost lease
-stores none of it. Negative answers are made exact with a sentinel: Postgres
+stores none of it. Its rows are one statement, which numbers and answers each
+event as one insert after another did. Negative answers are made exact with a sentinel: Postgres
 delivers notifications in commit order, so if the sentinel sent afterwards is
 the next one heard, nothing was sent before it. The answer also says whether
 the job has been asked to stop, as that same transaction read it.
@@ -28,6 +29,7 @@ from tests.integration.storage.test_agent_job_store import (
 )
 from tests.integration.storage.test_schema_upgrade import _db_config
 
+from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage._sql import event_batches
 from cloud_agent.workers.job_event_signal import CHANNEL as JOB_EVENTS
 from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
@@ -120,14 +122,14 @@ async def test_a_batch_is_stored_in_order_in_one_transaction(store, pool):
 
 async def test_a_batch_that_fails_part_way_stores_none_of_it(store, pool, monkeypatch):
     job, fence = await _claimed(store)
-    original = event_batches.insert_event
+    original = event_batches.mirror_landed_event
 
     async def refuse_the_second(conn, **fields):
-        if fields["client_seq"] == 2:
+        if fields["payload"] == {"text": "second"}:
             raise RuntimeError("the second event could not be stored")
         return await original(conn, **fields)
 
-    monkeypatch.setattr(event_batches, "insert_event", refuse_the_second)
+    monkeypatch.setattr(event_batches, "mirror_landed_event", refuse_the_second)
     heard = await _listen(JOB_EVENTS)
     try:
         with pytest.raises(RuntimeError, match="second event"):
@@ -287,3 +289,224 @@ async def test_a_batch_refreshes_the_thread_stats_read_before_it(store, pool):
             fence["attempt_id"],
         )
     assert reduced_at == 3
+
+
+_USAGE = {"input_tokens": 3, "output_tokens": 1}
+
+
+def _as_the_route_sends(events: list) -> list:
+    """Numbered events with their payloads validated, so each carries its one encoding."""
+    return [
+        (event_type, WorkerEventRequest(event_type=event_type, payload=payload).payload, seq)
+        for event_type, payload, seq in events
+    ]
+
+
+async def _attempt_state(pool, fence: dict, thread_id: str) -> dict:
+    """The ids by sequence, terminal readiness and told incidents a batch leaves behind."""
+    async with pool.acquire() as conn:
+        ids = await conn.fetch(
+            "SELECT id FROM agent_job_events WHERE attempt_id = $1 ORDER BY seq",
+            fence["attempt_id"],
+        )
+        terminal_ready = await conn.fetchval(
+            "SELECT terminal_ready FROM agent_attempts WHERE id = $1", fence["attempt_id"]
+        )
+        told_through = await conn.fetchval(
+            "SELECT told_through FROM agent_thread_incident_cursors WHERE thread_id = $1",
+            thread_id,
+        )
+    return {
+        "ids": [row["id"] for row in ids],
+        "terminal_ready": terminal_ready,
+        "told_through": told_through,
+    }
+
+
+async def _thread_revision(pool, thread_id: str) -> int:
+    async with pool.acquire() as conn:
+        return await conn.fetchval("SELECT revision FROM agent_threads WHERE id = $1", thread_id)
+
+
+async def _transcript(pool, job_id: str) -> list[tuple[str, str, int, bool]]:
+    """What the turn's events put in the transcript, in the order they put it there."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT role, content, source_event_id, mid_turn FROM agent_thread_messages "
+            "WHERE job_id = $1 AND source_event_id IS NOT NULL ORDER BY id",
+            job_id,
+        )
+    return [(row["role"], row["content"], row["source_event_id"], row["mid_turn"]) for row in rows]
+
+
+async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(store, pool):
+    """Rows, numbers, ids and side effects, in order, as the per-row path left them.
+
+    One batch replays a stored number, prepares and then readies the workspace,
+    mirrors an answer and a message the owner sent mid-turn, starts the turn
+    (which tells the sandbox's incidents) and reports usage; one event has no
+    number, as a sandbox incident notice has none. Sent again, stored numbers
+    answer with their ids and set their phases again, and mirror nothing twice.
+    """
+    job, fence = await _claimed(store)
+    await store.sandbox_incidents.mark_attempt_incidents(
+        attempt_id=fence["attempt_id"], thread_id=job["thread_id"], through_id=7
+    )
+    answer = {"text": "Preparing — one moment.", "usage": _USAGE}
+    first = await store.attempt_commands.append_events(
+        **fence,
+        events=_as_the_route_sends(
+            [("message", {"text": "Looking."}, 1), ("tool_use", {"name": "ls"}, 2)]
+        ),
+    )
+    owner = await _listen(OWNER)
+    try:
+        await owner.until_quiet(pool)
+        mixed = await store.attempt_commands.append_events(
+            **fence,
+            events=[
+                *_as_the_route_sends(
+                    [
+                        ("tool_use", {"name": "ls"}, 2),
+                        ("lifecycle", {"phase": "workspace_preparing"}, 3),
+                        ("message", answer, 4),
+                        ("user_message", {"text": "Also run the linter."}, 5),
+                        ("lifecycle", {"phase": "workspace_ready"}, 6),
+                        ("lifecycle", {"phase": "turn_started"}, 7),
+                    ]
+                ),
+                ("lifecycle", {"phase": "sandbox_incident", "incident": "out_of_memory"}, None),
+                *_as_the_route_sends(
+                    [("message", {"text": "Ready."}, 8), ("usage", {"usage": _USAGE}, 9)]
+                ),
+            ],
+        )
+        hints = [json.loads(payload) for payload in await owner.until_quiet(pool)]
+    finally:
+        await owner.connection.close()
+
+    assert first is not None and mixed is not None
+    ids = mixed.event_ids
+    assert ids[0] == first.event_ids[1], "a stored number answers with its row"
+    assert ids[1:] == sorted(ids[1:]) and ids[1] > first.event_ids[1]
+    assert await _stored(pool, fence["attempt_id"]) == [
+        (1, 1, "message"),
+        (2, 2, "tool_use"),
+        (3, 3, "lifecycle"),
+        (4, 4, "message"),
+        (5, 5, "user_message"),
+        (6, 6, "lifecycle"),
+        (7, 7, "lifecycle"),
+        (8, None, "lifecycle"),
+        (9, 8, "message"),
+        (10, 9, "usage"),
+    ]
+    assert await _attempt_state(pool, fence, job["thread_id"]) == {
+        "ids": [*first.event_ids, *ids[1:]],
+        "terminal_ready": True,
+        "told_through": 7,
+    }
+    transcript = [
+        ("assistant", "Looking.", first.event_ids[0], False),
+        ("assistant", "Preparing — one moment.", ids[2], False),
+        ("user", "Also run the linter.", ids[3], True),
+        ("assistant", "Ready.", ids[7], False),
+    ]
+    assert await _transcript(pool, job["id"]) == transcript
+    assert [hint["id"] for hint in hints if hint["kind"] == "usage"] == [job["id"]]
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT payload, usage_summary FROM agent_job_events WHERE id = $1", ids[2]
+        )
+    assert json.loads(row["payload"]) == answer
+    assert json.loads(row["usage_summary"])["usage"] == _USAGE
+
+    revision = await _thread_revision(pool, job["thread_id"])
+    again = await store.attempt_commands.append_events(
+        **fence,
+        events=_as_the_route_sends(
+            [("lifecycle", {"phase": "workspace_preparing"}, 3), ("message", answer, 4)]
+        ),
+    )
+    assert again is not None and again.event_ids == ids[1:3]
+    state = await _attempt_state(pool, fence, job["thread_id"])
+    assert state["ids"] == [*first.event_ids, *ids[1:]]
+    assert state["terminal_ready"] is False, "a replayed phase is set again"
+    assert await _transcript(pool, job["id"]) == transcript
+    assert await _thread_revision(pool, job["thread_id"]) == revision, "nor is it mirrored again"
+
+
+async def test_a_batch_stores_its_rows_in_one_statement(store, pool):
+    """However many events a batch holds, its rows are one statement.
+
+    Counted with a query logger rather than timed: the fence, the insert, then
+    each event's own side effects in the batch's order, and nothing that
+    notifies. The one usage notice a batch sends, however many of its events
+    carry usage, goes once the transaction has committed
+    (``test_job_event_notify.py``).
+    One event takes the single insert. A connection reads the array types the
+    batch insert takes the first time it sends it, so the count starts after.
+    """
+    _job, fence = await _claimed(store)
+
+    def deltas(numbers: range) -> list:
+        return [("raw", {"protocol": "reply-preview", "delta": f"piece {n}"}, n) for n in numbers]
+
+    async with pool.acquire() as conn:
+        logged: list = []
+        conn.add_query_logger(logged.append)
+
+        async def statements(events: list) -> list[str]:
+            logged.clear()
+            async with conn.transaction():
+                stored = await event_batches.append_attempt_events(conn, **fence, events=events)
+            await asyncio.sleep(0)  # The logger hears each statement just after it.
+            assert stored is not None and len(stored) == len(events)
+            return [entry.query for entry in logged]
+
+        await statements(deltas(range(1, 3)))
+        one = await statements(deltas(range(3, 4)))
+        two = await statements(deltas(range(4, 6)))
+        hundred = await statements(deltas(range(6, 106)))
+        mixed = await statements(
+            [
+                ("lifecycle", {"phase": "workspace_ready"}, 106),
+                *deltas(range(107, 149)),
+                ("tool_use", {"name": "ls", "usage": _USAGE}, 149),
+                ("message", {"text": "Done.", "usage": _USAGE}, 150),
+            ]
+        )
+        conn.remove_query_logger(logged.append)
+
+    assert len(two) == len(hundred) == 4, "a hundred events send what two do"
+    begin, fence_sql, insert, commit = hundred
+    assert (begin, commit) == ("BEGIN;", "COMMIT;") and two == hundred
+    assert len(one) == 4 and one[:2] == [begin, fence_sql] and one[-1] == commit
+    assert one[2] != insert, "one event takes the single insert"
+    assert mixed[:3] == [begin, fence_sql, insert] and mixed[-1] == commit
+    side_effects = mixed[3:-1]
+    assert len(side_effects) == 3
+    assert "terminal_ready = TRUE" in side_effects[0]
+    assert "UPDATE agent_threads" in side_effects[1]
+    assert "INSERT INTO agent_thread_messages" in side_effects[2]
+    assert not any("notify" in query.lower() for query in mixed), "no notify lock at its commit"
+
+
+async def test_a_number_a_batch_repeats_lands_once(store, pool):
+    """Its later event answers with the row the first stored, as a second insert found it."""
+    job, fence = await _claimed(store)
+
+    appended = await store.attempt_commands.append_events(
+        **fence,
+        events=[
+            ("message", {"text": "once"}, 1),
+            ("raw", {"delta": "unnumbered"}, None),
+            ("message", {"text": "twice"}, 1),
+        ],
+    )
+
+    assert appended is not None
+    first, unnumbered, repeated = appended.event_ids
+    assert repeated == first and unnumbered > first
+    assert await _stored(pool, fence["attempt_id"]) == [(1, 1, "message"), (2, None, "raw")]
+    assert await _assistant_messages(pool, job["id"]) == ["once"]

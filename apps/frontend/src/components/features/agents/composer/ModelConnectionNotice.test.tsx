@@ -91,6 +91,27 @@ describe('ModelConnectionNotice', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('asks an owner whose connection could run but is disabled to enable it', () => {
+    render(
+      <ModelConnectionNotice
+        config={config({
+          model_connection_required: true,
+          disabled_model_connections: 1,
+          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+        })}
+      />,
+    );
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Enable a model connection to start a task');
+    expect(notice).not.toHaveTextContent('Connect your model');
+    expect(screen.getByRole('link', { name: 'Open model connections' })).toHaveAttribute(
+      'href',
+      '/settings/models#settings-connections',
+    );
+    // They have a connection already: no offer to get a key for a new one.
+    expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
+  });
+
   it('says nothing before the configuration has loaded', () => {
     const { container } = render(<ModelConnectionNotice config={null} />);
     expect(container).toBeEmptyDOMElement();

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
@@ -140,6 +140,59 @@ describe('JoinTeamView', () => {
     window.history.replaceState(null, '', '/teams/join');
     view();
     expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
+  });
+
+  it('takes the link when it is then opened in this tab, as the page asks', async () => {
+    window.history.replaceState(null, '', '/teams/join');
+    vi.mocked(claimInvitation).mockResolvedValue(pending);
+    view();
+    expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
+
+    // Only the fragment changes: a same-document navigation, not a new page.
+    window.location.hash = `#token=${TOKEN}`;
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+
+    expect(claimInvitation).toHaveBeenCalledExactlyOnceWith(TOKEN);
+    expect(window.location.href).not.toContain(TOKEN);
+  });
+
+  it('ignores an earlier claim that finishes after a new link is opened', async () => {
+    const fresh = 'F'.repeat(43);
+    let finishOld!: (request: OwnJoinRequest) => void;
+    vi.mocked(claimInvitation).mockReturnValueOnce(
+      new Promise<OwnJoinRequest>((resolve) => {
+        finishOld = resolve;
+      }),
+    );
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+
+    // A new link arrives while the first claim is still out.
+    window.location.hash = `#token=${fresh}`;
+    expect(await screen.findByRole('button', { name: 'Ask to join' })).toBeEnabled();
+    await act(async () => finishOld(pending));
+
+    // The first link's answer neither replaces the page nor clears the new link.
+    expect(screen.queryByRole('heading', { name: 'Request sent' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ask to join' })).toBeEnabled();
+    expect(readInvitationToken()).toBe(fresh);
+  });
+
+  it('starts over with a new link opened after a refused one', async () => {
+    const fresh = 'F'.repeat(43);
+    vi.mocked(claimInvitation)
+      .mockRejectedValueOnce(new APIError('invitation_unavailable', 'Gone.', 410))
+      .mockResolvedValueOnce(pending);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no longer valid/);
+
+    window.location.hash = `#token=${fresh}`;
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(claimInvitation).toHaveBeenLastCalledWith(fresh);
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeVisible();
   });
 
   it.each([

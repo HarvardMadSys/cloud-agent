@@ -1,6 +1,7 @@
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
+import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 
@@ -628,6 +629,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.projectMemory.noProjects': '你在仓库中发起任务后，这里会出现该仓库。',
   'settings.projectMemory.confirmTitle': '清除 {repo} 的记忆？',
   ...composerZhCN,
+  ...attachmentsZhCN,
   ...modelSelectionZhCN,
   'settings.notifications.title': '通知',
   'settings.notifications.description':
@@ -898,13 +900,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'plugins.sourceConflict': '同一个插件市场的插件必须使用相同来源。',
   'plugins.unsupported': '{runtime} 不支持插件。请移除所选插件或选择支持插件的 Agent，再启动任务。',
   'plugins.incompatible': '所选插件不适用于 {runtime}。请移除插件或选择添加插件时使用的 Agent。',
-  'attach.uploading': '上传中…',
-  'attach.fileCount': '{count} 个文件',
-  'attach.remove': '移除 {name}',
-  'attach.errorPath': '路径不可用',
-  'attach.errorFileTooLarge': '超过 {limit}，未附加',
-  'attach.errorTotalTooLarge': '超过合计 {limit}，未附加',
-  'attach.errorTooMany': '超过 {limit} 个文件，未附加',
 
   // ── 用于单次对话的 Skills ───────────────────────────────────────────────
   'skills.title': 'Skills',
