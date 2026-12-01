@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent_shared.storable_text import storable_json
 
@@ -70,6 +70,33 @@ def _preview(value: Any, byte_budget: int) -> str:
     return text[:low] + TRUNCATION_NOTICE
 
 
+class EncodedEventPayload(dict[str, Any]):
+    """A bounded payload, with the JSON text it was measured as.
+
+    The text is what the store writes, so the mapping is read-only. The guard
+    is shallow: nested values are the parsed objects themselves, and nothing
+    may change them in place either, or the store would write something other
+    than what the reads of the mapping saw.
+    """
+
+    __slots__ = ("json",)
+
+    def __init__(self, payload: Mapping[str, Any], text: str) -> None:
+        """Hold a shallow copy of ``payload``, and ``text``, its JSON."""
+        super().__init__(payload)
+        self.json = text
+
+    def __reduce__(self) -> tuple[type[EncodedEventPayload], tuple[dict[str, Any], str]]:
+        """Copy and pickle through ``__init__``, which the read-only methods leave alone."""
+        return type(self), (dict(self), self.json)
+
+    def _read_only(self, *_args: object, **_kwargs: object) -> NoReturn:
+        raise TypeError("an encoded event payload is read-only")
+
+    __setitem__ = __delitem__ = __ior__ = _read_only
+    clear = pop = popitem = setdefault = update = _read_only
+
+
 def bound_event_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Keep the complete JSON payload within 256 KiB, including its markers.
 
@@ -86,6 +113,51 @@ def bound_event_payload(payload: dict[str, Any]) -> dict[str, Any]:
     original_bytes = _size(payload)
     if original_bytes <= MAX_EVENT_PAYLOAD_BYTES:
         return payload
+    return _truncated(payload, original_bytes)
+
+
+def encode_event_payload(payload: dict[str, Any]) -> EncodedEventPayload:
+    r""":func:`bound_event_payload` for a payload parsed from JSON, encoded once.
+
+    The bound encodes the payload to measure it, and that text is kept for the
+    store, which used to encode the payload again. The text also says whether
+    anything needs replacing: the encoder always escapes NUL as ``\u0000``,
+    and only text holding a surrogate cannot be encoded as UTF-8. So only a
+    payload holding one of them is copied and replaced as
+    :func:`bound_event_payload` does it. Any other keeps the values it was
+    parsed with, in a shallow copy: this is for a payload nothing else holds,
+    as a request's is.
+    """
+    text = _json(payload)
+    size = _storable_size(text)
+    if size is None:
+        payload = storable_json(payload)
+        text = _json(payload)
+        size = len(text.encode("utf-8"))
+    if size > MAX_EVENT_PAYLOAD_BYTES:
+        payload = _truncated(payload, size)
+        text = _json(payload)
+    return EncodedEventPayload(payload, text)
+
+
+def _storable_size(text: str) -> int | None:
+    """The UTF-8 size of JSON ``text``, or ``None`` when it holds a NUL or a surrogate.
+
+    Text that held a backslash before ``u0000`` also reads as holding a NUL:
+    its payload is then replaced as for one, which changes nothing.
+    """
+    if "\\u0000" in text:
+        return None
+    if text.isascii():
+        return len(text)
+    try:
+        return len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        return None
+
+
+def _truncated(payload: dict[str, Any], original_bytes: int) -> dict[str, Any]:
+    """A storable payload of ``original_bytes`` brought within the bound."""
     bounded = dict(payload)
     bounded.update(
         truncated=True,
