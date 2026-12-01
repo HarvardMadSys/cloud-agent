@@ -3,10 +3,18 @@
 // rebuilt every step of the whole conversation for each event it streamed;
 // now only the turns whose events or row changed are built again.
 
-import { buildTrajectorySteps, type StoredEvent, type TrajectoryStep } from './trajectorySteps';
+import { isActiveJobState } from '../conversationJob';
+import type { StoredEvent, TrajectoryStep, TurnContext } from './trajectorySteps';
 
-type TurnContext = NonNullable<Parameters<typeof buildTrajectorySteps>[1]>;
 type TurnInput = NonNullable<TurnContext['inputs']>[number];
+
+/** Build a list of events' steps whole, as `buildTrajectoryStepsWhole` does. */
+type BuildSteps = (events: StoredEvent[], context: TurnContext) => TrajectoryStep[];
+
+export type ConversationStepsReader = (
+  events: StoredEvent[],
+  context: TurnContext,
+) => TrajectoryStep[];
 
 interface BuiltTurn {
   events: StoredEvent[];
@@ -42,7 +50,7 @@ function jobOf(event: StoredEvent): string | undefined {
 }
 
 /**
- * Read a conversation's steps the way `buildTrajectorySteps` reads them whole.
+ * Read a conversation's steps the way `build` reads them whole.
  *
  * Each turn's steps depend only on its own events, its own input and whether
  * its attempts are active: every key the build matches on names the turn and
@@ -50,10 +58,7 @@ function jobOf(event: StoredEvent): string | undefined {
  * When the events cannot be split that way (a record that names no turn, or two
  * turns read as one number) the conversation is read whole.
  */
-export function createConversationStepsReader(): (
-  events: StoredEvent[],
-  context: TurnContext,
-) => TrajectoryStep[] {
+export function createConversationStepsReader(build: BuildSteps): ConversationStepsReader {
   let built = new Map<string, BuiltTurn>();
   let grouped: { events: StoredEvent[]; groups: Map<string, StoredEvent[]> } | null = null;
 
@@ -83,7 +88,7 @@ export function createConversationStepsReader(): (
     const turns = groups && turnsOf(groups, context.inputs ?? []);
     if (!turns) {
       built = new Map();
-      return buildTrajectorySteps(events, context);
+      return build(events, context);
     }
     const next = new Map<string, BuiltTurn>();
     const steps: TrajectoryStep[] = [];
@@ -98,7 +103,7 @@ export function createConversationStepsReader(): (
         entry = {
           events: turn.events,
           signature,
-          steps: buildTrajectorySteps(turn.events, {
+          steps: build(turn.events, {
             isAttemptActive: context.isAttemptActive,
             inputs: turn.input ? [turn.input] : [],
           }),
@@ -142,4 +147,46 @@ function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[
     return null;
   }
   return ordered;
+}
+
+/**
+ * Build the default context from thread job rows: the attempt a live turn names
+ * is active, everything else has already stopped.
+ *
+ * A row that names no current attempt is a turn between attempts — superseded
+ * and waiting for its replacement, or queued and not started. Nothing is in
+ * flight there, so a call that never got a result cannot still be waiting for
+ * one. Only a row that omits the field leaves the question open.
+ */
+export function turnContextFromJobs(
+  jobs: Array<{
+    id: string;
+    state: string;
+    current_attempt_id?: number | null;
+    task_prompt?: string;
+    turn_no?: number;
+    created_at?: string | null;
+  }>,
+): TurnContext {
+  const byId = new Map(jobs.map((job) => [job.id, job]));
+  return {
+    inputs: jobs.flatMap((job) => {
+      if (typeof job.task_prompt !== 'string') return [];
+      return [
+        {
+          jobId: job.id,
+          turnNo: job.turn_no ?? 1,
+          text: job.task_prompt,
+          at: job.created_at ?? null,
+        },
+      ];
+    }),
+    isAttemptActive: (jobId, attemptId) => {
+      const job = byId.get(jobId);
+      if (!job || !isActiveJobState(job.state)) return false;
+      if (job.current_attempt_id === null) return false;
+      if (job.current_attempt_id === undefined) return true;
+      return job.current_attempt_id === attemptId;
+    },
+  };
 }

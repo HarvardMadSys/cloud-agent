@@ -9,7 +9,6 @@ import {
   type RunTab,
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
-import { createConversationStepsReader } from '../trajectory/conversationSteps';
 import {
   buildTrajectorySteps,
   turnContextFromJobs,
@@ -152,15 +151,14 @@ export function useJobDetailPanels({
   }, [threadJobs, job.id, job.prompt, job.turnNo, job.createdAt]);
   // The diagnostic projection can be large. Keep a getter for transcript
   // clicks, and construct it only while a reader uses the trajectory/details.
-  // A streamed event builds only the turns it changed (see `conversationSteps`).
-  const readSteps = useMemo(() => createConversationStepsReader(), []);
+  // Read with the same context, a streamed event builds only the turns it changed.
   const getTrajectorySteps = useMemo(() => {
     let steps: ReturnType<typeof buildTrajectorySteps> | undefined;
     return () => {
-      steps ??= readSteps(events, trajectoryContext);
+      steps ??= buildTrajectorySteps(events, trajectoryContext);
       return steps;
     };
-  }, [events, readSteps, trajectoryContext]);
+  }, [events, trajectoryContext]);
   const trajectorySteps =
     tab === 'trajectory' || inspector !== null ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{

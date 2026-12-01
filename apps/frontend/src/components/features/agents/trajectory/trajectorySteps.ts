@@ -1,4 +1,3 @@
-import { isActiveJobState } from '../conversationJob';
 // The inspectable projection of the stored stream.
 //
 // `trajectory.ts` keeps one row per stored event and is deliberately literal:
@@ -15,6 +14,7 @@ import { isActiveJobState } from '../conversationJob';
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { preview, toTrajectory, type TrajectoryLane, type TrajectoryRow } from './trajectory';
 import { growAnswer } from './streamedAnswer';
+import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
 import {
   rawNotification,
   notificationHasError,
@@ -187,53 +187,13 @@ export interface TrajectoryStep {
 }
 
 /** What the projection needs to know about a turn that the events cannot say. */
-interface TurnContext {
+export interface TurnContext {
   /** Whether this attempt is the one still running, from the job row. */
   isAttemptActive: (jobId: string, attemptId: number) => boolean;
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
 }
 
-/**
- * Build the default context from thread job rows: the attempt a live turn names
- * is active, everything else has already stopped.
- *
- * A row that names no current attempt is a turn between attempts — superseded
- * and waiting for its replacement, or queued and not started. Nothing is in
- * flight there, so a call that never got a result cannot still be waiting for
- * one. Only a row that omits the field leaves the question open.
- */
-export function turnContextFromJobs(
-  jobs: Array<{
-    id: string;
-    state: string;
-    current_attempt_id?: number | null;
-    task_prompt?: string;
-    turn_no?: number;
-    created_at?: string | null;
-  }>,
-): TurnContext {
-  const byId = new Map(jobs.map((job) => [job.id, job]));
-  return {
-    inputs: jobs.flatMap((job) => {
-      if (typeof job.task_prompt !== 'string') return [];
-      return [
-        {
-          jobId: job.id,
-          turnNo: job.turn_no ?? 1,
-          text: job.task_prompt,
-          at: job.created_at ?? null,
-        },
-      ];
-    }),
-    isAttemptActive: (jobId, attemptId) => {
-      const job = byId.get(jobId);
-      if (!job || !isActiveJobState(job.state)) return false;
-      if (job.current_attempt_id === null) return false;
-      if (job.current_attempt_id === undefined) return true;
-      return job.current_attempt_id === attemptId;
-    },
-  };
-}
+export { turnContextFromJobs } from './conversationSteps';
 
 const INPUT_KEYS = ['input_tokens', 'input_token_count', 'prompt_tokens'];
 const OUTPUT_KEYS = ['output_tokens', 'output_token_count', 'completion_tokens'];
@@ -438,14 +398,36 @@ function appendTo(groups: Map<string, StoredEvent[]>, key: string, event: Stored
   else groups.set(key, [event]);
 }
 
+// One reader per context: a page keeps its context while its turns' rows stay
+// the same, and its reads then build only the turns that changed.
+const readers = new WeakMap<TurnContext, ConversationStepsReader>();
+
 /**
  * Project stored events into the steps a reader can select.
  *
  * Every stored event remains reachable: tool results join their call, known
  * protocol notifications share one log step per attempt, and other events
  * become their own steps. Grouping never changes the session-log export.
+ *
+ * Read again with the same context, as a page does for each event a running
+ * turn streams, only the turns whose events changed are built again (see
+ * `conversationSteps`); without one, the events are read whole.
  */
 export function buildTrajectorySteps(
+  storedEvents: StoredEvent[],
+  context?: TurnContext,
+): TrajectoryStep[] {
+  if (!context) return buildTrajectoryStepsWhole(storedEvents);
+  let read = readers.get(context);
+  if (!read) {
+    read = createConversationStepsReader(buildTrajectoryStepsWhole);
+    readers.set(context, read);
+  }
+  return read(storedEvents, context);
+}
+
+/** The steps of the given events, read whole. */
+export function buildTrajectoryStepsWhole(
   storedEvents: StoredEvent[],
   context: TurnContext = { isAttemptActive: () => false },
 ): TrajectoryStep[] {
