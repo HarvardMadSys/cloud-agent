@@ -34,7 +34,7 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.usage.admin_usage import MAX_USAGE_RUNS
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
-from cloud_agent_shared.text_tokens import estimate_text_tokens
+from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -573,7 +573,7 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
     assert whole is not None
     big_entry = next(e for e in whole.reconstructed.entries if e.category == "tool_results")
     assert big_entry.chars == len(big)
-    assert big_entry.tokens == estimate_text_tokens(big)
+    assert big_entry.tokens == estimate_from_counts(*split_counts(big))
 
     # Stranger and wrong-conversation reads answer None.
     assert (

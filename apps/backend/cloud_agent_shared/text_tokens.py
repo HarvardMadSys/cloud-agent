@@ -38,10 +38,3 @@ def estimate_from_counts(ascii_chars: int, cjk: int, other: int) -> int:
     ascii_tokens = -(-max(0, ascii_chars) // CHARS_PER_TOKEN)
     other_tokens = -(-max(0, other) // 2)
     return ascii_tokens + max(0, cjk) + other_tokens
-
-
-def estimate_text_tokens(text: str) -> int:
-    """Estimated tokens of ``text``; 0 for the empty string."""
-    if not text:
-        return 0
-    return estimate_from_counts(*split_counts(text))

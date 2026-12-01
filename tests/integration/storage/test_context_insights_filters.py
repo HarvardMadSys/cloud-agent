@@ -45,7 +45,7 @@ from cloud_agent.context.context_insights import (
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
-from cloud_agent_shared.text_tokens import estimate_text_tokens
+from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -230,18 +230,18 @@ async def test_composition_counts_each_item_once_and_every_request(db, store):
     assert set(rows) == {"athr_web", "athr_tmp", "athr_api"}
 
     web = compose([rows["athr_web"]])
-    prompt = estimate_text_tokens("p" * 400)
+    prompt = estimate_from_counts(*split_counts("p" * 400))
     shares = {share.key: share.tokens for share in web.recorded.categories}
     assert shares["turn_prompts"] == 2 * prompt
     assert shares["platform_context"] == 10  # 40 ASCII characters of memory
-    assert shares["assistant"] == 2 * estimate_text_tokens("answer")
+    assert shares["assistant"] == 2 * estimate_from_counts(*split_counts("answer"))
     assert web.provider.requests == 2
     assert web.provider.prompt_tokens == 5_010 + 9_010
 
     api = compose([rows["athr_api"]])
     shares = {share.key: share.tokens for share in api.recorded.categories}
     # The kept attempt's answer only: the retried 4,000 characters are gone.
-    assert shares["assistant"] == estimate_text_tokens("answer")
+    assert shares["assistant"] == estimate_from_counts(*split_counts("answer"))
     # Both attempts' requests were sent, so both are summed.
     assert api.provider.requests == 2
     assert api.provider.prompt_tokens == 1_010 + 3_010
@@ -270,7 +270,9 @@ async def test_composition_estimates_each_prompt_as_the_shared_estimator(db, sto
     result = await _read(store)
     rows = {row["thread_id"]: row for row in result["composition"]}
     for name, prompt in prompts.items():
-        assert rows[f"athr_prompt_{name}"]["prompt_tokens"] == estimate_text_tokens(prompt), name
+        assert rows[f"athr_prompt_{name}"]["prompt_tokens"] == estimate_from_counts(
+            *split_counts(prompt)
+        ), name
 
 
 class _SettingsSeen:

@@ -12,7 +12,7 @@ from typing import Any
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import assemble_request, locate_request
 from cloud_agent.context.context_view import assemble_thread_context
-from cloud_agent_shared.text_tokens import estimate_text_tokens, split_counts
+from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
 
@@ -197,7 +197,7 @@ def test_a_request_after_a_compaction_carries_only_what_followed_it():
     labels = {(e.category, e.label) for e in rebuilt.entries}
     assert ("tool_results", "Bash") in labels and ("tool_calls", "Bash") in labels
     chinese = next(e for e in rebuilt.entries if e.category == "tool_results")
-    assert chinese.tokens == estimate_text_tokens("ls output 中文")
+    assert chinese.tokens == estimate_from_counts(*split_counts("ls output 中文"))
     # The turn's start-up read (event 29) came before this request, before
     # the turn's earlier request on event 32 and before its compaction.
     assert composition.native_status == "ok"
@@ -219,7 +219,7 @@ def test_an_earlier_request_carries_the_retried_turn_once_and_says_snapshot_came
     )
     rebuilt = composition.reconstructed
     assert [e.label for e in rebuilt.entries] == ["prompt"]
-    assert rebuilt.entries[0].tokens == estimate_text_tokens("修复 bug")
+    assert rebuilt.entries[0].tokens == estimate_from_counts(*split_counts("修复 bug"))
     assert located.carried_jobs == ["j1"] and 1 not in located.carried_attempts
     assert rebuilt.excluded["superseded_attempts"].entries == 1
     assert composition.native_status == "not_collected"
