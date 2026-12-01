@@ -9,16 +9,39 @@ An App that expires user tokens hands out eight-hour access tokens and
 single-use refresh tokens. Two callers renewing at once would spend the same
 refresh token, and GitHub would refuse the second: the connection both were
 keeping would be gone. So a renewal is taken under a lease on the account row,
-the way the MCP credential refresh is, and a caller that loses the race reads
-the row again — finding either the new token or the old one, still good for a
-few minutes, since renewal starts before expiry. A refresh whose write the
-generation fence rejects is the same loss: reconnect or disconnect moved the
-row, and the token just obtained was not stored, so it is not returned.
+the way the MCP credential refresh is. A refresh whose write the generation
+fence rejects is a loss: reconnect or disconnect moved the row, and the token
+just obtained was not stored, so it is not returned.
+
+Spending the refresh token also retires the access token it renews: GitHub
+honours neither once the refresh is used. So nobody is handed the current token
+while a renewal of it is in flight. It would stop working under them, and the
+GitHub relay, finding it refused, would forget the account if that landed
+before the renewal's write. A caller due a renewal waits for the one in flight
+instead, and waits without a database connection: every request the user makes
+in the five minutes before expiry asks, and the pool is everyone's.
+
+- In one process, every caller for a user shares one renewal, so a burst of
+  relay requests renews once and the rest await its outcome.
+- Across processes, the renewal holds the account lock that connect and
+  disconnect take, for its claim, its GitHub call and its fenced write. A
+  renewal in another process that finds the lock taken gives its connection
+  back, and reads the row again until the token is renewed or the lock is free.
+
+Only the renewal itself keeps a connection across the GitHub call, because the
+lock lives on it and disconnect needs it held: disconnect revokes the whole
+grant with the token it finds, and a token a concurrent refresh had just
+retired would not revoke the grant that refresh renewed. A lock that is free
+while the lease is live means the last attempt failed or its process died: the
+current token is used while it still works, and the lease lapses into the next
+attempt.
 """
 
 from __future__ import annotations
 
 import asyncio
+import enum
+import functools
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -28,7 +51,10 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.source_control.github_app import UserAuthorizationRevoked
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.ports.source_control import GitHubAccountSession
 
 logger = get_logger(__name__)
 
@@ -41,6 +67,9 @@ _REFRESH_LEASE_DB_MARGIN_SECONDS = 30
 #: How long a caller that lost the race waits for the winner's token.
 _WAIT_ATTEMPTS = 10
 _WAIT_INTERVAL_S = 0.3
+#: How often a renewal looks again while another session holds the account
+#: lock. It holds no connection in between.
+_LOCK_POLL_INTERVAL_S = 0.1
 
 
 class UserTokenUnavailable(Exception):
@@ -60,6 +89,17 @@ class LiveUserToken:
     ciphertext: str
 
 
+class _Lost(enum.Enum):
+    """The renewal was not this caller's to make, or the fence refused its write."""
+
+    LOST = enum.auto()
+
+
+#: This process's renewal in flight, per user. The callers that need one while
+#: it runs await it, rather than each waiting on the account lock.
+_renewals: dict[str, asyncio.Task[LiveUserToken | None]] = {}
+
+
 def _aware(value: datetime | None) -> datetime | None:
     if value is not None and value.tzinfo is None:
         return value.replace(tzinfo=UTC)
@@ -72,6 +112,17 @@ def _refresh_lease_seconds(request_timeout_s: float) -> int:
         1,
         math.ceil(request_timeout_s + _REFRESH_LEASE_DB_MARGIN_SECONDS),
     )
+
+
+def _renewal_due(account: Mapping[str, Any]) -> bool:
+    """Whether the stored token is within the renewal window, or past it."""
+    expires = _aware(account.get("access_expires_at"))
+    return expires is not None and expires - _RENEW_BEFORE <= datetime.now(UTC)
+
+
+def _stored(account: Mapping[str, Any], cipher: Any) -> LiveUserToken:
+    ciphertext = account["access_token_ciphertext"]
+    return LiveUserToken(cipher.decrypt(ciphertext), ciphertext)
 
 
 async def user_access_token(
@@ -87,57 +138,130 @@ async def user_access_token(
     account = await store.get_github_account(user_id=user_id)
     if not account or not account.get("access_token_ciphertext"):
         return None
-    cipher = app_credentials.cipher
-    expires = _aware(account.get("access_expires_at"))
-    if expires is None or expires - _RENEW_BEFORE > datetime.now(UTC):
-        ciphertext = account["access_token_ciphertext"]
-        return LiveUserToken(cipher.decrypt(ciphertext), ciphertext)
+    if not _renewal_due(account):
+        return _stored(account, app_credentials.cipher)
+    renewal, started = _join_renewal(user_id, store=store, app_credentials=app_credentials)
+    try:
+        # Shielded: a caller that goes away must cancel neither the renewal the
+        # others await nor a refresh whose spent token only its write can save.
+        return await asyncio.shield(renewal)
+    except UserTokenUnavailable:
+        raise
+    except Exception:
+        if started:
+            raise
+        # The renewal this caller joined failed. It does what it would have
+        # done after losing the race to that renewal: use the current token
+        # while it still works.
+        return await _await_renewal(user_id, store=store, cipher=app_credentials.cipher)
 
-    claim = None
-    renewed = None
-    async with store.serialize_github_account(user_id=user_id) as account_store:
-        # Settings may change while the committed claim or provider call is in
-        # flight. One snapshot must size both or a newly increased HTTP timeout
-        # could outlive the lease protecting this single-use refresh token.
-        refresh_timeout_s = float(app_credentials.request_timeout_s)
-        claim = await account_store.claim_github_token_refresh(
-            user_id=user_id,
-            lease_seconds=_refresh_lease_seconds(refresh_timeout_s),
-            margin_seconds=int(_RENEW_BEFORE.total_seconds()),
+
+def _join_renewal(
+    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+) -> tuple[asyncio.Task[LiveUserToken | None], bool]:
+    """This process's renewal for the user, and whether this call started it."""
+    loop = asyncio.get_running_loop()
+    renewal = _renewals.get(user_id)
+    if renewal is not None and renewal.get_loop() is loop:
+        return renewal, False
+    renewal = loop.create_task(
+        _renew(user_id, store=store, app_credentials=app_credentials),
+        name="github-user-token-renewal",
+    )
+    _renewals[user_id] = renewal
+    renewal.add_done_callback(functools.partial(_forget_renewal, user_id))
+    return renewal, True
+
+
+def _forget_renewal(user_id: str, renewal: asyncio.Task[LiveUserToken | None]) -> None:
+    if _renewals.get(user_id) is renewal:
+        del _renewals[user_id]
+    if not renewal.cancelled():
+        # Retrieved here too: every caller may have gone before it ended.
+        renewal.exception()
+
+
+async def _renew(
+    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+) -> LiveUserToken | None:
+    outcome = await _refresh_when_unlocked(user_id, store=store, app_credentials=app_credentials)
+    if outcome is not _Lost.LOST:
+        return outcome
+    # Poll only after releasing the account lock; a refresh or reconnect needs
+    # that same lock to publish what this caller awaits.
+    return await _await_renewal(user_id, store=store, cipher=app_credentials.cipher)
+
+
+async def _refresh_when_unlocked(
+    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+) -> LiveUserToken | _Lost | None:
+    """Refresh holding the account lock, or wait for whoever holds it.
+
+    The holder is another process's renewal, or a connect or disconnect, and
+    its outcome is in the row once it lets go: a token that is no longer due,
+    or none at all. Waiting holds no connection between looks, and lasts at
+    most one lease, within which a renewal finishes or loses its lease.
+    """
+    loop = asyncio.get_running_loop()
+    give_up_at = loop.time() + _refresh_lease_seconds(float(app_credentials.request_timeout_s))
+    while True:
+        async with store.try_serialize_github_account(user_id=user_id) as account_store:
+            if account_store is not None:
+                return await _refresh(user_id, account_store, app_credentials=app_credentials)
+        account = await store.get_github_account(user_id=user_id)
+        if not account or not account.get("access_token_ciphertext"):
+            return None
+        if not _renewal_due(account):
+            return _stored(account, app_credentials.cipher)
+        if loop.time() >= give_up_at:
+            return _Lost.LOST
+        await asyncio.sleep(_LOCK_POLL_INTERVAL_S)
+
+
+async def _refresh(
+    user_id: str, account_store: GitHubAccountSession, *, app_credentials: Any
+) -> LiveUserToken | _Lost | None:
+    """Claim the lease and spend the refresh token, holding the account lock."""
+    cipher = app_credentials.cipher
+    # Settings may change while the committed claim or provider call is in
+    # flight. One snapshot must size both or a newly increased HTTP timeout
+    # could outlive the lease protecting this single-use refresh token.
+    refresh_timeout_s = float(app_credentials.request_timeout_s)
+    claim = await account_store.claim_github_token_refresh(
+        user_id=user_id,
+        lease_seconds=_refresh_lease_seconds(refresh_timeout_s),
+        margin_seconds=int(_RENEW_BEFORE.total_seconds()),
+    )
+    if claim is None:
+        return _Lost.LOST
+    try:
+        tokens = await app_credentials.refresh_user_token(
+            cipher.decrypt(claim["refresh_token_ciphertext"]),
+            timeout_s=refresh_timeout_s,
         )
-        if claim is not None:
-            try:
-                tokens = await app_credentials.refresh_user_token(
-                    cipher.decrypt(claim["refresh_token_ciphertext"]),
-                    timeout_s=refresh_timeout_s,
-                )
-            except UserAuthorizationRevoked:
-                await account_store.clear_github_tokens(
-                    user_id=user_id,
-                    access_token_ciphertext=claim["access_token_ciphertext"],
-                )
-                logger.info(
-                    "agent_github_user_token_revoked",
-                    extra={"event": "agent_github_user_token_revoked", "stage": "refresh"},
-                )
-                return None
-            ciphertext = cipher.encrypt(tokens.access_token)
-            if await account_store.store_github_tokens(
-                user_id=user_id,
-                refresh_generation=claim["refresh_generation"],
-                access_token_ciphertext=ciphertext,
-                access_expires_at=tokens.access_expires_at,
-                refresh_token_ciphertext=(
-                    cipher.encrypt(tokens.refresh_token) if tokens.refresh_token else None
-                ),
-                refresh_expires_at=tokens.refresh_expires_at,
-            ):
-                renewed = LiveUserToken(tokens.access_token, ciphertext)
-    if renewed is not None:
-        return renewed
-    # Poll only after releasing the provider lock; the winning refresh or
-    # reconnect needs that same lock to publish what this caller awaits.
-    return await _await_renewal(user_id, store=store, cipher=cipher)
+    except UserAuthorizationRevoked:
+        await account_store.clear_github_tokens(
+            user_id=user_id,
+            access_token_ciphertext=claim["access_token_ciphertext"],
+        )
+        logger.info(
+            "agent_github_user_token_revoked",
+            extra={"event": "agent_github_user_token_revoked", "stage": "refresh"},
+        )
+        return None
+    ciphertext = cipher.encrypt(tokens.access_token)
+    if await account_store.store_github_tokens(
+        user_id=user_id,
+        refresh_generation=claim["refresh_generation"],
+        access_token_ciphertext=ciphertext,
+        access_expires_at=tokens.access_expires_at,
+        refresh_token_ciphertext=(
+            cipher.encrypt(tokens.refresh_token) if tokens.refresh_token else None
+        ),
+        refresh_expires_at=tokens.refresh_expires_at,
+    ):
+        return LiveUserToken(tokens.access_token, ciphertext)
+    return _Lost.LOST
 
 
 async def _await_renewal(
