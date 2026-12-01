@@ -469,18 +469,25 @@ async def _release_stopped_residencies(
 async def _due_retained_stops(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> list[RetainedSandboxStop]:
-    """The exact stop fence of every running group whose stop the database says is due."""
+    """The exact stop fence of every running group whose stop the database says is due.
+
+    One statement checks every running group the beat lists.
+    """
+    running = [retained for retained in retained_rows if retained.running]
+    answers = await store.sandbox.due_thread_sandbox_stops(
+        host=host,
+        observations=[
+            {
+                "thread_id": retained.thread_id,
+                "sandbox_id": retained.sandbox_id,
+                "container_id": retained.container_id,
+                "sandbox_generation": retained.generation,
+            }
+            for retained in running
+        ],
+    )
     stops: list[RetainedSandboxStop] = []
-    for retained in retained_rows:
-        if not retained.running:
-            continue
-        due = await store.sandbox.due_thread_sandbox_stop(
-            thread_id=retained.thread_id,
-            host=host,
-            sandbox_id=retained.sandbox_id,
-            container_id=retained.container_id,
-            sandbox_generation=retained.generation,
-        )
+    for retained, due in zip(running, answers, strict=True):
         if due is not None:
             # Fence the stop to the activation this beat reported idle. The
             # sandbox manager refuses any other activation, so a database
