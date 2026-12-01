@@ -289,10 +289,13 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/sandboxes/sandboxActions.ts",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
+      "rules": {
+        "complexity": ["error", 53]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
         "complexity": ["error", 56]
       }
@@ -313,12 +316,15 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/sandboxes/SandboxManagement.tsx",
-        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 71]
+        "complexity": ["error", 67]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/sandboxes/SandboxManagement.tsx"],
+      "rules": {
+        "complexity": ["error", 70]
       }
     },
     {

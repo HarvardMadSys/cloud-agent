@@ -62,7 +62,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1264 }] }
+      "rules": { "max-lines": ["error", { "max": 1243 }] }
     }
   ]
 }

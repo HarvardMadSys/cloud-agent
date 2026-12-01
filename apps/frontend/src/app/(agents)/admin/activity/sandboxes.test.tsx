@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -96,6 +97,7 @@ function conversationPage(): AdminConversationsPage {
 
 function sandbox(): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: 'sandbox-one',
     state: 'running',
     origin_thread_id: 'sandbox-session',
@@ -130,7 +132,7 @@ function sandboxPage() {
 }
 
 function sandboxDetail() {
-  return { sandbox: sandbox(), members: [], observed_at: observedAt };
+  return { sandbox: sandbox(), members: [], observed_at: observedAt, deletion_attempts: [] };
 }
 
 function deferred<T>() {

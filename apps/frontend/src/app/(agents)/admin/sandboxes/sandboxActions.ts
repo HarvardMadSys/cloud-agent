@@ -137,15 +137,13 @@ export function sandboxActionState(
     ? 'Load the current sandbox details before changing it.'
     : nowMs - observedAtMs > REVIEW_FRESHNESS_MS
       ? 'Refresh details before changing this sandbox.'
-      : sandbox.generation == null
-        ? 'The current container identity is unavailable.'
-        : null;
+      : null;
   const idleBlocked = sandbox
     ? sandbox.active_attempt_count > 0
       ? 'Wait for all active turns to finish.'
-      : (sandbox.active_operation_count ?? 0) > 0
+      : sandbox.active_operation_count > 0
         ? 'Wait for active workspace operations to finish.'
-        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state ?? '')
+        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state)
           ? 'Wait for the workspace snapshot to finish.'
           : null
     : null;
@@ -239,7 +237,7 @@ export function applySandboxAction(
   staleInventoryEntry = false,
 ): Promise<AdminSandboxDetail> {
   const reviewed = {
-    generation: sandbox.generation!,
+    generation: sandbox.generation,
     container_id: sandbox.container_id,
     last_activity_at: sandbox.last_activity_at,
   };
