@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LocaleProvider, useLocale } from '@/components/providers/LocaleProvider';
 import {
   clearMemories,
   getMemories,
@@ -778,11 +778,40 @@ describe('IntegrationsView in Chinese', () => {
     return render(<LocaleProvider>{view}</LocaleProvider>);
   }
 
+  /** The account menu's language choice, which changes an open page in place. */
+  function LanguageMenu() {
+    const { setLocale } = useLocale();
+    return (
+      <>
+        <button type="button" onClick={() => setLocale('zh-CN')}>
+          简体中文
+        </button>
+        <button type="button" onClick={() => setLocale('en')}>
+          English
+        </button>
+      </>
+    );
+  }
+
+  /** The page in English, with a language menu to change it while it is open. */
+  function renderSwitchable(view: React.ReactNode) {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        {view}
+      </LocaleProvider>,
+    );
+  }
+
   it('names the providers, their state and their actions in Chinese', async () => {
     mockedGetIntegrations.mockResolvedValue({
       providers: [
         {
           ...integrations.providers[0],
+          accounts: [
+            { id: 'gh-42', label: 'HarvardMadSys' },
+            { id: 'gh-43', label: 'realtmxi' },
+          ],
           manage_url: 'https://github.com/apps/example/installations/new?state=manage',
         },
         integrations.providers[1],
@@ -790,7 +819,10 @@ describe('IntegrationsView in Chinese', () => {
     });
     renderInChinese(<IntegrationsView connectedProvider="github" />);
 
-    expect(await screen.findByText('已连接：HarvardMadSys · 2 个仓库')).toBeInTheDocument();
+    // Listed as Chinese lists names, with 、 rather than English's comma.
+    expect(
+      await screen.findByText('已连接：HarvardMadSys、realtmxi · 2 个仓库'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: '代码托管' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
     expect(screen.getByText('暂不支持在 GitLab 上运行 Agent 任务和合并请求。')).toBeInTheDocument();
@@ -829,6 +861,50 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
     expect(screen.getAllByText('无法获取连接状态')).toHaveLength(2);
     expect(screen.getAllByText('不可用')).toHaveLength(2);
+  });
+
+  // A change of language re-renders the page from what it holds. Loading it
+  // again flashed the skeleton, cleared an error and asked the service twice.
+  it('changes language in place, without asking the service again', async () => {
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    renderSwitchable(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('已连接：HarvardMadSys · 2 个仓库')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在加载 GitHub')).not.toBeInTheDocument();
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a notice already on screen again in the new language', async () => {
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    renderSwitchable(<IntegrationsView connectedProvider="github" />);
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub connected.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
+  });
+
+  it("keeps an error on screen through a change of language, and the service's words as sent", async () => {
+    // Not an Error, so the page words it, and words it again in the new language.
+    mockedGetIntegrations.mockRejectedValueOnce('offline');
+    renderSwitchable(<IntegrationsView />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+
+    mockedGetIntegrations.mockRejectedValueOnce(new Error('GitHub did not answer in time.'));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('GitHub did not answer in time.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(2);
   });
 });
 

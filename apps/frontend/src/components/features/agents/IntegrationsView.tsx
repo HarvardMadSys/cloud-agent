@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import {
   MENU_ACTIONS,
   MENU_POSITIONED,
@@ -16,7 +16,8 @@ import {
   getAgentIntegrations,
 } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
-import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import type { Locale } from '@/lib/i18n/locales';
+import type { TranslationKey, TranslationVars, Translator } from '@/lib/i18n/translate';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
@@ -42,6 +43,18 @@ const PROVIDER_COPY: Record<
   github: { name: 'GitHub', description: 'integrations.githubDescription' },
   gitlab: { name: 'GitLab', description: 'integrations.gitlabDescription' },
 };
+
+/**
+ * A notice or error on the page. Its own words are kept as a key and
+ * translated as they are shown, so a change of language says one already on
+ * screen again in the new language; what the service wrote is shown as sent.
+ */
+type Message = { key: TranslationKey; vars?: TranslationVars } | { text: string };
+
+/** What a failed request says: the service's own words, or else the page's. */
+function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
+  return cause instanceof Error ? { text: cause.message } : { key, vars };
+}
 
 function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProviderApi {
   return {
@@ -71,11 +84,16 @@ function ProviderIcon({ provider }: { provider: AgentIntegrationProvider }) {
   );
 }
 
-function connectedDescription(provider: AgentIntegrationProviderApi, t: Translator): string {
-  const accounts = provider.accounts
-    .map((account) => account.label)
-    .filter(Boolean)
-    .join(', ');
+function connectedDescription(
+  provider: AgentIntegrationProviderApi,
+  t: Translator,
+  locale: Locale,
+): string {
+  // Listed as the language lists names: "a, b" in English, "a、b" in Chinese.
+  // Narrow, without the "and": these are labels in a status line.
+  const accounts = new Intl.ListFormat(locale, { type: 'conjunction', style: 'narrow' }).format(
+    provider.accounts.map((account) => account.label).filter(Boolean),
+  );
   const repositoryCount = provider.repositories.length;
 
   // The connection is intact; the deployment cannot use it right now. Not
@@ -291,11 +309,11 @@ export function IntegrationsView({
 }: {
   connectedProvider?: AgentIntegrationProvider | null;
 }) {
-  const t = useT();
+  const { t, locale } = useLocale();
   const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   // The disconnect waiting to be confirmed under its provider's row; `id` is
   // `GITHUB_ACCOUNT` for the whole GitHub connection.
@@ -330,14 +348,13 @@ export function IntegrationsView({
             (provider) => provider.provider === connectedProvider && provider.connected,
           );
           if (verified) {
-            setNotice(
-              t('integrations.connectedNotice', { name: PROVIDER_COPY[connectedProvider].name }),
-            );
+            const name = PROVIDER_COPY[connectedProvider].name;
+            setNotice({ key: 'integrations.connectedNotice', vars: { name } });
           }
         }
       } catch (cause: unknown) {
         if (!quiet && request === latestLoad.current) {
-          setError(cause instanceof Error ? cause.message : t('integrations.loadFailed'));
+          setError(failure(cause, 'integrations.loadFailed'));
         }
       } finally {
         // The latest request ends the loading state, quiet or not: a load it
@@ -345,7 +362,10 @@ export function IntegrationsView({
         if (request === latestLoad.current) setLoading(false);
       }
     },
-    [connectedProvider, t],
+    // Not `t`: a change of language re-renders the page from what it holds,
+    // and loading it again would flash the skeleton, clear an error and
+    // restart the re-check. What the page says is translated as it is shown.
+    [connectedProvider],
   );
 
   useEffect(() => {
@@ -375,12 +395,13 @@ export function IntegrationsView({
       const response = await disconnectGitHubAccount();
       if (request === latestLoad.current) setProviders(response.providers);
       setConfirming((current) => (current?.id === GITHUB_ACCOUNT ? null : current));
-      setNotice(t('integrations.disconnectedNotice', { name: PROVIDER_COPY.github.name }));
+      setNotice({
+        key: 'integrations.disconnectedNotice',
+        vars: { name: PROVIDER_COPY.github.name },
+      });
     } catch (cause: unknown) {
       setError(
-        cause instanceof Error
-          ? cause.message
-          : t('integrations.disconnectFailed', { name: PROVIDER_COPY.github.name }),
+        failure(cause, 'integrations.disconnectFailed', { name: PROVIDER_COPY.github.name }),
       );
     } finally {
       setDisconnecting(null);
@@ -398,18 +419,18 @@ export function IntegrationsView({
     try {
       await disconnectAgentIntegration(provider, connectionId);
       setConfirming((current) => (current?.id === connectionId ? null : current));
-      setNotice(t('integrations.disconnectedNotice', { name: label }));
+      setNotice({ key: 'integrations.disconnectedNotice', vars: { name: label } });
       await load();
     } catch (cause: unknown) {
-      setError(
-        cause instanceof Error ? cause.message : t('integrations.disconnectIntegrationFailed'),
-      );
+      setError(failure(cause, 'integrations.disconnectIntegrationFailed'));
     } finally {
       setDisconnecting(null);
     }
   }
 
   const providersByName = new Map(providers.map((provider) => [provider.provider, provider]));
+  const say = (message: Message) =>
+    'text' in message ? message.text : t(message.key, message.vars);
 
   return (
     <SettingsPage
@@ -421,7 +442,7 @@ export function IntegrationsView({
           className="mt-6 rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300"
           role="status"
         >
-          {notice}
+          {say(notice)}
         </div>
       ) : null}
       {error ? (
@@ -429,7 +450,7 @@ export function IntegrationsView({
           className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >
-          <span className="min-w-0 break-words">{error}</span>
+          <span className="min-w-0 break-words">{say(error)}</span>
           <button
             type="button"
             onClick={() => void load()}
@@ -475,7 +496,7 @@ export function IntegrationsView({
                             : integration.error
                               ? integration.error
                               : integration.connected
-                                ? connectedDescription(integration, t)
+                                ? connectedDescription(integration, t, locale)
                                 : t(copy.description)}
                       </p>
                     </div>
