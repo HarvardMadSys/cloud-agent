@@ -115,6 +115,32 @@ async def test_a_turn_only_its_groups_host_can_take_names_that_host(store, pool)
         await heard.connection.close()
 
 
+async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(store, pool):
+    """Only that host can take a conversation with no group yet; a group's host still wins."""
+    retained, claim, _sandbox = await _reserve_retained_chat(store)
+    await store.host_pool.register_host(
+        host="runner-b", credential_hash="runner-b-credential-hash", slots_total=4
+    )
+    await store.host_pool.record_host_heartbeat(host="runner-b")
+    assert await store.host_pool.set_active_runner_host(host="runner-b")
+    heard = await _listen()
+    try:
+        job = await _create_job(store)
+        assert await heard.next() == "runner-b", "a new chat goes where new chats are pinned"
+
+        assert await store.attempt_commands.release_claim(
+            job_id=retained["id"], attempt_id=claim["attempt_id"]
+        )
+        assert await heard.next() == "runner-a", "a retained chat's turn runs where its group is"
+
+        assert await store.host_pool.set_active_runner_host(host=None)
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
+        assert await heard.next() == "", "unpinned, any host may take it"
+    finally:
+        await heard.connection.close()
+
+
 async def test_the_triggers_go_with_a_downgrade_and_come_back_with_the_upgrade(store, pool):
     """Without them hosts are back to polling: the wait still times out."""
     config = _db_config()
@@ -180,6 +206,41 @@ async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(store):
 
         assert await asyncio.wait_for(parked, 5) != held
     finally:
+        listener.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await listener
+
+
+async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(store):
+    """Not all of them: one host's claim takes it, and the rest keep waiting."""
+    config = _db_config()
+    dsn = (
+        f"postgresql://{quote(str(config['user']), safe='')}:"
+        f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
+        f"{config['database']}"
+    )
+    signal = WorkSignal()
+    before_listening = signal.token
+    listener = asyncio.create_task(listen(dsn, (signal,)))
+    hosts = ["runner-a", "runner-b", "runner-c"]
+    parked: dict[str, asyncio.Task[str]] = {}
+    try:
+        await asyncio.wait_for(signal.wait(before_listening, 10), 10)
+        parked = {
+            host: asyncio.create_task(signal.wait(signal.token_for(host), 20 + index, host=host))
+            for index, host in enumerate(hosts)
+        }
+        await asyncio.sleep(0)
+
+        await _create_job(store)
+
+        woken = await asyncio.wait_for(parked["runner-a"], 5)
+        assert woken == signal.token_for("runner-a"), "the wait that ends soonest"
+        await asyncio.sleep(0.2)
+        assert not parked["runner-b"].done() and not parked["runner-c"].done()
+    finally:
+        for task in parked.values():
+            task.cancel()
         listener.cancel()
         with pytest.raises(asyncio.CancelledError):
             await listener

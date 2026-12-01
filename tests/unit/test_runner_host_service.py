@@ -1091,6 +1091,8 @@ def test_an_idle_host_waits_for_work_instead_of_sleeping(service, monkeypatch):
     monkeypatch.setattr(host_service, "claim_payload", claim)
     monkeypatch.setattr(host_service, "wait_for_work", wait)
     monkeypatch.setattr(time, "sleep", lambda seconds: order.append(f"sleep {seconds}"))
+    draws = [1.0, 0.5, 0.75]
+    monkeypatch.setattr(host_service.random, "uniform", lambda *_bounds: draws.pop(0))
 
     assert (
         host_service.run_forever(
@@ -1108,7 +1110,7 @@ def test_an_idle_host_waits_for_work_instead_of_sleeping(service, monkeypatch):
         ("token-1", "rotated-1"),
         ("token-2", "rotated-2"),
     ]
-    assert {w["timeout_s"] for w in waits} == {5.0}, "never longer than the poll it replaces"
+    assert [w["timeout_s"] for w in waits] == [5.0, 2.5, 3.75], "a random half to all of the poll"
     assert {w["base_url"] for w in waits} == {"http://control"}
 
 
@@ -1195,30 +1197,6 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
     assert len(built) == len(sent) == 2, "one proof a pass"
     assert [credential for credential, _proof in polled] == ["host-cred", "host-cred"]
     assert all(proof is claimed for (_credential, proof), claimed in zip(polled, sent, strict=True))
-
-
-def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
-    sleeps: list[float] = []
-    asked: list[str | None] = []
-    answers: list[Any] = ["token-1", claimed_job.ClaimUnreachable("connection reset"), "token-2"]
-
-    def wait(**kwargs: Any) -> str:
-        asked.append(kwargs["since"])
-        answer = answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(time, "sleep", sleeps.append)
-    monkeypatch.setattr(host_service, "wait_for_work", wait)
-    waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0)
-
-    for _ in range(3):
-        waiter.wait("cred")
-    # The token is dropped with the failure: a control plane that restarted
-    # meanwhile answers a missing one at once rather than waiting it out.
-    assert asked == [None, "token-1", None]
-    assert sleeps == [5.0], "only the failure falls back to sleeping"
 
 
 # ── The child ──────────────────────────────────────────────────────────

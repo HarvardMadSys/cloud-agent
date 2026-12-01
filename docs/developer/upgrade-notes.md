@@ -115,6 +115,16 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
 
+### A new chat's work notification names the pinned host
+
+`0129_pinned_new_chat_wakes` replaces 0092's `agent_notify_work_available`.
+While the new-chat placement pin names a host, the notification for a turn of a
+conversation with no group yet names that host, so only it is woken; otherwise
+the notification is empty, as before. No row changes and no table is locked:
+only the function changes, and the control plane being replaced reads a host
+name in the payload the same way, waking that host. The downgrade restores the
+0092 function.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock

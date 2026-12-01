@@ -52,6 +52,7 @@ from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -357,6 +358,17 @@ async def _worker_sandbox_manager(
     return sandbox_manager
 
 
+def _any_host_could_take(claim: dict[str, Any]) -> bool:
+    """Whether a claimed turn was one any host could have taken.
+
+    A new conversation has no group yet, and a group a claim is restoring had
+    been handed over to whichever host restores it first. Any other group's
+    turn could only run on the host that holds the group.
+    """
+    group = claim.get("thread_sandbox")
+    return not isinstance(group, dict) or group.get("state") == GroupState.RESTORING
+
+
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
 async def worker_claim(
     body: WorkerClaimRequest,
@@ -364,6 +376,7 @@ async def worker_claim(
     store: _WorkerStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
+    signal: WorkSignal | None = Depends(get_work_signal),
 ) -> WorkerClaimResponse | None:
     """Claim the next queued job and mint this attempt's capability token.
 
@@ -382,6 +395,9 @@ async def worker_claim(
 
     The per-host credential opens registration/heartbeat/claim surfaces and
     never enters the sandbox; only the returned per-attempt tokens go in.
+
+    The answer is reported to the work signal, which wakes the next waiting
+    host when a host woken for work any host may take found none.
     """
     job_store = _require_store(store)
     from cloud_agent.settings import setting_env
@@ -400,6 +416,12 @@ async def worker_claim(
         claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
     )
+    if signal is not None:
+        signal.claim_answered(
+            claiming_host["host"],
+            claimed=claim is not None,
+            any_host=claim is not None and _any_host_could_take(claim),
+        )
     if claim is None:
         return None
     try:
@@ -459,8 +481,10 @@ async def worker_wait(
 
     A host whose claim found nothing asks here instead of sleeping out its poll
     interval, and claims again when this answers: at once if its token is stale,
-    when a job it may take is queued, requeued or ends, or after ``timeout_seconds``.
-    The answer is the token for its next wait, never a job: only a claim takes one.
+    when a job only it may take is queued, requeued or ends, when it is the host
+    woken for a job any host may take (``WorkSignal``), or after
+    ``timeout_seconds``. The answer is the token for its next wait, never a job:
+    only a claim takes one.
 
     Enrolled hosts only, like the claim it precedes. 404 where nothing listens
     for work; a host takes that as a failed wait and claims again after its

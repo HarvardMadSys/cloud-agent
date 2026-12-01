@@ -8,7 +8,9 @@ attempt state.
 them in this order, skipping the ones it does not need. Two writers that take
 the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 
-1. the runner policy row, then the compute topology fence;
+1. the runner policy lock (``lock_runner_policy``: shared to act on the
+   policy, exclusive with the row to change it), then the compute topology
+   fence;
 2. a Fork operation;
 3. the attempt;
 4. the conversation (``agent_threads``), several in id order;
