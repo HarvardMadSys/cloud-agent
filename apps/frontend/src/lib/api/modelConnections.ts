@@ -52,9 +52,9 @@ export interface ModelStatus {
   paths: AgentPath[];
   protocols: Partial<Record<ModelProtocol, ProtocolResult>>;
   checked_at: string | null;
-  /** Per API; absent from a control plane that predates it. */
-  efforts?: Partial<Record<ModelProtocol, EffortFact>>;
-  efforts_checked_at?: string | null;
+  /** Per API. */
+  efforts: Partial<Record<ModelProtocol, EffortFact>>;
+  efforts_checked_at: string | null;
 }
 
 export interface ModelConnection {
@@ -82,9 +82,9 @@ export interface ModelConnectionList {
   configured: boolean;
   enabled: boolean;
   /** How many models one owner may verify per hour. */
-  checks_per_hour?: number;
+  checks_per_hour: number;
   /** How many models one connection may list. */
-  max_models?: number;
+  max_models: number;
   connections: ModelConnection[];
   /**
    * The model provider the owner can create or link an account at for a key
@@ -104,9 +104,6 @@ export interface ModelSignInResult {
   connection: ModelConnection;
   skipped_models: string[];
 }
-
-/** The server's per-connection limit, when an older answer does not say. */
-export const MAX_MODELS = 16;
 
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';

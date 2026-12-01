@@ -13,6 +13,8 @@ export function unverified(model: string) {
     paths: [] as Record<string, string>[],
     protocols: {} as Record<string, Record<string, unknown>>,
     checked_at: null as string | null,
+    efforts: {} as Record<string, Record<string, unknown>>,
+    efforts_checked_at: null as string | null,
   };
 }
 
@@ -110,6 +112,21 @@ export function connectionView(fields: {
     ...fields,
     models: fields.model_status.map((status) => status.model),
     runtimes: [...new Set(fields.model_status.flatMap((status) => status.runtimes))].sort(),
+  };
+}
+
+/** The owner's connection list, with the deployment's default limits. */
+export function connectionList(
+  connections: ReturnType<typeof connectionView>[],
+  fields: { max_models?: number } = {},
+) {
+  return {
+    configured: true,
+    enabled: true,
+    checks_per_hour: 20,
+    max_models: 16,
+    connections,
+    ...fields,
   };
 }
 

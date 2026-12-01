@@ -6,6 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // Model IDs can be picked from the provider's own list, in the add and the
@@ -35,6 +36,8 @@ const ready = (model: string): api.ModelStatus => ({
   paths: [],
   protocols: {},
   checked_at: '2026-10-28T00:00:00Z',
+  efforts: {},
+  efforts_checked_at: null,
 });
 const connection: api.ModelConnection = {
   id: `mconn_${'a'.repeat(32)}`,
@@ -68,13 +71,7 @@ function deferred() {
 
 function renderSettings(locale: 'en' | 'zh-CN' = 'en', connections = [connection]) {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    checks_per_hour: 20,
-    max_models: 16,
-    connections,
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList(connections));
   return render(
     <LocaleProvider>
       <ModelConnectionsSettings />
