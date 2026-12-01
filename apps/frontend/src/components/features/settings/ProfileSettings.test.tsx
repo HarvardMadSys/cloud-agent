@@ -23,7 +23,27 @@ const profile: UserProfile = {
 };
 const companion = { dataUrl: profile.companion_data_url };
 
+/**
+ * jsdom loads no image, so each data URL decodes as its bytes say: a payload
+ * that reads "not an image" fails, and "huge" decodes above the pixel bound.
+ */
+class DecodingImage {
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  naturalWidth = 0;
+  naturalHeight = 0;
+  set src(url: string) {
+    const bytes = atob(url.slice(url.indexOf(',') + 1));
+    setTimeout(() => {
+      if (bytes.startsWith('not an image')) return this.onerror?.();
+      [this.naturalWidth, this.naturalHeight] = bytes.startsWith('huge') ? [5000, 4000] : [64, 64];
+      this.onload?.();
+    });
+  }
+}
+
 beforeEach(() => {
+  vi.stubGlobal('Image', DecodingImage);
   auth.user = { id: 'alice' };
   vi.mocked(getUserProfile).mockResolvedValue(profile);
   vi.mocked(saveUserProfile).mockImplementation(async (value) => ({
@@ -35,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function openProfile() {
@@ -130,6 +151,15 @@ describe('Profile settings', () => {
     [
       new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' }),
       'Choose a nonempty image up to 2 MB.',
+    ],
+    // Its name and type say PNG, but it is not an image: once a broken preview until Save.
+    [
+      new File(['not an image at all'], 'notes.png', { type: 'image/png' }),
+      'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
+    ],
+    [
+      new File(['huge picture'], 'huge.png', { type: 'image/png' }),
+      'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
     ],
   ])('rejects invalid files without changing the saved profile', async (file, message) => {
     await openProfile();
