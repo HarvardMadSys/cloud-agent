@@ -33,7 +33,6 @@ import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { isLegacyDeploymentHash, legacyDeploymentSetting } from './legacyDeploymentLinks';
 import { HOSTED_CATEGORIES, applicationCategoryName } from './settingsOrganization';
 import {
   buildSettingsSearchItems,
@@ -357,27 +356,6 @@ function SettingsView() {
   };
 
   useEffect(() => {
-    // Deployment setup is no longer a settings section. A link into it opens the
-    // setting that manages that item, or the page itself when no setting does.
-    const replaceLegacyHash = () => {
-      const hash = window.location.hash;
-      const snapshot = applicationSettings.snapshot;
-      // Whether the managing setting exists is known once definitions load.
-      if (!isLegacyDeploymentHash(hash) || !snapshot) return;
-      const key = legacyDeploymentSetting(hash);
-      const editable = key !== null && snapshot.definitions.some((field) => field.key === key);
-      const url = new URL(window.location.href);
-      url.hash = editable ? `application-setting-${encodeURIComponent(key)}` : '';
-      window.history.replaceState(window.history.state, '', url);
-      // replaceState fires no hashchange; announce the field link to the settings hook.
-      if (editable) window.dispatchEvent(new HashChangeEvent('hashchange'));
-    };
-    replaceLegacyHash();
-    window.addEventListener('hashchange', replaceLegacyHash);
-    return () => window.removeEventListener('hashchange', replaceLegacyHash);
-  }, [applicationSettings.snapshot]);
-
-  useEffect(() => {
     if (!searchTarget || !content.current || denied) return;
     const root = content.current;
     const focusTarget = () => {
@@ -616,7 +594,7 @@ function SettingsView() {
                 <GlobalSettingsCard
                   title="Sandbox"
                   definitions={definitions}
-                  values={pool.host_settings ?? {}}
+                  values={pool.host_settings}
                   servers={servers}
                   busy={busy}
                   // No notice: each setting's own line says how far a saved

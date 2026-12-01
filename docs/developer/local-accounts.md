@@ -14,8 +14,7 @@ and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**
 opens an account's actions, note and sign-in history. **Teams** lists every
-team ([Teams](operations.md#teams)). The old `/admin/accounts` and
-`/admin/teams` addresses open these pages. The account pages follow the
+team ([Teams](operations.md#teams)). The account pages follow the
 administrator's language (English or Simplified Chinese); most other admin
 pages are English only.
 
@@ -98,7 +97,7 @@ its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
 signup domain list), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
-transport (SMTP, Tencent SES or a registered one), phone sign-in with Tencent
+transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
 verification is required and no mail transport is set, email sign-up is
 closed and account recovery answers 503; with verification off, sign-up works
@@ -411,7 +410,7 @@ open record keeps blocking re-approval.
 |---|---|
 | New requests, claims, goal rounds, waiting messages, residency establishment and heartbeats | Refused from the commit |
 | Open owner event, change and terminal streams | Re-checked every 30 s (`LOCAL_STREAM_RECHECK_S`), between frames |
-| A running turn | Asked to stop by the first pass; it stops at its host's next heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
+| A running turn | Asked to stop by the first pass; it stops at its host's next event upload (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
 | Resident member processes | Closed by a pass, or at the host's next residency heartbeat, which no longer extends them |
 | Group terminals and environment actions | Killed by a pass; retried at each check until the host acknowledges |
 

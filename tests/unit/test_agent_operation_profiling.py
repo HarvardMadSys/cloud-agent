@@ -51,7 +51,7 @@ class _FakeClock:
 @pytest.fixture(autouse=True)
 def _clean_profiling_state(monkeypatch):
     """Every test starts from a process that has never read the switch."""
-    monkeypatch.delenv(profiling.ENV_PROFILING_ENABLED, raising=False)
+    monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
     profiling.reset_cache()
@@ -81,7 +81,7 @@ def _enable(monkeypatch, **overrides) -> dict:
         "max_operations": 10,
     }
     run.update(overrides)
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
     profiling.reset_cache()
     return run
@@ -121,7 +121,7 @@ def test_profiling_is_off_unless_the_switch_is_on(monkeypatch, caplog):
 
 def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
     """A malformed experiment must not disturb the business path."""
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, "{not json")
     profiling.reset_cache()
 
@@ -189,7 +189,7 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
 )
 def test_run_descriptor_requires_scope_expiry_and_a_cap(monkeypatch, run):
     """A run missing its scope, its expiry, or its cap does not take effect."""
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
     profiling.reset_cache()
 
@@ -725,7 +725,7 @@ def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
     """The off path never re-parses the switch, so a later edit is inert."""
     assert profiling.reason() == "not_enabled"
 
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
         profiling.ENV_PROFILING_RUN,
         json.dumps(
@@ -1165,7 +1165,7 @@ def test_an_over_long_run_id_disables_profiling_instead_of_failing_a_startup(mon
     request model capped it at 128, so the same acquire returned 422 once the
     runner attached its selection.
     """
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
         profiling.ENV_PROFILING_RUN,
         json.dumps(
@@ -1776,7 +1776,7 @@ def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypat
         "expires_at": configured.isoformat(),
         "max_operations": 10,
     }
-    monkeypatch.setenv(profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
     profiling.reset_cache()
 

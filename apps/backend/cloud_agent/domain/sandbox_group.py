@@ -145,16 +145,6 @@ DELETION_STATE_TRANSITIONS: Mapping[DeletionState, frozenset[DeletionState]] = {
 }
 
 
-def group_state_change_allowed(old: GroupState, new: GroupState) -> bool:
-    """Whether a write that moves a group from ``old`` to ``new`` is one the store makes."""
-    return old == new or new in GROUP_STATE_TRANSITIONS[old]
-
-
-def deletion_state_change_allowed(old: DeletionState, new: DeletionState) -> bool:
-    """Whether a write that moves a deletion from ``old`` to ``new`` is one the store makes."""
-    return old == new or new in DELETION_STATE_TRANSITIONS[old]
-
-
 def sql_list(*values: GroupStateValue) -> str:
     """``values`` as a parenthesized SQL list, e.g. ``('cold', 'restoring')``."""
     return "(" + ", ".join(value.sql for value in values) + ")"

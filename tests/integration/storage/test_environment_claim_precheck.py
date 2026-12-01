@@ -24,12 +24,12 @@ async def test_an_empty_queue_answers_before_the_host_row_lock(store, pool):  # 
     await store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         slots_total=1,
     )
     await store.host_pool.record_host_heartbeat(
         host="environment-host",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "environment-v1"],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_image_digest="sha256:shared-image",
     )
     async with (

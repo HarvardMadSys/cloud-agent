@@ -28,10 +28,11 @@ their owner.
 
 **How it converges** (default settings). New requests, claims, rounds and
 residencies are refused at commit. Open owner streams re-check every 30 s. A
-running turn is asked to stop at once and stops at its host's next heartbeat,
-or when its attempt lease lapses if the host is silent. Open records are
-retried every :data:`ENFORCEMENT_INTERVAL_S`, at most :data:`ENFORCEMENT_BATCH`
-per pass, so a host that keeps failing, or a long backlog, delays completion:
+running turn is asked to stop at once and stops at its host's next event upload
+or heartbeat, or when its attempt lease lapses if the host is silent. Open
+records are retried every :data:`ENFORCEMENT_INTERVAL_S`, at most
+:data:`ENFORCEMENT_BATCH` per pass, so a host that keeps failing, or a long
+backlog, delays completion:
 there is no fixed wall-clock deadline, only a check cadence and a record that
 stays open, blocking re-approval, until every step is acknowledged. See
 ``docs/developer/local-accounts.md``.

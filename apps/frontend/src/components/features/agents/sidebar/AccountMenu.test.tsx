@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -11,8 +11,14 @@ import { NEUTRAL_SITE_CONFIG, type SiteBranding } from '@/config/site';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { DARK_CLASS, THEME_STORAGE_KEY } from '@/lib/theme';
 import { AccountMenu } from './AccountMenu';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 const logout = vi.hoisted(() => vi.fn());

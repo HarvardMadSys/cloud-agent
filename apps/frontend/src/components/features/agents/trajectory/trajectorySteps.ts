@@ -187,7 +187,7 @@ export interface TrajectoryStep {
 }
 
 /** What the projection needs to know about a turn that the events cannot say. */
-export interface TurnContext {
+interface TurnContext {
   /** Whether this attempt is the one still running, from the job row. */
   isAttemptActive: (jobId: string, attemptId: number) => boolean;
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
@@ -324,7 +324,7 @@ function scopeOf(event: StoredEvent): string {
 }
 
 /** A conversation read labels its events; a job-scoped read does not. */
-export function jobIdOf(event: StoredEvent): string {
+function jobIdOf(event: StoredEvent): string {
   return (event as AgentThreadEventApi).job_id ?? '';
 }
 
@@ -363,7 +363,7 @@ function assistantKeyOf(event: StoredEvent, usageId: string): string {
 
 // Adapted tool rows can address their diagnostic step without constructing the
 // rest of the trajectory. Native protocol rows supply their projected call id.
-export function toolStepKey(event: StoredEvent, callId = callIdOf(event)): string {
+function toolStepKey(event: StoredEvent, callId = callIdOf(event)): string {
   const scope = `tool:${jobIdOf(event)}:${event.attempt_id}`;
   // A call with no recorded id has no identity to share, so the record's own
   // event id keeps it a step of its own instead of folding it into the call

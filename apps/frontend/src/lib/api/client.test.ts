@@ -111,6 +111,61 @@ describe('jsonOrThrow', () => {
     });
   });
 
+  it('says what a rejected request got wrong instead of printing the validation list', async () => {
+    // What the task search showed for a query over the API's 200 characters.
+    const resp = jsonResponse(422, {
+      detail: [
+        {
+          type: 'string_too_long',
+          loc: ['query', 'q'],
+          msg: 'String should have at most 200 characters',
+          input: 'secret-looking text the user typed',
+          ctx: { max_length: 200 },
+        },
+      ],
+    });
+
+    const error = await jsonOrThrow(resp).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({
+      message: 'q: String should have at most 200 characters',
+      statusCode: 422,
+    });
+    expect(getErrorMessage(error)).not.toContain('secret-looking');
+    expect(getErrorMessage(error)).not.toContain('{');
+  });
+
+  it.each([
+    [
+      'names each field once, counting from one inside a list',
+      [
+        { loc: ['body', 'name'], msg: 'Value error, Server names are 2-32 characters' },
+        { loc: ['body', 'variables', 0], msg: 'Invalid variable name' },
+        { loc: ['body', 'variables', 0], msg: 'Invalid variable name' },
+        { loc: ['body', 'task_prompt'], msg: 'String should have at most 100000 characters' },
+      ],
+      'name: Server names are 2-32 characters; variables 1: Invalid variable name; ' +
+        'task prompt: String should have at most 100000 characters',
+    ],
+    [
+      'counts the fields past the third rather than listing them all',
+      ['a', 'b', 'c', 'd', 'e'].map((field) => ({ loc: ['body', field], msg: 'Field required' })),
+      'a: Field required; b: Field required; c: Field required (and 2 more)',
+    ],
+    [
+      'leaves a whole-body refusal unnamed',
+      [{ loc: ['body'], msg: 'Field required' }],
+      'Field required',
+    ],
+  ])('%s', async (_name, detail, message) => {
+    await expect(jsonOrThrow(jsonResponse(422, { detail }))).rejects.toMatchObject({ message });
+  });
+
+  it('still shows a list it does not recognize as it was sent', async () => {
+    const resp = jsonResponse(400, { detail: ['first', 'second'] });
+
+    await expect(jsonOrThrow(resp)).rejects.toMatchObject({ message: '["first","second"]' });
+  });
+
   it('unwraps a structured error nested under FastAPI detail', async () => {
     const resp = jsonResponse(409, {
       detail: {

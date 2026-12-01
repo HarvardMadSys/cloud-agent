@@ -97,7 +97,6 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
             )
         ),
         profiling.ENV_PROFILING_MODE: profiling.MODE_ENVIRONMENT,
-        profiling.ENV_PROFILING_ENABLED: "true",
         profiling.ENV_PROFILING_RUN: json.dumps(descriptor),
         profiling.ENV_PROFILING_SINK: str(sink),
     }

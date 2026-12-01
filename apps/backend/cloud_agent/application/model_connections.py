@@ -87,18 +87,10 @@ MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
 #: sandbox group. A ciphertext of one domain cannot be decrypted as the
 #: other's, and nothing that starts a process reads the scan copies at all.
 MODEL_CONNECTION_SCAN_DOMAIN = b"hybridinference/model-connection-scan-key/v1"
-#: How many key revisions one group's content is scanned for. A group handed
-#: more refuses to be scanned rather than scanning for some: see
-#: :class:`ScanMaterialOverflow`.
-MAX_SCAN_KEYS = 200
 #: What a translated member's loopback token is a MAC of, under the
 #: connection cipher's own platform-held MAC key, ahead of the member's
 #: identity. Not the provider key: every member on a connection holds that.
 TRANSLATOR_TOKEN_DOMAIN = b"cloud-agent/model-protocol-translation/token/v1"
-
-
-class ScanMaterialOverflow(ValueError):
-    """A group was handed more key revisions than a scan covers; it is not scanned partly."""
 
 
 class ModelConnectionStorage(Protocol):
@@ -569,12 +561,10 @@ async def residency_credential(
 
 
 __all__ = [
-    "MAX_SCAN_KEYS",
     "MODEL_CONNECTION_KEY_DOMAIN",
     "MODEL_CONNECTION_SCAN_DOMAIN",
     "TRANSLATOR_TOKEN_DOMAIN",
     "ModelConnectionStorage",
-    "ScanMaterialOverflow",
     "access_for_job",
     "bind_residency_access",
     "claim_model_connection",

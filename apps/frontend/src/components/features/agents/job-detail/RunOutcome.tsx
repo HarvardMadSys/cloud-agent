@@ -9,7 +9,7 @@ import { hasLostContext, ownerRunNote } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /** The pull request to show for this turn: its own, or the workspace's latest. */
-export function turnPullRequestUrl(job: AgentJob): string | undefined {
+function turnPullRequestUrl(job: AgentJob): string | undefined {
   return job.prUrl ?? job.workspacePrUrl;
 }
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { invocationPage, mcpInvocation } from '@/test/mcp';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -59,7 +60,6 @@ import {
   listMcpInvocations,
   updateMcpThreadBinding,
   type McpBindingApi,
-  type McpInvocationApi,
 } from '@/lib/api/mcp';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import {
@@ -147,7 +147,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
+  listMcpInvocations: vi.fn().mockResolvedValue(invocationPage()),
   decideMcpInvocation: vi.fn(),
   getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
   listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
@@ -223,14 +223,12 @@ vi.mock('@/lib/api/agents', () => ({
   writeAgentTerminalInput: vi.fn(),
 }));
 
-const AGENT_CONFIG = {
-  environment_limits: {},
+const AGENT_CONFIG = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['claude-code'],
   ...offering(['qwen-test', 'glm-test']),
   github_connected: true,
-  github_install_url: null,
-};
+});
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
@@ -1300,29 +1298,17 @@ describe('JobDetail', () => {
   });
 
   it('approves a tool call directly in the conversation without a Tools workspace tab', async () => {
-    const invocation: McpInvocationApi = {
+    const invocation = mcpInvocation({
       id: 11,
-      job_id: 'ajob_1',
-      thread_id: 'thread-1',
       connection_id: 3,
       connection_label: 'Issue tracker',
       capability_name: 'get_issue',
-      capability_kind: 'tool',
-      capability_description: null,
-      capability_annotations: {},
-      status: 'pending',
-      arguments_digest: 'digest',
       arguments: { number: 7 },
-      created_at: null,
-      expires_at: null,
-      decided_at: null,
-      result_summary: null,
-      guidance: '',
-    };
-    vi.mocked(listMcpInvocations).mockResolvedValue({ invocations: [invocation] });
+    });
+    vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([invocation]));
     vi.mocked(decideMcpInvocation).mockImplementation(async () => {
       const approved = { ...invocation, status: 'approved' as const };
-      vi.mocked(listMcpInvocations).mockResolvedValue({ invocations: [approved] });
+      vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([approved]));
       return approved;
     });
     render(<JobDetail job={makeJob()} />);
@@ -1354,7 +1340,7 @@ describe('JobDetail', () => {
       .mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Not found', 405));
     vi.mocked(getAgentJobThread).mockReset();
     vi.mocked(listAllAgentThreadEvents).mockReset();
-    vi.mocked(listMcpInvocations).mockReset().mockResolvedValue({ invocations: [] });
+    vi.mocked(listMcpInvocations).mockReset().mockResolvedValue(invocationPage());
     vi.mocked(getMcpThreadBindings).mockReset().mockResolvedValue({ bindings: [] });
     vi.mocked(updateMcpThreadBinding).mockReset();
     vi.mocked(uploadAttachment).mockReset();
@@ -1868,6 +1854,7 @@ describe('JobDetail', () => {
       authorization_epoch: 1,
       capability_revision: 1,
       policy_revision: 1,
+      location: 'remote',
     };
     vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding] });
     let finishSave!: (value: { bindings: McpBindingApi[] }) => void;

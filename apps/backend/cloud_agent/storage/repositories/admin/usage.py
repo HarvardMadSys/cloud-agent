@@ -85,12 +85,6 @@ _COHORT_BATCH_SQL = f"""
     LIMIT $7
 """
 
-#: The earliest run the cohort predicate selects for one owner.
-_FIRST_RUN_SQL = """
-    SELECT MIN(j.created_at)
-    FROM agent_jobs j
-    WHERE j.user_id = $1 AND j.fork_source_job_id IS NULL
-"""
 
 #: How many attempts the selection holds, counted before any is read.
 _ATTEMPT_COUNT_SQL = """
@@ -265,14 +259,6 @@ class PostgresAdminUsageQueries:
         if stale:
             rollups.extend(await refresh_attempt_rollups(conn, stale))
         return attempts, rollups, stale
-
-    async def first_run_at(self, user_id: str) -> datetime | None:
-        """When the owner's first run the cohort can select was created."""
-        try:
-            async with self._read() as conn:
-                return await conn.fetchval(_FIRST_RUN_SQL, user_id)
-        except Exception as error:
-            raise UsageQueryUnavailable from error
 
     async def batched_selection(
         self,

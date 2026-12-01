@@ -163,9 +163,8 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     # The product default needs no opt-in mode or namespace. A stale descriptor
-    # without the legacy switch must not silently start a static experiment.
+    # outside environment mode must not silently start a static experiment.
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.setenv(
         operation_profiling.ENV_PROFILING_RUN,
         json.dumps(
@@ -233,7 +232,6 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     service = ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
     worker = ProfilingPolicyWorker(service=service)
     worker._wait = _no_wait  # type: ignore[method-assign]
@@ -678,38 +676,6 @@ async def test_a_second_start_cannot_overlap_the_first(
         error = second.json()["detail"]["error"]
         assert error["type"] == "already_active"
         assert error["revision"] == 1
-
-
-async def test_a_start_in_a_deployment_without_admin_control_is_refused(
-    control_chain: _ControlChain, monkeypatch
-) -> None:
-    """A deployment not in Admin mode says so instead of accepting a Start."""
-    import httpx
-
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    operation_profiling.reset_cache()
-    try:
-        async with httpx.AsyncClient(base_url=control_chain.base_url, headers=ADMIN) as admin:
-            refused = await admin.post(
-                "/admin/agent/profiling-runs",
-                json={
-                    "request_id": "acceptance-env-mode",
-                    "expected_revision": 0,
-                    "operations": ["attempt.startup"],
-                    "target": {"host": HOST},
-                    "duration_seconds": DURATION_SECONDS,
-                },
-            )
-            assert refused.status_code == 409, refused.text
-            assert refused.json()["detail"]["error"]["type"] == "not_admin_mode"
-            status = (await admin.get("/admin/agent/profiling-control")).json()
-            # Not "off": this deployment cannot be controlled from here at all,
-            # and the page must be able to say which of the two it is.
-            assert status["status"] == "unmanaged"
-            assert status["mode"] == operation_profiling.MODE_ENVIRONMENT
-    finally:
-        monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ADMIN)
-        operation_profiling.reset_cache()
 
 
 async def test_an_unknown_host_or_operation_is_refused_before_anything_starts(

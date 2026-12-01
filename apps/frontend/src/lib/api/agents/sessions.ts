@@ -79,6 +79,9 @@ export async function listAgentSessions(
 /** Matches the backend's explicit session-selection bound. */
 export const AGENT_SESSION_SELECTION_LIMIT = 1000;
 
+/** The longest `search` the session list accepts; a longer one is refused (422). */
+export const AGENT_SESSION_SEARCH_MAX_CHARS = 200;
+
 export async function setAgentSessionsArchived(
   threadIds: string[],
   archived: boolean,

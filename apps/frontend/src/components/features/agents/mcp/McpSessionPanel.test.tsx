@@ -61,6 +61,7 @@ const binding: McpBindingApi = {
   authorization_epoch: 1,
   capability_revision: 1,
   policy_revision: 1,
+  location: 'remote',
 };
 
 const unavailable: McpBindingApi = {
@@ -92,6 +93,9 @@ const invocation: McpInvocationApi = {
   decided_at: null,
   result_summary: null,
   guidance: '',
+  attempt_id: null,
+  thread_title: null,
+  always_allow_status: null,
 };
 
 beforeEach(() => {

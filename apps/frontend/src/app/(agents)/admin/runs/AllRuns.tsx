@@ -250,7 +250,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   </span>
                 </td>
                 <td className="px-3 py-2.5">
-                  <RunHosts hosts={run.physical_hosts ?? run.hosts} />
+                  <RunHosts hosts={run.physical_hosts} />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
                   <span className="block truncate" title={run.tool_calls.toLocaleString()}>

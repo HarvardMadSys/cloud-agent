@@ -1,9 +1,11 @@
 import { expect, test } from './network-change';
 
 import {
+  agentConfig,
   chatOnly,
   connectionView,
   messagesOnly,
+  offers,
   refusedStatus,
   verificationRefusal,
 } from './modelConnectionFixtures';
@@ -239,7 +241,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const jobs: Record<string, unknown>[] = [];
       await page.route('**/api/v1/agent/config*', (route) =>
         route.fulfill({
-          json: {
+          json: agentConfig({
             repos: ['fixture/repository'],
             runtimes: ['claude-code', 'codex'],
             default_model: null,
@@ -251,13 +253,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
                 id: connectionId,
                 name,
                 models: ['chat-model', 'claude-model'],
-                model_runtimes: {
+                ...offers({
                   'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
                   'claude-model': ['claude-code'],
-                },
+                }),
               },
             ],
-          },
+          }),
         }),
       );
       await page.route('**/api/v1/agent/jobs', async (route) => {

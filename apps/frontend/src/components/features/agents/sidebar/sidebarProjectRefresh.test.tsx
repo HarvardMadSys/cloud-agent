@@ -254,19 +254,6 @@ it('keeps activity-only refreshes to the changed folder first page', async () =>
   );
 });
 
-it('retains correct legacy refreshes when grouped tokens are absent', async () => {
-  vi.mocked(listAgentConversations).mockImplementation(async (query) => ({
-    conversations: [row(query!.repo!, 0)],
-    next_cursor: null,
-  }));
-  const legacy = projects.map((p) => ({ ...p, refresh_token: null }));
-  const view = render(<Tree data={legacy} />);
-  await ready();
-  vi.mocked(listAgentConversations).mockClear();
-  view.rerender(<Tree data={legacy.map((p) => ({ ...p }))} refresh={1} />);
-  await waitFor(() => expect(listAgentConversations).toHaveBeenCalledTimes(20));
-});
-
 it('does not acknowledge changed activity while an older folder snapshot is in flight', async () => {
   let finish!: (value: Awaited<ReturnType<typeof listAgentConversations>>) => void;
   vi.mocked(listAgentConversations)

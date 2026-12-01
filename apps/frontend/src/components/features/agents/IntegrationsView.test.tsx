@@ -91,6 +91,7 @@ import {
   getAgentIntegrations,
 } from '@/lib/api/agents';
 import { listMcpConnections } from '@/lib/api/mcp';
+import { agentConfig } from '@/test/connectionConfig';
 
 const mockedGetIntegrations = getAgentIntegrations as unknown as ReturnType<typeof vi.fn>;
 const mockedDisconnect = disconnectAgentIntegration as unknown as ReturnType<typeof vi.fn>;
@@ -187,12 +188,14 @@ beforeEach(() => {
   });
   localStorage.clear();
   document.documentElement.lang = 'en';
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: ['codex'],
-    github_connected: true,
-    github_install_url: null,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: ['codex'],
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(listSkills).mockResolvedValue([]);
   mockedListMcpConnections.mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(getInsights).mockResolvedValue(insights);

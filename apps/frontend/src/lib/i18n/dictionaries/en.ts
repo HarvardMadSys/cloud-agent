@@ -1,6 +1,7 @@
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
+import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 
@@ -420,10 +421,6 @@ export const en = {
   'nav.switchAccount': 'Switch account',
   'session.switchedElsewhere':
     'Agents switched to another account in a different tab, so this tab went back to the start.',
-  'session.consoleMismatch':
-    'You opened Agents from a different account than the one Agents is signed in to.',
-  'session.consoleMismatchSwitch': 'Switch to that account',
-  'session.consoleMismatchDismiss': 'Keep this account',
   'nav.account': 'Account menu',
   'nav.help': 'Help',
   'nav.docsNamed': '{name} Docs',
@@ -667,6 +664,7 @@ export const en = {
   'settings.projectMemory.noProjects': 'Repositories you work in appear here.',
   'settings.projectMemory.confirmTitle': 'Clear the memory of {repo}?',
   ...composerEn,
+  ...attachmentsEn,
   ...modelSelectionEn,
   'settings.notifications.title': 'Notifications',
   'settings.notifications.description':
@@ -957,13 +955,6 @@ export const en = {
     '{runtime} does not support plugins. Remove the selected plugins or choose a supported agent to start this task.',
   'plugins.incompatible':
     'Selected plugins do not match {runtime}. Remove them or choose the agent they were added for.',
-  'attach.uploading': 'uploading…',
-  'attach.fileCount': '{count} files',
-  'attach.remove': 'Remove {name}',
-  'attach.errorPath': 'unusable path',
-  'attach.errorFileTooLarge': 'over {limit}, not attached',
-  'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
-  'attach.errorTooMany': 'over {limit} files, not attached',
 
   // ── Skills, for one conversation ────────────────────────────────────────
   'skills.title': 'Skills',
@@ -979,7 +970,6 @@ export const en = {
   'skills.atMost': 'Select at most {limit} skills.',
   'skills.oversized': 'Unselect a skill to fit the combined instruction size limit.',
   'skills.appliesNext': 'Applies to your next message.',
-  'skills.pickerLabel': 'Skills for this conversation: {count} selected',
   // ── Conversation goal ───────────────────────────────────────────────────
   // Everything here is the compact band above the message box and the `/goal`
   // command below it. There is no dialog, so there is no dialog copy.

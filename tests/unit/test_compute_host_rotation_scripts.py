@@ -101,7 +101,6 @@ class Machine:
         self.volumes: list[str] = []
         self.runner: list[str] = []
         self.sandbox_manager: list[str] = []
-        self.sandbox_manager_service = "sandbox-manager"
         # Sandboxes the sandbox manager stops itself while it shuts down.
         self.sandbox_manager_stops: list[str] = []
         self.active = {"docker": True, "containerd": True}
@@ -147,12 +146,8 @@ class Machine:
                 return subprocess.CompletedProcess(args, 1, "", "daemon stopped")
             if "label=com.docker.compose.service=runner" in args:
                 out = "\n".join(self.runner)
-            elif any(
-                f"label=com.docker.compose.service={name}" in args
-                for name in ("sandbox-manager", "workspace-broker")
-            ):
-                if f"label=com.docker.compose.service={self.sandbox_manager_service}" in args:
-                    out = "\n".join(self.sandbox_manager)
+            elif "label=com.docker.compose.service=sandbox-manager" in args:
+                out = "\n".join(self.sandbox_manager)
             else:
                 out = "\n".join(self.containers)
         elif args[:3] == ["docker", "image", "ls"]:
@@ -585,19 +580,16 @@ def _stop_params(root: pathlib.Path) -> dict:
     }
 
 
-@pytest.mark.parametrize("service_name", ["sandbox-manager", "workspace-broker"])
 def test_stop_halts_the_runner_then_lets_the_sandbox_manager_stop_its_sandboxes(
-    tmp_path, machine, monkeypatch, capsys, service_name
+    tmp_path, machine, monkeypatch, capsys
 ):
     root = tmp_path / "deploy"
     root.mkdir()
     (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
     machine.runner = ["runner-1"]
-    machine.sandbox_manager_service = service_name
-    manager_id = f"{service_name}-1"
-    machine.sandbox_manager = [manager_id]
+    machine.sandbox_manager = ["sandbox-manager-1"]
     machine.sandbox_manager_stops = ["chat-1"]
-    machine.containers = ["runner-1", "chat-1", manager_id, "tunnel-1"]
+    machine.containers = ["runner-1", "chat-1", "sandbox-manager-1", "tunnel-1"]
     result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
     assert result == {"stopped": True, "reason": None}
     stops = [
@@ -606,11 +598,11 @@ def test_stop_halts_the_runner_then_lets_the_sandbox_manager_stop_its_sandboxes(
     # Docker never stops a sandbox the sandbox manager could still stop cleanly.
     assert stops == [
         ["docker", "stop", "-t", "60", "runner-1"],
-        ["docker", "stop", "-t", "600", manager_id],
+        ["docker", "stop", "-t", "600", "sandbox-manager-1"],
         ["docker", "stop", "tunnel-1"],
         ["systemctl", "stop", "docker.socket", "docker", "containerd"],
     ]
-    for service in ("runner", "sandbox-manager", "workspace-broker"):
+    for service in ("runner", "sandbox-manager"):
         query = next(
             call for call in machine.calls if f"label=com.docker.compose.service={service}" in call
         )
@@ -619,18 +611,15 @@ def test_stop_halts_the_runner_then_lets_the_sandbox_manager_stop_its_sandboxes(
     assert ["pgrep", "-x", "containerd-shim"] in machine.calls
 
 
-@pytest.mark.parametrize("service_name", ["sandbox-manager", "workspace-broker"])
 def test_stop_still_halts_sandboxes_the_sandbox_manager_left_running(
-    tmp_path, machine, monkeypatch, capsys, service_name
+    tmp_path, machine, monkeypatch, capsys
 ):
     root = tmp_path / "deploy"
     root.mkdir()
     (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
     machine.runner = ["runner-1"]
-    machine.sandbox_manager_service = service_name
-    manager_id = f"{service_name}-1"
-    machine.sandbox_manager = [manager_id]
-    machine.containers = ["runner-1", "chat-1", manager_id, "tunnel-1"]
+    machine.sandbox_manager = ["sandbox-manager-1"]
+    machine.containers = ["runner-1", "chat-1", "sandbox-manager-1", "tunnel-1"]
     result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
     assert result == {"stopped": True, "reason": None}
     assert ["docker", "stop", "chat-1", "tunnel-1"] in machine.calls

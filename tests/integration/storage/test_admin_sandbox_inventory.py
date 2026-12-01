@@ -309,6 +309,60 @@ async def test_rolled_back_writes_create_no_delta(db):
     assert not (await read(db, cursor)).sandboxes
 
 
+async def _marker(conn):
+    """The version of sandbox-000001's change marker, and the transaction it names."""
+    return await conn.fetchrow(
+        "SELECT ctid::text AS version, change_xid::text AS xid FROM agent_admin_sandbox_changes "
+        "WHERE kind='sandbox' AND entity_id='sandbox-000001'"
+    )
+
+
+async def test_writes_in_one_transaction_mark_their_group_once(db):
+    """A heartbeat writes a running group two or three times in one transaction.
+
+    The marker names the transaction, which is all a reader takes from it, so
+    only the transaction's first write rewrites it; the next transaction's does
+    again, and readers see the last write.
+    """
+    await seed(db, 1)
+    _, cursor = await complete(db)
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            xid = await conn.fetchval("SELECT pg_current_xact_id()::text")
+            await conn.execute("UPDATE agent_sandboxes SET terminal_count=0")
+            first = await _marker(conn)
+            await conn.execute("UPDATE agent_sandboxes SET memory_limit='10g'")
+            await conn.execute("UPDATE agent_sandboxes SET cpu_limit='3'")
+            assert await _marker(conn) == first
+        assert first["xid"] == xid
+        async with conn.transaction():
+            later = await conn.fetchval("SELECT pg_current_xact_id()::text")
+            await conn.execute("UPDATE agent_sandboxes SET memory_limit='11g'")
+        assert (await _marker(conn))["xid"] == later
+    page = await read(db, cursor)
+    assert [(row.id, row.memory_limit, row.cpu_limit) for row in page.sandboxes] == [
+        ("sandbox-000001", "11g", "3")
+    ]
+
+
+class _RolledBack(Exception):
+    pass
+
+
+async def test_a_write_rolled_back_to_a_savepoint_takes_its_marker_with_it(db):
+    """The next write in the transaction marks the group again, under the transaction."""
+    await seed(db, 1)
+    async with db.acquire() as conn, conn.transaction():
+        xid = await conn.fetchval("SELECT pg_current_xact_id()::text")
+        with pytest.raises(_RolledBack):
+            async with conn.transaction():
+                await conn.execute("UPDATE agent_sandboxes SET terminal_count=1")
+                raise _RolledBack
+        assert (await _marker(conn))["xid"] != xid
+        await conn.execute("UPDATE agent_sandboxes SET terminal_count=2")
+        assert (await _marker(conn))["xid"] == xid
+
+
 async def test_older_transaction_updating_same_entity_after_newer_commit_is_not_lost(db):
     await seed(db, 1)
     async with db.acquire() as slow:

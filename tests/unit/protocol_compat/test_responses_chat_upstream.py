@@ -15,7 +15,6 @@ import pytest
 
 from cloud_agent_shared.protocol_compat.responses_chat import (
     ResponsesStreamTranslator,
-    assistant_message_from_chat,
     chat_response_to_responses,
     merge_leading_system_messages,
     responses_input_to_messages,
@@ -331,23 +330,6 @@ def test_chat_response_text():
     }
 
 
-def test_assistant_message_preserves_reasoning_content():
-    chat = {
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "answer",
-                    "reasoning_content": "let me think",
-                },
-                "finish_reason": "stop",
-            }
-        ]
-    }
-    assert assistant_message_from_chat(chat)["reasoning_content"] == "let me think"
-
-
 def test_stream_accumulates_reasoning_into_assistant_message():
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"reasoning_content":"think "}}]}\n\n',
@@ -494,7 +476,6 @@ def test_chat_response_tool_calls():
     assert r["output"][0]["type"] == "function_call"
     assert r["output"][0]["call_id"] == "call_9"
     assert r["output"][0]["name"] == "g"
-    assert assistant_message_from_chat(chat)["tool_calls"][0]["id"] == "call_9"
 
 
 # --- streaming -------------------------------------------------------------

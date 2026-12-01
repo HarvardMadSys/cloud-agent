@@ -114,6 +114,15 @@ class AgentConfigResponse(BaseModel):
             "nothing can run until one is set up."
         ),
     )
+    disabled_model_connections: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "How many of this owner's disabled model connections have a model this "
+            "owner could run once enabled. While model_connection_required is true, "
+            "the composer asks to enable one rather than to set up a new one."
+        ),
+    )
     runtime_reasoning_efforts: dict[str, list[str]] = Field(
         default_factory=dict,
         description=(
@@ -143,10 +152,8 @@ class AgentConfigResponse(BaseModel):
     provided_sources: list[ProvidedModelSource] = Field(
         default_factory=list,
         description=(
-            "Connections this deployment provides to every admitted owner, each with "
-            "this owner's daily budget on its models and what they spent of it today. "
-            "A model chosen from one is submitted with the source's id as "
-            "`model_connection_id`."
+            "Connections this deployment provides to every admitted owner. A model "
+            "chosen from one is submitted with the source's id as `model_connection_id`."
         ),
     )
     model_connections_enabled: bool = Field(

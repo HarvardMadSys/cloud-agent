@@ -155,9 +155,7 @@ class SandboxMcpServer(BaseModel):
 
 
 def parse_sandbox_mcp_servers(raw: object) -> tuple[SandboxMcpServer, ...]:
-    """The servers a claim names, validated; absent from an older control plane."""
-    if raw is None:
-        return ()
+    """The servers a claim names, validated."""
     if not isinstance(raw, list) or len(raw) > MAX_SANDBOX_MCP_SERVERS:
         raise ValueError(f"sandbox_mcp_servers must be a list of at most {MAX_SANDBOX_MCP_SERVERS}")
     servers = tuple(SandboxMcpServer.model_validate(item) for item in raw)

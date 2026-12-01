@@ -183,6 +183,11 @@ async def get_agent_config(
             any(option.model_runtimes for option in options)
             or any(source.model_runtimes for source in sources)
         ),
+        # A disabled connection that could run is one Enable away: the composer
+        # says so instead of asking for a connection the owner already has.
+        disabled_model_connections=sum(
+            1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
+        ),
         # What each runtime can express, in its own vocabulary.
         runtime_reasoning_efforts=runtime_reasoning_efforts(),
         # This user's connected servers, not the deployment's: same reason the
@@ -204,10 +209,10 @@ async def get_agent_config(
         provided_sources=sources,
         mcp_runtimes=runtimes_supporting_mcp(),
         github_connected=github_connected,
-        # OAuth must start on the authenticated integrations page so the
-        # server can issue state bound to this user. Never expose the old raw
-        # operator URL here: it had no CSRF binding.
-        github_install_url="/agents/integrations" if github.credentials is not None else None,
+        # OAuth starts on the signed-in integrations settings, so the server
+        # issues state bound to this user. Never the App's own install URL:
+        # it carries no such binding.
+        github_install_url="/settings/integrations" if github.credentials is not None else None,
         github_load_status=github.load_status,
     )
 

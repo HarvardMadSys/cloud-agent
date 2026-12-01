@@ -228,6 +228,9 @@ export function ArchiveProjectSection({
             >
               <Link
                 href={`/${session.job.id}`}
+                // No prefetch, as for the sidebar's rows (`SidebarRows.tsx`
+                // says why): it would fetch only the route tree.
+                prefetch={false}
                 className={`group min-w-0 basis-full rounded sm:flex-1 sm:basis-auto ${ARCHIVE_FOCUS}`}
                 title={session.title}
               >

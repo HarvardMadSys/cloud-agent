@@ -28,8 +28,6 @@ from cloud_agent.domain.sandbox_group import (
     INITIAL_GROUP_STATE,
     DeletionState,
     GroupState,
-    deletion_state_change_allowed,
-    group_state_change_allowed,
 )
 
 if TYPE_CHECKING:
@@ -214,11 +212,3 @@ def test_a_new_group_starts_where_the_column_defaults_put_it() -> None:
 def test_nothing_moves_a_group_into_stopped_dirty_or_out_of_deleted() -> None:
     assert all(DIRTY not in targets for targets in GROUP_STATE_TRANSITIONS.values())
     assert DELETION_STATE_TRANSITIONS[DELETED] == frozenset()
-
-
-def test_the_predicates_read_the_tables() -> None:
-    assert group_state_change_allowed(COLD, COLD)
-    assert group_state_change_allowed(COLD, RESTORING)
-    assert not group_state_change_allowed(RESTORING, P)
-    assert deletion_state_change_allowed(PENDING, ARCHIVED)
-    assert not deletion_state_change_allowed(ARCHIVED, PENDING)

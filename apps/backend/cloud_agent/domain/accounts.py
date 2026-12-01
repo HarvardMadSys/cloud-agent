@@ -39,15 +39,12 @@ AdminAction = Literal[
     "resume",
 ]
 
-ADMISSION_STATUSES: tuple[str, ...] = get_args(AdmissionStatus)
 ADMIN_ACTIONS: tuple[str, ...] = get_args(AdminAction)
 
 #: The longest application purpose and review reason. The columns enforce it.
 MAX_PURPOSE_CHARS = 2000
 MAX_REASON_CHARS = 2000
 
-#: Actions that take Agent use away and therefore stop the owner's work.
-ACCESS_ENDING_ACTIONS = frozenset({"revoke", "suspend", "delete"})
 #: Actions that give Agent use or administration, refused while an earlier
 #: revocation's cleanup is still open.
 ACCESS_GRANTING_ACTIONS = frozenset({"approve", "grant_admin"})
@@ -366,10 +363,8 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
 
 
 __all__ = [
-    "ACCESS_ENDING_ACTIONS",
     "ACCESS_GRANTING_ACTIONS",
     "ADMIN_ACTIONS",
-    "ADMISSION_STATUSES",
     "MAX_PURPOSE_CHARS",
     "MAX_REASON_CHARS",
     "UNDONE_BY_ADMIN_LIST",

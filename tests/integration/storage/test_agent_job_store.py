@@ -17,18 +17,15 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import heartbeat_one, reset_agent_tables
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
-    GOAL_REPORT_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -41,12 +38,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _ALLOWED_TEST_DB_PATTERN = "_test_"
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("test-deployment"),
-    # Every automatic goal round requires this, because the report only exists
-    # in the turn's final assistant message. A host without it is a host the
-    # claim path correctly refuses to hand goal work to.
-    GOAL_REPORT_CAPABILITY,
 ]
 
 
@@ -203,19 +195,16 @@ def _shared_claim_attestation() -> dict[str, object]:
 
 
 def _previous_release_claim_attestation() -> dict[str, object]:
-    """A runner of the release from before the fork helper had its own label.
+    """A runner of the previous deployment, whose image's fork helper is not the pin.
 
     Its image reports every other helper, and it proves its own, older
-    deployment. The protocol number it also sends never reaches the store:
-    the claim model drops it.
+    deployment.
     """
     return {
         **_shared_claim_attestation(),
         "runner_capabilities": [
             SHARED_SANDBOX_CAPABILITY,
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability("previous-deployment"),
-            GOAL_REPORT_CAPABILITY,
         ],
         "helper_versions": {
             helper_id: version
@@ -1077,11 +1066,11 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         is None
     )
     assert (
-        await store.residency.heartbeat_residency(
+        await heartbeat_one(
+            store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
-            ttl_seconds=120,
         )
         == ""
     )
@@ -1235,11 +1224,11 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         is None
     )
     assert (
-        await store.residency.heartbeat_residency(
+        await heartbeat_one(
+            store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
-            ttl_seconds=120,
         )
         == ""
     )
@@ -2475,7 +2464,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     await store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
@@ -2483,7 +2472,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert await _claim(store, worker_id="old-replica", lease_ttl_seconds=60) is None
     replica = {
         **_shared_claim_attestation(),
-        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        "runner_capabilities": [*_SHARED_HOST_CAPABILITIES],
     }
     for revision in (None, 0, 2):
         assert (
@@ -4624,9 +4613,9 @@ async def test_reap_fails_job_after_max_attempts(pool, store: Storage):
     fetched = await store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "failed"
     assert "exhausted" in fetched["detail"]
-    assert await store.sandbox.list_terminal_resumes_pending() == [job["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
     assert await store.sandbox.mark_terminal_resume_complete(job_id=job["id"]) is True
-    assert await store.sandbox.list_terminal_resumes_pending() == []
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == []
 
 
 async def test_cancel_queued_and_running(store: Storage):
@@ -4634,7 +4623,7 @@ async def test_cancel_queued_and_running(store: Storage):
     queued = await _create_job(store)
     assert await store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
     assert (await store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
-    assert await store.sandbox.list_terminal_resumes_pending() == [queued["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [queued["id"]]
     assert await store.sandbox.mark_terminal_resume_complete(job_id=queued["id"]) is True
 
     # Owner scoping: the wrong user cannot cancel.
@@ -5216,7 +5205,7 @@ async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(store: Stora
 
     fetched = await store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "cancelled", "a cancelled job must not be requeued"
-    assert await store.sandbox.list_terminal_resumes_pending() == [job["id"]]
+    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
 
 
 async def test_an_uncancelled_job_still_returns_to_the_queue(store: Storage):

@@ -1639,7 +1639,7 @@ def _enable_profiling(monkeypatch, **overrides):
         "max_operations": 5,
     }
     run.update(overrides)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
     operation_profiling.reset_cache()
 
@@ -2307,12 +2307,3 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     # What the sandbox manager did manage to measure is still reported.
     acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
     assert [child["stage"] for child in acquire["children"]] == ["phase_network"]
-
-
-def test_environment_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
-    _configure_host(monkeypatch)
-    backend = ContainerBackend(image="img")
-    assert "environment-v1" in host_capabilities._environment_host_capabilities(backend, _stamp())
-    monkeypatch.delenv("AGENT_SANDBOX_MANAGER_TOKEN")
-    assert host_capabilities._environment_host_capabilities(backend, _stamp()) == []
-    assert host_capabilities._environment_host_capabilities(SimpleNamespace(), _stamp()) == []

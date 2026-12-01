@@ -171,6 +171,7 @@ describe('the agent package registry', () => {
           upgrade: null,
         },
       ],
+      registry_waiting_on: [],
     });
     window.history.replaceState(null, '', '/admin/settings?tab=versions');
     render(<AdminSettingsPage />);

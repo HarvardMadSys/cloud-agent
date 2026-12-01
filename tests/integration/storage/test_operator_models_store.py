@@ -130,30 +130,6 @@ async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_
     }
 
 
-async def test_a_model_this_release_prices_reads_as_withheld_to_the_previous_one(
-    db,  # noqa: F811
-    models,
-) -> None:
-    """That release knows only a request limit, where no row and NULL mean different things."""
-    await _create(models)
-    await models.set_operator_prices(connection_id=_ID, prices={"m1": _PRICES})
-    async with db.acquire() as conn:
-        # A row that release wrote itself keeps the limit it was given.
-        await conn.execute(
-            "INSERT INTO agent_operator_model_limits "
-            "(operator_connection_id, model, user_daily_requests) VALUES ($1, 'm2', 250)",
-            _ID,
-        )
-    await models.set_operator_prices(connection_id=_ID, prices={"m2": _PRICES})
-    async with db.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT model, user_daily_requests, input_price FROM agent_operator_model_limits "
-            "WHERE operator_connection_id = $1 ORDER BY model",
-            _ID,
-        )
-    assert [tuple(row) for row in rows] == [("m1", 0, 2_800_000), ("m2", 250, 2_800_000)]
-
-
 async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are_bound_to(
     models,
 ) -> None:
@@ -199,21 +175,12 @@ async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are
     assert disabled is not None and disabled["credential_revision"] == 3
 
 
-async def test_a_removed_model_takes_its_facts_and_its_prices(db, models) -> None:  # noqa: F811
+async def test_a_removed_model_takes_its_facts_and_its_prices(models) -> None:
     await _enabled(models)
-    async with db.acquire() as conn:
-        # An account's answer an earlier release wrote goes with the model too.
-        await conn.execute(
-            "INSERT INTO agent_operator_model_user_access "
-            "(operator_connection_id, user_id, model, offered) VALUES ($1, 'user-1', 'm1', FALSE)",
-            _ID,
-        )
     row = await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2"]})
     assert row is not None
     assert row["models"] == ["m2"] and list(row["model_checks"]) == ["m2"]
     assert list((await models.operator_prices(connection_ids=[_ID]))[_ID]) == ["m2"]
-    async with db.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM agent_operator_model_user_access") == 0
     # A list that adds a model needs a verification, so this path refuses it.
     assert (
         await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2", "m3"]})

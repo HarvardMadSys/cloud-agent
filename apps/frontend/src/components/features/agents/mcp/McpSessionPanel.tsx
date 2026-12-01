@@ -153,7 +153,7 @@ async function readInvocationPages(
 ): Promise<McpInvocationsApi> {
   const invocations: McpInvocationApi[] = [];
   let beforeId: number | undefined;
-  let response: McpInvocationsApi = { invocations: [] };
+  let response: McpInvocationsApi = { invocations: [], has_more: false, next_before_id: null };
   for (let page = 0; page < pages; page += 1) {
     response = await listMcpInvocations({
       jobId,

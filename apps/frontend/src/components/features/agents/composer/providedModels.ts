@@ -29,11 +29,11 @@ export function ownConnections(config: AgentConfigApi | null): ModelConnectionOp
 }
 
 /** The provided source with this id, whether or not it is on offer right now. */
-export function providedSource(
+function providedSource(
   config: AgentConfigApi | null,
   id: string | null | undefined,
 ): ProvidedModelSourceApi | undefined {
-  return id ? config?.provided_sources?.find((source) => source.id === id) : undefined;
+  return id ? config?.provided_sources.find((source) => source.id === id) : undefined;
 }
 
 /** A source by id: a provided one, or one of the owner's own connections. */
@@ -42,13 +42,13 @@ export function findSource(
   id: string | null | undefined,
 ): ModelConnectionOptionApi | undefined {
   if (!id) return undefined;
-  return providedSource(config, id) ?? config?.model_connections?.find((entry) => entry.id === id);
+  return providedSource(config, id) ?? config?.model_connections.find((entry) => entry.id === id);
 }
 
 /** Whether any provided source has a model some agent can run for this owner. */
 export function hasRunnableProvidedModel(config: AgentConfigApi | null): boolean {
   return providedSources(config).some((source) =>
-    source.models.some((model) => (source.model_runtimes?.[model]?.length ?? 0) > 0),
+    source.models.some((model) => (source.model_runtimes[model]?.length ?? 0) > 0),
   );
 }
 
@@ -73,8 +73,8 @@ export function leadingProvidedSource(
 /**
  * The line that says whose a turn's usage is: the owner's provider bills a
  * turn on their own connection; one on a provided model runs on this
- * deployment's key. A control plane that predates provided
- * models names no source, which reads as the owner's own.
+ * deployment's key. A turn that named no connection has no source, which
+ * reads as the owner's own.
  */
 export function usageSourceKey(
   usage: { source?: 'personal' | 'provided' | null } | null | undefined,
