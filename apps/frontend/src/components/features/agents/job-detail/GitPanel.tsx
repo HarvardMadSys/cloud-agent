@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ownerFailureMessage } from '../adapt/jobState';
@@ -116,7 +117,9 @@ export function GitPanel({
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so the read below needs no `t`: a change of
+  // language re-renders the panel and does not read the workspace again.
+  const [error, setError] = useState<Message | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
   const gitTarget = useMemo(
@@ -156,7 +159,7 @@ export function GitPanel({
       .catch((cause: unknown) => {
         if (!cancelled) {
           setLive(null);
-          setError(cause instanceof Error ? cause.message : t('gitPanel.loadFailed'));
+          setError(failure(cause, 'gitPanel.loadFailed'));
         }
       })
       .finally(() => {
@@ -174,7 +177,6 @@ export function GitPanel({
     job.workspaceGitMetadataPending,
     job.workspaceGitRevision,
     refreshKey,
-    t,
   ]);
 
   const files = useMemo(
@@ -279,7 +281,9 @@ export function GitPanel({
       </div>
 
       {error ? (
-        <p className="text-xs text-red-600 dark:text-red-400">{ownerFailureMessage(error)}</p>
+        <p className="text-xs text-red-600 dark:text-red-400">
+          {ownerFailureMessage(say(t, error))}
+        </p>
       ) : null}
 
       <div id={`${gitId}-panel-${view}`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>

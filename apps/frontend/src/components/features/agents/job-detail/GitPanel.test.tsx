@@ -2,14 +2,19 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import type { AgentDiffFile } from '../types';
+import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 import { chooseOption } from '@/components/ui/__tests__/select';
+
+// A recorded turn's panel reads nothing; a live one reads what a test answers.
+vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
 
 function diff(path: string, length: number): AgentDiffFile {
   return {
@@ -49,7 +54,10 @@ const note = (shown: number, total: number) =>
   `Diff limited to the first ${count(shown)} of ${count(total)} lines.`;
 const MORE = `Show ${count(4000)} more lines`;
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.mocked(loadWorkspaceGit).mockReset();
+});
 
 describe('Git panel diff length', () => {
   it('draws the first 4,000 lines of a long diff and says how many it shows', () => {
@@ -150,5 +158,48 @@ describe('Git panel in Chinese', () => {
 
     fireEvent.click(within(views).getByRole('tab', { name: '提交' }));
     expect(screen.getByText('只有在线的工作区才有提交历史。')).toBeInTheDocument();
+  });
+
+  /** A live workspace's panel, in English, with a language menu to change it while open. */
+  function renderLive() {
+    const live = { id: 'job', repo: 'owner/repository', baseSha: 'abcdef1', branch: 'agent/task' };
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <GitPanel job={live} active />
+      </LocaleProvider>,
+    );
+  }
+
+  // A change of language re-renders the panel from what it read. Reading the
+  // workspace again brought "Refreshing…" back and cleared an error on screen.
+  it('changes language without reading the workspace again', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue({
+      available: true,
+      revision: 'r1',
+      branch: 'agent/task',
+      changes: [],
+      patch: '',
+      commits: [],
+    });
+    renderLive();
+    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled();
+    expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a failed read again in the new language, without reading again', async () => {
+    // Not an Error, so the panel words it.
+    vi.mocked(loadWorkspaceGit).mockRejectedValue('offline');
+    renderLive();
+    expect(await screen.findByText('Could not load Git workspace')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法加载 Git 工作区')).toBeInTheDocument();
+    expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
   });
 });

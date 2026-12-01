@@ -5,6 +5,7 @@ import '@/styles/terminal.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -88,7 +89,9 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so the listing below needs no `t`, and a
+  // change of language says a failure already on screen again.
+  const [error, setError] = useState<Message | null>(null);
   const loadedWorkspaceRef = useRef<string | null>(null);
   const currentWorkspaceRef = useRef(workspaceKey);
   const workspaceGenerationRef = useRef(0);
@@ -189,13 +192,13 @@ export function TerminalWorkspace({
         if (requestIsCurrent(requestWorkspace, generation)) {
           loadedWorkspaceRef.current = null;
           setLoadFailed(true);
-          setError(cause instanceof Error ? cause.message : t('terminal.loadFailed'));
+          setError(failure(cause, 'terminal.loadFailed'));
         }
       })
       .finally(() => {
         if (requestIsCurrent(requestWorkspace, generation)) setLoading(false);
       });
-  }, [active, jobId, loadFailed, ready, workspaceKey, t]);
+  }, [active, jobId, loadFailed, ready, workspaceKey]);
 
   const visible = useMemo(
     () => visibleIds.map((id) => sessions.find((session) => session.id === id)).filter(Boolean),
@@ -277,7 +280,7 @@ export function TerminalWorkspace({
       setFocusId(session.id);
     } catch (cause: unknown) {
       if (requestIsCurrent(requestWorkspace, generation)) {
-        setError(cause instanceof Error ? cause.message : t('terminal.createFailed'));
+        setError(failure(cause, 'terminal.createFailed'));
       }
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
@@ -307,7 +310,7 @@ export function TerminalWorkspace({
       } catch {
         // Preserve the original kill error when reconciliation is unavailable.
       }
-      setError(cause instanceof Error ? cause.message : t('terminal.killFailed'));
+      setError(failure(cause, 'terminal.killFailed'));
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
@@ -352,7 +355,7 @@ export function TerminalWorkspace({
           role="alert"
           className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
         >
-          {error}
+          {say(t, error)}
           {/* A terminal opened while the listing was out hides the empty
               state's Retry, and nothing more opens until the listing lands. */}
           {loadFailed && visible.length ? (

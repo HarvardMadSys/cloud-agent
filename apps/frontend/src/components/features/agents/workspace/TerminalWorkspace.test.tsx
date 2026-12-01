@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -395,6 +396,29 @@ describe('TerminalWorkspace', () => {
       expect(screen.getByRole('button', { name: '结束终端 1' })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(LOCALE_STORAGE_KEY);
+    }
+  });
+
+  it('says a failed listing again when the language changes, without listing again', async () => {
+    await loadDictionary('zh-CN');
+    // Not an Error, so the workspace words it.
+    vi.mocked(listAgentTerminals).mockRejectedValue('offline');
+    try {
+      render(
+        <LocaleProvider>
+          <LanguageMenu />
+          <TerminalWorkspace jobId="job-1" active />
+        </LocaleProvider>,
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load terminals');
+
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
+      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+      expect(listAgentTerminals).toHaveBeenCalledTimes(1);
+    } finally {
+      localStorage.clear();
     }
   });
 

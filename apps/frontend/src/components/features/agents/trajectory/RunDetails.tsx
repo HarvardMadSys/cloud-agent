@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSignedInAccount, useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
-import type { Translator } from '@/lib/i18n/translate';
+import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 
 import {
   createAgentJob,
@@ -94,7 +94,9 @@ function useJobUsage(jobId: string): {
   const cached = reads.getUsage(jobId);
   const [usage, setUsage] = useState<AgentJobUsageApi | null>(cached ?? null);
   const [loaded, setLoaded] = useState(cached !== undefined);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is returned, so the read below needs no `t`: a change of
+  // language re-renders the panel and neither aborts nor repeats a read.
+  const [error, setError] = useState<Message | null>(null);
   const [read, setRead] = useState(0);
   const requested = useRef(false);
   const currentJob = useRef(jobId);
@@ -129,14 +131,14 @@ function useJobUsage(jobId: string): {
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted && pushes.current === pushesBefore) {
-          setError(cause instanceof Error ? cause.message : t('runDetails.loadUsageFailed'));
+          setError(failure(cause, 'runDetails.loadUsageFailed'));
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoaded(true);
       });
     return () => controller.abort();
-  }, [jobId, read, reads, t]);
+  }, [jobId, read, reads]);
 
   // A pushed change to this job's usage is shown as sent, or read at once when
   // it came without a value: it is the server saying there is something new.
@@ -158,7 +160,7 @@ function useJobUsage(jobId: string): {
     [jobId, reads],
   );
 
-  return { usage, loaded, error };
+  return { usage, loaded, error: error ? say(t, error) : null };
 }
 
 function elapsedLabel(started: string | null, finished: string | null, t: Translator): string {
