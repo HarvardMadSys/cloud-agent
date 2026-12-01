@@ -9,6 +9,7 @@ import {
   type RunTab,
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
+import { createConversationStepsReader } from '../trajectory/conversationSteps';
 import {
   buildTrajectorySteps,
   turnContextFromJobs,
@@ -151,13 +152,15 @@ export function useJobDetailPanels({
   }, [threadJobs, job.id, job.prompt, job.turnNo, job.createdAt]);
   // The diagnostic projection can be large. Keep a getter for transcript
   // clicks, and construct it only while a reader uses the trajectory/details.
+  // A streamed event builds only the turns it changed (see `conversationSteps`).
+  const readSteps = useMemo(() => createConversationStepsReader(), []);
   const getTrajectorySteps = useMemo(() => {
     let steps: ReturnType<typeof buildTrajectorySteps> | undefined;
     return () => {
-      steps ??= buildTrajectorySteps(events, trajectoryContext);
+      steps ??= readSteps(events, trajectoryContext);
       return steps;
     };
-  }, [events, trajectoryContext]);
+  }, [events, readSteps, trajectoryContext]);
   const trajectorySteps =
     tab === 'trajectory' || inspector !== null ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{
@@ -314,22 +317,25 @@ export function useJobDetailPanels({
     [rememberInspectorTrigger, setWorkspaceOpen, getTrajectorySteps],
   );
 
-  const inspectTranscriptEvent = useCallback(
-    (event: AgentEvent, eventJobId: string) => {
-      const step = getTrajectorySteps().find(
-        (candidate) =>
-          candidate.jobId === eventJobId &&
-          (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-            (event.kind === 'tool_use' &&
-              event.id &&
-              candidate.callId === event.id &&
-              candidate.attemptId ===
-                threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
-      );
-      if (step) selectStep(step.key);
-    },
-    [selectStep, getTrajectorySteps, threadJobs],
-  );
+  // Every transcript row that can be inspected holds this action. It keeps one
+  // identity and reads the latest steps and turns when it is used, so a
+  // streamed event does not draw every row again to hand it the same action.
+  const inspection = useRef({ getTrajectorySteps, selectStep, threadJobs });
+  inspection.current = { getTrajectorySteps, selectStep, threadJobs };
+  const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
+    const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
+    const step = getTrajectorySteps().find(
+      (candidate) =>
+        candidate.jobId === eventJobId &&
+        (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
+          (event.kind === 'tool_use' &&
+            event.id &&
+            candidate.callId === event.id &&
+            candidate.attemptId ===
+              threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
+    );
+    if (step) selectStep(step.key);
+  }, []);
 
   const openRun = useCallback(
     (jobId: string, turnNo: number) => {

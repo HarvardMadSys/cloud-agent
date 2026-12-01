@@ -1,0 +1,213 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { eventStream, random } from '@/test/agentEventStream';
+
+import { createConversationStepsReader } from './conversationSteps';
+import { buildTrajectorySteps, turnContextFromJobs } from './trajectorySteps';
+
+// How many events the reader hands the step builder.
+const built = vi.hoisted(() => ({ counting: false, events: 0 }));
+vi.mock('./trajectorySteps', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./trajectorySteps')>();
+  return {
+    ...original,
+    buildTrajectorySteps: (...args: Parameters<typeof original.buildTrajectorySteps>) => {
+      if (built.counting) built.events += args[0].length;
+      return original.buildTrajectorySteps(...args);
+    },
+  };
+});
+
+function row(turnNo: number, state: AgentJobApi['state'], attempt: number | null): AgentJobApi {
+  return {
+    id: `job-${turnNo}`,
+    thread_id: 'thread-1',
+    turn_no: turnNo,
+    repo: 'o/n',
+    task_prompt: `Question ${turnNo}`,
+    runtime: 'codex',
+    model: 'model',
+    base_sha: null,
+    state,
+    cancel_requested: false,
+    current_attempt_id: attempt,
+    published_pr_url: null,
+    detail: null,
+    metadata: null,
+    created_at: null,
+    updated_at: null,
+  };
+}
+
+/**
+ * The conversation a page holds after each change: the newest turn streaming,
+ * rows changing state and attempt, stored turns' late records, edited prompts,
+ * queued turns, reloads, and rarely a record without its turn or two turns read
+ * as one number.
+ */
+function conversations(seed: number, steps: number) {
+  const roll = random(seed);
+  const streams = new Map<string, ReturnType<typeof eventStream>>();
+  let id = 0;
+  const label = (job: AgentJobApi, event: AgentJobEventApi): AgentThreadEventApi => ({
+    ...event,
+    id: ++id,
+    job_id: job.id,
+    turn_no: job.turn_no ?? 1,
+  });
+  const recorded = (job: AgentJobApi, count: number) => {
+    const stream = streams.get(job.id) ?? eventStream(seed * 100 + (job.turn_no ?? 1));
+    streams.set(job.id, stream);
+    return Array.from({ length: count }, () => stream.batch())
+      .flat()
+      .map((event) => label(job, event));
+  };
+  let jobs = [1, 2, 3, 4].map((turnNo) => row(turnNo, 'succeeded', 1));
+  jobs.push(row(5, 'running', 1));
+  // Stored turns hold most of a conversation; the newest starts small.
+  let events: AgentJobEventApi[] = jobs.flatMap((job, index) => recorded(job, index < 4 ? 80 : 4));
+  const snapshots: Array<{ jobs: AgentJobApi[]; events: AgentJobEventApi[] }> = [];
+  for (let step = 0; step < steps; step += 1) {
+    const live = jobs[jobs.length - 1];
+    const chance = roll();
+    if (chance < 0.03) {
+      events = events.map((event) => ({ ...event, payload: { ...event.payload } }));
+    } else if (chance < 0.045) {
+      // A stored record replaced by a later read of it.
+      const at = Math.floor(roll() * events.length);
+      events = events.map((event, index) =>
+        index === at ? { ...event, payload: { ...event.payload, text: 'corrected' } } : event,
+      );
+    } else if (chance < 0.06) {
+      events = [...events, ...recorded(jobs[Math.floor(roll() * (jobs.length - 1))], 1)];
+    } else if (chance < 0.1) {
+      const state = (['running', 'publishing', 'succeeded'] as const)[Math.floor(roll() * 3)];
+      jobs = [...jobs.slice(0, -1), { ...live, state, current_attempt_id: Math.ceil(roll() * 3) }];
+    } else if (chance < 0.12) {
+      const at = Math.floor(roll() * jobs.length);
+      jobs = jobs.map((job, index) =>
+        index === at ? { ...job, task_prompt: `Edited ${step}` } : job,
+      );
+    } else if (chance < 0.135) {
+      // A follow-up queued behind the newest turn: a prompt with no events yet.
+      jobs = [...jobs, row(jobs.length + 1, 'queued', null)];
+    } else if (chance < 0.15 && step > steps * 0.8) {
+      // Late in the stream, logs only the whole conversation can place: a
+      // record no turn claims, or one read as another turn's number.
+      const [event] = recorded(live, 1);
+      const { job_id: _job, turn_no: _turn, ...unlabelled } = event;
+      const which = roll();
+      events = [
+        ...events,
+        which < 0.33
+          ? unlabelled
+          : which < 0.66
+            ? { ...event, turn_no: 1 }
+            : { ...event, job_id: 'job-twin' },
+      ];
+    } else {
+      events = [...events, ...recorded(live, 1)];
+    }
+    snapshots.push({ jobs, events });
+  }
+  return snapshots;
+}
+
+/** The context the job page builds: every turn's prompt and live attempt. */
+const contextOf = (jobs: AgentJobApi[]) => turnContextFromJobs(jobs);
+
+describe('the conversation steps a page reads as a turn streams', () => {
+  it.each([1, 2, 3, 4, 5, 6])('match the whole conversation built again, stream %i', (seed) => {
+    const snapshots = conversations(seed, 250);
+    const read = createConversationStepsReader();
+    built.counting = true;
+    built.events = 0;
+    const steps = snapshots.map(({ jobs, events }) => read(events, contextOf(jobs)));
+    built.counting = false;
+    const folded = built.events;
+
+    snapshots.forEach(({ jobs, events }, step) => {
+      expect(steps[step], `step ${step}`).toEqual(buildTrajectorySteps(events, contextOf(jobs)));
+    });
+    // Built whole at every step, the conversation would be read this often.
+    const whole = snapshots.reduce((sum, { events }) => sum + events.length, 0);
+    expect(folded).toBeLessThan(whole / 2);
+  });
+
+  it("keeps a stored turn's steps while the newest turn streams", () => {
+    const jobs = [row(1, 'succeeded', 1), row(2, 'running', 1)];
+    const stored = (turnNo: number, from: number, count: number): AgentThreadEventApi[] =>
+      eventStream(turnNo)
+        .batch()
+        .concat(...Array.from({ length: count }, eventStream(turnNo + 10).batch))
+        .map((event, index) => ({
+          ...event,
+          id: from + index,
+          job_id: `job-${turnNo}`,
+          turn_no: turnNo,
+        }));
+    const first = stored(1, 1, 40);
+    let events: AgentJobEventApi[] = [...first, ...stored(2, 1000, 5)];
+    const read = createConversationStepsReader();
+    const before = read(events, contextOf(jobs)).filter((step) => step.jobId === 'job-1');
+    built.counting = true;
+    built.events = 0;
+    events = [...events, ...stored(2, 2000, 1)];
+    const after = read(events, contextOf(jobs));
+    built.counting = false;
+
+    const kept = after.filter((step) => step.jobId === 'job-1');
+    expect(kept).toHaveLength(before.length);
+    kept.forEach((step, index) => expect(step).toBe(before[index]));
+    // Only the streaming turn was built again.
+    expect(built.events).toBe(events.length - first.length);
+    expect(after).toEqual(buildTrajectorySteps(events, contextOf(jobs)));
+  });
+
+  it.each([
+    [
+      'a record names no turn',
+      (event: AgentThreadEventApi) => {
+        const { job_id: _job, turn_no: _turn, ...unlabelled } = event;
+        return unlabelled;
+      },
+    ],
+    [
+      "a turn's records name different numbers",
+      (event: AgentThreadEventApi) => ({
+        ...event,
+        turn_no: 1,
+      }),
+    ],
+    [
+      'two turns are read as one number',
+      (event: AgentThreadEventApi) => ({
+        ...event,
+        job_id: 'job-twin',
+      }),
+    ],
+  ])('reads the whole conversation when %s', (_case, change) => {
+    const jobs = [row(1, 'succeeded', 1), row(2, 'running', 1)];
+    const turn = (turnNo: number, from: number) =>
+      Array.from({ length: 20 }, eventStream(turnNo).batch)
+        .flat()
+        .map((event, index) => ({
+          ...event,
+          id: from + index,
+          job_id: `job-${turnNo}`,
+          turn_no: turnNo,
+        }));
+    const events: AgentJobEventApi[] = [...turn(1, 1), ...turn(2, 1000)];
+    const read = createConversationStepsReader();
+    read(events, contextOf(jobs));
+    const odd = change({ ...(events.at(-1) as AgentThreadEventApi), id: 5000 });
+    const next = [...events, odd];
+    built.counting = true;
+    built.events = 0;
+    const steps = read(next, contextOf(jobs));
+    built.counting = false;
+    expect(built.events).toBe(next.length);
+    expect(steps).toEqual(buildTrajectorySteps(next, contextOf(jobs)));
+  });
+});

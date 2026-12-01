@@ -9,12 +9,12 @@ import type {
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
 import type { AgentEvent, AgentHistoryTurn } from '../types';
-import { displayEvents } from './events';
+import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
 
 /** Index a conversation once, rather than scanning its full log for each turn. */
-function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
+export function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
     const group = groups.get(row.job_id);
@@ -25,7 +25,20 @@ function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
 }
 
 export function sameRecords<T>(previous: T[], next: T[]): boolean {
-  return previous.length === next.length && previous.every((row, index) => row === next[index]);
+  return (
+    previous === next ||
+    (previous.length === next.length && previous.every((row, index) => row === next[index]))
+  );
+}
+
+/** Whether `next` holds every record of `previous`, in place, and possibly more after them. */
+export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): boolean {
+  if (next === previous) return true;
+  if (next.length < previous.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (next[index] !== previous[index]) return false;
+  }
+  return true;
 }
 
 export function displayHistoryTurn(
@@ -55,7 +68,15 @@ export function transcriptEvents(
   messages: AgentThreadMessageApi[],
   historyLoading: boolean,
 ): AgentEvent[] {
-  const projected = displayEvents(events, job);
+  return transcriptRows(displayEvents(events, job), messages, historyLoading);
+}
+
+/** A turn's projected rows, as its transcript shows them while its history loads. */
+export function transcriptRows(
+  projected: AgentEvent[],
+  messages: AgentThreadMessageApi[],
+  historyLoading: boolean,
+): AgentEvent[] {
   if (!historyLoading) return projected;
   // Event ids and durable-message ids do not identify each other. Do not let
   // the first partial reply suppress the remaining durable replies, or show
@@ -71,7 +92,7 @@ export function transcriptEvents(
 export type HistoryProjector = (
   jobs: AgentJobApi[],
   messages: Map<string, AgentThreadMessageApi[]>,
-  events: Map<string, AgentThreadEventApi[]>,
+  threadEvents: AgentThreadEventApi[],
   historyLoading: boolean,
 ) => AgentHistoryTurn[];
 
@@ -111,10 +132,10 @@ function historyTurnsOf(
   historyLoading: boolean,
   projectHistory?: HistoryProjector,
 ): AgentHistoryTurn[] {
-  const eventsByJob = groupByJob(threadEvents);
   if (projectHistory) {
-    return projectHistory(historicalJobs, messagesByJob, eventsByJob, historyLoading);
+    return projectHistory(historicalJobs, messagesByJob, threadEvents, historyLoading);
   }
+  const eventsByJob = groupByJob(threadEvents);
   return historicalJobs.map((threadJob) =>
     displayHistoryTurn(
       threadJob,

@@ -16,7 +16,6 @@ import type {
 } from '@/lib/api/agents';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
-import { agentLiveStatus } from '../trajectory/agentLiveStatus';
 import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
@@ -33,22 +32,22 @@ import {
 import { toAttemptTelemetry, toTurnResources } from './resources';
 import {
   displayHistoryTurn,
+  extendsRecords,
+  groupByJob,
   projectThread,
   sameRecords,
-  transcriptEvents,
+  transcriptRows,
   type HistoryProjector,
 } from './threadAdapter';
+import {
+  createTurnLogProjector,
+  readTurnLog,
+  type TurnLog,
+  type TurnLogProjector,
+} from './turnLog';
 
 /** Describe the trusted execution backend reported for the current attempt. */
-function sandboxLabel(events: AgentJobEventApi[], currentAttemptId: number | null): string {
-  const started = [...events]
-    .reverse()
-    .find(
-      (event) =>
-        event.event_type === 'lifecycle' &&
-        event.payload?.phase === 'started' &&
-        (currentAttemptId === null || event.attempt_id === currentAttemptId),
-    );
+function sandboxLabel(started: AgentJobEventApi | undefined): string {
   if (!started) return '';
 
   const backend = asText(started.payload, 'sandbox_backend');
@@ -95,7 +94,37 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   let scope: string | undefined;
   let cached = new Map<string, CachedTurn>();
   let history: AgentHistoryTurn[] = [];
-  const projectHistory: HistoryProjector = (jobs, messages, events, historyLoading) => {
+  // The stored turns' events, grouped by turn. A running turn appends only its
+  // own events, so the groups of the turns before it carry over unchanged
+  // instead of the whole conversation being grouped again for every event.
+  let grouped: {
+    turns: string;
+    events: AgentThreadEventApi[];
+    groups: Map<string, AgentThreadEventApi[]>;
+  } = { turns: '', events: [], groups: new Map() };
+  const groupHistory = (jobs: AgentJobApi[], threadEvents: AgentThreadEventApi[]) => {
+    const ids = new Set(jobs.map((job) => job.id));
+    const turns = [...ids].join('\n');
+    if (turns !== grouped.turns || !extendsRecords(threadEvents, grouped.events)) {
+      grouped = {
+        turns,
+        events: threadEvents,
+        groups: groupByJob(threadEvents.filter((event) => ids.has(event.job_id))),
+      };
+      return grouped.groups;
+    }
+    let groups = grouped.groups;
+    for (const event of threadEvents.slice(grouped.events.length)) {
+      if (!ids.has(event.job_id)) continue;
+      // A stored turn's late event: its group is a new array, so that turn reads again.
+      if (groups === grouped.groups) groups = new Map(groups);
+      groups.set(event.job_id, [...(groups.get(event.job_id) ?? []), event]);
+    }
+    grouped = { turns, events: threadEvents, groups };
+    return groups;
+  };
+  const projectHistory: HistoryProjector = (jobs, messages, threadEvents, historyLoading) => {
+    const events = groupHistory(jobs, threadEvents);
     const nextCache = new Map<string, CachedTurn>();
     const nextHistory = jobs.map((job) => {
       const jobMessages = messages.get(job.id) ?? [];
@@ -123,19 +152,22 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
     if (!sameRecords(history, nextHistory)) history = nextHistory;
     return history;
   };
-  // The live turn's rows from the last projection. A running turn projects
-  // again for every event it streams, building every row anew; a row that
-  // reads the same keeps its object, so the rows that did not change are not
-  // rendered again.
+  // A running turn projects again for every event it streams. Its log is
+  // read only as far as it was appended, and the rows it had already made keep
+  // their objects; a log read whole again (a reload) makes every row anew, and
+  // a row that reads the same as before then keeps its earlier object. Either
+  // way the rows that did not change are not rendered again.
+  const projectLog = createTurnLogProjector();
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
   return (job, options = {}) => {
     const nextScope = options.thread?.thread_id ?? job.thread_id ?? job.id;
     if (scope !== nextScope || options.threadEvents === undefined) {
       cached.clear();
       history = [];
+      grouped = { turns: '', events: [], groups: new Map() };
       scope = nextScope;
     }
-    const adapted = adaptJob(job, options, projectHistory);
+    const adapted = adaptJob(job, options, projectHistory, projectLog);
     const rows =
       live.jobId === job.id ? keepUnchangedRows(live.rows, adapted.events) : adapted.events;
     live = { jobId: job.id, rows };
@@ -149,10 +181,11 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
  * replaced where they stand, so a row's place identifies it.
  */
 function keepUnchangedRows(previous: AgentEvent[], next: AgentEvent[]): AgentEvent[] {
+  if (previous === next) return previous;
   let reused = 0;
   const rows = next.map((row, index) => {
     const earlier = previous[index];
-    if (earlier === undefined || !sameRow(earlier, row)) return row;
+    if (earlier === undefined || (earlier !== row && !sameRow(earlier, row))) return row;
     reused += 1;
     return earlier;
   });
@@ -204,6 +237,7 @@ function adaptJob(
   job: AgentJobApi,
   options: AdaptOptions,
   projectHistory?: HistoryProjector,
+  projectLog: TurnLogProjector = readTurnLog,
 ): AgentJob {
   const failureCause = failureCauseOf(job.detail);
   const events = options.events ?? [];
@@ -213,10 +247,11 @@ function adaptJob(
     (message) => message.job_id === job.id,
   );
   const historyLoading = options.historyLoading === true;
-  const renderedEvents = transcriptEvents(events, job, ownStoredMessages, historyLoading);
-  const liveStatus = agentLiveStatus(job, events);
+  const log = projectLog(job, events);
+  const renderedEvents = transcriptRows(log.rows, ownStoredMessages, historyLoading);
+  const liveStatus = log.liveStatus;
 
-  const { attempts, currentAttemptIndex, telemetryAttemptIndex } = projectAttempts(job, events);
+  const { attempts, currentAttemptIndex, telemetryAttemptIndex } = projectAttempts(job, log);
 
   const thread = projectThread(
     job,
@@ -277,7 +312,7 @@ function adaptJob(
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
-    sandbox: sandboxLabel(events, job.current_attempt_id),
+    sandbox: sandboxLabel(log.started),
     attempts,
     attemptTelemetryAvailable: job.attempt_telemetry !== undefined,
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
@@ -302,20 +337,14 @@ function adaptJob(
 }
 
 /** The attempts a job's event log shows, and where its current and telemetry attempts fall. */
-function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
+function projectAttempts(job: AgentJobApi, { attemptIds, supersededIds }: TurnLog) {
   // Attempts are inferred from the event log rather than fetched: an attempt
   // is visible once it writes events. Supersession alone does not prove a
   // retry exists: lost retained sessions can fail without a replacement.
-  const attemptIds = [...new Set(events.map((event) => event.attempt_id))].sort((a, b) => a - b);
   const currentAttemptIndex =
     job.current_attempt_id === null ? -1 : attemptIds.indexOf(job.current_attempt_id);
   const telemetryAttemptIndex =
     job.telemetry_attempt_id == null ? -1 : attemptIds.indexOf(job.telemetry_attempt_id);
-  const supersededIds = new Set(
-    events
-      .filter((event) => event.event_type === 'attempt_superseded')
-      .map((event) => event.attempt_id),
-  );
   const telemetryByAttemptId = new Map(
     (job.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt]),
   );

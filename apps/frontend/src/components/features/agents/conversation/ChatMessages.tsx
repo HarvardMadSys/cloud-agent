@@ -4,7 +4,6 @@ import {
   createContext,
   Fragment,
   memo,
-  useCallback,
   useContext,
   useEffect,
   useId,
@@ -26,10 +25,13 @@ import {
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
 import type { AgentEvent } from '../types';
+import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { Chevron, ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
+import { drawsSame } from './drawsSame';
 
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
 
@@ -69,21 +71,6 @@ function SubagentSwitch({
       {compact ? null : 'Switch to subagent'}
       <Chevron />
     </button>
-  );
-}
-
-function Chevron({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={`h-4 w-4 ${className}`}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m9 18 6-6-6-6" />
-    </svg>
   );
 }
 
@@ -194,15 +181,6 @@ type ToolActivityItem = {
   blockKey?: string;
 };
 
-type DisclosureState = {
-  expanded: boolean;
-  presentation?: TranscriptPresentation;
-};
-
-// A compact process body is unmounted while folded. Its small state store
-// remembers the reader's disclosures without retaining the transcript DOM.
-const ProcessDisclosureState = createContext<Map<string, DisclosureState> | null>(null);
-
 function useToolDisclosure(key: string, presentation?: TranscriptPresentation) {
   const states = useContext(ProcessDisclosureState);
   const [expanded, setExpanded] = useState(() => {
@@ -241,7 +219,7 @@ function toolResultLabel(event: ToolActivityItem['event'], t: ReturnType<typeof 
   );
 }
 
-function RichToolActivity({
+function RichToolActivityView({
   event,
   blockKey,
   presentation,
@@ -332,6 +310,10 @@ function RichToolActivity({
     <ToolActivity tools={[{ event, blockKey }]} {...{ presentation, jobId, onInspectEvent }} />
   );
 }
+
+// A row is drawn again only when its own props change: a running turn draws
+// its list for every streamed event, and most of its rows are as they were.
+const RichToolActivity = memo(RichToolActivityView);
 
 function ToolActivityBody({
   tools,
@@ -578,9 +560,6 @@ export function EventList({
     }
     index = nextIndex - 1;
     const firstReasoning = reasoning[0];
-    const reasoningBlocks = reasoning.flatMap(
-      ({ event: thought }) => thought.reasoningBlocks ?? [{ text: thought.text }],
-    );
     rows.push({
       key: blockKey,
       node: (
@@ -589,13 +568,7 @@ export function EventList({
             <div key="reasoning" data-block-key={firstReasoning.blockKey} className="relative">
               {/* The group owns its anchors outside the collapsed disclosure;
                   the shared view keeps standalone and grouped reasoning identical. */}
-              <ReasoningMessage
-                event={{
-                  ...firstReasoning.event,
-                  text: reasoningBlocks.map((block) => block.text).join('\n\n'),
-                  reasoningBlocks,
-                }}
-              />
+              <ReasoningGroup events={reasoning.map((item) => item.event)} />
               {/* Grouped reasoning keeps each reading anchor at its shared section. */}
               {reasoning.slice(1).map((item) => (
                 <span
@@ -635,7 +608,7 @@ export function EventList({
       process.push(rows[++index]);
     }
     content.push(
-      <ProcessDisclosure
+      <ProcessSection
         key={row.key}
         enabled={completed && presentation === 'compact' && process.every((item) => item.foldable)}
         count={process.reduce((count, item) => count + item.count, 0)}
@@ -643,7 +616,7 @@ export function EventList({
         {process.map((item) => (
           <Fragment key={item.key}>{item.node}</Fragment>
         ))}
-      </ProcessDisclosure>,
+      </ProcessSection>,
     );
   }
   return <>{content}</>;
@@ -728,6 +701,16 @@ function ProcessDisclosure({
     </section>
   );
 }
+
+// A section whose rows draw as they did is left as it was: a streamed event
+// changes the newest rows, not the sections before them.
+const ProcessSection = memo(
+  ProcessDisclosure,
+  (previous, next) =>
+    previous.enabled === next.enabled &&
+    previous.count === next.count &&
+    drawsSame(previous.children, next.children),
+);
 
 function CopyIcon() {
   return (
@@ -935,69 +918,7 @@ export function UserMessage({
   );
 }
 
-function ReasoningMessage({
-  event,
-  blockKey,
-}: {
-  event: Extract<AgentEvent, { kind: 'thinking' }>;
-  blockKey?: string;
-}) {
-  const states = useContext(ProcessDisclosureState);
-  const details = useRef<HTMLDetailsElement | null>(null);
-  const disclosureKey = `reasoning:${blockKey ?? event.sourceEventId ?? 'group'}`;
-  const rememberDetails = useCallback(
-    (element: HTMLDetailsElement | null) => {
-      if (element === null && details.current) {
-        states?.set(disclosureKey, { expanded: details.current.open });
-      }
-      details.current = element;
-    },
-    [states, disclosureKey],
-  );
-  const blocks = (event.reasoningBlocks ?? [{ text: event.text, channel: undefined }]).filter(
-    (block) => block.text.trim(),
-  );
-  if (blocks.length) {
-    return (
-      <details
-        ref={rememberDetails}
-        open={states?.get(disclosureKey)?.expanded}
-        data-block-key={blockKey}
-        aria-label="Agent reasoning"
-        className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
-      >
-        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
-          <Chevron className="transition-transform group-open:rotate-90" />
-          Reasoning
-        </summary>
-        <div className="space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400">
-          {blocks.map((block, index) => (
-            <div key={`${block.channel ?? 'text'}:${index}`}>
-              {blocks.length > 1 && block.channel ? (
-                <p className="mb-1 text-xs font-medium">
-                  {block.channel === 'summary' ? 'Summary' : 'Detailed reasoning'}
-                </p>
-              ) : null}
-              <Markdown text={block.text} />
-            </div>
-          ))}
-        </div>
-      </details>
-    );
-  }
-  return (
-    <div
-      data-block-key={blockKey}
-      aria-label="Agent reasoning"
-      className="flex items-center gap-2.5 py-2 text-[13px] text-gray-400 dark:text-gray-500"
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
-      Agent is reasoning
-    </div>
-  );
-}
-
-export function EventRow({
+function EventRowView({
   event,
   onFork,
   busy,
@@ -1085,6 +1006,9 @@ export function EventRow({
   }
   return null;
 }
+
+/** One transcript row, drawn again only when its own props change (see `RichToolActivity`). */
+export const EventRow = memo(EventRowView);
 
 export function HistoryTurn({
   turn,

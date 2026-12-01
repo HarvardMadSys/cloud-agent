@@ -9,6 +9,7 @@ import { getAgentConfig, getAgentJobFiles, getAgentJobGit } from '@/lib/api/agen
 import { getThreadQueue } from '@/lib/api/pendingMessages';
 
 import { JobDetail } from './JobDetail';
+import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
@@ -19,6 +20,7 @@ const drawn = vi.hoisted(() => ({
   links: 0,
   storedSubagentLookups: 0,
   storedEvents: new Set<unknown>(),
+  toolChips: new Set<unknown>(),
 }));
 
 vi.mock('./conversation/ChatMessages', async (importOriginal) => {
@@ -29,6 +31,18 @@ vi.mock('./conversation/ChatMessages', async (importOriginal) => {
     EventList: (props: Parameters<typeof original.EventList>[0]) => {
       drawn.currentTurn += 1;
       return original.EventList(props);
+    },
+  };
+});
+
+// Every tool chip drawn reads its call's summary.
+vi.mock('./conversation/toolSummary', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./conversation/toolSummary')>();
+  return {
+    ...original,
+    toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
+      drawn.toolChips.add(args[0]);
+      return original.toolSummary(...args);
     },
   };
 });
@@ -212,6 +226,21 @@ function resetCounts() {
   drawn.workspace = 0;
   drawn.links = 0;
   drawn.storedSubagentLookups = 0;
+  drawn.toolChips.clear();
+}
+
+/** A stored call of the current turn, as the trajectory reads it. */
+function storedCall(id: number): AgentThreadEventApi {
+  return {
+    id,
+    job_id: JOB_ID,
+    turn_no: STORED.length + 1,
+    attempt_id: 1,
+    seq: id,
+    event_type: 'tool_use',
+    payload: { id: `call-${id}`, name: 'Bash', input: { command: `npm test -- ${id}` } },
+    created_at: null,
+  };
 }
 
 /** Open the workspace on its Git tab, wait for it, and close it again. */
@@ -311,6 +340,36 @@ describe('job page rendering work', () => {
     // The retained panels still answer, with the stream's latest state.
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(screen.getByLabelText('Git workspace')).toBeVisible();
+  });
+
+  it("draws only a streamed call's own chip, not the current turn's settled calls", async () => {
+    // The stored record of the current turn's own command.
+    let stored = [storedCall(101)];
+    const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
+    await screen.findByLabelText('Model for this turn');
+
+    resetCounts();
+    let streamed: AgentEvent[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      streamed = [...streamed, command(`streamed-${index}`, 200 + index)];
+      // Each streamed event also reaches the stored log the inspector reads.
+      stored = [...stored, storedCall(200 + index)];
+      view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} events={stored} />);
+    }
+
+    expect(screen.getByText('Bash: npm test -- streamed-2')).toBeInTheDocument();
+    expect([...drawn.toolChips].every((event) => streamed.includes(event as AgentEvent))).toBe(
+      true,
+    );
+    // Inspecting reads the trajectory as it is now, through the same rows.
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Turn 5' })).getByRole('button', {
+        name: 'Inspect Bash: npm test -- current',
+      }),
+    );
+    const inspector = await screen.findByRole('region', { name: 'Step details' });
+    await within(inspector).findByRole('button', { name: 'Close details' });
+    expect(inspector).toHaveTextContent('npm test -- 101');
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {

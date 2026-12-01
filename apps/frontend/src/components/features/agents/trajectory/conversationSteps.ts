@@ -1,0 +1,145 @@
+// A conversation's trajectory steps, built turn by turn and kept between
+// reads. With the trajectory or the step inspector open, a running turn
+// rebuilt every step of the whole conversation for each event it streamed;
+// now only the turns whose events or row changed are built again.
+
+import { buildTrajectorySteps, type StoredEvent, type TrajectoryStep } from './trajectorySteps';
+
+type TurnContext = NonNullable<Parameters<typeof buildTrajectorySteps>[1]>;
+type TurnInput = NonNullable<TurnContext['inputs']>[number];
+
+interface BuiltTurn {
+  events: StoredEvent[];
+  /** What the build read about the turn besides its events. */
+  signature: string;
+  steps: TrajectoryStep[];
+}
+
+interface Turn {
+  jobId: string;
+  turnNo: number;
+  events: StoredEvent[];
+  input?: TurnInput;
+}
+
+/** A turn known only by its prompt: queued, or copied by a fork. */
+const NO_EVENTS: StoredEvent[] = [];
+
+/** The attempts a turn's events name, kept with the events they were read from. */
+const attemptsOf = new WeakMap<StoredEvent[], number[]>();
+
+function attempts(events: StoredEvent[]): number[] {
+  let found = attemptsOf.get(events);
+  if (!found) {
+    found = [...new Set(events.map((event) => event.attempt_id))];
+    attemptsOf.set(events, found);
+  }
+  return found;
+}
+
+function jobOf(event: StoredEvent): string | undefined {
+  return 'job_id' in event && typeof event.job_id === 'string' ? event.job_id : undefined;
+}
+
+/**
+ * Read a conversation's steps the way `buildTrajectorySteps` reads them whole.
+ *
+ * Each turn's steps depend only on its own events, its own input and whether
+ * its attempts are active: every key the build matches on names the turn and
+ * attempt, steps are numbered per turn, and the whole list is ordered by turn.
+ * When the events cannot be split that way (a record that names no turn, or two
+ * turns read as one number) the conversation is read whole.
+ */
+export function createConversationStepsReader(): (
+  events: StoredEvent[],
+  context: TurnContext,
+) => TrajectoryStep[] {
+  let built = new Map<string, BuiltTurn>();
+  let grouped: { events: StoredEvent[]; groups: Map<string, StoredEvent[]> } | null = null;
+
+  const group = (events: StoredEvent[]): Map<string, StoredEvent[]> | null => {
+    const held = grouped;
+    const extended =
+      held !== null &&
+      events.length >= held.events.length &&
+      held.events.every((event, index) => events[index] === event);
+    const groups = extended ? new Map(held.groups) : new Map<string, StoredEvent[]>();
+    const touched = new Set<string>();
+    for (const event of events.slice(extended ? held.events.length : 0)) {
+      const jobId = jobOf(event);
+      if (jobId === undefined) return null;
+      // A group already read is copied once, so its earlier array stays as it was.
+      const group = touched.has(jobId) ? groups.get(jobId) : [...(groups.get(jobId) ?? [])];
+      group!.push(event);
+      groups.set(jobId, group!);
+      touched.add(jobId);
+    }
+    grouped = { events, groups };
+    return groups;
+  };
+
+  return (events, context) => {
+    const groups = group(events);
+    const turns = groups && turnsOf(groups, context.inputs ?? []);
+    if (!turns) {
+      built = new Map();
+      return buildTrajectorySteps(events, context);
+    }
+    const next = new Map<string, BuiltTurn>();
+    const steps: TrajectoryStep[] = [];
+    for (const turn of turns) {
+      const active = attempts(turn.events).map((attempt) =>
+        context.isAttemptActive(turn.jobId, attempt) ? 1 : 0,
+      );
+      const input = turn.input;
+      const signature = `${active.join('')}\u0001${input ? `${input.at}\u0001${input.text}` : ''}`;
+      let entry = built.get(turn.jobId);
+      if (!entry || entry.events !== turn.events || entry.signature !== signature) {
+        entry = {
+          events: turn.events,
+          signature,
+          steps: buildTrajectorySteps(turn.events, {
+            isAttemptActive: context.isAttemptActive,
+            inputs: turn.input ? [turn.input] : [],
+          }),
+        };
+      }
+      next.set(turn.jobId, entry);
+      for (const step of entry.steps) steps.push(step);
+    }
+    built = next;
+    return steps;
+  };
+}
+
+/**
+ * The conversation's turns in the order the whole build lists them, or null
+ * when a turn's steps could not be listed on their own.
+ */
+function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[] | null {
+  const turns = new Map<string, Turn>();
+  const turnNoOf = (event: StoredEvent) => ('turn_no' in event ? event.turn_no : undefined);
+  for (const [jobId, events] of groups) {
+    const turnNo = turnNoOf(events[0]);
+    if (turnNo === undefined || !events.every((event) => turnNoOf(event) === turnNo)) return null;
+    turns.set(jobId, { jobId, turnNo, events });
+  }
+  for (const input of inputs) {
+    const turn = turns.get(input.jobId);
+    if (turn && turn.input) return null;
+    if (turn && turn.turnNo !== input.turnNo) return null;
+    if (turn) turn.input = input;
+    else
+      turns.set(input.jobId, {
+        jobId: input.jobId,
+        turnNo: input.turnNo,
+        events: NO_EVENTS,
+        input,
+      });
+  }
+  const ordered = [...turns.values()].sort((left, right) => left.turnNo - right.turnNo);
+  if (ordered.some((turn, index) => index > 0 && ordered[index - 1].turnNo === turn.turnNo)) {
+    return null;
+  }
+  return ordered;
+}

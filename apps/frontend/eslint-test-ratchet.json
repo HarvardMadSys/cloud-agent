@@ -38,11 +38,11 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1860 }] }
+      "rules": { "max-lines": ["error", { "max": 1801 }] }
     },
     {
       "files": ["src/components/features/agents/conversation/ChatMessages.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1613 }] }
+      "rules": { "max-lines": ["error", { "max": 1537 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
