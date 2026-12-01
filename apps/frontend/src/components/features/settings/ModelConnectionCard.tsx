@@ -21,19 +21,30 @@ function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
   return levels(before) === levels(after);
 }
 
+/** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
+export interface Refreshed {
+  version: string;
+  message: 'connections.refreshEffortsChanged' | 'connections.refreshEffortsSame';
+}
+
 export function ModelConnectionCard({
   connection,
   available,
   operate,
+  refreshed,
   onEdit,
   onChange,
+  onRefreshed,
   onDelete,
 }: {
   connection: ModelConnection;
   available: boolean;
   operate: Operate;
+  /** Kept by the page, which draws a new card for each version of the connection. */
+  refreshed?: Refreshed | null;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
+  onRefreshed: (refreshed: Refreshed | null) => void;
   onDelete: () => void;
 }) {
   const t = useT();
@@ -43,11 +54,11 @@ export function ModelConnectionCard({
   );
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
   // A refresh changes nothing visible when the provider declares the same
-  // levels, so its answer is said, and so is the wait for it.
+  // levels, so its answer is said, and so is the wait for it. The answer is
+  // a new version of the connection, so its line outlives this card; it
+  // describes that version only, and goes once the connection changes again.
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshed, setRefreshed] = useState<
-    '' | 'connections.refreshEffortsChanged' | 'connections.refreshEffortsSame'
-  >('');
+  const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
 
   async function run(
     action: () => Promise<void>,
@@ -56,7 +67,7 @@ export function ModelConnectionCard({
     if (busy) return;
     setBusy(true);
     setError('');
-    setRefreshed('');
+    onRefreshed(null);
     try {
       await action();
     } catch {
@@ -75,11 +86,12 @@ export function ModelConnectionCard({
       );
       if (!answer) return;
       onChange(answer);
-      setRefreshed(
-        sameEfforts(connection, answer)
+      onRefreshed({
+        version: answer.updated_at,
+        message: sameEfforts(connection, answer)
           ? 'connections.refreshEffortsSame'
           : 'connections.refreshEffortsChanged',
-      );
+      });
     } finally {
       setRefreshing(false);
     }
@@ -185,9 +197,9 @@ export function ModelConnectionCard({
           </div>
         </div>
       ) : null}
-      {refreshed ? (
+      {said ? (
         <p role="status" className="mt-3 text-sm text-muted">
-          {t(refreshed)}
+          {t(said)}
         </p>
       ) : null}
       {error ? (
