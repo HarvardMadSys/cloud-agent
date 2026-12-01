@@ -20,7 +20,6 @@ import type {
   AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
-import { mergeEventRows } from './conversation/eventLog';
 import { useStreamLog } from './conversation/useStreamLog';
 import { resumeAfter } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
@@ -143,15 +142,7 @@ export function useAgentJob(
 } {
   const [api, setApi] = useState<AgentJobApi | null>(null);
   // The live turn's rows and the whole conversation's rows, kept append-only.
-  const {
-    log,
-    publish: publishLog,
-    queue: queueLive,
-    flush: flushPending,
-    current: currentLog,
-    drain: drainLog,
-    reset: resetLog,
-  } = useStreamLog(jobId);
+  const { log, ops: stream } = useStreamLog(jobId);
   const [gitMetadata, setGitMetadata] = useState<AgentGitWorkspaceMetadataApi | null | undefined>(
     undefined,
   );
@@ -219,7 +210,7 @@ export function useAgentJob(
     if (seenScope.current.jobId !== jobId || seenScope.current.reads !== reads) {
       if (seenScope.current.reads !== reads) {
         setApi(null);
-        resetLog();
+        stream.reset();
         setThread(null);
         heldLog.current = null;
       }
@@ -241,11 +232,7 @@ export function useAgentJob(
       // appends visible until the replacement snapshot is complete as well.
       if (!progressive || cancelled || requestGeneration !== generation.current) return;
       const own = page.filter((event) => event.job_id === jobId);
-      const held = currentLog();
-      publishLog({
-        live: mergeEventRows(held.live, own),
-        thread: mergeEventRows(held.thread, page),
-      });
+      stream.merge({ live: own, thread: page });
       own.forEach((event) => seen.current.set(event.id, event));
     };
 
@@ -269,7 +256,7 @@ export function useAgentJob(
             ? heldLog.current.events
             : [];
         if (progressive && seen.current.size === 0) {
-          publishLog({ live: held.filter((event) => event.job_id === jobId), thread: held });
+          stream.publish({ live: held.filter((event) => event.job_id === jobId), thread: held });
         }
         setThread(foundThread);
         const added = await listAllAgentThreadEvents(jobId, {
@@ -313,11 +300,7 @@ export function useAgentJob(
           }
         }
         setApi((current) => preserveResolvedTaskTitle(current, latest));
-        const buffered = drainLog();
-        publishLog({
-          live: mergeEventRows(ownEvents, buffered.live),
-          thread: mergeEventRows(completeEvents, buffered.thread),
-        });
+        stream.settle({ live: ownEvents, thread: completeEvents });
         setThread(foundThread);
         ownEvents.forEach((event) => seen.current.set(event.id, event));
         setError(null);
@@ -336,7 +319,7 @@ export function useAgentJob(
       controller.abort();
       if (historyRead.current === read) historyRead.current = null;
     };
-  }, [active, currentLog, drainLog, jobId, publishLog, reads, readThread, resetLog, tick]);
+  }, [active, jobId, reads, readThread, stream, tick]);
 
   // The detail path reads only a cheap status fingerprint. The full patch and
   // log belong to the Git panel. Avoid inspecting the prior turn under a new URL.
@@ -432,7 +415,7 @@ export function useAgentJob(
         if (historyRead.current?.jobId === jobId) {
           historyRead.current.lifecycleEvents.set(event.id, threadEvent);
         }
-        queueLive(event, threadEvent);
+        stream.queue(event, threadEvent);
         // The stream is the fastest authority for a queued child becoming active.
         setApi((cur) => (cur?.id === jobId ? applyAgentLifecycleEvent(cur, event) : cur));
       },
@@ -442,7 +425,7 @@ export function useAgentJob(
         streamFailures.current = 0;
         // Commit the frames received in this window before the reload replaces
         // the log with the conversation read that follows them.
-        flushPending();
+        stream.flush();
         reload();
       },
       onError: (error) => {
@@ -487,18 +470,7 @@ export function useAgentJob(
       controller.abort();
       clearTimeout(retry);
     };
-  }, [
-    active,
-    applyRow,
-    currentTurnNo,
-    flushPending,
-    isLive,
-    jobId,
-    queueLive,
-    reads,
-    reload,
-    streamAttempt,
-  ]);
+  }, [active, applyRow, currentTurnNo, isLive, jobId, reads, reload, stream, streamAttempt]);
 
   usePushedJobReads({ active, jobId, api, setApi, applyRow, generation });
   const pushLive = useAgentPushLive();

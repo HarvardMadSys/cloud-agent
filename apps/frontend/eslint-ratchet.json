@@ -521,7 +521,7 @@
         "max-lines": [
           "error",
           {
-            "max": 938
+            "max": 911
           }
         ]
       }

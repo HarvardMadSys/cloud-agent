@@ -6,7 +6,15 @@
 // rides along so projection can read one turn's slice without regrouping the
 // whole conversation.
 
-import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import {
@@ -23,22 +31,27 @@ export interface EventLog {
   thread: AgentThreadEventApi[];
 }
 
-export interface StreamLog {
-  log: EventLog;
-  /** Each turn's slice of `log.thread`, kept current as rows are appended. */
-  index: React.MutableRefObject<Map<string, AgentThreadEventApi[]>>;
+/** What a reader does to the log; every function keeps its identity across renders. */
+export interface StreamLogOps {
   /** Replace the log, as a history read does, and regroup its index. */
   publish: (next: EventLog) => void;
+  /** Merge one history page into the published log by ascending id. */
+  merge: (page: EventLog) => void;
+  /** Publish a complete read, with the frames buffered since it began on top. */
+  settle: (read: EventLog) => void;
   /** Buffer one streamed frame; it is committed with the rest of its window. */
   queue: (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => void;
   /** Commit buffered frames now, before a read replaces them. */
   flush: () => void;
-  /** The currently published log, outside a render. */
-  current: () => EventLog;
-  /** Buffered frames not yet published, removed from the buffer. */
-  drain: () => { live: AgentJobEventApi[]; thread: AgentThreadEventApi[] };
   /** Drop the log and any buffered frames, as a read-scope change does. */
   reset: () => void;
+}
+
+export interface StreamLog {
+  log: EventLog;
+  /** Each turn's slice of `log.thread`, kept current as rows are appended. */
+  index: React.MutableRefObject<Map<string, AgentThreadEventApi[]>>;
+  ops: StreamLogOps;
 }
 
 /** Buffered rows that belong to `jobId`; the two arrays are parallel by id. */
@@ -114,14 +127,29 @@ export function useStreamLog(jobId: string): StreamLog {
     [flush],
   );
 
-  const current = useCallback(() => logRef.current, []);
+  const merge = useCallback(
+    (page: EventLog) => {
+      const held = logRef.current;
+      publish({
+        live: mergeEventRows(held.live, page.live),
+        thread: mergeEventRows(held.thread, page.thread),
+      });
+    },
+    [publish],
+  );
 
-  const drain = useCallback(() => {
-    stopTimer();
-    const buffered = pending.current;
-    pending.current = { live: [], thread: [] };
-    return scopedBuffered(buffered, scope.current);
-  }, [stopTimer]);
+  const settle = useCallback(
+    (read: EventLog) => {
+      stopTimer();
+      const buffered = scopedBuffered(pending.current, scope.current);
+      pending.current = { live: [], thread: [] };
+      publish({
+        live: mergeEventRows(read.live, buffered.live),
+        thread: mergeEventRows(read.thread, buffered.thread),
+      });
+    },
+    [publish, stopTimer],
+  );
 
   const reset = useCallback(() => {
     stopTimer();
@@ -131,5 +159,9 @@ export function useStreamLog(jobId: string): StreamLog {
 
   useEffect(() => stopTimer, [stopTimer]);
 
-  return { log, index, publish, queue, flush, current, drain, reset };
+  const ops = useMemo(
+    () => ({ publish, merge, settle, queue, flush, reset }),
+    [publish, merge, settle, queue, flush, reset],
+  );
+  return { log, index, ops };
 }
