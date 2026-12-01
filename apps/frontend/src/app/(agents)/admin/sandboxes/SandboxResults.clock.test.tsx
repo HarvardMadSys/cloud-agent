@@ -148,7 +148,10 @@ describe('sandbox inventory clock isolation', () => {
     expect(summarizeSandboxes).not.toHaveBeenCalled();
     expect(selectSandboxes).not.toHaveBeenCalled();
     expect(getAdminSandboxes).toHaveBeenCalledTimes(10);
-  }, 30_000);
+    // Rendering 2,000 rows in jsdom takes about 20 s alone on a modest machine,
+    // two thirds of a 30 s limit, so the case timed out whenever other test
+    // files shared the CPU, and the cases after it failed with it.
+  }, 90_000);
 
   it('updates totals only when retained samples cross their individual freshness deadlines', async () => {
     inventory([sandbox(0, 89), sandbox(1, 80)]);
