@@ -7,17 +7,30 @@ from datetime import UTC, datetime, timedelta, timezone
 from cloud_agent.usage.admin_usage import (
     BREAKDOWN_TOP_GROUPS,
     MAX_USAGE_WINDOW_DAYS,
-    aggregate_jobs,
+    AdminUsageAggregate,
+    Prepared,
+    aggregate_prepared,
     breakdown,
     day_buckets,
     day_key,
     days_breakdown,
+    prepare_jobs,
     resolve_usage_window,
 )
 from cloud_agent.usage.runtime_usage import NO_RUNTIME_REPORT, summarize_runtime_job
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 DAY = datetime(2026, 9, 9, tzinfo=UTC)
+
+
+def prepared(rows: list[dict]) -> list[Prepared]:
+    """Reduce each job once, as the admin usage read does before every reduction."""
+    return prepare_jobs(rows, terminal_states=TERMINAL)
+
+
+def aggregate(rows: list[dict]) -> AdminUsageAggregate:
+    """The summary the admin usage read returns for ``rows``."""
+    return aggregate_prepared(prepared(rows))
 
 
 def timezone_offset(hours: int) -> timezone:
@@ -79,7 +92,7 @@ def tokens(output: int) -> list[dict]:
 
 
 def test_the_same_job_is_summarized_once_with_the_per_turn_rules():
-    summary = aggregate_jobs([job()], terminal_states=TERMINAL)
+    summary = aggregate([job()])
     reference = summarize_runtime_job(job(), terminal=True)
     assert summary.run_count == 1
     assert summary.attempt_count == len(reference.attempts)
@@ -115,7 +128,7 @@ def test_input_is_cache_inclusive_only_where_the_agent_establishes_it():
 
 
 def test_cost_reasoning_and_calls_are_never_invented():
-    summary = aggregate_jobs([job(), job(job_id="ajob_2")], terminal_states=TERMINAL)
+    summary = aggregate([job(), job(job_id="ajob_2")])
     assert summary.totals is not None and summary.unknown_rows is not None
     assert summary.totals.spent_usd is None
     assert summary.totals.reasoning is None
@@ -129,7 +142,7 @@ def test_cost_reasoning_and_calls_are_never_invented():
 def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
     pending = job(job_id="ajob_pending", state="running", usage=[attempt(saw_usage=False)])
     silent = job(job_id="ajob_silent", usage=[attempt(saw_usage=False)])
-    summary = aggregate_jobs([pending, silent], terminal_states=TERMINAL)
+    summary = aggregate([pending, silent])
     assert summary.run_count == 2
     assert summary.runs_with_snapshot == 0
     assert summary.totals is None
@@ -141,9 +154,8 @@ def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
 
 
 def test_a_reported_zero_is_a_real_zero():
-    summary = aggregate_jobs(
-        [job(usage=[attempt(input_tokens=0, output_tokens=0, cache_read_tokens=0)])],
-        terminal_states=TERMINAL,
+    summary = aggregate(
+        [job(usage=[attempt(input_tokens=0, output_tokens=0, cache_read_tokens=0)])]
     )
     assert summary.totals is not None
     assert (summary.totals.tokens_in, summary.totals.tokens_out) == (0, 0)
@@ -151,14 +163,12 @@ def test_a_reported_zero_is_a_real_zero():
 
 def test_retries_add_each_attempts_own_report_and_count_the_silent_one():
     retried = job(usage=[attempt(attempt_no=1, saw_usage=False), attempt(attempt_no=2)])
-    summary = aggregate_jobs([retried], terminal_states=TERMINAL)
+    summary = aggregate([retried])
     assert summary.attempt_count == 2
     assert summary.missing_attempts == 1
     assert summary.status_counts["partial"] == 1
     assert summary.totals is not None and summary.totals.tokens_out == 10
-    twice = aggregate_jobs(
-        [job(usage=[attempt(attempt_no=1), attempt(attempt_no=2)])], terminal_states=TERMINAL
-    )
+    twice = aggregate([job(usage=[attempt(attempt_no=1), attempt(attempt_no=2)])])
     assert twice.totals is not None and twice.totals.tokens_out == 20
 
 
@@ -184,11 +194,10 @@ def test_a_run_keeps_its_whole_usage_on_its_creation_day():
         job(job_id="ajob_next", created_at=datetime(2026, 9, 11, 0, 1, tzinfo=UTC)),
     ]
     days = days_breakdown(
-        rows,
+        prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 12, tzinfo=UTC)
         ),
-        terminal_states=TERMINAL,
     )
     # The selection ends at 2026-09-12T00:00Z, so its last creation day is
     # the 11th and the whole run created at 23:59 on the 10th counts there.
@@ -202,19 +211,17 @@ def test_an_equivalent_offset_selects_the_same_jobs_and_days():
     created = datetime(2026, 9, 10, 8, tzinfo=UTC)
     rows = [job(created_at=created)]
     utc_days = days_breakdown(
-        rows,
+        prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
         ),
-        terminal_states=TERMINAL,
     )
     offset_days = days_breakdown(
-        rows,
+        prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, 9, tzinfo=timezone_offset(9)),
             until=datetime(2026, 9, 11, 9, tzinfo=timezone_offset(9)),
         ),
-        terminal_states=TERMINAL,
     )
     assert [day.date for day in utc_days] == [day.date for day in offset_days]
     assert offset_days[0].usage.run_count == 1
@@ -238,16 +245,15 @@ def test_days_and_breakdowns_add_up_to_the_summary():
             usage=[],
         ),
     ]
-    summary = aggregate_jobs(rows, terminal_states=TERMINAL)
+    summary = aggregate(rows)
     days = days_breakdown(
-        rows,
+        prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 9, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
         ),
-        terminal_states=TERMINAL,
     )
-    users = breakdown(rows, dimension="user_id", terminal_states=TERMINAL)
-    models = breakdown(rows, dimension="model", terminal_states=TERMINAL)
+    users = breakdown(prepared(rows), dimension="user_id")
+    models = breakdown(prepared(rows), dimension="model")
     assert sum(day.usage.run_count for day in days) == summary.run_count
     assert sum(day.usage.attempt_count for day in days) == summary.attempt_count
     assert (
@@ -278,7 +284,7 @@ def test_groups_rank_by_reported_tokens_and_unreported_ranks_last():
         job(job_id="ajob_2", user_id="heavy", usage=tokens(200)),
         job(job_id="ajob_3", user_id="unreported", state="running", usage=[]),
     ]
-    groups = breakdown(rows, dimension="user_id", terminal_states=TERMINAL)
+    groups = breakdown(prepared(rows), dimension="user_id")
     assert [group.key for group in groups.groups] == ["heavy", "light", "unreported"]
     assert groups.groups[-1].usage.totals is None
     assert groups.other is None
@@ -290,7 +296,7 @@ def test_equal_volumes_tie_break_on_the_whole_key_in_utf8_order():
         job(job_id="ajob_2", user_id="alpha", usage=tokens(50)),
         job(job_id="ajob_3", user_id="Ünicode", usage=tokens(50)),
     ]
-    groups = breakdown(rows, dimension="user_id", terminal_states=TERMINAL)
+    groups = breakdown(prepared(rows), dimension="user_id")
     # UTF-8 byte order puts ASCII before multi-byte keys, whatever the database
     # collation would have done with the same strings.
     assert [group.key for group in groups.groups] == ["alpha", "zeta", "Ünicode"]
@@ -305,7 +311,7 @@ def test_more_than_twenty_groups_are_ranked_and_the_remainder_is_aggregated():
         )
         for index in range(1, BREAKDOWN_TOP_GROUPS + 6)
     ]
-    groups = breakdown(rows, dimension="user_id", terminal_states=TERMINAL)
+    groups = breakdown(prepared(rows), dimension="user_id")
     assert groups.group_count == BREAKDOWN_TOP_GROUPS + 5
     assert len(groups.groups) == BREAKDOWN_TOP_GROUPS
     assert groups.groups[0].key == f"owner-{BREAKDOWN_TOP_GROUPS + 5:03d}"
@@ -325,7 +331,7 @@ def test_a_full_key_is_never_truncated_into_another_group():
         job(job_id="ajob_1", user_id=long_key, usage=tokens(1)),
         job(job_id="ajob_2", user_id=shared_prefix, usage=tokens(1)),
     ]
-    groups = breakdown(rows, dimension="user_id", terminal_states=TERMINAL)
+    groups = breakdown(prepared(rows), dimension="user_id")
     assert groups.group_count == 2
     assert {group.key for group in groups.groups} == {long_key, shared_prefix}
 
@@ -361,14 +367,14 @@ def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
 
 
 def test_empty_selection_reports_zero_counts_and_no_totals():
-    summary = aggregate_jobs([], terminal_states=TERMINAL)
+    summary = aggregate([])
     assert summary.run_count == 0
     assert summary.attempt_count == 0
     assert summary.totals is None
     assert summary.unknown_rows is None
     assert summary.oldest_queried_at is None
     assert sum(summary.status_counts.values()) == 0
-    groups = breakdown([], dimension="user_id", terminal_states=TERMINAL)
+    groups = breakdown(prepared([]), dimension="user_id")
     assert groups.group_count == 0
     assert groups.groups == []
     assert groups.other is None

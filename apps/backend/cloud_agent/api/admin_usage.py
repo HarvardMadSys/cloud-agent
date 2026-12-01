@@ -192,23 +192,8 @@ def _summarize(
         selection=selection,
         generated_at=generated_at,
         summary=aggregate_prepared(prepared),
-        days=days_breakdown(
-            jobs,
-            buckets=day_buckets(since=since, until=until),
-            terminal_states=TERMINAL_STATES,
-            prepared=prepared,
-        ),
-        by_user=breakdown(
-            jobs,
-            dimension="user_id",
-            terminal_states=TERMINAL_STATES,
-            prepared=prepared,
-        ),
-        by_model=breakdown(
-            jobs,
-            dimension="model",
-            terminal_states=TERMINAL_STATES,
-            prepared=prepared,
-        ),
+        days=days_breakdown(prepared, buckets=day_buckets(since=since, until=until)),
+        by_user=breakdown(prepared, dimension="user_id"),
+        by_model=breakdown(prepared, dimension="model"),
     )
     return response, len(response.model_dump_json().encode())

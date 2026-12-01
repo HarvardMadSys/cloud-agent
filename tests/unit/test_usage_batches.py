@@ -9,7 +9,12 @@ from itertools import pairwise
 import pytest
 
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable
-from cloud_agent.usage.admin_usage import aggregate_jobs, breakdown, merge_aggregates
+from cloud_agent.usage.admin_usage import (
+    aggregate_prepared,
+    breakdown,
+    merge_aggregates,
+    prepare_jobs,
+)
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent.usage.usage_range import (
     bucket_key,
@@ -92,7 +97,7 @@ async def test_many_small_batches_sum_to_the_single_aggregate():
         queries, user_id="owner", since=START, until=until, size="week", max_runs=17
     )
     assert usage.batches == len(queries.batch_sizes) > 10
-    single = aggregate_jobs(jobs, terminal_states=TERMINAL)
+    single = aggregate_prepared(prepare_jobs(jobs, terminal_states=TERMINAL))
     assert usage.summary.model_dump() == single.model_dump()
     assert usage.summary.totals is not None
     assert usage.summary.unknown_rows is not None and usage.summary.unknown_rows.reasoning > 0
@@ -101,7 +106,7 @@ async def test_many_small_batches_sum_to_the_single_aggregate():
     assert [b.date for b in usage.buckets] == [
         bucket_key(start, "week") for start, _ in buckets(START, until, "week")
     ]
-    reference = breakdown(jobs, dimension="model", terminal_states=TERMINAL)
+    reference = breakdown(prepare_jobs(jobs, terminal_states=TERMINAL), dimension="model")
     assert usage.by_model.model_dump() == reference.model_dump()
 
 
@@ -118,8 +123,8 @@ async def test_thread_selection_sums_each_conversation():
     )
     assert set(usage.by_thread) == {"athr_1", "athr_2"}
     for thread, aggregate in usage.by_thread.items():
-        expected = aggregate_jobs(
-            [j for j in jobs if j["thread_id"] == thread], terminal_states=TERMINAL
+        expected = aggregate_prepared(
+            prepare_jobs([j for j in jobs if j["thread_id"] == thread], terminal_states=TERMINAL)
         )
         assert aggregate.model_dump() == expected.model_dump()
 
