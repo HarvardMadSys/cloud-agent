@@ -291,6 +291,8 @@ async def test_a_new_server_shows_its_public_key_and_never_the_private_one(app, 
         {"name": "GPU"},
         {"address": "2001:db8::1"},
         {"address": "bad host!"},
+        {"address": "999.1.1.1"},
+        {"address": "010.0.0.5"},
         {"username": "-oProxyCommand=x"},
         {"description": "line one\nline two"},
         {"description": "x" * 201},
@@ -302,6 +304,40 @@ async def test_values_that_could_change_the_ssh_configuration_are_refused(app, f
     async with client(app) as http:
         response = await http.post(PATH, json=body, headers=headers())
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "address", ["10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.20", "100.64.0.1"]
+)
+async def test_an_address_no_sandbox_can_reach_is_refused_when_saved(app, address):
+    # Before, these saved and were refused only when the host key was read.
+    body = {"name": "gpu", "address": address, "username": "ubuntu"}
+    async with client(app) as http:
+        response = await http.post(PATH, json=body, headers=headers())
+    assert response.status_code == 422
+    assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
+
+
+async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_saved(
+    app, monkeypatch
+):
+    # The first check refuses these ranges too, so saving one only put off the refusal.
+    monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
+    body = {"name": "gpu", "address": "93.184.216.34", "username": "ubuntu"}
+    async with client(app) as http:
+        response = await http.post(PATH, json=body, headers=headers())
+    assert response.status_code == 422
+    assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
+
+
+async def test_a_public_address_and_a_host_name_still_save(app):
+    async with client(app) as http:
+        for name, address in (("gpu", "93.184.216.34"), ("lab", "lab.example.org")):
+            response = await http.post(
+                PATH, json={"name": name, "address": address, "username": "u"}, headers=headers()
+            )
+            assert response.status_code == 201, response.text
+            assert response.json()["address"] == address
 
 
 async def test_names_are_unique_per_owner_not_per_deployment(app):
