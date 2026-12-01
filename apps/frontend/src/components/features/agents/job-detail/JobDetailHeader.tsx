@@ -15,6 +15,12 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 
+const VIEW_LABELS = {
+  chat: 'jobPage.view.chat',
+  trajectory: 'jobPage.view.trajectory',
+  context: 'jobPage.view.context',
+} as const;
+
 export function JobDetailHeader({
   panels,
   job,
@@ -94,7 +100,7 @@ export function JobDetailHeader({
         </div>
         <div className="agent-conversation-controls flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
           <nav
-            aria-label="Run views"
+            aria-label={t('jobPage.views')}
             className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-muted p-0.5 text-xs ring-1 ring-inset ring-border/70"
           >
             {(['chat', 'trajectory', 'context'] as const).map((view) => (
@@ -109,7 +115,7 @@ export function JobDetailHeader({
                     : 'text-muted hover:bg-surface-hover/70 hover:text-foreground'
                 }`}
               >
-                {view}
+                {t(VIEW_LABELS[view])}
               </button>
             ))}
           </nav>
@@ -122,12 +128,10 @@ export function JobDetailHeader({
                 ref={activityToggleRef}
                 type="button"
                 onClick={toggleActivity}
-                aria-label={
-                  activityVisible ? 'Hide tasks and subagents' : 'Show tasks and subagents'
-                }
+                aria-label={t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity')}
                 aria-expanded={activityVisible}
                 aria-controls="job-activity-window"
-                title="Tasks and subagents"
+                title={t('jobPage.activity')}
                 className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
                   activityVisible
                     ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
@@ -143,7 +147,7 @@ export function JobDetailHeader({
                 onClick={() => openWorkspace('git')}
                 className="ui-focus-ring hidden min-h-9 items-center rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 sm:inline-flex [@media(pointer:coarse)]:min-h-11"
               >
-                Changes
+                {t('jobPage.changes')}
                 <span className="ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[11px]">
                   {job.diffFiles.length}
                 </span>
@@ -154,12 +158,12 @@ export function JobDetailHeader({
                 type="button"
                 onClick={onStop}
                 disabled={stopping}
-                aria-label="Stop"
-                title="Stop run (Esc)"
+                aria-label={t('jobPage.stop')}
+                title={t('jobPage.stopTitle')}
                 className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 transition-colors hover:bg-gray-800 dark:hover:bg-white disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
               >
                 <span className="h-2.5 w-2.5 rounded-sm bg-white dark:bg-gray-900" />
-                {stopping ? 'Stopping…' : 'Stop'}
+                {stopping ? t('jobPage.stopping') : t('jobPage.stop')}
                 {!stopping ? (
                   <kbd
                     aria-hidden="true"
@@ -173,11 +177,11 @@ export function JobDetailHeader({
             <button
               type="button"
               onClick={toggleWorkspace}
-              aria-label={workspaceOpen ? 'Close workspace' : 'Open workspace'}
+              aria-label={t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace')}
               aria-expanded={workspaceOpen}
               aria-controls="job-workspace-pane"
               aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
-              title={`${workspaceOpen ? 'Close workspace' : 'Open workspace'}${workspaceShortcut ? ` (${shortcutLabel(workspaceShortcut, apple)})` : ''}`}
+              title={`${t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace')}${workspaceShortcut ? ` (${shortcutLabel(workspaceShortcut, apple)})` : ''}`}
               className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
                 workspaceOpen
                   ? 'border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white'

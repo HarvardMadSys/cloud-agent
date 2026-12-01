@@ -55,6 +55,11 @@ describe('compact sidebar search controls', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'query' } });
     expect(screen.getByRole('textbox')).toHaveValue('query');
   });
+  it('stops a search at the length the API accepts', () => {
+    // A longer query is refused with 422, which the list then shows as its error.
+    render(<Controls />);
+    expect(screen.getByRole('textbox')).toHaveAttribute('maxlength', '200');
+  });
   it('names a temporary workspace as people see it, not by its internal key', () => {
     render(<Controls activeRepo=":temporary" />);
     const title = screen.getByRole('button', { name: 'Search scope' }).getAttribute('title');
