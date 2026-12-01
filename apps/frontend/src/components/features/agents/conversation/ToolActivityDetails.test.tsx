@@ -2,7 +2,10 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { DelegationReplyDetails, ToolActivityDetails } from './ToolActivityDetails';
 import { parseToolActivity } from './toolActivity';
 
@@ -269,5 +272,52 @@ describe('DelegationReplyDetails', () => {
     render(<DelegationReplyDetails reply={reply} />);
     expect(screen.getByText(note)).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
+  });
+});
+
+describe('ToolActivityDetails in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names a plan, its progress and its recorded states in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        {view('update_plan', {
+          plan: [
+            { step: 'Inspect', status: 'completed' },
+            { step: 'Implement', status: 'in_progress' },
+            { step: 'Review' },
+          ],
+        })}
+      </LocaleProvider>,
+    );
+
+    const plan = await screen.findByRole('region', { name: '计划' });
+    expect(within(plan).getByText('已标记完成 1/3')).toBeInTheDocument();
+    expect(within(plan).getByText('已完成')).toBeInTheDocument();
+    expect(within(plan).getByText('进行中')).toBeInTheDocument();
+    expect(within(plan).getByText('未记录状态')).toBeInTheDocument();
+    // What the agent wrote stays as it wrote it.
+    expect(within(plan).getByText('Implement')).toBeInTheDocument();
+  });
+
+  it('names a delegation and a reply still on its way in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        {view('spawn_agent', { prompt: 'Review' }, JSON.stringify({ agent_id: 'new-child' }))}
+        <DelegationReplyDetails reply={{ state: 'waiting' }} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { level: 3, name: '启动子 Agent' })).toBeVisible();
+    expect(screen.getByText('Agent：new-child')).toBeInTheDocument();
+    expect(screen.getByText('提示词')).toBeInTheDocument();
+    expect(screen.getByText('正在等待 Agent 回复…')).toBeInTheDocument();
   });
 });

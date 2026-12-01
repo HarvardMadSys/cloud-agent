@@ -2,13 +2,19 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { JobDetailHeader } from './JobDetailHeader';
 import type { JobDetailPanels } from './useJobDetailPanels';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 // The parts of the panels and the job the header reads; the rest is unused here.
 const panels = {

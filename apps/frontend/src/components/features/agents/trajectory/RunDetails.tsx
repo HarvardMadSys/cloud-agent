@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSignedInAccount, useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
+import type { Translator } from '@/lib/i18n/translate';
 
 import {
   createAgentJob,
@@ -88,6 +89,7 @@ function useJobUsage(jobId: string): {
   loaded: boolean;
   error: string | null;
 } {
+  const t = useT();
   const reads = useAgentReads();
   const cached = reads.getUsage(jobId);
   const [usage, setUsage] = useState<AgentJobUsageApi | null>(cached ?? null);
@@ -127,14 +129,14 @@ function useJobUsage(jobId: string): {
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted && pushes.current === pushesBefore) {
-          setError(cause instanceof Error ? cause.message : 'Could not load usage');
+          setError(cause instanceof Error ? cause.message : t('runDetails.loadUsageFailed'));
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoaded(true);
       });
     return () => controller.abort();
-  }, [jobId, read, reads]);
+  }, [jobId, read, reads, t]);
 
   // A pushed change to this job's usage is shown as sent, or read at once when
   // it came without a value: it is the server saying there is something new.
@@ -159,12 +161,13 @@ function useJobUsage(jobId: string): {
   return { usage, loaded, error };
 }
 
-function elapsedLabel(started: string | null, finished: string | null): string {
-  if (!started || !finished) return 'Not recorded';
-  const from = Date.parse(started);
-  const to = Date.parse(finished);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return 'Not recorded';
-  return formatDuration(to - from) ?? 'Not recorded';
+function elapsedLabel(started: string | null, finished: string | null, t: Translator): string {
+  const from = started ? Date.parse(started) : NaN;
+  const to = finished ? Date.parse(finished) : NaN;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
+    return t('stepDetails.notRecorded');
+  }
+  return formatDuration(to - from) ?? t('stepDetails.notRecorded');
 }
 
 export function RunDetails({
@@ -269,9 +272,7 @@ export function RunDetails({
       router.push(`/${restart.id}`);
     } catch (cause: unknown) {
       setRestarting(false);
-      setRestartError(
-        cause instanceof Error ? cause.message : 'Could not restart in a new session',
-      );
+      setRestartError(cause instanceof Error ? cause.message : t('runDetails.restartFailed'));
     }
   }
 
@@ -279,39 +280,40 @@ export function RunDetails({
     if (!loaded) {
       return (
         <TabPanel idPrefix={idPrefix} tab="usage">
-          <EmptyNote>Loading usage…</EmptyNote>
+          <EmptyNote>{t('runDetails.loadingUsage')}</EmptyNote>
         </TabPanel>
       );
     }
     if (!usage) {
       return (
         <TabPanel idPrefix={idPrefix} tab="usage">
-          <EmptyNote>{error ?? 'Usage was not recorded.'}</EmptyNote>
+          <EmptyNote>{error ?? t('runDetails.noUsage')}</EmptyNote>
         </TabPanel>
       );
     }
     return (
       <TabPanel idPrefix={idPrefix} tab="usage">
         <h4 className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          Turn {turnNo} usage
+          {t('runDetails.usageTitle', { number: turnNo })}
         </h4>
         {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
         <DetailRows>
-          <DetailRow label="Cost">{t(usageSourceKey(usage))}</DetailRow>
+          <DetailRow label={t('runDetails.cost')}>{t(usageSourceKey(usage))}</DetailRow>
         </DetailRows>
-        <DetailSection title="Reported by the runtime">
+        <DetailSection title={t('runDetails.reported')}>
           <DetailRows>
-            <DetailRow label="Input tokens">{recordedCount(usage.runtime.input_tokens)}</DetailRow>
-            <DetailRow label="Output tokens">
-              {recordedCount(usage.runtime.output_tokens)}
+            <DetailRow label={t('runDetails.inputTokens')}>
+              {recordedCount(usage.runtime.input_tokens, t)}
             </DetailRow>
-            <DetailRow label="Cache read">
-              {recordedCount(usage.runtime.cache_read_tokens)}
+            <DetailRow label={t('stepDetails.outputTokens')}>
+              {recordedCount(usage.runtime.output_tokens, t)}
+            </DetailRow>
+            <DetailRow label={t('runDetails.cacheRead')}>
+              {recordedCount(usage.runtime.cache_read_tokens, t)}
             </DetailRow>
           </DetailRows>
           <p className="text-[11px] text-gray-400 dark:text-gray-500">
-            The runtime counters are the harness&rsquo; own report and can differ from your
-            provider&rsquo;s bill.
+            {t('runDetails.usageNote')}
           </p>
         </DetailSection>
       </TabPanel>
@@ -324,16 +326,21 @@ export function RunDetails({
       <TabPanel idPrefix={idPrefix} tab="raw">
         <div className="flex items-center justify-between gap-2">
           <p className="text-gray-500 dark:text-gray-400">
-            {runEvents.length} stored event{runEvents.length === 1 ? '' : 's'} for Turn {turnNo},
-            grouped by attempt.
+            {t(runEvents.length === 1 ? 'runDetails.events.one' : 'runDetails.events.other', {
+              count: runEvents.length,
+              number: turnNo,
+            })}
           </p>
           <DownloadButton text={log} filename={`run-turn-${turnNo}-events.ndjson`} />
         </div>
         {attempts.length === 0 ? (
-          <EmptyNote>This turn stored no events.</EmptyNote>
+          <EmptyNote>{t('runDetails.noEvents')}</EmptyNote>
         ) : (
           attempts.map(([attemptId, list]) => (
-            <DetailSection key={attemptId} title={`Attempt ${attemptId} · ${list.length} events`}>
+            <DetailSection
+              key={attemptId}
+              title={t('runDetails.attemptEvents', { attempt: attemptId, count: list.length })}
+            >
               <div className="space-y-1.5">
                 {list.map((event) => (
                   <StoredRecord
@@ -347,8 +354,7 @@ export function RunDetails({
           ))
         )}
         <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          This export covers Turn {turnNo} only. The Session log button on the trajectory list
-          exports the whole conversation.
+          {t('runDetails.exportNote', { number: turnNo })}
         </p>
       </TabPanel>
     );
@@ -378,7 +384,7 @@ export function RunDetails({
           <div className="text-right">
             <p className="text-xs text-gray-500 dark:text-gray-400">{t('runDetails.elapsed')}</p>
             <p className="mt-1 text-sm font-medium tabular-nums text-gray-800 dark:text-gray-200">
-              {elapsedLabel(startedAt, finishedAt)}
+              {elapsedLabel(startedAt, finishedAt, t)}
             </p>
           </div>
         </div>
@@ -409,19 +415,21 @@ export function RunDetails({
         ) : null}
       </section>
       <DetailRows>
-        <DetailRow label="Started">{recordedAt(startedAt)}</DetailRow>
-        <DetailRow label="Finished">{recordedAt(finishedAt)}</DetailRow>
-        <DetailRow label="Runtime">
-          {job?.runtime ?? turnFallback?.runtime ?? 'Not recorded'}
+        <DetailRow label={t('stepDetails.started')}>{recordedAt(startedAt, t)}</DetailRow>
+        <DetailRow label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</DetailRow>
+        <DetailRow label={t('runDetails.runtime')}>
+          {job?.runtime ?? turnFallback?.runtime ?? t('stepDetails.notRecorded')}
         </DetailRow>
-        <DetailRow label="Model">{job?.model ?? turnFallback?.model ?? 'Not recorded'}</DetailRow>
-        <DetailRow label="Reasoning effort">
-          {job?.reasoning_effort ?? turnFallback?.reasoningEffort ?? 'Auto'}
+        <DetailRow label={t('stepDetails.model')}>
+          {job?.model ?? turnFallback?.model ?? t('stepDetails.notRecorded')}
+        </DetailRow>
+        <DetailRow label={t('runDetails.reasoning')}>
+          {job?.reasoning_effort ?? turnFallback?.reasoningEffort ?? t('effort.auto')}
         </DetailRow>
       </DetailRows>
 
       {attemptRows.length ? (
-        <DetailSection title="Attempts">
+        <DetailSection title={t('runDetails.attempts')}>
           <ul className="space-y-1">
             {attemptRows.map((attempt) => (
               <li
@@ -429,16 +437,16 @@ export function RunDetails({
                 className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-gray-200 px-2.5 py-1.5 text-[12px] dark:border-white/10"
               >
                 <span className="font-medium text-gray-800 dark:text-gray-200">
-                  Attempt {attempt.attempt_no}
+                  {t('turnNavigation.attempt', { attempt: attempt.attempt_no })}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
-                  {attempt.continuity_mode ?? 'continuity not recorded'}
+                  {attempt.continuity_mode ?? t('runDetails.noContinuity')}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
-                  {attempt.context_status ?? 'context not recorded'}
+                  {attempt.context_status ?? t('runDetails.noContext')}
                 </span>
                 <span className="ml-auto tabular-nums text-gray-500 dark:text-gray-400">
-                  {formatDuration(attempt.duration_ms) ?? 'duration not recorded'}
+                  {formatDuration(attempt.duration_ms) ?? t('runDetails.noDuration')}
                 </span>
               </li>
             ))}
@@ -446,17 +454,15 @@ export function RunDetails({
         </DetailSection>
       ) : null}
 
-      <DetailSection title="Workspace">
+      <DetailSection title={t('runDetails.workspace')}>
         <button
           type="button"
           onClick={onOpenGitDiff}
           className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-300 dark:hover:border-white/20 dark:hover:text-gray-50"
         >
-          Open current Git diff
+          {t('runDetails.openDiff')}
         </button>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          The workspace diff is the current shared workspace, not this turn&rsquo;s changes.
-        </p>
+        <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}
@@ -464,7 +470,7 @@ export function RunDetails({
             rel="noopener noreferrer"
             className="text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
           >
-            Open draft pull request
+            {t('runDetails.openDraftPr')}
           </a>
         ) : null}
       </DetailSection>

@@ -14,8 +14,10 @@
 //      execution with platform event-processing delay until per-call
 //      boundaries land.
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 
+import { useT } from '@/components/providers';
+import type { Translator } from '@/lib/i18n/translate';
 import type {
   AgentEvent,
   AgentJob,
@@ -143,8 +145,21 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
   return timings;
 }
 
+/**
+ * A translated sentence with nodes in its placeholders, so each number keeps
+ * its own element, and its style, wherever the language puts it.
+ */
+function withNodes(sentence: string, nodes: Record<string, ReactNode>): ReactNode[] {
+  return sentence
+    .split(/\{(\w+)\}/)
+    .map((part, index) => (index % 2 ? <Fragment key={index}>{nodes[part]}</Fragment> : part));
+}
+
 /** The measured stats, in display order, skipping anything unmeasured. */
-function resourceStats(resources: TurnResources): { label: string; value: string }[] {
+function resourceStats(
+  resources: TurnResources,
+  t: Translator,
+): { label: string; value: string }[] {
   const net =
     formatBytes(resources.netRxBytes) || formatBytes(resources.netTxBytes)
       ? `↓${formatBytes(resources.netRxBytes) ?? '—'} ↑${formatBytes(resources.netTxBytes) ?? '—'}`
@@ -159,23 +174,24 @@ function resourceStats(resources: TurnResources): { label: string; value: string
   // time. It is still recorded; it is no longer presented as a measurement.
   return [
     { label: 'CPU', value: formatCpu(resources.cpuUsec) },
-    { label: 'peak memory', value: formatBytes(resources.memPeakBytes) },
-    { label: 'network', value: net },
+    { label: t('turnFooter.peakMemory'), value: formatBytes(resources.memPeakBytes) },
+    { label: t('turnFooter.network'), value: net },
   ].filter((stat): stat is { label: string; value: string } => Boolean(stat.value));
 }
 
 /** A measured cell, or the dash that says nothing was measured here. */
 function MeasuredCell({ value, shared }: { value: string | null; shared: boolean }) {
+  const t = useT();
   if (value === null) {
     return (
-      <span title="Not available" className="text-gray-400 dark:text-gray-600">
+      <span title={t('turnFooter.notAvailable')} className="text-gray-400 dark:text-gray-600">
         —
       </span>
     );
   }
   return (
     <span
-      title={shared ? 'Includes other calls running at the same time; an upper bound.' : undefined}
+      title={shared ? t('turnFooter.shared') : undefined}
       className={shared ? 'text-gray-500 dark:text-gray-400' : undefined}
     >
       {value}
@@ -205,6 +221,7 @@ function ConsumptionCell({
   accounted: string | null;
   partial: boolean;
 }) {
+  const t = useT();
   if (sampled !== null) {
     return <MeasuredCell value={sampled} shared={shared} />;
   }
@@ -212,9 +229,7 @@ function ConsumptionCell({
     return <MeasuredCell value={null} shared={false} />;
   }
   return (
-    <span
-      title={`${partial ? 'At least this much; some usage is missing. ' : ''}Child processes only; peak memory is the largest single process.`}
-    >
+    <span title={t(partial ? 'turnFooter.accountedPartial' : 'turnFooter.accounted')}>
       {partial ? '≥' : ''}
       {accounted}
       <span className="ml-0.5 text-gray-400 dark:text-gray-500">ᵖ</span>
@@ -272,15 +287,20 @@ function TimeSplit({
   durationMs: number | null;
   toolTimeMs: number | null;
 }) {
+  const t = useT();
   if (durationMs === null || toolTimeMs === null) return null;
   const rest = Math.max(0, durationMs - toolTimeMs);
   return (
     <p className="mb-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-      Of <span className="tabular-nums">{formatDuration(durationMs)}</span>:{' '}
-      <span className="tabular-nums text-gray-800 dark:text-gray-200">
-        {formatDuration(toolTimeMs)}
-      </span>{' '}
-      using tools, <span className="tabular-nums">{formatDuration(rest)}</span> on other work.
+      {withNodes(t('turnFooter.timeSplit'), {
+        duration: <span className="tabular-nums">{formatDuration(durationMs)}</span>,
+        tools: (
+          <span className="tabular-nums text-gray-800 dark:text-gray-200">
+            {formatDuration(toolTimeMs)}
+          </span>
+        ),
+        rest: <span className="tabular-nums">{formatDuration(rest)}</span>,
+      })}
     </p>
   );
 }
@@ -296,6 +316,7 @@ function ToolTimingTable({
   truncated: boolean;
   processObservationComplete: boolean;
 }) {
+  const t = useT();
   const byId = useMemo(() => {
     const index = new Map<string, ToolCallResources[]>();
     for (const call of calls) {
@@ -334,14 +355,15 @@ function ToolTimingTable({
     <div className="flex flex-col gap-1.5">
       {longest && timings.length > 1 ? (
         <p className="text-[12px] text-gray-600 dark:text-gray-400">
-          Longest call: <span className="text-gray-800 dark:text-gray-200">{longest.tool}</span>
-          {' · '}
-          <span className="tabular-nums">{formatDuration(longest.ms)}</span>
+          {withNodes(t('turnFooter.longestCall'), {
+            tool: <span className="text-gray-800 dark:text-gray-200">{longest.tool}</span>,
+            duration: <span className="tabular-nums">{formatDuration(longest.ms)}</span>,
+          })}
         </p>
       ) : null}
       <div
         role="region"
-        aria-label="Tool call measurements"
+        aria-label={t('turnFooter.measurements')}
         tabIndex={0}
         className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
@@ -356,12 +378,12 @@ function ToolTimingTable({
           </colgroup>
           <thead>
             <tr className="text-left text-gray-500 dark:text-gray-400">
-              <th className="py-1 font-medium">Tool</th>
-              <th className="py-1 font-medium">Detail</th>
-              <th className="py-1 text-right font-medium">Duration</th>
-              <th className="py-1 text-right font-medium">Processes</th>
+              <th className="py-1 font-medium">{t('turnFooter.col.tool')}</th>
+              <th className="py-1 font-medium">{t('turnFooter.col.detail')}</th>
+              <th className="py-1 text-right font-medium">{t('turnFooter.col.duration')}</th>
+              <th className="py-1 text-right font-medium">{t('turnFooter.col.processes')}</th>
               <th className="py-1 text-right font-medium">CPU</th>
-              <th className="py-1 text-right font-medium">Peak memory</th>
+              <th className="py-1 text-right font-medium">{t('turnFooter.col.peakMemory')}</th>
             </tr>
           </thead>
           <tbody>
@@ -383,7 +405,9 @@ function ToolTimingTable({
                   <td className="break-words py-1 pr-3 align-top text-gray-800 dark:text-gray-200">
                     {timing.tool}
                     {timing.isError ? (
-                      <span className="ml-1 text-rose-600 dark:text-rose-400">failed</span>
+                      <span className="ml-1 text-rose-600 dark:text-rose-400">
+                        {t('turnFooter.failed')}
+                      </span>
                     ) : null}
                   </td>
                   <td className="max-w-0 py-1 pr-3 align-top font-mono text-gray-500 dark:text-gray-400">
@@ -408,17 +432,17 @@ function ToolTimingTable({
                     className="py-1 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
                       timing.ms !== null && timingSource !== 'exact'
-                        ? 'Approximate duration'
+                        ? t('turnFooter.approximate')
                         : undefined
                     }
                   >
-                    {formatDuration(timing.ms) ?? 'unfinished'}
+                    {formatDuration(timing.ms) ?? t('turnFooter.unfinished')}
                   </td>
                   <td
                     className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
                       !processObservationComplete && processCount > 0
-                        ? 'At least this many processes; some data is missing.'
+                        ? t('turnFooter.processesFloor')
                         : undefined
                     }
                   >
@@ -451,9 +475,7 @@ function ToolTimingTable({
         </table>
       </div>
       {truncated ? (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">
-          This turn made more calls than are listed here.
-        </p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('turnFooter.truncated')}</p>
       ) : null}
     </div>
   );
@@ -466,6 +488,7 @@ function ProcessObservationTable({
   processes: ProcessObservation[];
   complete: boolean;
 }) {
+  const t = useT();
   return (
     <div className="mt-3">
       {processes.length > 0 ? (
@@ -473,21 +496,18 @@ function ProcessObservationTable({
           <table className="w-full text-[11px]">
             <thead>
               <tr className="text-left text-gray-500 dark:text-gray-400">
-                <th className="py-1 font-medium">Program</th>
+                <th className="py-1 font-medium">{t('turnFooter.col.program')}</th>
                 <th className="py-1 text-right font-medium">PID</th>
-                <th className="py-1 text-right font-medium">Started</th>
-                <th className="py-1 text-right font-medium">Lifetime</th>
+                <th className="py-1 text-right font-medium">{t('turnFooter.col.started')}</th>
+                <th className="py-1 text-right font-medium">{t('turnFooter.col.lifetime')}</th>
                 <th className="py-1 text-right font-medium">CPU</th>
-                <th className="py-1 text-right font-medium">Peak memory</th>
-                <th
-                  className="py-1 text-right font-medium"
-                  title="Storage reads and writes, recorded when the process exits. Cached reads are excluded."
-                >
+                <th className="py-1 text-right font-medium">{t('turnFooter.col.peakMemory')}</th>
+                <th className="py-1 text-right font-medium" title={t('turnFooter.ioTitle')}>
                   I/O
                 </th>
-                <th className="py-1 text-right font-medium">Exit</th>
-                <th className="py-1 text-right font-medium" title="Related tool call numbers">
-                  Tool calls
+                <th className="py-1 text-right font-medium">{t('turnFooter.col.exit')}</th>
+                <th className="py-1 text-right font-medium" title={t('turnFooter.toolCallsTitle')}>
+                  {t('turnFooter.col.toolCalls')}
                 </th>
               </tr>
             </thead>
@@ -508,7 +528,7 @@ function ProcessObservationTable({
                     +{formatDuration(process.startedOffsetMs)}
                   </td>
                   <td className="py-1 pl-3 text-right tabular-nums">
-                    {formatDuration(process.durationMs) ?? 'still running'}
+                    {formatDuration(process.durationMs) ?? t('turnFooter.stillRunning')}
                   </td>
                   <td className="py-1 pl-3 text-right tabular-nums">
                     {formatCpu(process.cpuUsec) ?? '—'}
@@ -531,7 +551,7 @@ function ProcessObservationTable({
       ) : null}
       {!complete ? (
         <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-          Process data is incomplete.
+          {t('turnFooter.processesIncomplete')}
         </p>
       ) : null}
     </div>
@@ -539,6 +559,7 @@ function ProcessObservationTable({
 }
 
 export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: number }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [showPartialDetails, setShowPartialDetails] = useState(false);
   const selectedTelemetry =
@@ -551,7 +572,7 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
   const timings = useMemo(() => toolTimings(job.events, attemptNo), [job.events, attemptNo]);
   const duration = formatDuration(selectedTelemetry?.durationMs);
   const resources = selectedTelemetry?.resources;
-  const stats = resources ? resourceStats(resources) : [];
+  const stats = resources ? resourceStats(resources, t) : [];
   const processes = resources?.processes ?? [];
   const hasProcessObservation = Boolean(
     resources?.processObserver &&
@@ -568,6 +589,12 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
   // Missing a tenth of a turn is worth saying; missing two percent is not.
   const partial = Boolean(resources && resources.coverage < 0.9 && stats.length > 0);
   if (!duration && stats.length === 0 && !hasDetails) return null;
+  const calls = t(
+    timings.length === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other',
+    {
+      count: timings.length,
+    },
+  );
 
   return (
     <section className="mt-3 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2 text-[12px]">
@@ -586,7 +613,7 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
             aria-expanded={showPartialDetails}
             className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
           >
-            Partial usage
+            {t('turnFooter.partial')}
           </button>
         ) : null}
         {hasDetails ? (
@@ -596,17 +623,18 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
             className="ml-auto text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
           >
             {open
-              ? 'Hide'
+              ? t('turnFooter.hide')
               : timings.length > 0
-                ? `${timings.length} tool ${timings.length === 1 ? 'call' : 'calls'}`
-                : 'Process details'}
+                ? calls
+                : t('turnFooter.processDetails')}
           </button>
         ) : null}
       </div>
       {partial && showPartialDetails ? (
         <p className="mt-2 border-t border-gray-200 dark:border-white/10 pt-2 text-[12px] leading-relaxed text-gray-600 dark:text-gray-400">
-          Usage is available for {Math.round((resources?.coverage ?? 0) * 100)}% of this turn.
-          Actual usage may be higher.
+          {t('turnFooter.partialDetail', {
+            percent: Math.round((resources?.coverage ?? 0) * 100),
+          })}
         </p>
       ) : null}
       {open && hasDetails ? (

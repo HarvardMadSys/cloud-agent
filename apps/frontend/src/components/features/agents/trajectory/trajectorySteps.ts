@@ -42,16 +42,6 @@ export type StepStatus =
   | 'unknown'
   | 'not_recorded';
 
-export const STATUS_LABEL: Record<StepStatus, string> = {
-  completed: 'Completed',
-  failed: 'Failed',
-  waiting: 'Waiting for result',
-  cancelled: 'Cancelled',
-  recorded: 'Recorded',
-  unknown: 'Unknown',
-  not_recorded: 'Not recorded',
-};
-
 /** One recorded content block of a native message, in the order it was stored. */
 export interface AssistantBlock {
   type: 'thinking' | 'text';

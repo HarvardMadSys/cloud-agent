@@ -22,6 +22,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from './TurnFooter';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
@@ -92,9 +94,9 @@ export function formatCount(value: number | null | undefined): string | null {
   return String(Math.round(value));
 }
 
-/** A count with its noun, pluralized: "1 turn", "3 turns". */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+/** A count in the phrase for one of it or for several: "1 turn", "3 turns". */
+function counted(t: Translator, count: number, one: TranslationKey, other: TranslationKey) {
+  return t(count === 1 ? one : other, { count });
 }
 
 interface Segment {
@@ -110,15 +112,25 @@ interface Segment {
  * rendered text: what matters is which facts a given thread can state, and
  * that an unavailable one is absent rather than zero.
  */
-export function statSegments(stats: AgentThreadStatsApi): Segment[] {
+export function statSegments(stats: AgentThreadStatsApi, t: Translator): Segment[] {
+  const turns = counted(t, stats.turns, 'threadStats.turns.one', 'threadStats.turns.other');
+  const calls = counted(
+    t,
+    stats.tool_calls,
+    'threadStats.toolCalls.one',
+    'threadStats.toolCalls.other',
+  );
+  const failed = counted(
+    t,
+    stats.failed_tool_calls,
+    'threadStats.failed.one',
+    'threadStats.failed.other',
+  );
   const segments: Segment[] = [
     {
       key: 'shape',
-      text: `${plural(stats.turns, 'turn')} · ${plural(stats.tool_calls, 'tool call')}`,
-      title:
-        stats.failed_tool_calls > 0
-          ? `${plural(stats.failed_tool_calls, 'tool call')} returned an error.`
-          : 'Turns you sent, and tool calls the agent made across all of them.',
+      text: `${turns} · ${calls}`,
+      title: stats.failed_tool_calls > 0 ? failed : t('threadStats.shapeTitle'),
     },
   ];
 
@@ -127,11 +139,8 @@ export function statSegments(stats: AgentThreadStatsApi): Segment[] {
   if (modelTime && toolTime) {
     segments.push({
       key: 'time',
-      text: `Model ${modelTime} · Tools ${toolTime}`,
-      title:
-        'Split from event timestamps: tool time runs from a call being requested to its ' +
-        'result arriving, so it includes the model’s thinking before the tool ran. ' +
-        'Overlapping calls are counted once.',
+      text: t('threadStats.time', { model: modelTime, tools: toolTime }),
+      title: t('threadStats.timeTitle'),
     });
   }
 
@@ -139,16 +148,16 @@ export function statSegments(stats: AgentThreadStatsApi): Segment[] {
   if (typeof rate === 'number') {
     segments.push({
       key: 'speed',
-      text: `${Math.round(rate)} tok/s`,
-      title: 'Output tokens per second of model time.',
+      text: t('threadStats.speed', { rate: Math.round(rate) }),
+      title: t('threadStats.speedTitle'),
     });
   }
 
   if (typeof stats.cache_hit_ratio === 'number') {
     segments.push({
       key: 'cache',
-      text: `Cache hit ${Math.round(stats.cache_hit_ratio * 100)}%`,
-      title: 'Share of input tokens served from the provider’s prompt cache.',
+      text: t('threadStats.cache', { percent: Math.round(stats.cache_hit_ratio * 100) }),
+      title: t('threadStats.cacheTitle'),
     });
   }
 
@@ -157,16 +166,19 @@ export function statSegments(stats: AgentThreadStatsApi): Segment[] {
   if (input || output) {
     segments.push({
       key: 'tokens',
-      text: [input && `Input ${input} tok`, output && `Output ${output} tok`]
+      text: [
+        input && t('threadStats.input', { count: input }),
+        output && t('threadStats.output', { count: output }),
+      ]
         .filter(Boolean)
         .join(' · '),
-      title: 'Tokens this thread has sent and received, summed over every turn.',
+      title: t('threadStats.tokensTitle'),
     });
   } else if (stats.tokens_source === 'unavailable' && stats.turns > 0) {
     segments.push({
       key: 'tokens',
-      text: 'Tokens —',
-      title: 'This thread’s harness does not report token counts, so none are shown.',
+      text: t('threadStats.tokensUnavailable'),
+      title: t('threadStats.tokensUnavailableTitle'),
     });
   }
 
@@ -294,15 +306,16 @@ function useThreadStats(job: AgentJob): AgentThreadStatsApi | null {
 }
 
 export function ThreadStatsBar({ job }: { job: AgentJob }) {
+  const t = useT();
   const stats = useThreadStats(job);
   if (!stats) return null;
-  const segments = statSegments(stats);
+  const segments = statSegments(stats, t);
   if (segments.length === 0) return null;
 
   return (
     <div
       className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 text-[11px] text-gray-400 dark:text-gray-500"
-      aria-label="Conversation totals"
+      aria-label={t('threadStats.region')}
     >
       {segments.map((segment, index) => (
         <span key={segment.key} className="flex items-center gap-2">

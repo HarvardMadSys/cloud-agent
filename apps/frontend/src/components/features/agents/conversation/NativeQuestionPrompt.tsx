@@ -1,12 +1,13 @@
 'use client';
 
+import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { Markdown } from '@/components/ui/Markdown';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
-import { useNativeQuestions } from './useNativeQuestions';
+import { QUESTION_GONE, useNativeQuestions } from './useNativeQuestions';
 
 interface QuestionAnswer {
   selected: string[];
@@ -31,6 +32,7 @@ function QuestionDialog({
   onRefresh: () => void;
   open: boolean;
 }) {
+  const t = useT();
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<QuestionAnswer[]>(() =>
@@ -83,7 +85,6 @@ function QuestionDialog({
       <div
         ref={panel}
         role="dialog"
-        lang="en"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
@@ -91,7 +92,7 @@ function QuestionDialog({
       >
         <div className="shrink-0 border-b border-gray-200 px-6 py-4 dark:border-white/10">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            The agent has a question
+            {t('nativeQuestion.title')}
           </h2>
         </div>
         <form className="flex min-h-0 flex-col" onSubmit={submit}>
@@ -107,7 +108,7 @@ function QuestionDialog({
                 >
                   <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                     {question.kind === 'plan_approval' ? (
-                      question.header || 'Plan approval'
+                      question.header || t('nativeQuestion.planApproval')
                     ) : (
                       <>
                         {question.header ? (
@@ -126,7 +127,7 @@ function QuestionDialog({
                   ) : null}
                   {question.multiple && question.options.length ? (
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      Select all that apply.
+                      {t('nativeQuestion.selectAll')}
                     </p>
                   ) : null}
                   <div className="mt-3 space-y-2">
@@ -192,12 +193,20 @@ function QuestionDialog({
                             })
                           }
                         />
-                        {question.kind === 'plan_approval' ? 'Request changes' : 'Other'}
+                        {t(
+                          question.kind === 'plan_approval'
+                            ? 'nativeQuestion.requestChanges'
+                            : 'nativeQuestion.other',
+                        )}
                       </label>
                     ) : null}
                     {question.allow_custom && answer.custom ? (
                       <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                        {question.kind === 'plan_approval' ? 'Your feedback' : 'Your answer'}
+                        {t(
+                          question.kind === 'plan_approval'
+                            ? 'nativeQuestion.feedback'
+                            : 'nativeQuestion.answer',
+                        )}
                         <textarea
                           value={answer.text}
                           onChange={(event) => update(index, { text: event.target.value })}
@@ -220,7 +229,7 @@ function QuestionDialog({
                   disabled={submitting}
                   className="ml-2 underline"
                 >
-                  Refresh
+                  {t('nativeQuestion.refresh')}
                 </button>
               </div>
             ) : null}
@@ -232,7 +241,7 @@ function QuestionDialog({
               onClick={() => onAnswer({}, true)}
               className="text-sm text-gray-500 hover:underline disabled:opacity-50 dark:text-gray-400"
             >
-              Skip question
+              {t('nativeQuestion.skip')}
             </button>
             <div className="flex gap-3">
               <button
@@ -241,14 +250,14 @@ function QuestionDialog({
                 onClick={onDismiss}
                 className="text-sm text-gray-600 disabled:opacity-50 dark:text-gray-400"
               >
-                Answer later
+                {t('nativeQuestion.later')}
               </button>
               <button
                 type="submit"
                 disabled={submitting || !complete}
                 className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
               >
-                {submitting ? 'Sending…' : 'Send answer'}
+                {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
               </button>
             </div>
           </div>
@@ -265,15 +274,16 @@ export function NativeQuestionPrompt(props: {
   attemptId?: number | null;
   active: boolean;
 }) {
+  const t = useT();
   const { request, error, submitting, refresh, answer, scope } = useNativeQuestions(props);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const key = request ? `${scope}:${request.request_id}` : null;
   if (!request) {
     return error ? (
       <p role="status" className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-        Could not check for questions.
+        {t('nativeQuestion.checkFailed')}
         <button type="button" onClick={() => void refresh()} className="ml-2 underline">
-          Retry
+          {t('common.retry')}
         </button>
       </p>
     ) : null;
@@ -282,13 +292,13 @@ export function NativeQuestionPrompt(props: {
     <>
       {dismissed === key ? (
         <p role="status" className="mb-3 text-sm text-gray-600 dark:text-gray-400">
-          The agent is waiting for your answer.
+          {t('nativeQuestion.waiting')}
           <button
             type="button"
             onClick={() => setDismissed(null)}
             className="ml-2 font-medium underline"
           >
-            Review question
+            {t('nativeQuestion.review')}
           </button>
         </p>
       ) : null}
@@ -296,7 +306,7 @@ export function NativeQuestionPrompt(props: {
         key={key}
         request={request}
         submitting={submitting}
-        error={error}
+        error={error === QUESTION_GONE ? t('nativeQuestion.gone') : error}
         onAnswer={(answers, reject) => void answer(request, answers, reject)}
         onDismiss={() => setDismissed(key)}
         onRefresh={() => void refresh()}

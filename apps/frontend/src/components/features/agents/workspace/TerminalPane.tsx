@@ -5,7 +5,8 @@ import type { ITheme, Terminal } from '@xterm/xterm';
 
 import { loadTerminalRuntime } from './terminalRuntime';
 
-import { useTheme } from '@/components/providers';
+import { useT, useTheme } from '@/components/providers';
+import type { Translator } from '@/lib/i18n/translate';
 import type { ResolvedTheme } from '@/lib/theme';
 import {
   resizeAgentTerminal,
@@ -114,8 +115,13 @@ function focusIsFree(pane: HTMLElement | null): boolean {
   );
 }
 
-function terminalLabel(terminal: AgentTerminalApi, sessions: AgentTerminalApi[]): string {
-  return `Terminal ${sessions.findIndex((candidate) => candidate.id === terminal.id) + 1}`;
+function terminalLabel(
+  terminal: AgentTerminalApi,
+  sessions: AgentTerminalApi[],
+  t: Translator,
+): string {
+  const number = sessions.findIndex((candidate) => candidate.id === terminal.id) + 1;
+  return t('terminal.label', { number });
 }
 
 function NewIcon() {
@@ -190,6 +196,7 @@ export function TerminalPane({
   onKill,
   onExit,
 }: TerminalPaneProps) {
+  const t = useT();
   const paneRef = useRef<HTMLElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -474,7 +481,7 @@ export function TerminalPane({
     };
   }, [terminal.id]);
 
-  const selectedLabel = terminalLabel(terminal, sessions);
+  const selectedLabel = terminalLabel(terminal, sessions, t);
 
   return (
     <section
@@ -506,13 +513,13 @@ export function TerminalPane({
         <div
           ref={tabListRef}
           role="tablist"
-          aria-label={`Terminals in pane ${paneIndex + 1}`}
+          aria-label={t('terminal.tabs', { number: paneIndex + 1 })}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {sessions.map((candidate, index) => {
             const exited = exitedIds?.has(candidate.id) || candidate.state === 'exited';
-            const label = `${terminalLabel(candidate, sessions)} · ${
-              exited ? 'exited' : candidate.shell
+            const label = `${terminalLabel(candidate, sessions, t)} · ${
+              exited ? t('terminal.exited') : candidate.shell
             }`;
             const selected = candidate.id === terminal.id;
             return (
@@ -561,8 +568,8 @@ export function TerminalPane({
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            aria-label="New terminal"
-            title={canCreate ? 'New terminal' : 'Maximum of four terminal sessions'}
+            aria-label={t('terminal.new')}
+            title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
             disabled={!canCreate || busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
@@ -571,8 +578,8 @@ export function TerminalPane({
           </button>
           <button
             type="button"
-            aria-label="Split terminal"
-            title={canSplit ? 'Split terminal' : 'Two terminal panes are already visible'}
+            aria-label={t('terminal.split')}
+            title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
             disabled={!canSplit || busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
@@ -581,8 +588,8 @@ export function TerminalPane({
           </button>
           <button
             type="button"
-            aria-label={`Kill ${selectedLabel}`}
-            title={`Kill ${selectedLabel}`}
+            aria-label={t('terminal.kill', { name: selectedLabel })}
+            title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
             disabled={busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
@@ -603,7 +610,7 @@ export function TerminalPane({
           {candidate.id === terminal.id ? (
             <div
               role="application"
-              aria-label={`${selectedLabel} terminal`}
+              aria-label={t('terminal.application', { name: selectedLabel })}
               className="agent-xterm flex min-h-0 flex-1 flex-col bg-white dark:bg-gray-900 p-3"
             >
               <div ref={mountRef} className="relative min-h-0 min-w-0 flex-1" />

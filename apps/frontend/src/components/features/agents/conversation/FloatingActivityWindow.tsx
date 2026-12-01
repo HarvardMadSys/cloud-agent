@@ -12,6 +12,9 @@ import {
   type ReactNode,
 } from 'react';
 
+import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
+
 type Box = { left: number; top: number; width: number; height: number };
 type Bounds = { width: number; height: number; inset: number };
 type Handle = 'move' | 'n' | 'e' | 's' | 'w' | 'ne' | 'se' | 'sw' | 'nw';
@@ -27,19 +30,47 @@ const DEFAULT_STYLE = {
   height: 'min(480px, calc(100% - 32px))',
 };
 const MAXIMIZED_STYLE = { left: 16, top: 16, right: 16, bottom: 16 };
-const handles: { handle: Exclude<Handle, 'move'>; label: string; className: string }[] = [
-  { handle: 'n', label: 'top', className: 'inset-x-3 -top-1 h-2 cursor-ns-resize' },
-  { handle: 'e', label: 'right', className: 'inset-y-3 -right-1 w-2 cursor-ew-resize' },
-  { handle: 's', label: 'bottom', className: 'inset-x-3 -bottom-1 h-2 cursor-ns-resize' },
-  { handle: 'w', label: 'left', className: 'inset-y-3 -left-1 w-2 cursor-ew-resize' },
-  { handle: 'ne', label: 'top right', className: '-right-1 -top-1 h-4 w-4 cursor-nesw-resize' },
+const handles: { handle: Exclude<Handle, 'move'>; edge: TranslationKey; className: string }[] = [
+  {
+    handle: 'n',
+    edge: 'activityWindow.edge.top',
+    className: 'inset-x-3 -top-1 h-2 cursor-ns-resize',
+  },
+  {
+    handle: 'e',
+    edge: 'activityWindow.edge.right',
+    className: 'inset-y-3 -right-1 w-2 cursor-ew-resize',
+  },
+  {
+    handle: 's',
+    edge: 'activityWindow.edge.bottom',
+    className: 'inset-x-3 -bottom-1 h-2 cursor-ns-resize',
+  },
+  {
+    handle: 'w',
+    edge: 'activityWindow.edge.left',
+    className: 'inset-y-3 -left-1 w-2 cursor-ew-resize',
+  },
+  {
+    handle: 'ne',
+    edge: 'activityWindow.edge.topRight',
+    className: '-right-1 -top-1 h-4 w-4 cursor-nesw-resize',
+  },
   {
     handle: 'se',
-    label: 'bottom right',
+    edge: 'activityWindow.edge.bottomRight',
     className: '-bottom-1 -right-1 h-4 w-4 cursor-nwse-resize',
   },
-  { handle: 'sw', label: 'bottom left', className: '-bottom-1 -left-1 h-4 w-4 cursor-nesw-resize' },
-  { handle: 'nw', label: 'top left', className: '-left-1 -top-1 h-4 w-4 cursor-nwse-resize' },
+  {
+    handle: 'sw',
+    edge: 'activityWindow.edge.bottomLeft',
+    className: '-bottom-1 -left-1 h-4 w-4 cursor-nesw-resize',
+  },
+  {
+    handle: 'nw',
+    edge: 'activityWindow.edge.topLeft',
+    className: '-left-1 -top-1 h-4 w-4 cursor-nwse-resize',
+  },
 ];
 
 function clamp(value: number, min: number, max: number) {
@@ -97,6 +128,7 @@ export function FloatingActivityWindow({
     maximize: MaximizeControl,
   ) => ReactNode;
 }) {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<Box | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -218,8 +250,8 @@ export function FloatingActivityWindow({
   const floatingHandleProps: HTMLAttributes<HTMLDivElement> = {
     role: 'button',
     tabIndex: 0,
-    'aria-label': 'Move tasks and subagents',
-    title: 'Drag to move · Arrow keys to move · Double-click to reset',
+    'aria-label': t('activityWindow.move'),
+    title: t('activityWindow.moveTitle'),
     className:
       'min-w-0 flex-1 cursor-grab touch-none select-none rounded outline-none focus-visible:bg-gray-100/60 active:cursor-grabbing dark:focus-visible:bg-white/5',
     onPointerDown: (event) => start(event, 'move'),
@@ -227,7 +259,7 @@ export function FloatingActivityWindow({
     onDoubleClick: reset,
   };
   const maximizedHandleProps: HTMLAttributes<HTMLDivElement> = {
-    title: 'Double-click to restore',
+    title: t('activityWindow.restoreHint'),
     className: 'min-w-0 flex-1 select-none',
     onDoubleClick: toggleMaximized,
   };
@@ -241,7 +273,7 @@ export function FloatingActivityWindow({
       <aside
         id="job-activity-window"
         role="region"
-        aria-label="Tasks and subagents"
+        aria-label={t('jobPage.activity')}
         data-maximized={maximized || undefined}
         className="pointer-events-auto absolute flex flex-col rounded-xl bg-white/95 shadow-xl ring-1 ring-gray-200/90 backdrop-blur-sm dark:bg-gray-900/95 dark:ring-white/10"
         style={maximized ? MAXIMIZED_STYLE : (box ?? DEFAULT_STYLE)}
@@ -258,12 +290,12 @@ export function FloatingActivityWindow({
         })}
         {maximized ? null : (
           <>
-            {handles.map(({ handle, label, className }) => (
+            {handles.map(({ handle, edge, className }) => (
               <button
                 key={handle}
                 type="button"
-                aria-label={`Resize tasks and subagents from ${label}`}
-                title="Drag to resize · Arrow keys to resize"
+                aria-label={t('activityWindow.resize', { edge: t(edge) })}
+                title={t('activityWindow.resizeTitle')}
                 className={`absolute z-10 touch-none rounded outline-none focus-visible:bg-gray-200/50 dark:focus-visible:bg-white/10 ${className}`}
                 onPointerDown={(event) => start(event, handle)}
                 onKeyDown={(event) => keyDown(event, handle)}

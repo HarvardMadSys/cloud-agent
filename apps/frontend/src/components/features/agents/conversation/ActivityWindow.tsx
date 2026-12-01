@@ -1,9 +1,10 @@
 'use client';
 
 import type { HTMLAttributes, MouseEvent } from 'react';
+import { useT } from '@/components/providers';
 import { hasActivityOverview, type ActivityOverview } from './activityOverview';
 import type { MaximizeControl } from './FloatingActivityWindow';
-import { DelegationReplyDetails, ToolActivityDetails } from './ToolActivityDetails';
+import { DelegationReplyDetails, ToolActivityDetails, activityTitle } from './ToolActivityDetails';
 
 export function ActivityIcon() {
   return (
@@ -59,6 +60,7 @@ export function ActivityWindow({
   moveHandleProps?: HTMLAttributes<HTMLDivElement>;
   maximize?: MaximizeControl;
 }) {
+  const t = useT();
   if (!hasActivityOverview(overview)) return null;
 
   const taskActivity = overview.taskActivity?.tasks.length ? overview.taskActivity : undefined;
@@ -68,11 +70,11 @@ export function ActivityWindow({
       <header className="flex shrink-0 items-start gap-3 rounded-t-xl border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1" {...moveHandleProps}>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-            Tasks &amp; subagents
+            {t('activityWindow.title')}
           </h2>
           <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-            Turn {turnNo}
-            {attemptNo > 0 ? ` · Attempt ${attemptNo}` : ''}
+            {t('turnNavigation.turn', { turn: turnNo })}
+            {attemptNo > 0 ? ` · ${t('turnNavigation.attempt', { attempt: attemptNo })}` : ''}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -80,10 +82,12 @@ export function ActivityWindow({
             <button
               type="button"
               onClick={maximize.toggle}
-              aria-label={
-                maximize.maximized ? 'Restore tasks and subagents' : 'Maximize tasks and subagents'
-              }
-              title={maximize.maximized ? 'Restore · Esc' : 'Maximize'}
+              aria-label={t(
+                maximize.maximized ? 'activityWindow.restore' : 'activityWindow.maximize',
+              )}
+              title={t(
+                maximize.maximized ? 'activityWindow.restoreTitle' : 'activityWindow.maximizeTitle',
+              )}
               className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/5 dark:hover:text-gray-200"
             >
               <svg
@@ -109,7 +113,7 @@ export function ActivityWindow({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close tasks and subagents"
+            aria-label={t('activityWindow.close')}
             className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
             <svg
@@ -127,23 +131,23 @@ export function ActivityWindow({
       </header>
       <div
         role="region"
-        aria-label="Tasks and subagents details"
+        aria-label={t('activityWindow.details')}
         tabIndex={0}
         className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto rounded-b-xl p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
       >
         {taskActivity ? (
-          <section aria-label="Tasks overview" className="space-y-3">
+          <section aria-label={t('activityWindow.tasksOverview')} className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              Tasks
+              {t('activityWindow.tasks')}
             </h3>
             <ToolActivityDetails activity={taskActivity} />
           </section>
         ) : null}
         {overview.subagents.length > 0 ? (
-          <section aria-label="Subagents overview" className="space-y-3">
+          <section aria-label={t('activityWindow.subagentsOverview')} className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                Subagents
+                {t('activityWindow.subagents')}
               </h3>
               <span className="text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
                 {overview.subagents.length}
@@ -152,7 +156,7 @@ export function ActivityWindow({
             <ul className="space-y-3">
               {overview.subagents.map((agent) => {
                 const open = agent.key === openSubagentKey;
-                const title = agent.activity.description ?? agent.activity.title;
+                const title = agent.activity.description ?? activityTitle(t, agent.activity.title);
                 return (
                   <li
                     key={agent.key}
@@ -168,14 +172,14 @@ export function ActivityWindow({
                   >
                     {open ? (
                       <span className="absolute right-3 top-3 text-[11px] font-medium text-crimson dark:text-crimson-light">
-                        Current
+                        {t('activityWindow.current')}
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onOpenSubagent(agent.key)}
-                        aria-label={`Switch subagent: ${title}`}
-                        title="Switch to this subagent"
+                        aria-label={t('activityWindow.switch', { title })}
+                        title={t('activityWindow.switchTitle')}
                         className="absolute right-2 top-2 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200"
                       >
                         <svg
@@ -195,7 +199,7 @@ export function ActivityWindow({
                       <DelegationReplyDetails reply={agent.reply} />
                     ) : agent.activity.states.length === 0 ? (
                       <p className="text-[11px] text-gray-400 dark:text-gray-500">
-                        Agent state not recorded
+                        {t('activityWindow.stateNotRecorded')}
                       </p>
                     ) : null}
                   </li>

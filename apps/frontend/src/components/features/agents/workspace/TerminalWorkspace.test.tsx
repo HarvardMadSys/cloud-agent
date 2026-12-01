@@ -5,6 +5,9 @@ import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -344,6 +347,55 @@ describe('TerminalWorkspace', () => {
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
     expect(screen.getByText('No open terminals')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows its empty state in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    try {
+      render(
+        <LocaleProvider>
+          <TerminalWorkspace jobId="job-1" active />
+        </LocaleProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: '新建终端' })).toBeEnabled();
+      const workspace = screen.getByRole('region', { name: '工作区终端' });
+      expect(workspace).toHaveTextContent('没有打开的终端');
+      expect(workspace).toHaveTextContent('不会自动更新已有的 Pull Request');
+    } finally {
+      localStorage.removeItem(LOCALE_STORAGE_KEY);
+    }
+  });
+
+  it('names an open terminal and its controls in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(listAgentTerminals).mockResolvedValue({
+      terminals: [terminal('term-1')],
+      max_sessions: 1,
+    });
+    try {
+      render(
+        <LocaleProvider>
+          <TerminalWorkspace jobId="job-1" active />
+        </LocaleProvider>,
+      );
+
+      await screen.findByRole('application', { name: '终端 1' });
+      const tabs = screen.getByRole('tablist', { name: '窗格 1 中的终端' });
+      // The shell's own name is what the sandbox reported.
+      expect(within(tabs).getByRole('tab')).toHaveTextContent('终端 1 · zsh');
+      expect(screen.getByRole('button', { name: '新建终端' })).toHaveAttribute(
+        'title',
+        '最多可开 4 个终端会话',
+      );
+      expect(screen.getByRole('button', { name: '拆分终端' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '结束终端 1' })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(LOCALE_STORAGE_KEY);
+    }
   });
 
   it('finishes its initial terminal load under React Strict Mode', async () => {

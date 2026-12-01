@@ -1110,8 +1110,8 @@ export function HistoryTurn({
   /** Recorded artifacts stay within this turn's navigation boundary. */
   results?: ReactNode;
 }) {
-  // What the transcript renders is decided once, by the turn description the
-  // navigation rail also reads.
+  // Rendered once, from the turn description the navigation rail also reads.
+  const t = useT();
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.reduce(
     (last, event, index) => (event.kind === 'message' ? index : last),
@@ -1187,7 +1187,7 @@ export function HistoryTurn({
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
             className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
-            View execution
+            {t('transcript.viewExecution')}
           </button>
         </div>
       ) : null}

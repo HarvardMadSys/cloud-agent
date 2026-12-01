@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import type { AgentDiffFile } from '../types';
 import { GitPanel } from './GitPanel';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -108,5 +111,44 @@ describe('Git panel diff length', () => {
     view.rerender(<GitPanel job={job([diff('package-lock.json', 9000)])} active />);
     expect(drawnRows('package-lock.json')).toHaveLength(4000);
     expect(screen.getByText(note(4000, 9000))).toBeInTheDocument();
+  });
+});
+
+describe('Git panel in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names its views, its counts and the recorded state in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <GitPanel job={job([YARN_LOCK])} active />
+      </LocaleProvider>,
+    );
+
+    const views = await screen.findByRole('tablist', { name: 'Git 视图' });
+    expect(
+      within(views)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['差异', '审查', '提交']);
+    expect(screen.getByText('不可用')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument();
+    expect(screen.getAllByText('1 个改动文件')).not.toHaveLength(0);
+    expect(
+      screen.getByText(`差异只显示了 ${count(4002)} 行中的前 ${count(4000)} 行。`),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `显示剩余的 ${count(2)} 行` })).toBeInTheDocument();
+
+    fireEvent.click(within(views).getByRole('tab', { name: '审查' }));
+    expect(screen.getByText('对比基准：abcdef1')).toBeInTheDocument();
+    expect(screen.getByText('还没有 Pull Request。可以让 Agent 创建一个。')).toBeInTheDocument();
+
+    fireEvent.click(within(views).getByRole('tab', { name: '提交' }));
+    expect(screen.getByText('只有在线的工作区才有提交历史。')).toBeInTheDocument();
   });
 });
