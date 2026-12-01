@@ -44,11 +44,11 @@ const INFRASTRUCTURE_FAILURE_PATTERNS = [
 
 /** The runner measured the checkout against its server's import limit and
  * refused it before the agent started. Every attempt measures the same
- * repository, so a follow-up fails the same way. Hosts older than the size
- * report name neither the size nor the limit.
+ * repository, so a follow-up fails the same way. A checkout names its size; an
+ * archive cut off at the limit cannot.
  */
 const REPOSITORY_TOO_LARGE =
-  /source (?:checkout|archive)(?: \((\S+ \S+) including its Git objects\))? exceeds (?:this host's (\S+ \S+)|the) retained import size limit/i;
+  /source (?:checkout|archive)(?: \((\S+ \S+) including its Git objects\))? exceeds this host's (\S+ \S+) retained import size limit/i;
 
 export function isRepositoryTooLarge(detail: string | null | undefined): boolean {
   return Boolean(detail && REPOSITORY_TOO_LARGE.test(detail));
@@ -91,8 +91,8 @@ export function ownerFailureMessage(detail: string): string {
   const tooLarge = REPOSITORY_TOO_LARGE.exec(detail);
   if (tooLarge) {
     const [, size, limit] = tooLarge;
-    const sizes = [size, limit && `the limit is ${limit}`].filter(Boolean).join('; ');
-    return `This repository is larger than this server allows${sizes ? ` (${sizes})` : ''}.`;
+    const sizes = [size, `the limit is ${limit}`].filter(Boolean).join('; ');
+    return `This repository is larger than this server allows (${sizes}).`;
   }
   if (/^shared Agent CLI turn exceeded its execution timeout/i.test(detail)) {
     return 'This response took too long and was stopped.';

@@ -64,11 +64,6 @@ describe('owner failure wording', () => {
         "source archive exceeds this host's 1.00 GiB retained import size limit",
         'This repository is larger than this server allows (the limit is 1.00 GiB).',
       ],
-      // A host older than the size report names neither.
-      [
-        'source checkout exceeds the retained import size limit',
-        'This repository is larger than this server allows.',
-      ],
     ];
     for (const [detail, expected] of cases) {
       expect(ownerFailureMessage(detail)).toBe(expected);
@@ -226,16 +221,6 @@ describe('toDisplayEvent', () => {
         }),
       ),
     ).toBeNull();
-  });
-
-  it('reads an older host-only failure as a connection that failed, not a block', () => {
-    // Earlier runs recorded failed connections with only the host. The network
-    // is open to the public internet, so the row must not claim a policy did it.
-    expect(toDisplayEvent(event(1, 'error', { host: 'example.com', attempts: 3 }))).toEqual({
-      kind: 'lifecycle',
-      text: 'Could not reach example.com',
-      sourceEventId: 1,
-    });
   });
 
   it('keeps the MCP server a Codex call went to, and names none for other calls', () => {
