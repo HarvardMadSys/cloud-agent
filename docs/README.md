@@ -19,32 +19,16 @@ rules. Repository-wide references stay at the root: [AGENTS.md](../AGENTS.md),
 ## Design records
 
 Every record in [agents/specs/](agents/specs/), by area, with the status its
-own status line gives. Most are written in Chinese.
+own status line gives.
 
 ### Codebase
 
 - [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; only step 0b, a dead-module deletion, has shipped.
 
-### Sandbox and security
+### Teams
 
-- [Public egress and the accepted owner-key exposure](agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md): implemented; Kata acceptance on the target environment still gates release.
-
-### Chats and agents
-
-- [Agent-opened pull requests and the GitHub relay](agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md): implemented.
-
-### Environments, teams and SSH
-
-- [Teams and team environments](agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md): implemented; admin recovery when a team's owner loses admission not built.
-- [Owner SSH servers](agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md): implemented.
+- [Teams and team environments](agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md), in Chinese: implemented; admin recovery when a team's owner loses admission not built.
 
 ### Models
 
-- [Owner model connections (bring your own key)](agents/specs/2026-10-27-user-model-connections.zh-CN.md): implemented.
-- [Provided models and the model relay](agents/specs/2026-11-12-platform-model-relay.zh-CN.md): implemented.
-- [Signing in at a model provider for a key](agents/specs/2026-11-28-model-provider-sign-in.md): implemented.
-- [A secret for the sign-in provider, kept out of the sandbox](agents/specs/2026-11-29-sign-in-provider-secret.md): implemented.
-
-### Accounts
-
-- [Independent accounts only (Gateway mode removed)](agents/specs/2026-10-30-independent-accounts-only.md): implemented.
+- [Signing in at a model provider for a key](agents/specs/2026-11-28-model-provider-sign-in.md): implemented. AGENTS.md §5 relies on its conditions for the sign-in exception.

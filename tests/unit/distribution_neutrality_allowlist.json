@@ -136,7 +136,6 @@
     "tests/unit/test_superseded_archive_lifecycle.py": 1
   },
   "historical-record": {
-    "docs/agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md": 1,
     "docs/agents/specs/2026-11-28-model-provider-sign-in.md": 2
   },
   "provider-example": {
