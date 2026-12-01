@@ -62,10 +62,11 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
   return canSendNow && otherModel ? t('modelSource.steerQueued') : '';
 }
 
-function runtimeNote(job: AgentJob, contextLost: boolean): string {
-  if (contextLost) return `Start a new chat · ${job.runtime}`;
-  if (job.state === 'cancelled') return `Restores any saved changes · ${job.runtime}`;
-  return `Inherits ${job.runtime}`;
+function runtimeNote(job: AgentJob, contextLost: boolean, t: ReturnType<typeof useT>): string {
+  const runtime = job.runtime;
+  if (contextLost) return t('composer.runtimeNew', { runtime });
+  if (job.state === 'cancelled') return t('composer.runtimeRestores', { runtime });
+  return t('composer.runtimeInherits', { runtime });
 }
 
 /**
@@ -364,12 +365,10 @@ export function JobComposer({
                 aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
                 aria-activedescendant={goalCommand.activeId}
                 disabled={contextLost}
-                placeholder={
-                  contextLost
-                    ? 'Unable to reconnect this chat'
-                    : 'Message or run a task, / commands, @ files or sessions'
-                }
-                aria-label="Add a follow-up"
+                placeholder={t(
+                  contextLost ? 'composer.contextLost' : 'composer.followUpPlaceholder',
+                )}
+                aria-label={t('composer.followUp')}
                 aria-describedby={`${noteId}-note ${noteId}-queued`}
                 className="block max-h-[30vh] min-h-14 w-full resize-y rounded-t-2xl border-0 bg-transparent px-4 pb-1 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
               />
@@ -383,7 +382,7 @@ export function JobComposer({
                 />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
-                  {runtimeNote(job, contextLost)}
+                  {runtimeNote(job, contextLost, t)}
                   {modelPicker ? '' : ` · ${inheritedLabel}`}
                   {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
                   {steerNote(queue.canSendNow, otherModel, apple, t)}
@@ -414,7 +413,7 @@ export function JobComposer({
                           again. A model change restarts this member's CLI and
                           native-resumes it in the same retained workspace; it
                           does not replace or clone the sandbox. */}
-                      <Picker compact label="Model for this turn" {...modelPicker} />
+                      <Picker compact label={t('composer.modelForTurn')} {...modelPicker} />
                       <EffortPicker
                         label={t('composer.reasoningForTurn')}
                         value={effort}

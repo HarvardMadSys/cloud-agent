@@ -46,6 +46,14 @@ export function ComposerOptionsButton({ options }: { options: ComposerOptions })
       // appearing to do nothing.
       disabled={options.forced}
       onClick={options.toggle}
+      // Opening leaves focus here, outside the panel that closes on Escape.
+      // Claim the key here too: on a task page an unclaimed Escape stops the
+      // run, so the press meant to put the options away cancelled the turn.
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
+        event.preventDefault();
+        options.close();
+      }}
       className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
         options.open
           ? 'bg-surface-hover text-foreground'
