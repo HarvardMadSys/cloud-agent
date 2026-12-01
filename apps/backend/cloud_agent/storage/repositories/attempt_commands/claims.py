@@ -606,7 +606,9 @@ class ClaimsMixin(AttemptCommandsBase):
             # The store's own answer, not the caller's. `agent_job_events.job_id`
             # has no foreign key, so a mismatched (job_id, attempt_id) pair would
             # write a control event into a different job's stream — potentially a
-            # different tenant's.
+            # different tenant's. The attempt's row is locked above, as every
+            # writer of its events locks it first: the batch insert
+            # (``_sql/events.py``) relies on that.
             await insert_event(
                 conn,
                 job_id=released,
