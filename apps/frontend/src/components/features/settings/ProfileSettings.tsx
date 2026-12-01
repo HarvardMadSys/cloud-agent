@@ -9,9 +9,12 @@ import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /**
- * The types the server keeps, each with the first bytes by which its image
+ * The types the server keeps (`_IMAGE_FORMATS` in the backend's
+ * `profile/user_profile.py`), each with the first bytes by which its image
  * library (Pillow) knows that format. The server refuses an image whose bytes
- * are another format than its type says, though a browser shows it anyway.
+ * are another format than its type says, though a browser shows it anyway. A
+ * JPEG holding several pictures (MPO) starts as any JPEG does, and the server
+ * takes it as one.
  */
 const IMAGE_TYPES = new Map<string, (head: string) => boolean>([
   ['image/png', (head) => head.startsWith('\x89PNG\r\n\x1a\n')],

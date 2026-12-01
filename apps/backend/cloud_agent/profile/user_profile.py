@@ -17,7 +17,10 @@ MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_PROFILE_IMAGE_DATA_URL = 4 * ((MAX_PROFILE_IMAGE_BYTES + 2) // 3) + 32
 MAX_PROFILE_REQUEST_BYTES = MAX_PROFILE_IMAGE_DATA_URL + 4096
 MAX_PROFILE_IMAGE_PIXELS = 16_000_000
-_IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
+# What Pillow may call each declared type. Many phone cameras save a JPEG that
+# holds several pictures (MPO); it opens as a JPEG, and only its first picture
+# is kept, since every accepted image is saved again as PNG below.
+_IMAGE_FORMATS = {"image/png": {"PNG"}, "image/jpeg": {"JPEG", "MPO"}, "image/webp": {"WEBP"}}
 
 
 class ProfileConflict(ValueError):
@@ -79,7 +82,7 @@ def sanitize_profile_image(data_url: str) -> str:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw)) as source:
-                if source.format != _IMAGE_FORMATS[media_type]:
+                if source.format not in _IMAGE_FORMATS[media_type]:
                     raise ValueError("The image format does not match its file type.")
                 if source.width * source.height > MAX_PROFILE_IMAGE_PIXELS:
                     raise ValueError("Choose an image with at most 16 million pixels.")
