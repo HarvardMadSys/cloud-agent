@@ -16,6 +16,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { TaskComposer } from './TaskComposer';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
 import { composerDraftStorageKey } from './useComposerDraft';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 // A model is chosen together with the source it runs on. These cover the new
 // task composer's half of that: what it offers, what it sends, what it keeps
@@ -52,7 +53,7 @@ const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
 /** Two connections both list `shared`; only the first speaks to Codex. */
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
     runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
@@ -65,18 +66,23 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
         name: 'My provider',
         models: ['shared', 'mine'],
         model_runtimes: { shared: ['codex'], mine: ['codex'] },
+        model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
       },
       {
         id: OTHER,
         name: 'Other provider',
         models: ['shared', 'other-only'],
         model_runtimes: { shared: ['claude-code'], 'other-only': ['claude-code'] },
+        model_efforts: undeclaredEfforts({
+          shared: ['claude-code'],
+          'other-only': ['claude-code'],
+        }),
       },
     ],
     github_connected: true,
     github_install_url: null,
     ...overrides,
-  };
+  });
 }
 
 function choose(label: string, option: string | RegExp) {
@@ -107,7 +113,16 @@ function storeDraft(fields: Record<string, unknown>) {
     JSON.stringify({
       version: 1,
       revision: 1,
-      value: JSON.stringify({ task: 'Kept', repo: '', effort: '', branch: '', ...fields }),
+      value: JSON.stringify({
+        task: 'Kept',
+        repo: '',
+        runtime: '',
+        chosenModel: '',
+        chosenModelConnectionId: '',
+        effort: '',
+        branch: '',
+        ...fields,
+      }),
     }),
   );
 }
@@ -266,12 +281,14 @@ describe('TaskComposer model sources', () => {
             name: 'My provider',
             models: ['shared', 'mine'],
             model_runtimes: { shared: ['codex'], mine: ['codex'] },
+            model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
           },
           {
             id: messages,
             name: 'Claude gateway',
             models: ['shared'],
             model_runtimes: { shared: ['claude-code'] },
+            model_efforts: undeclaredEfforts({ shared: ['claude-code'] }),
           },
         ],
       }),
@@ -306,6 +323,7 @@ describe('TaskComposer model sources', () => {
             name: 'Claude gateway',
             models: ['shared'],
             model_runtimes: { shared: ['claude-code'] },
+            model_efforts: undeclaredEfforts({ shared: ['claude-code'] }),
           },
         ],
       }),
@@ -328,6 +346,9 @@ describe('TaskComposer model sources', () => {
             name: 'Chat provider',
             models: ['chat-model', 'new-model'],
             model_runtimes: { 'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'] },
+            model_efforts: undeclaredEfforts({
+              'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
+            }),
           },
         ],
       }),
@@ -367,6 +388,10 @@ describe('TaskComposer model sources', () => {
               'messages-only': ['claude-code'],
               'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
             },
+            model_efforts: undeclaredEfforts({
+              'messages-only': ['claude-code'],
+              'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
+            }),
           },
         ],
       }),
@@ -482,6 +507,7 @@ describe('models the deployment provides', () => {
           name: 'Spent house',
           models: ['house-spent', 'house-idle'],
           model_runtimes: { 'house-spent': ['codex'], 'house-idle': ['codex'] },
+          model_efforts: undeclaredEfforts({ 'house-spent': ['codex'], 'house-idle': ['codex'] }),
         },
       ],
       ...overrides,

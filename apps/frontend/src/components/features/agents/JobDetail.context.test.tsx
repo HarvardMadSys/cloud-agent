@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// First, so the hoisted mock of the API client can use it.
+import { agentConfig } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,12 +26,13 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
   createAgentJob: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    models: ['qwen-test'],
-    github_connected: true,
-  }),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      github_connected: true,
+    }),
+  ),
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),

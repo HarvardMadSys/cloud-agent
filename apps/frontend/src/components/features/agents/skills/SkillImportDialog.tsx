@@ -50,7 +50,7 @@ export function SkillImportDialog({
         input = { url: url.trim() };
       } else {
         if (!file) throw new Error('Choose a SKILL.md file.');
-        if (file.size > limits.max_skill_bytes)
+        if (limits && file.size > limits.max_skill_bytes)
           throw new Error(
             `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
           );
@@ -148,7 +148,7 @@ export function SkillImportDialog({
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={limits.max_name_length}
+              maxLength={limits?.max_name_length}
               disabled={busy}
               className={SKILL_FIELD}
             />
@@ -230,8 +230,8 @@ export function SkillImportDialog({
                 className={SKILL_FIELD}
               />
               <span className="mt-2 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                Up to {formatBytes(limits.max_skill_bytes)}. Include YAML frontmatter with name and
-                description, followed by Markdown instructions.
+                {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                frontmatter with name and description, followed by Markdown instructions.
               </span>
             </label>
           )}

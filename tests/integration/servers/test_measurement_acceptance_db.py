@@ -78,7 +78,6 @@ from cloud_agent_host.service import measurement_sender
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -121,7 +120,6 @@ RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(minutes=30)).replace(microsecond
 
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("acceptance-deployment"),
 ]
 
@@ -499,7 +497,9 @@ async def _running_chain(
     sink = tmp_path / STARTUP_SINK_NAME
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
     if profiling:
-        monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+        monkeypatch.setenv(
+            operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT
+        )
         monkeypatch.setenv(
             operation_profiling.ENV_PROFILING_RUN,
             json.dumps(
@@ -516,7 +516,7 @@ async def _running_chain(
             ),
         )
     else:
-        monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
+        monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
         monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     operation_profiling.reset_cache()
     operation_measurement.reset()

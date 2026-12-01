@@ -77,6 +77,9 @@ export interface AgentConversationApi {
   last_activity_at: string | null;
 }
 
+/** The longest `q` the conversation list accepts; a longer one is refused (422). */
+export const CONVERSATION_SEARCH_MAX_CHARS = 200;
+
 export async function listAgentConversations(
   options: {
     q?: string;
@@ -111,7 +114,10 @@ export interface AgentProjectApi {
   last_activity_at: string | null;
   pinned_count?: number;
   pinned_at?: string | null;
-  /** Opaque grouped-list invalidation token; absent on older deployments. */
+  /**
+   * Opaque grouped-list invalidation token. The server sends one for every
+   * project; a folder the sidebar adds for an empty workspace has none.
+   */
   refresh_token?: string | null;
   /** Changes to folder membership require a full read, not an activity merge. */
   membership_token?: string | null;

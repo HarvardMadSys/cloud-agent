@@ -105,7 +105,7 @@ export function resolvedChoice(config: AgentConfigApi): ModelChoice {
   return storedChoice(config.default_model, config.default_model_connection_id);
 }
 
-export interface LabelOptions {
+interface LabelOptions {
   /** Not on offer here: marked, never swapped for another source. */
   unavailable?: boolean;
   /** The agent it would run with. Kept for callers; which API it uses is never shown. */
@@ -151,7 +151,7 @@ export function choiceLabel(
   return unavailable ? t('modelSource.unavailable', { label }) : label;
 }
 
-export interface ModelPickerProps {
+interface ModelPickerProps {
   value: string;
   options: string[];
   optionLabels: Record<string, string>;

@@ -44,7 +44,6 @@ vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
   setAgentRuntimeVersion: vi.fn(),
-  HOST_SETTINGS_CAPABILITY: 'host-settings-v1',
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -55,7 +54,7 @@ vi.mock('@/lib/api/compute', () => ({
   saveCloudLabDefaults: vi.fn(),
 }));
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
+  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
   getRuntimeVersions: vi.fn(),
   requestRuntimeUpgrade: vi.fn(),
 }));
@@ -80,7 +79,7 @@ import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
-import { applicationSnapshot } from './settingsTestFixtures';
+import { applicationSnapshot, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -285,7 +284,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     active: false,
     sandbox_runtime: 'io.containerd.kata.v2',
     labels: {},
-    capabilities: ['host-settings-v1', 'sandbox-archive-settings-v1'],
+    capabilities: [],
     runtime_versions: { 'claude-code': '2.1.220' },
     runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
     settings_desired: {},
@@ -365,7 +364,7 @@ beforeEach(() => {
   vi.mocked(saveCloudLabDefaults).mockReset();
   getArchiveSettings.mockReset().mockResolvedValue(archiveSettings);
   updateArchiveSettings.mockReset();
-  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue({ runtimes: [] });
+  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue(upgrades([]));
   vi.mocked(getRuntimeVersions)
     .mockReset()
     .mockImplementation(async (runtime) => ({
@@ -1302,20 +1301,6 @@ describe('global limits', () => {
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ terminal_max_sessions: null }));
   });
 
-  it('reports unsupported servers for each setting', async () => {
-    list.mockResolvedValue(
-      pool({
-        hosts: [host({ capabilities: [], settings_applied: null })],
-        host_setting_definitions: [definitions[0], definitions[6]],
-      }),
-    );
-    renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit for all servers');
-    expect(await advancedField('Terminals per server for all servers')).toBeVisible();
-    const sandboxCard = screen.getByRole('heading', { name: 'Sandbox' }).parentElement!;
-    expect(within(sandboxCard).getAllByText(/runner-a needs a redeploy/)).toHaveLength(2);
-  });
-
   it('retains a draft after a rejected save so it can be retried', async () => {
     setLimit.mockRejectedValueOnce(new Error('Could not save'));
     setLimit.mockResolvedValueOnce(pool({ host_settings: { agent_timeout_s: 7200 } }));
@@ -1892,11 +1877,11 @@ describe('agent updates', () => {
     });
 
   it('offers the latest release and shows the dinosaur while every server downloads it', async () => {
-    listUpdates.mockResolvedValue({ runtimes: [update()] });
-    startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+    listUpdates.mockResolvedValue(upgrades([update()]));
+    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
     renderSettings('Agent versions');
     const button = await screen.findByRole('button', { name: 'Update to 2.1.300' });
-    listUpdates.mockResolvedValue({ runtimes: [downloading(5)] });
+    listUpdates.mockResolvedValue(upgrades([downloading(5)]));
     fireEvent.click(button);
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
     const bar = await screen.findByRole('progressbar', {
@@ -1908,12 +1893,12 @@ describe('agent updates', () => {
 
   it('reads progress while downloading, then shows the update and refreshes the menu', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    listUpdates.mockResolvedValue({ runtimes: [downloading(40)] });
+    listUpdates.mockResolvedValue(upgrades([downloading(40)]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
     const reads = list.mock.calls.length;
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.300',
           update_available: false,
@@ -1924,8 +1909,8 @@ describe('agent updates', () => {
             activated_at: 'x',
           },
         }),
-      ],
-    });
+      ]),
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_100);
     });
@@ -1940,8 +1925,8 @@ describe('agent updates', () => {
   });
 
   it('rolls an update back to the version new chats used before', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.300',
           update_available: false,
@@ -1953,8 +1938,8 @@ describe('agent updates', () => {
             activated_at: '2026-10-15T00:05:00Z',
           },
         }),
-      ],
-    });
+      ]),
+    );
     setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     renderSettings('Agent versions');
     fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 2.1.235' }));
@@ -1965,8 +1950,8 @@ describe('agent updates', () => {
   });
 
   it('says which server failed and retries the same version', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           update_available: false,
           upgrade: {
@@ -1975,9 +1960,9 @@ describe('agent updates', () => {
             error: 'runner-a: npm could not download claude-code 2.1.300',
           },
         }),
-      ],
-    });
-    startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+      ]),
+    );
+    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Updating to 2.1.300 failed; new chats still use 2.1.220. runner-a: npm could not download',
@@ -1990,8 +1975,8 @@ describe('agent updates', () => {
   });
 
   it('says when a server could not download a chosen version, and retries it', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.235',
           upgrade: {
@@ -2003,9 +1988,9 @@ describe('agent updates', () => {
             kind: 'selection',
           },
         }),
-      ],
-    });
-    startUpdate.mockResolvedValue({ runtimes: [update({ current_version: '2.1.235' })] });
+      ]),
+    );
+    startUpdate.mockResolvedValue(upgrades([update({ current_version: '2.1.235' })]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Some servers could not download 2.1.235; they start new chats on their own default. ' +
@@ -2028,9 +2013,9 @@ describe('agent updates', () => {
       }));
 
     it('lists releases the servers lack, and downloads one before switching to it', async () => {
-      listUpdates.mockResolvedValue({ runtimes: [update()] });
+      listUpdates.mockResolvedValue(upgrades([update()]));
       npm(['2.1.300', '2.1.250', '2.1.235', '2.1.220']);
-      startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+      startUpdate.mockResolvedValue(upgrades([downloading(5)]));
       renderSettings('Agent versions');
 
       const menu = await screen.findByLabelText('Claude Code');
@@ -2063,7 +2048,7 @@ describe('agent updates', () => {
     });
 
     it('saves a release every server already has, as before', async () => {
-      listUpdates.mockResolvedValue({ runtimes: [update()] });
+      listUpdates.mockResolvedValue(upgrades([update()]));
       npm(['2.1.300', '2.1.235', '2.1.220']);
       setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
       renderSettings('Agent versions');
@@ -2078,12 +2063,12 @@ describe('agent updates', () => {
     });
 
     it('says when npm deprecates the whole package, and when it cannot list releases', async () => {
-      listUpdates.mockResolvedValue({
-        runtimes: [
+      listUpdates.mockResolvedValue(
+        upgrades([
           update({ runtime: 'pi', current_version: '0.73.1', latest_version: '0.73.1' }),
           update({ runtime: 'codex', current_version: '0.145.0', latest_version: '0.162.1' }),
-        ],
-      });
+        ]),
+      );
       const moved = {
         runtime: 'pi',
         versions: ['0.73.1', '0.72.1'],
@@ -2123,8 +2108,8 @@ describe('agent updates', () => {
   });
 
   it('says when the agent is current, and why it could not check', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({ latest_version: '2.1.220', update_available: false }),
         update({
           runtime: 'codex',
@@ -2133,8 +2118,8 @@ describe('agent updates', () => {
           latest_error: 'could not reach the npm registry: ConnectError',
           update_available: false,
         }),
-      ],
-    });
+      ]),
+    );
     list.mockResolvedValue(
       pool({
         hosts: [

@@ -51,10 +51,7 @@ import { useComposerDraftStore } from './composer/useComposerDraft';
 import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
-export {
-  INSPECTOR_WIDTH_STORAGE_KEY,
-  WORKSPACE_WIDTH_STORAGE_KEY,
-} from './job-detail/useJobDetailPanels';
+export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
@@ -175,7 +172,7 @@ export function JobDetail({
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
   const mcpBlockedReason =
-    config?.mcp_runtimes && !config.mcp_runtimes.includes(job.runtime)
+    config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
   const [submitting, setSubmitting] = useState(false);

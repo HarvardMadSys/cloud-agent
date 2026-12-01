@@ -219,7 +219,7 @@ export function outcomeLabel(outcome: string | null | undefined): string {
   return OUTCOME_LABELS[outcome] ?? `${outcome} (unrecognised outcome)`;
 }
 
-export interface SampleResult {
+interface SampleResult {
   label: string;
   /** `ok` is quiet; the other two are the only results a reader has to act on. */
   tone: 'ok' | 'warn' | 'bad';
@@ -312,7 +312,7 @@ export function partialReasons(record: MeasurementRecord): string[] {
 // Coverage
 // ---------------------------------------------------------------------------
 
-export interface CoverageLabel {
+interface CoverageLabel {
   label: string;
   basis: string;
 }
@@ -581,7 +581,7 @@ export function measuredBetween(
 // Timings over a whole run
 // ---------------------------------------------------------------------------
 
-export interface TimingRow {
+interface TimingRow {
   key: string;
   label: string;
   /** What else tells this row apart from its neighbours, when anything does. */
@@ -925,7 +925,7 @@ export function namesRecords(selection: MeasurementSelection): boolean {
   );
 }
 
-export interface FilterChip {
+interface FilterChip {
   /** The selection fields removing this chip clears. */
   clear: Partial<MeasurementSelection>;
   label: string;

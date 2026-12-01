@@ -411,7 +411,7 @@ def report_after_response(sources: Sequence[str]) -> bool:
     return bool(_REPORT_AFTER_RESPONSE.intersection(sources))
 
 
-#: Runtimes with a read that leaves the conversation alone (see the design record).
+#: Runtimes with a read that leaves the conversation alone.
 SNAPSHOT_RUNTIMES = frozenset({"claude-code", "opencode", "kilo"})
 
 

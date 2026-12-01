@@ -22,7 +22,7 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
  * The queue is where a message becomes a turn without the browser asking, so
  * this read is how the page learns it happened.
  */
-export const PENDING_QUEUE_POLL_MS = 2000;
+const PENDING_QUEUE_POLL_MS = 2000;
 
 /**
  * How often a page with a live turn and nothing waiting reads it.
@@ -47,7 +47,7 @@ export type QueueActionResult =
  * the page can follow only when the reader was looking at the conversation's
  * tip rather than at an older turn they chose.
  */
-export interface SentTurn {
+interface SentTurn {
   requested: boolean;
   after: string | null;
 }

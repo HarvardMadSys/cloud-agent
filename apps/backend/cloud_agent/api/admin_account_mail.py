@@ -55,6 +55,15 @@ def _render(body: BroadcastPreviewRequest) -> RenderedBroadcast:
         raise typed_error(422, "invalid_message", str(exc)) from None
 
 
+#: What a preview says when sending would answer 503: the same condition as
+#: :func:`_require_mail`, which needs a transport and nothing else, since an
+#: announcement carries no sign-in link.
+NO_TRANSPORT = (
+    "Account mail is not configured, so this message cannot be sent, scheduled or tested. "
+    "Set up account email under Admin → Settings → Accounts."
+)
+
+
 def _require_mail(request: Request) -> None:
     if not account_mailer(request).configured:
         raise typed_error(503, "email_unavailable", "Account mail is not configured.")
@@ -83,7 +92,11 @@ async def preview(
         subject=rendered.subject,
         html=rendered.html,
         text=rendered.text,
-        delivery_problem=delivery_refusal(broadcast_mail(rendered, to="preview@invalid")),
+        delivery_problem=(
+            delivery_refusal(broadcast_mail(rendered, to="preview@invalid"))
+            if account_mailer(request).configured
+            else NO_TRANSPORT
+        ),
     )
 
 

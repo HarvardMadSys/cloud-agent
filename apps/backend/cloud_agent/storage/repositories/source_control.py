@@ -10,7 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.advisory import finish_lock_cleanup, unlock_or_reset
+from cloud_agent.storage._sql.advisory import finish_lock_cleanup
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -39,11 +39,6 @@ class PostgresSourceControlRepository:
             return
         async with self._pool.acquire() as conn:
             yield conn
-
-    @staticmethod
-    async def _unlock_or_reset(conn: asyncpg.Connection, lock_key: str) -> None:
-        """Never return a session-lock-holding connection to the pool."""
-        await unlock_or_reset(conn, lock_key)
 
     @classmethod
     async def _finish_lock_cleanup(cls, conn: asyncpg.Connection, lock_key: str) -> None:

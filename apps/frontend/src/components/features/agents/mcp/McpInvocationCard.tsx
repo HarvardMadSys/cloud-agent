@@ -12,12 +12,12 @@ const INVOCATION_VERBS: Record<McpCapabilityKind, string> = {
 };
 
 /** The name a held call's server goes by on its card. */
-export function connectionName(invocation: McpInvocationApi): string {
+function connectionName(invocation: McpInvocationApi): string {
   return invocation.connection_label ?? `Connection ${invocation.connection_id}`;
 }
 
 /** What the held call does, in the sentence its card and notices use. */
-export function invocationAction(invocation: McpInvocationApi): string {
+function invocationAction(invocation: McpInvocationApi): string {
   const kind = invocation.capability_kind;
   // Own entries only: a kind of `__proto__` must not find Object.prototype's.
   const verb = Object.hasOwn(INVOCATION_VERBS, kind) ? INVOCATION_VERBS[kind] : 'call';

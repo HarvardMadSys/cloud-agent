@@ -273,16 +273,6 @@ async def test_the_database_names_the_kind_of_actor(
         )
 
 
-async def test_a_row_the_previous_release_writes_is_classified_too(pool) -> None:
-    """Its insert names only the original columns."""
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_admin_audit_log (action, actor_id, admin_ip, details, success) "
-            "VALUES ('agent.runner_host.drain', 'admin-token', 'x', NULL, TRUE)"
-        )
-        assert await conn.fetchval("SELECT actor_type FROM agent_admin_audit_log") == "break_glass"
-
-
 async def test_people_users_and_targets_narrow_the_read(
     store: PostgresAuditRepository, log: PostgresAuditLogRepository
 ) -> None:
@@ -352,8 +342,10 @@ async def test_a_name_survives_the_account_that_had_it(
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_admin_audit_log "
-            "(action, actor_id, admin_ip, target_user_id, success, subject_label) "
-            "VALUES ('agent.local_account.delete', 'admin:u-1', 'x', 'gone-1', TRUE, 'alice')"
+            "(action, actor_id, admin_ip, target_user_id, success, subject_label, "
+            "target_type, target_id, outcome) "
+            "VALUES ('agent.local_account.delete', 'admin:u-1', 'x', 'gone-1', TRUE, 'alice', "
+            "'account', 'gone-1', 'applied')"
         )
     await _record(store, action="agent.local_account.erase", target_user_id="gone-1", details={})
 

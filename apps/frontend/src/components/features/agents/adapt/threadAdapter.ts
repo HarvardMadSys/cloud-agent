@@ -14,7 +14,7 @@ import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
 
 /** Index a conversation once, rather than scanning its full log for each turn. */
-export function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
+function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
     const group = groups.get(row.job_id);
@@ -78,14 +78,14 @@ export type HistoryProjector = (
 type DisplayThreadMessage = ReturnType<typeof mapThreadMessage>;
 
 /** The thread around one turn, as `AgentJob` carries it. */
-export interface ThreadProjection {
+interface ThreadProjection {
   threadMessages: DisplayThreadMessage[];
   historyTurns?: AgentHistoryTurn[];
   historyIncludesPrompt: boolean;
   publishedPrUrl: string | null;
 }
 
-export interface ThreadSources {
+interface ThreadSources {
   thread?: AgentThreadApi | null;
   threadEvents?: AgentThreadEventApi[];
   historyLoading: boolean;

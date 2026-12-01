@@ -97,6 +97,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { runnerPool } from '@/test/runnerPool';
 
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {
@@ -326,12 +327,9 @@ beforeEach(() => {
   // The control card reads on mount in every test; an unmocked read would
   // reject and the page would render a state no test asked for.
   vi.mocked(getProfilingControl).mockResolvedValue(control());
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue({
-    hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })],
-    active_host: null,
-    runtime_versions: {},
-    observed_at: '2026-09-21T10:00:00Z',
-  });
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({ hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })] }),
+  );
 });
 afterEach(cleanup);
 
@@ -1015,17 +1013,16 @@ describe('measurement collection control', () => {
   });
 
   it('offers enrolled online runners without obsolete registrations', async () => {
-    vi.mocked(getAgentRunnerHosts).mockResolvedValue({
-      hosts: [
-        host(),
-        host({ host: 'old-runner', status: 'offline' }),
-        host({ host: 'not-enrolled', enrolled: false }),
-        host({ host: 'draining-runner', status: 'draining' }),
-      ],
-      active_host: null,
-      runtime_versions: {},
-      observed_at: '2026-09-22T00:00:00Z',
-    });
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+      runnerPool({
+        hosts: [
+          host(),
+          host({ host: 'old-runner', status: 'offline' }),
+          host({ host: 'not-enrolled', enrolled: false }),
+          host({ host: 'draining-runner', status: 'draining' }),
+        ],
+      }),
+    );
     render(<AdminMeasurementsPage />);
     await openForm();
     const hosts = optionNames(screen.getByLabelText('Host'));

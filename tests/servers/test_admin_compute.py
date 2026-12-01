@@ -1362,24 +1362,6 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
 
 
 @pytest.mark.asyncio
-async def test_storage_path_is_in_preflight_profile(compute_api):
-    client, repo, _ = compute_api
-    body = {
-        "name": "Preflight storage",
-        "request_id": "storage-preflight",
-        "provider_id": "cloudlab",
-        "mode": "attach",
-        "connection_id": await connection(client),
-        "sandbox_storage_path": "/mydata",
-    }
-    response = await client.post("/admin/agent/server-preflights", headers=ADMIN, json=body)
-    assert response.status_code == 202, response.text
-    operation = repo.operations[response.json()["operation"]["id"]]
-    assert operation["parameters"]["profile"]["sandbox_storage_path"] == "/mydata"
-    assert not repo.allocations
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "path",
     [
@@ -1543,28 +1525,6 @@ async def test_automatic_server_setup_refuses_without_available_capacity(compute
 
 
 @pytest.mark.asyncio
-async def test_automatic_preflight_uses_setup_without_reserving_it(compute_api):
-    client, repo, _ = compute_api
-    body = {
-        "name": "Preflight",
-        "request_id": "automatic-preflight",
-        "provider_id": "cloudlab",
-        "mode": "provision",
-        "connection_id": await connection(client),
-    }
-    response = await client.post("/admin/agent/server-preflights", headers=ADMIN, json=body)
-    assert response.status_code == 202, response.text
-    operation_id = response.json()["operation"]["id"]
-    assert repo.operations[operation_id]["parameters"]["profile"]["id"] == "kata"
-    assert not repo.allocations
-    body["request_id"] = "automatic-after-preflight"
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
-    assert response.status_code == 202, response.text
-    created = repo.allocations[response.json()["operation"]["allocation_id"]]
-    assert created["deployment_profile"]["id"] == "kata"
-
-
-@pytest.mark.asyncio
 async def test_automatic_server_setup_preserves_repository_race_refusal(compute_api, monkeypatch):
     client, repo, _ = compute_api
 
@@ -1588,29 +1548,6 @@ async def test_automatic_server_setup_preserves_repository_race_refusal(compute_
     assert response.json()["detail"]["code"] == "deployment_profile_in_use"
     assert not repo.allocations
     assert not repo.operations
-
-
-@pytest.mark.asyncio
-async def test_preflight_does_not_create_allocation(compute_api):
-    client, repo, _ = compute_api
-    connection_id = await connection(client)
-    response = await client.post(
-        "/admin/agent/server-preflights",
-        headers=ADMIN,
-        json={
-            "name": "Check",
-            "request_id": "preflight-a",
-            "provider_id": "cloudlab",
-            "mode": "provision",
-            "connection_id": connection_id,
-            "configuration": {"project": "research"},
-            "deployment_profile": "kata",
-        },
-    )
-    assert response.status_code == 202
-    assert response.json()["operation"]["kind"] == "preflight"
-    assert not repo.allocations
-    assert "private/operator" not in response.text
 
 
 @pytest.mark.asyncio

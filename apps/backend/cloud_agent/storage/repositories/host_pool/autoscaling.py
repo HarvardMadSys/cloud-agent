@@ -14,33 +14,27 @@ from cloud_agent.storage._sql.compute_admission import host_compute_admission, l
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host, env_run_holds_slot
 from cloud_agent.storage._sql.hosts import HOST_CAPACITY_COLUMNS, HOST_COLUMNS
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
 
 
-_JobDemand = tuple[frozenset[str] | None, str]
+#: A waiting turn's execution profile.
+_JobDemand = str
 
 
-_HostShape = tuple[frozenset[str], str | None]
+#: A host's sandbox runtime, as it reported it.
+_HostShape = str | None
 
 
 _HostCapacity = tuple[_HostShape, int]
 
 
-def _job_matches_host(job: _JobDemand, host: _HostShape) -> bool:
-    """Mirror the capability and execution-profile half of a new-group claim."""
-    required, execution_profile = job
-    capabilities, sandbox_runtime = host
-    if required is None or not required.issubset(capabilities):
-        return False
+def _job_matches_host(execution_profile: _JobDemand, sandbox_runtime: _HostShape) -> bool:
+    """Mirror the execution-profile half of a new-group claim."""
     return execution_profile == "trusted-v1" or (
         execution_profile == "untrusted-kata-v1" and sandbox_runtime == KATA_RUNTIME
     )
@@ -123,7 +117,7 @@ def _maximum_compatible_jobs(jobs: Sequence[_JobDemand], hosts: Sequence[_HostCa
 class AutoscalingMixin(HostPoolBase):
     """Observe the pool for the autoscaler."""
 
-    async def autoscaling_observation(self, *, expected_deployment_sha: str) -> dict[str, Any]:  # noqa: PLR0915 complexity baseline, #771
+    async def autoscaling_observation(self, *, expected_deployment_sha: str) -> dict[str, Any]:
         """Read the durable, content-free signal used by compute autoscaling.
 
         A retained turn is tied to its existing Host and therefore cannot be
@@ -152,7 +146,6 @@ class AutoscalingMixin(HostPoolBase):
             job_rows = await conn.fetch(
                 f"""
                 SELECT t.execution_profile,
-                       COALESCE(j.metadata->'requires', '[]'::jsonb) AS requires,
                        {runnable_queued_turn("j")} AS claimable
                 FROM agent_jobs j
                 JOIN agent_threads t ON t.id=j.thread_id
@@ -170,7 +163,7 @@ class AutoscalingMixin(HostPoolBase):
             )
             job_rows.extend(
                 await conn.fetch(
-                    "SELECT execution_profile, '[\"environment-v1\"]'::jsonb AS requires, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
+                    "SELECT execution_profile, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
                 )
             )
             rows = await conn.fetch(
@@ -193,17 +186,9 @@ class AutoscalingMixin(HostPoolBase):
             except SandboxArchivePolicyError:
                 archive_policy = None
 
-            jobs: list[_JobDemand] = []
-            for row in job_rows:
-                raw_requires = load_json(row["requires"])
-                required = (
-                    frozenset(raw_requires)
-                    if isinstance(raw_requires, list)
-                    and all(isinstance(value, str) for value in raw_requires)
-                    else None
-                )
-                if row["claimable"]:
-                    jobs.append((required, str(row["execution_profile"])))
+            jobs: list[_JobDemand] = [
+                str(row["execution_profile"]) for row in job_rows if row["claimable"]
+            ]
 
             hosts: list[dict[str, Any]] = []
             matching_hosts: list[_HostCapacity] = []
@@ -242,11 +227,8 @@ class AutoscalingMixin(HostPoolBase):
                     archive_policy is not None
                     and (
                         not archive_policy.enabled
-                        or (
-                            SANDBOX_ARCHIVE_CAPABILITY in capabilities
-                            and host.get("sandbox_archive_settings_applied_revision")
-                            == archive_policy.revision
-                        )
+                        or host.get("sandbox_archive_settings_applied_revision")
+                        == archive_policy.revision
                     )
                 )
                 fresh = (
@@ -263,7 +245,6 @@ class AutoscalingMixin(HostPoolBase):
                     and fresh
                     and (policy is None or policy["active_host"] in (None, host["host"]))
                     and "shared-sandbox-v1" in capabilities
-                    and "native-fork-at-anchor-v1" in capabilities
                     and deployment_ready
                     and archive_ready
                 ):
@@ -272,10 +253,9 @@ class AutoscalingMixin(HostPoolBase):
                 if not allows_new_groups:
                     continue
                 shape = (
-                    frozenset(str(capability) for capability in capabilities),
                     host.get("sandbox_runtime")
                     if isinstance(host.get("sandbox_runtime"), str)
-                    else None,
+                    else None
                 )
                 if raw["autoscaler_owned"]:
                     templates.append((str(host["host"]), shape))

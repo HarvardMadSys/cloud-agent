@@ -333,18 +333,6 @@ class AttemptStatsAccumulator:
         )
 
 
-def summarize_attempt_rollup(
-    *,
-    attempt_id: int,
-    job_id: str,
-    events: Iterable[Mapping[str, Any]],
-) -> AttemptStatsRollup:
-    """Reduce one attempt while retaining the facts a thread aggregate needs."""
-    accumulator = AttemptStatsAccumulator(attempt_id=attempt_id, job_id=job_id)
-    accumulator.extend(sorted(events, key=_event_sort_key))
-    return accumulator.finish()
-
-
 def summarize_thread_rollups(
     *,
     job_ids: Sequence[str],

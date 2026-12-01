@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
 
 from cloud_agent.schemas import WorkerReleaseRequest
@@ -82,6 +83,7 @@ def test_existing_sandbox_resume_does_not_depend_on_available_disk_space(monkeyp
 
 def test_low_storage_declines_handover_before_the_turn_starts(monkeypatch):
     payload = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_test",
         "thread_id": "athr_test",
         "attempt_id": 1,
@@ -128,6 +130,7 @@ def test_low_storage_declines_handover_before_the_turn_starts(monkeypatch):
 def test_direct_runner_storage_release_posts_a_valid_audit_reason(monkeypatch):
     job = ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "ajob_test",
             "thread_id": "athr_test",
             "attempt_id": 1,

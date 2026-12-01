@@ -11,7 +11,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import { rangeSpan } from './usagePresent';
 
-export const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
+const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
   today: 'usage.range.today',
   '7d': 'usage.range.7d',
   '30d': 'usage.range.30d',

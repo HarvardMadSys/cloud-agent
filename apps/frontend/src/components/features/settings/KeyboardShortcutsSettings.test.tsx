@@ -9,9 +9,10 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   matchesShortcut,
@@ -20,6 +21,11 @@ import {
 import { onPlatform } from '@/lib/platformTestSupport';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { keyboardShortcutsStorageKey, useKeyboardShortcuts } from './keyboardShortcutPreferences';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 const auth = vi.hoisted(() => ({ userId: 'shortcuts-user' as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({

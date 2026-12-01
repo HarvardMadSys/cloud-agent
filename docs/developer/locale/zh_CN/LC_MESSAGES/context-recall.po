@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:22+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -232,16 +232,11 @@ msgstr "已知限制"
 
 #: ../developer/context-recall.md:80
 msgid ""
-"Nothing repairs a transcript that older behavior already damaged or "
-"migrates old disposable chats; start a new chat when legacy history has "
-"no native shared-live membership. A successful HTTP response does not "
-"prove recall, and neither does a persisted session. Two findings lie "
-"outside this repository:"
-msgstr ""
-"已被旧行为损坏的对话记录不会被修复，旧的一次性对话也不会迁移；如果旧历史没有原生 shared-live 成员身份，请新开对话。HTTP "
-"请求成功不能证明模型记得历史，会话持久化了也不能。另有两项发现不在本仓库范围内："
+"A successful HTTP response does not prove recall, and neither does a "
+"persisted session. Two findings lie outside this repository:"
+msgstr "HTTP 请求成功不能证明模型记得历史，会话持久化了也不能。另有两项发现不在本仓库范围内："
 
-#: ../developer/context-recall.md:85
+#: ../developer/context-recall.md:83
 msgid ""
 "Flash (`deepseek-v4-flash`) can claim that history is missing even when "
 "the outbound messages are complete. Neither reasoning effort nor newer "
@@ -251,7 +246,7 @@ msgstr ""
 "Flash（`deepseek-v4-flash`）即使在发出的消息完整时，也可能声称历史缺失。调整推理强度或换用较新的 CLI "
 "都不能稳定解决，仅凭客户端证据也无法判断问题出在推理引擎、对话模板还是模型。"
 
-#: ../developer/context-recall.md:89
+#: ../developer/context-recall.md:87
 msgid ""
 "The tested gateway snapshot drops the effort configuration and earlier "
 "thinking blocks when it translates a request. Patches outside this "
@@ -259,11 +254,11 @@ msgid ""
 "recall is fixed."
 msgstr "测试过的网关快照在转换请求时会丢掉推理强度配置和之前的思考块。本仓库之外的补丁没有在部署上验证，也不能说明 Flash 的回忆问题已解决。"
 
-#: ../developer/context-recall.md:94
+#: ../developer/context-recall.md:92
 msgid "Verification before accepting a deployment"
 msgstr "上线验收前的检查"
 
-#: ../developer/context-recall.md:96
+#: ../developer/context-recall.md:94
 msgid ""
 "Require a green **CI Gate**. It runs the pinned native CLI request-"
 "history regressions (exact user and assistant text, roles, order and "
@@ -276,7 +271,7 @@ msgstr ""
 "的请求历史回归测试（在实时后续消息、关闭与恢复、失败调用重试和内部重试中，逐一比对用户和助手的原文、角色、顺序和重复次数），以及拒绝定位信息变化的"
 " Sandbox Manager 和 runner 检查。回环测试夹具不需要推理凭据。"
 
-#: ../developer/context-recall.md:101
+#: ../developer/context-recall.md:99
 msgid ""
 "Check the exact host and API SHA, the reverse Sandbox Manager probe and a"
 " fresh heartbeat ([deployment reliability](deployment-reliability.md)). A"
@@ -286,13 +281,13 @@ msgstr ""
 "检查主机和 API 的确切 SHA、反向 Sandbox Manager 探测和最新心跳（[部署可靠性](deployment-"
 "reliability.md)）。模型调用能用，不代表目标主机版本正在处理任务。"
 
-#: ../developer/context-recall.md:104
+#: ../developer/context-recall.md:102
 msgid ""
 "Run the opt-in behavior preflight from the target checkout against the "
 "provider the deployment's owners use, with a test key you hold:"
 msgstr "在目标版本的仓库副本中，用你持有的测试密钥，针对部署的所有者所用的服务商运行可选的行为预检："
 
-#: ../developer/context-recall.md:113
+#: ../developer/context-recall.md:111
 msgid ""
 "`CLOUD_AGENT_TEST_PROXY` can name an HTTP proxy. The key stays in the "
 "test process. Each repetition sends five synthetic conversations to "
@@ -309,7 +304,7 @@ msgstr ""
 "`recall_passed` 和 "
 "`thinking_observed`。请逐条查看失败：检测器可能会拒绝一条为了纠正错误说法而引用该说法的回复。"
 
-#: ../developer/context-recall.md:121
+#: ../developer/context-recall.md:119
 msgid ""
 "In the deployed app, check a new chat, a live follow-up and an idle "
 "restore keep the same retained sandbox and native locator. If an answer "
@@ -317,13 +312,13 @@ msgid ""
 " evidence before blaming persistence."
 msgstr "在已部署的应用中，检查新对话、实时后续消息和空闲恢复是否保持同一个保留沙箱和原生定位信息。如果回答报告上下文丢失，先比对发出的请求历史和结束证据，再判断是不是持久化的问题。"
 
-#: ../developer/context-recall.md:126
+#: ../developer/context-recall.md:124
 msgid ""
 "No deployment workflow runs the preflight, and CI has no inference key. "
 "Repeat it when model routes, the model deployment or CLI pins change."
 msgstr "没有部署工作流会运行预检，CI 也没有推理密钥。模型路由、模型部署或 CLI 固定版本变化时，请重新运行。"
 
-#: ../developer/context-recall.md:129
+#: ../developer/context-recall.md:127
 msgid ""
 "Code and checks: "
 "[`shared_live_attempt.py`](../../apps/backend/cloud_agent_host/turn/shared_live_attempt.py),"

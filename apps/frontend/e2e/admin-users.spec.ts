@@ -82,12 +82,11 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('the old Accounts address opens Users, the first admin section', async ({ page }) => {
+test('Users is the first admin section, and its filter survives a reload', async ({ page }) => {
   const listed: URL[] = [];
   await asAdministrator(page, listed);
-  await page.goto('/admin/accounts');
+  await page.goto('/admin/users');
 
-  await expect(page).toHaveURL(/\/admin\/users$/);
   const sections = page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link');
   await expect(sections.first()).toHaveText('Users');
   await expect(sections.first()).toHaveAttribute('aria-current', 'page');

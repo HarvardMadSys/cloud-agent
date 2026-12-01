@@ -500,18 +500,6 @@ def test_the_candidate_preflight_touches_no_network(monkeypatch):
     assert ensured == []
 
 
-def _probe_returns(monkeypatch, verdict: str) -> list[list[str]]:
-    """Stub the probe container, capturing the argv it would have run."""
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **kwargs):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, stdout=f"{verdict}\n", stderr="")
-
-    monkeypatch.setattr(sandbox_mod.subprocess, "run", fake_run)
-    return calls
-
-
 def _inspect_json(**overrides):
     import json as _json
 

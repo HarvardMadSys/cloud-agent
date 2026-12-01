@@ -729,7 +729,7 @@ function ProcessDisclosure({
   );
 }
 
-export function CopyIcon() {
+function CopyIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -763,7 +763,7 @@ export function ForkIcon() {
   );
 }
 
-export function RewindIcon() {
+function RewindIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -782,7 +782,7 @@ export function RewindIcon() {
   );
 }
 
-export async function copyMessage(content: string) {
+async function copyMessage(content: string) {
   try {
     await navigator.clipboard.writeText(content);
     toast.success('Message copied');
@@ -817,7 +817,7 @@ export function MessageActionButton({
 }
 
 /** Actions stay visible on touch; hover and keyboard focus reveal them on desktop. */
-export function MessageActions({
+function MessageActions({
   align = 'start',
   className = '',
   children,
@@ -838,7 +838,7 @@ export function MessageActions({
 }
 
 /** Compact messages keep Copy beside the content without reserving an action row. */
-export function MessageContent({
+function MessageContent({
   text,
   presentation,
 }: {
@@ -1185,7 +1185,7 @@ export function HistoryTurn({
           <button
             type="button"
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
-            className="rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
             View execution
           </button>

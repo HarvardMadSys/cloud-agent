@@ -1,7 +1,7 @@
 // The one line a turn shows when something went wrong in its sandbox.
 //
 // The control plane appends a `lifecycle` event, phase `sandbox_incident`, to
-// the running turns an incident concerns (docs/agents/specs/2026-11-04-sandbox-incidents.md).
+// the running turns an incident concerns ("Sandbox incidents" in docs/developer/operations.md).
 // It says what happened in plain words: no limit, no exit code, no advice.
 
 const LINES: Record<string, (alias: string, crashed: boolean) => string> = {

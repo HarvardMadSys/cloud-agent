@@ -1,42 +1,26 @@
-"""Per-attempt capability tokens for agent-sandbox workers (issue #1041).
+"""Capability tokens this control plane signs (issue #1041).
 
-Workers run inside the sandbox and must report events back, but must never
-hold a long-lived or cross-task credential. Per the adjudicated credential
-principle: *long-lived, high-privilege or cross-task credentials never enter
-the agent environment; only short-lived, single-task, capped, instantly
-revocable capability tokens do.*
+A worker token is bound to one ``(job_id, attempt_id, lease_generation)``
+triple. The runner, a trusted process outside the sandbox, holds it to report
+its attempt's events, renew the lease and settle the turn; it never enters the
+sandbox. It is:
 
-This module mints exactly that: a stateless HMAC token bound to one
-``(job_id, attempt_id, lease_generation)`` triple. It is:
-
-- **write-only in scope** — it authorizes the worker endpoints for its own
-  attempt and nothing else;
+- **narrow in scope** — it authorizes the worker endpoints for its own attempt
+  and nothing else;
 - **self-revoking** — the token carries the fencing triple, so the moment the
   reaper supersedes that attempt every store write it can attempt is rejected.
   Revocation needs no token blacklist: the fence in the attempt tables is the
   authority.
 
-Signed with this service's **own** secret, ``AGENT_CONTROL_TOKEN_SECRET``.
+A host credential names an enrolled machine, and the residency credentials
+name one chat's resident process: its MCP credential and its GitHub and model
+relay placeholders. Each kind has a prefix of its own, so no parser accepts
+another's credential.
 
-Before the split these tokens derived from the gateway's ``API_KEY_SECRET``,
-which is the coupling the split exists to remove: sharing a signing root means
-either service can mint the other's credentials, and rotating one breaks both.
-The gateway never sees this value, and this service never sees the gateway's.
-
-The domain-separation prefix survives the re-key for the same reason it existed:
-a signature over it is meaningless as anything else.
-
-The ``model`` scope is **still here, and still dead weight** — nothing mints
-one any more, because the runner asks the gateway for a grant instead. It is
-kept so the moved tests run unmodified, which is what makes them evidence that
-nothing else changed. Note what that means in the meantime: a ``model``-scoped
-token minted here is signed by a root the gateway does not know, so it buys
-nothing. That is the correct failure, but it is a failure, not a working path.
-
-**Re-keying invalidates every token in flight.** That is a cutover concern, not
-a bug: an attempt holding a token signed by the old root is an attempt from
-before the migration, and it must not keep writing to the new store. Drain
-before cutover; see the repository extraction record.
+Everything here is signed with this service's own secret,
+``AGENT_CONTROL_TOKEN_SECRET``, under a domain-separation context that makes a
+signature meaningless as anything else. Rotating the secret invalidates every
+credential signed with the old one.
 """
 
 from __future__ import annotations
@@ -182,8 +166,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     Returns ``{"job_id", "attempt_id", "lease_generation", "scope"}``. Raises
     :class:`InvalidAgentToken` on any structural or signature problem — the
-    caller maps that to 401. Tokens minted before scopes existed parse as
-    ``full``, which is the conservative reading for an already-signed token.
+    caller maps that to 401.
     """
     if not token:
         raise InvalidAgentToken("empty token")
@@ -202,7 +185,7 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     try:
         claims = json.loads(payload)
-        scope = str(claims.get("s", SCOPE_FULL))
+        scope = str(claims["s"])
         if scope not in _VALID_SCOPES:
             raise InvalidAgentToken(f"unknown scope {scope!r}")
         return {
@@ -283,15 +266,12 @@ def mint_residency_mcp_token(*, thread_id: str, residency_generation: int) -> st
     turns is running under it; a rotated or released residency, a deleted
     chat, a stopped turn or an idle process leaves it buying nothing.
     """
-    if not thread_id or residency_generation <= 0:
-        raise ValueError("a residency MCP credential needs a thread and a residency generation")
-    payload = json.dumps(
-        {"t": thread_id, "r": residency_generation, "s": SCOPE_MCP_RESIDENCY},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode()
-    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    return f"{_RESIDENCY_MCP_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
+    return _mint_residency(
+        _RESIDENCY_MCP_PREFIX,
+        SCOPE_MCP_RESIDENCY,
+        thread_id=thread_id,
+        residency_generation=residency_generation,
+    )
 
 
 def parse_residency_mcp_token(token: str) -> dict[str, Any]:
@@ -301,36 +281,11 @@ def parse_residency_mcp_token(token: str) -> dict[str, Any]:
     signature, this proves only that this service minted it; whether it still
     authorizes anything is the relay's lookup.
     """
-    if not token:
-        raise InvalidAgentToken("empty token")
-    parts = token.split(".")
-    if len(parts) != 3 or parts[0] != _RESIDENCY_MCP_PREFIX:
-        raise InvalidAgentToken("malformed token")
-    try:
-        payload = _b64decode(parts[1])
-        signature = _b64decode(parts[2])
-    except (ValueError, TypeError) as exc:
-        raise InvalidAgentToken("undecodable token") from exc
-
-    expected = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    if not hmac.compare_digest(signature, expected):
-        raise InvalidAgentToken("bad signature")
-
-    try:
-        claims = json.loads(payload)
-        if str(claims.get("s")) != SCOPE_MCP_RESIDENCY:
-            raise InvalidAgentToken("not a residency MCP credential")
-        thread_id = str(claims["t"])
-        generation = int(claims["r"])
-        if not thread_id or generation <= 0:
-            raise InvalidAgentToken("bad claims")
-        return {"thread_id": thread_id, "residency_generation": generation}
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        raise InvalidAgentToken("bad claims") from exc
+    return _parse_residency(token, _RESIDENCY_MCP_PREFIX, SCOPE_MCP_RESIDENCY)
 
 
 def _mint_residency(prefix: str, scope: str, *, thread_id: str, residency_generation: int) -> str:
-    """Sign a residency credential of one scope; see the two public minters."""
+    """Sign a residency credential of one scope; see the public minters."""
     if not thread_id or residency_generation <= 0:
         raise ValueError("a residency credential needs a thread and a residency generation")
     payload = json.dumps(
