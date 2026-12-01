@@ -160,7 +160,7 @@ function toolKey(name: string): string {
   return name.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
 }
 
-const DELEGATION_TITLES: Record<string, string> = {
+const DELEGATION_TITLES = {
   task: 'Delegate task',
   agent: 'Delegate task',
   spawn_agent: 'Start subagent',
@@ -172,7 +172,25 @@ const DELEGATION_TITLES: Record<string, string> = {
   followup_task: 'Follow up with subagent',
   interrupt_agent: 'Interrupt subagent',
   list_agents: 'List subagents',
-};
+} as const;
+
+/** Claude Code's task-list tools, one call each. */
+const TASK_TITLES = {
+  taskcreate: 'Create task',
+  taskupdate: 'Update task',
+  tasklist: 'Task list',
+  taskget: 'Task details',
+} as const;
+
+/**
+ * Every name `parseToolActivity` gives a call. `ToolActivityDetails` says each
+ * in the reader's language.
+ */
+export type ToolActivityTitle =
+  | 'Plan'
+  | 'Tasks'
+  | (typeof TASK_TITLES)[keyof typeof TASK_TITLES]
+  | (typeof DELEGATION_TITLES)[keyof typeof DELEGATION_TITLES];
 
 /**
  * Whether a call went to an MCP server rather than to the runtime itself.
@@ -209,19 +227,15 @@ export function parseToolActivity(
     };
   }
   if (['taskcreate', 'taskupdate', 'tasklist', 'taskget'].includes(key)) {
-    const titles: Record<string, string> = {
-      taskcreate: 'Create task',
-      taskupdate: 'Update task',
-      tasklist: 'Task list',
-      taskget: 'Task details',
-    };
     return {
       kind: 'tasks',
-      title: titles[key],
+      title: TASK_TITLES[key as keyof typeof TASK_TITLES],
       tasks: key === 'tasklist' ? recordedTasks(value) : recordedTasks({ tasks: [input] }),
     };
   }
-  const title = Object.hasOwn(DELEGATION_TITLES, key) ? DELEGATION_TITLES[key] : undefined;
+  const title = Object.hasOwn(DELEGATION_TITLES, key)
+    ? DELEGATION_TITLES[key as keyof typeof DELEGATION_TITLES]
+    : undefined;
   if (!title) return null;
   const targets = identifiers(
     input.receiver_thread_ids ??

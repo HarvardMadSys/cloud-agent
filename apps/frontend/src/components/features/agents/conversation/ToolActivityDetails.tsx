@@ -10,6 +10,7 @@ import {
   recordedTasks,
   type DelegationReply,
   type ToolActivity,
+  type ToolActivityTitle,
 } from './toolActivity';
 
 const STATUS_LABELS: Record<string, TranslationKey> = {
@@ -29,8 +30,12 @@ const STATUS_LABELS: Record<string, TranslationKey> = {
   notFound: 'toolActivity.status.notFound',
 };
 
-/** The names `parseToolActivity` gives a call, keyed as it gives them. */
-const ACTIVITY_TITLES: Record<string, TranslationKey> = {
+/**
+ * The names `parseToolActivity` gives a call, keyed as it gives them. Typed by
+ * its `ToolActivityTitle`, so a name added or renamed there must be given its
+ * words here.
+ */
+const ACTIVITY_TITLES: Record<ToolActivityTitle, TranslationKey> = {
   Plan: 'toolActivity.title.plan',
   Tasks: 'toolActivity.title.tasks',
   'Create task': 'toolActivity.title.createTask',
@@ -59,7 +64,9 @@ const PROMPT_LABELS: Record<'Prompt' | 'Message', TranslationKey> = {
  * not know is shown as it is.
  */
 export function activityTitle(t: Translator, title: string): string {
-  return Object.hasOwn(ACTIVITY_TITLES, title) ? t(ACTIVITY_TITLES[title]) : title;
+  return Object.hasOwn(ACTIVITY_TITLES, title)
+    ? t(ACTIVITY_TITLES[title as ToolActivityTitle])
+    : title;
 }
 
 export function Status({ value }: { value?: string }) {
