@@ -24,6 +24,7 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.application.ssh_servers import (
     CheckFailed,
     check_login,
+    extra_protected,
     generate_key_pair,
     install_command,
     key_comment,
@@ -93,11 +94,12 @@ def _refused(status: int, kind: str, message: str) -> HTTPException:
 def _address(value: str) -> str:
     """A host name as written, or a public IPv4 address.
 
-    A literal is checked now, so one no sandbox can reach (private, loopback,
-    link-local, or not an address at all, such as ``999.1.1.1`` or the octal
-    ``010.0.0.5``) is refused when it is saved rather than at the first check.
-    A host name is resolved by that check instead, since what it points to can
-    change; the check also applies the deployment's own protected ranges.
+    A literal is checked now, against the ranges the first check refuses: the
+    built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
+    So one no sandbox can reach (private, loopback, link-local, protected here,
+    or not an address at all, such as ``999.1.1.1`` or the octal ``010.0.0.5``)
+    is refused when it is saved rather than at that check. A host name is
+    resolved by that check instead, since what it points to can change.
     """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
@@ -108,7 +110,7 @@ def _address(value: str) -> str:
         except ValueError:
             raise ValueError("Enter a host name or an IPv4 address") from None
         try:
-            return require_public_ipv4(canonical)
+            return require_public_ipv4(canonical, extra_protected())
         except SshAccessError as exc:
             raise ValueError(str(exc)) from None
     if not _HOSTNAME.fullmatch(address):

@@ -318,6 +318,18 @@ async def test_an_address_no_sandbox_can_reach_is_refused_when_saved(app, addres
     assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
 
 
+async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_saved(
+    app, monkeypatch
+):
+    # The first check refuses these ranges too, so saving one only put off the refusal.
+    monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
+    body = {"name": "gpu", "address": "93.184.216.34", "username": "ubuntu"}
+    async with client(app) as http:
+        response = await http.post(PATH, json=body, headers=headers())
+    assert response.status_code == 422
+    assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
+
+
 async def test_a_public_address_and_a_host_name_still_save(app):
     async with client(app) as http:
         for name, address in (("gpu", "93.184.216.34"), ("lab", "lab.example.org")):
