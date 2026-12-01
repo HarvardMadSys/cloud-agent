@@ -1242,7 +1242,7 @@ To turn it on:
 
 Nothing on the platform scans what goes through the relay; branch protection,
 GitHub's push protection and the repository's CI still apply
-([design](../agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md)).
+([AGENTS.md §7](../../AGENTS.md#github)).
 
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull
@@ -1913,8 +1913,8 @@ starts from the conversation's own base, so the Git view shows all its changes.
 Pull requests the agent opens through [the GitHub relay](#the-github-relay) are
 recorded in `agent_thread_pull_requests`: a job's `published_pr_url` is the first
 its turn opened, and `workspace_pr_url` the conversation's newest. A Fork does
-not inherit them, and a pull request opened on GitHub directly is not recorded
-([design](../agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md)).
+not inherit them, and a pull request opened on GitHub directly is not
+recorded.
 Admission checks free space only through the
 [storage reserve](#how-full-is-the-sandbox-storage).
 
@@ -2440,7 +2440,7 @@ or a timeout means the route failed.
 Each sandbox group (setup, the agent and every Fork sibling) gets one routable
 Docker bridge, a `/29` from `AGENT_EGRESS_CHAT_NETWORK_POOL`, and there is no
 other network to select
-([design](../agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)). The
+([AGENTS.md §7](../../AGENTS.md#the-sandbox-network)). The
 bridge's host interface is named with this deployment's prefix: `ca` and five
 hex digits derived from `AGENT_SANDBOX_NAMESPACE`, then eight derived from the
 group. Docker routes and masquerades the bridge, and this deployment's host
@@ -2741,8 +2741,8 @@ An owner registers their own Linux servers under **Settings → SSH connections*
 (`/settings/ssh-connections`), checks each one, and turns servers on per chat from
 **+ → SSH servers**. The agent then runs `ssh`, `scp` and `rsync` against them
 from the sandbox; the platform never runs a command on a server. The
-[SSH server design](../agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md)
-and the owner SSH servers entry in [AGENTS.md](../../AGENTS.md) §7 describe the
+owner SSH servers entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the
 accepted risks.
 
 - **Key.** Each server's Ed25519 private key is encrypted with
@@ -2788,9 +2788,9 @@ An owner adds their own inference endpoint under **Settings → Models**
 then appear in the composer for the agents that can use them, beside any
 [provided models](#provided-models), and take precedence over a same-named
 provided model for that owner. Turns run on the owner's key and bill. The
-[model connection design](../agents/specs/2026-10-27-user-model-connections.zh-CN.md)
-and the owner model connections entry in [AGENTS.md](../../AGENTS.md) §7 describe
-the protocol matrix and the accepted risks.
+owner model connections entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the protocol matrix and the
+accepted risks.
 
 - **Turning it off.** `AGENT_MODEL_CONNECTIONS_ENABLED` is on unless set to `0`,
   `false` or `no`. Off, it stops new connections and new turns or messages on
@@ -2965,7 +2965,7 @@ key cannot prove a request is one of them: the owner can read their key at the
 provider, and a sandbox holds it. The provider therefore issues the deployment
 a secret and asks for it with each request, in the `X-Application-Secret`
 header
-([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+([AGENTS.md §7](../../AGENTS.md#owner-model-connections)).
 
 Save it as **Application secret** in the same section. It is optional, takes
 at least 32 printable characters without spaces, and has no environment
@@ -3007,8 +3007,8 @@ A deployment can offer models of its own. An administrator saves a provider's
 Base URL and the deployment's key under **Admin → Settings → Models**; the
 connection offers every model the provider lists for that key, and every
 admitted owner finds them in the composer with nothing to set up. The
-[design](../agents/specs/2026-11-12-platform-model-relay.zh-CN.md) and the
-provided models entry in [AGENTS.md](../../AGENTS.md) §7 describe the
+provided models entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
 **Where the key is.** Only in the control plane, encrypted under the settings

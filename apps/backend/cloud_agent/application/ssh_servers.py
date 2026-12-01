@@ -12,7 +12,7 @@ command on one. What the platform does is here:
   effect at once instead of at the next turn, and again when a turn marks its
   group running, so a change made while the group started reaches that turn.
 
-See ``docs/agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md``.
+See "SSH servers" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

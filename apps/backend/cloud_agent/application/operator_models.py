@@ -9,7 +9,7 @@ owner's own connection; the model relay (:mod:`cloud_agent.api.model_relay`)
 is what holds the key. This module is the rest: what the composer is told, and
 what happens to running processes when the connection changes.
 
-See ``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md``.
+See "Provided models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
