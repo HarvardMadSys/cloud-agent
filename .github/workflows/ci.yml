@@ -1175,7 +1175,14 @@ jobs:
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+          # A disposable builder for a pull request, and on any hosted VM: a
+          # hosted runner is discarded after the job, and its name ("GitHub
+          # Actions 1000050955") is not a valid builder name.
+          disposable=false
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            disposable=true
+          fi
+          if [ "${disposable}" = true ]; then
             builder_scope="$(
               printf '%s-%s' "${GITHUB_REPOSITORY}" "${RUNNER_NAME}" \
                 | tr '[:upper:]' '[:lower:]' \
@@ -1194,7 +1201,7 @@ jobs:
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
           # A cancelled PR cannot run its final cleanup. On the next job for this
           # repository and runner, remove only that runner's orphaned builders.
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+          if [ "${disposable}" = true ]; then
             stale_prefix="buildx_buildkit_${builder_prefix}"
             while IFS= read -r container; do
               [ -n "${container}" ] || continue
@@ -1502,7 +1509,14 @@ jobs:
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+          # A disposable builder for a pull request, and on any hosted VM: a
+          # hosted runner is discarded after the job, and its name ("GitHub
+          # Actions 1000050955") is not a valid builder name.
+          disposable=false
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            disposable=true
+          fi
+          if [ "${disposable}" = true ]; then
             builder_scope="$(
               printf '%s-%s' "${GITHUB_REPOSITORY}" "${RUNNER_NAME}" \
                 | tr '[:upper:]' '[:lower:]' \
@@ -1521,7 +1535,7 @@ jobs:
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
           # A cancelled PR cannot run its final cleanup. On the next job for this
           # repository and runner, remove only that runner's orphaned builders.
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+          if [ "${disposable}" = true ]; then
             stale_prefix="buildx_buildkit_${builder_prefix}"
             while IFS= read -r container; do
               [ -n "${container}" ] || continue

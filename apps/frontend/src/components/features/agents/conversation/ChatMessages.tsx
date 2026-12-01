@@ -1185,7 +1185,7 @@ export function HistoryTurn({
           <button
             type="button"
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
-            className="rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
             View execution
           </button>

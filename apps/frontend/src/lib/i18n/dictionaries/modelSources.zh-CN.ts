@@ -10,6 +10,10 @@ export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.setupDescriptionProvided':
     '本部署提供的 {name} 目前没有此账号可用的模型。要开始任务，请添加自己的连接：填写服务商的 Base URL、API key 和模型 ID，费用和使用额度由服务商管理。',
   'modelSource.setupAction': '设置模型连接',
+  'modelSource.connectionOffTitle': '启用模型连接后即可开始任务',
+  'modelSource.connectionOffDescription':
+    '你已有可以运行模型的连接，但它已停用。请在模型连接中启用它，无需重新设置。',
+  'modelSource.connectionOffAction': '打开模型连接',
   'modelSource.disabledTitle': '模型连接暂不可用',
   'modelSource.disabledDescription':
     '运营方已关闭此部署的个人模型连接功能。请联系运营方开启后再开始任务。',

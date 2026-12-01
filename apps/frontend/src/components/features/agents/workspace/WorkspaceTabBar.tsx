@@ -25,8 +25,8 @@ export function WorkspaceTabBar({
   const [focusTab, setFocusTab] = useState<WorkspaceTab | null>(null);
   const tabs: { key: WorkspaceTab; label: string; chat?: SideChatTab }[] = [
     { key: 'git', label: 'Git' },
-    { key: 'terminal', label: 'Terminal' },
-    { key: 'files', label: 'Files' },
+    { key: 'terminal', label: t('jobPage.terminal') },
+    { key: 'files', label: t('jobPage.files') },
     { key: 'environment', label: t('environment.title') },
     ...chats.map((chat) => {
       const label = t(chat.reviewPrompt ? 'review.tab' : 'sideChat.tab');

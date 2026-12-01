@@ -114,6 +114,15 @@ class AgentConfigResponse(BaseModel):
             "nothing can run until one is set up."
         ),
     )
+    disabled_model_connections: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "How many of this owner's disabled model connections have a model this "
+            "owner could run once enabled. While model_connection_required is true, "
+            "the composer asks to enable one rather than to set up a new one."
+        ),
+    )
     runtime_reasoning_efforts: dict[str, list[str]] = Field(
         default_factory=dict,
         description=(

@@ -328,9 +328,10 @@ describe('archived session management', () => {
     ];
     render(<ArchivedTasksView />);
     await screen.findByRole('link', { name: /Session latest/ });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search archived sessions' }), {
-      target: { value: 'timeout' },
-    });
+    const search = screen.getByRole('searchbox', { name: 'Search archived sessions' });
+    // The API refuses a longer search (422) rather than truncating it.
+    expect(search).toHaveAttribute('maxlength', '200');
+    fireEvent.change(search, { target: { value: 'timeout' } });
     await waitFor(() =>
       expect(mocks.list).toHaveBeenCalledWith(
         expect.objectContaining({ search: 'timeout', limit: 1 }),
