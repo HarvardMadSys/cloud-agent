@@ -18,7 +18,7 @@ import {
   type MailMessage,
   type MailPreview,
 } from '@/lib/api/accountAdmin';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 // A deleted account is never mailed, so it is no audience.
 const STATUSES: AccountStatus[] = ['active', 'suspended'];
@@ -44,6 +44,14 @@ function localMinute(date: Date): string {
   const pad = (part: number) => String(part).padStart(2, '0');
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   return `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** How long ago Send at may be when the message is created: the server's grace. */
+const SCHEDULE_GRACE_MS = 60_000;
+
+/** Whether the server would refuse `scheduledAt` now as already past (`scheduled_in_past`). */
+function hasPassed(scheduledAt: Date | null): boolean {
+  return scheduledAt !== null && scheduledAt.getTime() < Date.now() - SCHEDULE_GRACE_MS;
 }
 
 function Choices<T extends string>({
@@ -265,6 +273,12 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const whenPast = t('adminAccounts.mail.whenPast');
+  // Send at has passed: say so in place of a confirmation the server would refuse.
+  const refusePast = () => {
+    setConfirming(false);
+    setError(whenPast);
+  };
   async function run(action: () => Promise<string | null>) {
     setBusy(true);
     setError(null);
@@ -272,7 +286,8 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
     try {
       setNotice(await action());
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      if (cause instanceof APIError && cause.code === 'scheduled_in_past') refusePast();
+      else setError(getErrorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -298,7 +313,12 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         type="datetime-local"
         min={localMinute(thisMinute())}
         value={when}
-        onChange={(e) => setWhen(e.target.value)}
+        onChange={(e) => {
+          setWhen(e.target.value);
+          // A new time is confirmed afresh, and answers "That time has passed".
+          setConfirming(false);
+          setError((previous) => (previous === whenPast ? null : previous));
+        }}
       />
       {error && <AccountNotice error>{error}</AccountNotice>}
       {notice && <AccountNotice>{notice}</AccountNotice>}
@@ -322,8 +342,8 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         }
         onSend={() => {
           // A time already past would go at the next pass, not when the confirmation says.
-          const past = scheduledAt !== null && scheduledAt.getTime() < thisMinute().getTime();
-          setError(past ? t('adminAccounts.mail.whenPast') : null);
+          const past = hasPassed(scheduledAt);
+          setError(past ? whenPast : null);
           setConfirming(!past);
         }}
       />
@@ -334,15 +354,18 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
           scheduledAt={scheduledAt}
           busy={busy}
           onBack={() => setConfirming(false)}
-          onConfirm={() =>
+          onConfirm={() => {
+            // The server measures Send at when the message is created, so the
+            // time spent confirming counts.
+            if (hasPassed(scheduledAt)) return refusePast();
             void run(async () => {
               const created = await createMail(message, scheduledAt?.toISOString() ?? null);
               setConfirming(false);
               setShown(null);
               onSent();
               return t('adminAccounts.mail.queued', { count: created.recipient_count });
-            })
-          }
+            });
+          }}
         />
       )}
       {current && <PreviewPanel preview={current} />}
