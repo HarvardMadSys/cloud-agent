@@ -1,4 +1,4 @@
-"""A job's usage reads: its reported usage events, and the push a model call sends.
+"""A job's usage reads: its reported usage events, and which events carry a model call's.
 
 The reads take the caller's connection, so that an owner's usage can be read
 from one snapshot and given that snapshot's version.
@@ -67,13 +67,6 @@ CASE WHEN e.usage_summary ->> '{_USAGE_SUMMARY_VERSION_KEY}' = '{USAGE_SUMMARY_V
      THEN e.usage_summary - '{_USAGE_SUMMARY_VERSION_KEY}'
      ELSE {_usage_projection("e.payload")}
 END
-"""
-
-#: Tell the owner's change streams that job ``$1``'s usage changed. Sent
-#: (like every notification) when the transaction commits; the stream reads the
-#: usage itself, so nothing about it is in the notification.
-NOTIFY_JOB_USAGE_SQL = """
-SELECT agent_notify_owner(j.user_id, 'usage', j.id) FROM agent_jobs j WHERE j.id = $1
 """
 
 

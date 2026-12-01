@@ -115,6 +115,24 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
 
+### Stored events wake their streams after the commit
+
+`0128_drop_event_notify_trigger` drops `agent_job_events_stored`, the trigger
+`0030_job_event_notify` added to notify `agent_job_events` of every stored
+event, and its function. Postgres commits one notifying transaction at a time,
+so every event upload of every running turn waited on that one lock. The
+control plane now wakes a job's event streams itself once an upload has
+committed, and its listening connection tells its other processes at most once
+every 25 ms; the usage push a model call sends left the upload's transaction
+the same way. A job's change of state still notifies through its trigger.
+Dropping the trigger takes `agent_job_events`'s exclusive lock for that step
+alone: it waits for the reads and uploads already running on the table, and
+those that arrive meanwhile wait behind it. No row is rewritten. The control
+plane being replaced keeps serving and still pushes usage, but it relied on the
+trigger to wake its open chats: until its replacement serves, they show a new
+event at their 15-second backstop read instead of at once. Nothing is lost. The
+downgrade puts the trigger and its function back as 0030 made them.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock

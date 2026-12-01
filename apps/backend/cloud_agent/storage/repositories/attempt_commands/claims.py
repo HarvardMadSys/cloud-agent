@@ -712,4 +712,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 # terminal outcome: fail any child that cannot preserve
                 # continuity in this transaction.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=released)
+        # Committed: the job's streams read the control event.
+        await self._wakes.committed(job_events=(released,))
         return True

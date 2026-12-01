@@ -3,9 +3,10 @@
 What a single append and a runner's batch both run, a single event being a
 batch of one. One lock on the live attempt fences the whole batch. Each event
 then has the side effects of its own append, in order: the terminal readiness
-its lifecycle phase sets, then its row and transcript mirror. A model call's
-usage asks for one ledger read after the rows, so the ledger row stays the last
-row the transaction takes, as it was for a single append.
+its lifecycle phase sets, then its row and transcript mirror. Nothing here
+notifies anyone: the caller wakes the job's readers, and its owner's when a
+model call's usage arrived, once the transaction has committed
+(``cloud_agent.ports.change_wakes``).
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.storage._sql.events import insert_event
 from cloud_agent.storage._sql.fences import lock_live_attempt
 from cloud_agent.storage._sql.incidents import ADVANCE_INCIDENT_CURSOR_SQL
-from cloud_agent.storage._sql.ledger import NOTIFY_JOB_USAGE_SQL, carries_model_usage
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -65,8 +65,4 @@ async def append_attempt_events(
                 client_seq=event_seq,
             )
         )
-    if any(carries_model_usage(event_type, payload) for event_type, payload, _ in events):
-        # A model call's usage just arrived: push it to the owner's open tabs
-        # when this commits, rather than leave them to their next read.
-        await conn.execute(NOTIFY_JOB_USAGE_SQL, job_id)
     return event_ids
