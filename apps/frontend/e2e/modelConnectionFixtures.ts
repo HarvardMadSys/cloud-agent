@@ -112,3 +112,65 @@ export function connectionView(fields: {
     runtimes: [...new Set(fields.model_status.flatMap((status) => status.runtimes))].sort(),
   };
 }
+
+/**
+ * What `/config` offers a composer for one connection: the agents that can run
+ * each model and, beside them, each pair's reasoning levels. These providers
+ * declared none, so every pair offers Auto alone.
+ */
+export function offers(modelRuntimes: Record<string, string[]>) {
+  const auto = { status: 'unknown', levels: [] as string[], reason: 'not_read' };
+  return {
+    model_runtimes: modelRuntimes,
+    model_efforts: Object.fromEntries(
+      Object.entries(modelRuntimes).map(([model, runtimes]) => [
+        model,
+        Object.fromEntries(runtimes.map((runtime) => [runtime, auto])),
+      ]),
+    ),
+  };
+}
+
+/**
+ * All of `/config`, which the control plane always sends whole: its limits,
+ * every agent able to take MCP servers, and nothing else offered. A spec
+ * overrides what it exercises.
+ */
+export function agentConfig(fields: Record<string, unknown>) {
+  return {
+    environment_limits: {},
+    skill_limits: {
+      max_selected: 16,
+      max_selection_bytes: 128 * 1024,
+      max_skill_bytes: 64 * 1024,
+      max_name_length: 80,
+      max_description_length: 1024,
+    },
+    goal_limits: { max_objective_chars: 4000 },
+    attachment_limits: {
+      max_files: 50,
+      max_file_bytes: 5 * 1024 * 1024,
+      max_total_bytes: 20 * 1024 * 1024,
+      max_path_length: 512,
+      max_thread_files: 200,
+      max_thread_bytes: 60 * 1024 * 1024,
+    },
+    repos: [],
+    runtimes: [],
+    mcp_runtimes: ALL_AGENTS,
+    plugin_runtimes: [],
+    runtime_reasoning_efforts: {},
+    mcp_connections: [],
+    default_model: null,
+    default_model_connection_id: null,
+    model_connections: [],
+    provided_sources: [],
+    model_connections_enabled: true,
+    model_sign_in: null,
+    model_connection_required: false,
+    github_connected: false,
+    github_install_url: null,
+    github_load_status: 'ready',
+    ...fields,
+  };
+}

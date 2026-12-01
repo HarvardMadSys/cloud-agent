@@ -1,8 +1,9 @@
-import { accountsZh } from './accounts';
-import { landingZh } from './landing';
-import { composerZhCN } from './composer';
-import { modelSelectionZhCN } from './modelSelection';
-import { usageZhCN } from './usage';
+import { accountsZh } from './accounts.zh-CN';
+import { landingZh } from './landing.zh-CN';
+import { composerZhCN } from './composer.zh-CN';
+import { attachmentsZhCN } from './attachments.zh-CN';
+import { modelSelectionZhCN } from './modelSelection.zh-CN';
+import { usageZhCN } from './usage.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -399,9 +400,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'nav.logOutFailed': '退出登录失败，你仍处于登录状态，请重试。',
   'nav.switchAccount': '切换账号',
   'session.switchedElsewhere': 'Agents 在另一个标签页切换了账号，这个标签页已回到首页。',
-  'session.consoleMismatch': '你是从另一个账号进入 Agents 的，和 Agents 当前登录的账号不同。',
-  'session.consoleMismatchSwitch': '切换到那个账号',
-  'session.consoleMismatchDismiss': '继续使用当前账号',
   'nav.account': '账号菜单',
   'nav.help': '帮助',
   'nav.docsNamed': '{name} 文档',
@@ -631,6 +629,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.projectMemory.noProjects': '你在仓库中发起任务后，这里会出现该仓库。',
   'settings.projectMemory.confirmTitle': '清除 {repo} 的记忆？',
   ...composerZhCN,
+  ...attachmentsZhCN,
   ...modelSelectionZhCN,
   'settings.notifications.title': '通知',
   'settings.notifications.description':
@@ -901,13 +900,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'plugins.sourceConflict': '同一个插件市场的插件必须使用相同来源。',
   'plugins.unsupported': '{runtime} 不支持插件。请移除所选插件或选择支持插件的 Agent，再启动任务。',
   'plugins.incompatible': '所选插件不适用于 {runtime}。请移除插件或选择添加插件时使用的 Agent。',
-  'attach.uploading': '上传中…',
-  'attach.fileCount': '{count} 个文件',
-  'attach.remove': '移除 {name}',
-  'attach.errorPath': '路径不可用',
-  'attach.errorFileTooLarge': '超过 {limit}，未附加',
-  'attach.errorTotalTooLarge': '超过合计 {limit}，未附加',
-  'attach.errorTooMany': '超过 {limit} 个文件，未附加',
 
   // ── 用于单次对话的 Skills ───────────────────────────────────────────────
   'skills.title': 'Skills',
@@ -923,7 +915,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'skills.atMost': '最多选 {limit} 个 Skill。',
   'skills.oversized': '取消一个 Skill，才能放进合计指令大小的上限。',
   'skills.appliesNext': '从你的下一条消息开始生效。',
-  'skills.pickerLabel': '用于这次对话的 Skills：已选 {count} 个',
   // ── Conversation goal ───────────────────────────────────────────────────
   // 目标的一切都在这条消息框上方的小状态条里,以及下面的 `/goal` 命令里。
   // 没有弹窗,也就没有弹窗文案。

@@ -41,7 +41,6 @@ from typing import Literal
 from pydantic import BaseModel
 
 from cloud_agent.domain.goals import GoalPauseReason  # noqa: TC001 - Pydantic model field.
-from cloud_agent_shared.shared_protocol import GOAL_REPORT_CAPABILITY
 
 #: An objective is a paragraph, not a document. It is carried verbatim in every
 #: turn's prompt, so this bound is also what keeps that prefix bounded.
@@ -49,16 +48,6 @@ MAX_OBJECTIVE_CHARS = 4000
 #: One line of evidence, or what still remains. Truncated rather than refused:
 #: a model that wrote three paragraphs is not wrong about *what* to say.
 MAX_REASON_CHARS = 2000
-#: The report protocol a host must be able to deliver for a goal round to be
-#: admitted to it. A runtime that cannot identify its final message reliably
-#: enough to extract the block cannot run automatic rounds at all — it would be
-#: a loop that never reads an answer.
-#:
-#: The literal lives in the shared contracts module, because the *host* is what
-#: advertises it and the two images must agree on the string. Importing it here
-#: rather than restating it is what stops the declaration and the check from
-#: drifting apart in a rolling deploy.
-GOAL_REPORT_PROTOCOL = GOAL_REPORT_CAPABILITY
 #: The runtimes whose final message the platform can attribute well enough to
 #: read a report out of it. Verified per pinned version, not assumed from the
 #: runtime's name: a runtime missing from this set does not silently loop, it
@@ -99,7 +88,6 @@ CompletionBasis = Literal["model_reported"]
 #: resume — anything an owner did that should make the goal advance. ``finish``
 #: is a turn reaching a terminal state.
 GoalWakeupTrigger = Literal["owner", "finish"]
-GoalWakeupState = Literal["pending", "processed"]
 
 
 class GoalLimits(BaseModel):
@@ -145,7 +133,6 @@ class GoalView(BaseModel):
 
 
 __all__ = [
-    "GOAL_REPORT_PROTOCOL",
     "GOAL_REPORT_RUNTIMES",
     "MAX_OBJECTIVE_CHARS",
     "MAX_REASON_CHARS",
@@ -159,6 +146,5 @@ __all__ = [
     "GoalRoundKind",
     "GoalState",
     "GoalView",
-    "GoalWakeupState",
     "GoalWakeupTrigger",
 ]

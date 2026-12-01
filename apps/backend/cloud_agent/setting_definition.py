@@ -25,13 +25,6 @@ SettingKind = Literal["string", "boolean", "integer", "number"]
 #: When a saved value reaches the code that uses it. ``unverified`` is the
 #: default and makes no promise; every other mode names a checked reader.
 ApplyMode = Literal["next_operation", "new_session", "restart", "host_reenroll", "unverified"]
-APPLY_MODES: tuple[ApplyMode, ...] = (
-    "next_operation",
-    "new_session",
-    "restart",
-    "host_reenroll",
-    "unverified",
-)
 
 
 class SettingTooShort(ValueError):

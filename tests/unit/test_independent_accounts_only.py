@@ -22,7 +22,6 @@ from tests.support.owners import (
     FakeConnections,
     use_session_secret,
 )
-from tests.support.refusals import raises_http
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -170,14 +169,6 @@ async def test_connections_are_on_unless_switched_off(monkeypatch):
         assert model_connections_enabled() is False
 
 
-async def test_a_job_without_a_connection_is_a_verdict_not_an_outage():
-    body = AgentJobCreate(repo=None, task_prompt="fix it", model="any-model")
-    with raises_http() as refused:
-        await _admit_model(body, _OWNER, connections=FakeConnections())
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "model_connection_required"
-
-
 async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
     monkeypatch.delenv("AGENT_MODEL_CONNECTIONS_ENABLED", raising=False)
     body = AgentJobCreate(
@@ -258,16 +249,16 @@ async def test_owner_directory_is_built_over_the_store_when_the_lifespan_did_not
     request = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=object())))
     )
-    owners = get_owner_directory(request)
+    owners = await get_owner_directory(request)
     assert isinstance(owners, LocalOwnerDirectory)
-    assert get_owner_directory(request) is owners
+    assert await get_owner_directory(request) is owners
 
 
 async def test_owner_directory_without_a_store_refuses():
     from cloud_agent.api.deps import get_owner_directory, require_agent_access
 
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    owners = get_owner_directory(request)
+    owners = await get_owner_directory(request)
     with pytest.raises(HTTPException) as refused:
         await require_agent_access(owners, "anyone")
     assert refused.value.status_code == 503

@@ -45,7 +45,6 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -68,7 +67,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
                 "sandbox_image_digest": "sha256:lifecycle-test-image",
                 "runner_capabilities": [
                     SHARED_SANDBOX_CAPABILITY,
-                    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                     shared_deployment_capability("test-deployment"),
                 ],
                 "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -79,22 +77,7 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
 
 
 class _FakeOwners:
-    """Explicit Agent access and the catalog used by job creation."""
-
-    async def model_catalog(self, user_id: str) -> list[str]:
-        return [_TEST_MODEL]
-
-    async def model_catalog_with_aliases(self, user_id: str) -> tuple[list[str], dict[str, str]]:
-        # The interface the create path actually calls now; no aliases, which
-        # is exactly what an older gateway answers.
-        return [_TEST_MODEL], {}
-
-    async def model_catalog_bundle(
-        self, user_id: str
-    ) -> tuple[list[str], dict[str, str], dict[str, list[str]]]:
-        # The one-read bundle the create path uses (issue #781); no aliases
-        # and no effort domains, the older-gateway shape.
-        return [_TEST_MODEL], {}, {}
+    """Explicit Agent access, the only question job creation asks the directory."""
 
     async def agent_access(self, user_id: str) -> dict[str, Any]:
         return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
@@ -102,23 +85,6 @@ class _FakeOwners:
     # No `mcp_registry` here any more. A fake that answers a question the real
     # client cannot ask is a test passing against an interface nothing has —
     # and it would have kept this suite green through the whole amendment.
-
-
-class _FakeGrants:
-    """The gateway's grant contract. The claim asks the gateway for one."""
-
-    async def mint(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            "grant_id": f"agr_{kwargs['attempt_id']}",
-            "token": "agr.token",
-            "allowed_models": list(kwargs.get("models") or []),
-        }
-
-    async def renew(self, grant_id: str) -> dict[str, Any]:
-        return {"grant_id": grant_id}
-
-    async def revoke(self, grant_id: str) -> bool:
-        return True
 
 
 @pytest_asyncio.fixture()
@@ -241,7 +207,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     # Every remaining worker write path of the zombie is now rejected.
     for path, payload in (
         (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
-        (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        (
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            {"events": [{"event_type": "message", "event_seq": 1}]},
+        ),
         (f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
     ):
         response = await client.post(path, json=payload, headers=zombie_auth)
@@ -253,8 +222,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     live_auth = {"Authorization": f"Bearer {retry.json()['worker_token']}"}
     assert (
         await client.post(
-            f"/v1/agent/worker/jobs/{job_id}/events",
-            json={"event_type": "message", "payload": {"text": "retry"}},
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            json={
+                "events": [{"event_type": "message", "payload": {"text": "retry"}, "event_seq": 1}]
+            },
             headers=live_auth,
         )
     ).status_code == 201
@@ -434,3 +405,30 @@ async def test_cancel_running_job_is_delivered_via_heartbeat(api):
     )
     assert finish.status_code == 200
     assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+
+
+async def test_cancel_running_job_is_delivered_with_the_next_event_upload(api):
+    """The upload route answers the owner's Stop over the real store, as the heartbeat does."""
+    client, _store, _pool = api
+
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    batch = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+
+    def message(seq: int) -> dict[str, Any]:
+        return {"event_type": "message", "payload": {"text": f"part {seq}"}, "event_seq": seq}
+
+    answers = [await client.post(batch, json={"events": [message(1)]}, headers=auth)]
+    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    assert cancel.json()["state"] == "running"
+    answers.append(await client.post(batch, json={"events": [message(2)]}, headers=auth))
+
+    assert [answer.status_code for answer in answers] == [201] * 2
+    assert [answer.json()["cancel_requested"] for answer in answers] == [False, True]
+    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    assert [event["seq"] for event in events] == [1, 2]

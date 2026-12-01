@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComputeField } from '@/lib/api/compute';
 
-import { initialFields, parseFields, ProviderFields } from './compute-ui';
+import { initialFields, Panel, parseFields, ProviderFields } from './compute-ui';
 
 const fields: ComputeField[] = [
   {
@@ -34,6 +34,38 @@ function ProviderForm({ onSave }: { onSave: (configuration: Record<string, unkno
 }
 
 afterEach(() => cleanup());
+
+function PanelOpener() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Server setup
+      </button>
+      {open && (
+        <Panel title="Server setup" onClose={() => setOpen(false)}>
+          <p>Panel body</p>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+describe('panels', () => {
+  it('give focus back to what opened them when they close', () => {
+    render(<PanelOpener />);
+    const opener = screen.getByRole('button', { name: 'Server setup' });
+    opener.focus();
+    fireEvent.click(opener);
+
+    const close = screen.getByRole('button', { name: 'Close panel' });
+    close.focus();
+    fireEvent.click(close);
+
+    expect(screen.queryByText('Panel body')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
 
 describe('ordered provider string lists', () => {
   it('shows catalog defaults one per line and submits their order', () => {

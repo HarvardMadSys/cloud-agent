@@ -139,8 +139,6 @@ def test_every_stream_chunk_boundary_redacts_known_values(value):
         output += redactor.flush()
         assert value not in output
         assert "[secret:TOKEN]" in output
-    redactor = SecretRedactor({"TOKEN": value})
-    assert redactor.contains(b"\0binary" + value.encode() + b"\xff")
 
 
 def test_redaction_preserves_control_fields_and_masks_nested_list_strings():
@@ -562,9 +560,7 @@ def test_runtime_refresh_preserves_setup_and_scans_both_secret_generations():
     assert bound.values("setup") == {"TOKEN": "original-token"}
     assert bound.values("runtime") == {"TOKEN": "rotated-token"}
     redactor = SecretRedactor(bound.secrets())
-    assert all(
-        redactor.contains(v.encode()) for v in ("original-token", "rotated-token", "previous-token")
-    )
+    assert all(redactor.text(v) != v for v in ("original-token", "rotated-token", "previous-token"))
 
 
 def test_start_skip_does_not_mark_start_success_or_skip_future_turns(tmp_path):
@@ -696,8 +692,7 @@ def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch,
     try:
         settings.apply_settings(1, {"repository_environments_enabled": False})
         assert (
-            AgentConfigResponse(github_load_status="ready").environment_limits["capability"]
-            == "environment-v1"
+            AgentConfigResponse(github_load_status="ready").environment_limits["variables"] == 100
         )
         assert "repository_environments_enabled" not in settings.SETTINGS_BY_KEY
         assert all(

@@ -8,7 +8,8 @@ transaction (one notification, and all of it or none), a batch sent again whole
 stores nothing twice, its side effects run in its order, and a lost lease
 stores none of it. Negative answers are made exact with a sentinel: Postgres
 delivers notifications in commit order, so if the sentinel sent afterwards is
-the next one heard, nothing was sent before it.
+the next one heard, nothing was sent before it. The answer also says whether
+the job has been asked to stop, as that same transaction read it.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ async def test_a_batch_is_stored_in_order_in_one_transaction(store, pool):
     job, fence = await _claimed(store)
     heard = await _listen(JOB_EVENTS)
     try:
-        event_ids = await store.attempt_commands.append_events(
+        appended = await store.attempt_commands.append_events(
             **fence,
             events=[
                 ("lifecycle", {"phase": "turn_started"}, 1),
@@ -106,7 +107,8 @@ async def test_a_batch_is_stored_in_order_in_one_transaction(store, pool):
     finally:
         await heard.connection.close()
 
-    assert event_ids is not None
+    assert appended is not None
+    event_ids = appended.event_ids
     assert event_ids == sorted(set(event_ids)) and len(event_ids) == 3
     assert await _stored(pool, fence["attempt_id"]) == [
         (1, 1, "lifecycle"),
@@ -157,8 +159,9 @@ async def test_a_batch_sent_again_whole_stores_nothing_twice(store, pool):
 
     assert first is not None and overlap is not None
     assert replay == first
-    assert overlap[0] == first[1] and overlap[1] not in first
-    assert single == overlap[1]
+    assert overlap.event_ids[0] == first.event_ids[1]
+    assert overlap.event_ids[1] not in first.event_ids
+    assert single == overlap.event_ids[1]
     assert await _stored(pool, fence["attempt_id"]) == [
         (1, 1, "message"),
         (2, 2, "tool_use"),
@@ -222,6 +225,39 @@ async def test_a_batch_without_its_lease_stores_none_of_it(store, pool):
     assert await _stored(pool, fence["attempt_id"]) == []
 
 
+async def test_a_batch_answers_whether_its_job_was_asked_to_stop(store, pool):
+    """Read in the batch's own transaction: a replay reads it again, and a Stop refuses nothing."""
+    job, fence = await _claimed(store)
+    batch = [("message", {"text": "working"}, 1)]
+
+    before = await store.attempt_commands.append_events(**fence, events=batch)
+    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+    replay = await store.attempt_commands.append_events(**fence, events=batch)
+    after = await store.attempt_commands.append_events(
+        **fence, events=[("lifecycle", {"phase": "cancelled_by_owner"}, 2)]
+    )
+
+    assert before is not None and replay is not None and after is not None
+    assert before.cancel_requested is False
+    assert replay.event_ids == before.event_ids and replay.cancel_requested is True
+    assert after.cancel_requested is True
+    assert await _stored(pool, fence["attempt_id"]) == [(1, 1, "message"), (2, 2, "lifecycle")]
+    beat = await store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=60)
+    assert beat["cancel_requested"] is True, "the same flag the heartbeat answers"
+
+
+async def test_a_stopped_batch_without_its_lease_stores_none_of_it(store, pool):
+    """A Stop does not turn a lost lease into an answer: the fence still refuses first."""
+    job, fence = await _claimed(store)
+    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+    await _expire_attempt(pool, store, fence["attempt_id"])
+
+    late = [("message", {"text": "late"}, 1)]
+    assert await store.attempt_commands.append_events(**fence, events=late) is None
+    assert await store.attempt_commands.append_event(**fence, event_type="message") is None
+    assert await _stored(pool, fence["attempt_id"]) == []
+
+
 async def test_a_batch_refreshes_the_thread_stats_read_before_it(store, pool):
     """An attempt's stored stats rollup is reduced again once a batch adds to it.
 
@@ -230,16 +266,18 @@ async def test_a_batch_refreshes_the_thread_stats_read_before_it(store, pool):
     appends do, past every stored one, so the next read counts them.
     """
     job, fence = await _claimed(store)
-    assert await store.attempt_commands.append_events(
+    looking = await store.attempt_commands.append_events(
         **fence, events=[("message", {"text": "Looking."}, 1)]
     )
+    assert looking is not None and looking.event_ids
     before = await store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
     assert before is not None and before["stats"].tool_calls == 0
 
-    assert await store.attempt_commands.append_events(
+    calls = await store.attempt_commands.append_events(
         **fence,
         events=[("tool_use", {"id": "call-1", "name": "ls"}, 2), ("tool_use", {"id": "call-2"}, 3)],
     )
+    assert calls is not None and calls.event_ids
     after = await store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
 
     assert after is not None and after["stats"].tool_calls == 2

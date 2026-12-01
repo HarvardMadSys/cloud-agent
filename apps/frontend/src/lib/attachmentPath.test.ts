@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { isSafeUploadPath, uploadPathFor } from './attachmentPath';
-import { DEFAULT_ATTACHMENT_LIMITS, formatBytes } from './attachmentLimits';
+import { formatBytes } from './attachmentLimits';
 
-const MAX = DEFAULT_ATTACHMENT_LIMITS.max_path_length;
+const MAX = 512;
 
 describe('isSafeUploadPath', () => {
   it.each(['a.txt', 'specs/api.md', 'a/b/c/d.png', '空格 和中文.md', 'dot.in.name.tar.gz'])(
@@ -82,7 +82,7 @@ describe('formatBytes', () => {
     expect(formatBytes(1887436)).toBe('1.8 MB');
     // The limits are documented in whole megabytes; the message quoting one
     // should not read "5.0 MB".
-    expect(formatBytes(DEFAULT_ATTACHMENT_LIMITS.max_file_bytes)).toBe('5 MB');
-    expect(formatBytes(DEFAULT_ATTACHMENT_LIMITS.max_total_bytes)).toBe('20 MB');
+    expect(formatBytes(5 * 1024 * 1024)).toBe('5 MB');
+    expect(formatBytes(20 * 1024 * 1024)).toBe('20 MB');
   });
 });

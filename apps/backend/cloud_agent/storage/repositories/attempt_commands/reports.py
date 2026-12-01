@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.rows import load_json
@@ -54,7 +55,7 @@ class ReportsMixin(AttemptCommandsBase):
                 events=((event_type, payload, event_seq),),
             ),
         )
-        return None if stored is None else stored[0]
+        return None if stored is None else stored.event_ids[0]
 
     async def append_events(
         self,
@@ -62,15 +63,16 @@ class ReportsMixin(AttemptCommandsBase):
         attempt_id: int,
         lease_generation: int,
         events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
-    ) -> list[int] | None:
+    ) -> AppendedEvents | None:
         """Append a runner's batch of events in order, in one transaction.
 
         One fence check and one commit, so one notification, for the whole
         batch, where each event used to cost all three. Each event is stored as
         :meth:`append_event` stores it, replays and side effects included, so a
         batch is retried whole: the events it already stored answer with their
-        ids. Returns the ids in the order given, or ``None`` when the caller
-        lost the lease. A deadlock's victim is tried again, as a single append is.
+        ids. Returns the ids in the order given, with whether the job has been
+        asked to stop, or ``None`` when the caller lost the lease. A deadlock's
+        victim is tried again, as a single append is.
         """
         return await retry_deadlock_victim(
             "append_events",
@@ -85,12 +87,27 @@ class ReportsMixin(AttemptCommandsBase):
         attempt_id: int,
         lease_generation: int,
         events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
-    ) -> list[int] | None:
-        """Append events in one transaction of their own."""
+    ) -> AppendedEvents | None:
+        """Append events in one transaction of their own, and read whether to stop.
+
+        The job's flag is read in that transaction, once the fence holds the
+        attempt and its events are written: one more statement, a plain read
+        by primary key of the attempt and its job. It needs no other connection
+        or transaction and takes no lock, so it adds nothing to the order the
+        append locks in.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
-            return await append_attempt_events(
+            event_ids = await append_attempt_events(
                 conn, attempt_id=attempt_id, lease_generation=lease_generation, events=events
             )
+            if event_ids is None:
+                return None
+            cancel_requested = await conn.fetchval(
+                "SELECT j.cancel_requested FROM agent_attempts a "
+                "JOIN agent_jobs j ON j.id = a.job_id WHERE a.id = $1",
+                attempt_id,
+            )
+        return AppendedEvents(event_ids=event_ids, cancel_requested=bool(cancel_requested))
 
     async def record_continuity_mode(
         self,

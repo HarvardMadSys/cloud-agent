@@ -59,7 +59,14 @@ it('links the Team page and the source only when the deployment declares them', 
   rerender(
     <SiteConfigProvider
       config={parseSavedSiteConfig({
-        branding: { appName: 'Acme', orgName: '', orgUrl: '', statusUrl: '' },
+        branding: {
+          appName: 'Acme',
+          orgName: '',
+          orgUrl: '',
+          statusUrl: '',
+          docsUrl: '',
+          contactUrl: '',
+        },
         content: {
           sourceUrl: 'https://github.com/acme/agent',
           team: [{ name: 'Ada', website: '', badge: {}, roles: [] }],

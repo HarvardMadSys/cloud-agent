@@ -106,6 +106,8 @@ beforeEach(() => {
         scope: 'runner',
       },
     ],
+    execution_profile: 'untrusted-kata-v1',
+    host_settings: {},
   });
 });
 

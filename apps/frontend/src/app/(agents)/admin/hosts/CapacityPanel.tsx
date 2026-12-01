@@ -26,7 +26,7 @@ import {
   reasonLabel,
 } from './capacity';
 
-export interface CapacityPanelProps {
+interface CapacityPanelProps {
   id: string;
   /** Physical server name, as the row shows it. */
   name: string;

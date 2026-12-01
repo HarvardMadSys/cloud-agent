@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { money, metric, number } from '@/app/(agents)/admin/runs/shared';
+import { number } from '@/app/(agents)/admin/runs/shared';
 import {
   activityHref,
   presetKey,
@@ -116,36 +116,9 @@ describe('admin usage window', () => {
   });
 });
 
-describe('admin money and date formatting', () => {
-  it('keeps four places and never rounds the exact value away', () => {
-    expect(money('0.00978569')).toEqual({ display: '$0.0097', exact: '0.00978569' });
-    expect(money('12.5')).toEqual({ display: '$12.5', exact: '12.5' });
-    expect(money('1234.5678')).toEqual({ display: '$1,234.5678', exact: '1234.5678' });
-  });
-
-  it('separates a tiny non-zero amount from a true zero', () => {
-    expect(money('0.00001').display).toBe('<$0.0001');
-    expect(money('0.00001').exact).toBe('0.00001');
-    expect(money('0').display).toBe('$0');
-    expect(money('0.00').display).toBe('$0');
-  });
-
-  it('never renders an unknown amount as a zero', () => {
-    expect(money(null).display).toBe('Unavailable');
-    expect(money(undefined).display).toBe('Unavailable');
-    expect(money('not-a-number').display).toBe('Unavailable');
-    expect(money('-1').display).toBe('Unavailable');
-  });
-
+describe('admin count formatting', () => {
   it('renders any finite count, and an absent one as unavailable', () => {
     expect(number(1234)).toBe('1,234');
     expect(number(null)).toBe('Unavailable');
-  });
-
-  it('states how much of a metric is unknown next to its known sum', () => {
-    expect(metric(120, 0)).toBe('120');
-    expect(metric(120, undefined)).toBe('120');
-    expect(metric(120, 3)).toBe('120 (3 unknown)');
-    expect(metric(null, 3)).toBe('Unavailable');
   });
 });

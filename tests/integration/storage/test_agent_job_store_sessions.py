@@ -15,6 +15,7 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
+from tests.support.db import heartbeat_one
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -589,8 +590,11 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
     # host's next beat for that generation extends nothing, and comes back in
     # residencies_lost so the host closes the process.
     assert (
-        await store.residency.heartbeat_residency(
-            thread_id=source["thread_id"], generation=1, host="shared-runner", ttl_seconds=120
+        await heartbeat_one(
+            store.residency,
+            thread_id=source["thread_id"],
+            generation=1,
+            host="shared-runner",
         )
         is None
     )

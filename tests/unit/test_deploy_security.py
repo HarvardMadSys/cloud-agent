@@ -20,7 +20,6 @@ from scripts.ci_image_matrix import image_matrix
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO / "deploy/host/docker-compose.sandbox.yml"
 SANDBOX_DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
-CODEX_REQUIREMENTS = REPO / "deploy/sandbox/codex-requirements.toml"
 WORKFLOW_DIR = REPO / ".github/workflows"
 
 
@@ -41,33 +40,45 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_ci_runner_routing_keeps_local_pools_and_isolates_every_pull_request() -> None:
-    """Trusted events stay local; every PR, fork or branch, selects a hosted runner."""
+def test_ci_runner_routing_isolates_every_pull_request() -> None:
+    """Every PR, fork or branch, selects a hosted runner; trusted events may use the local pools."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
+    hosted = ["ubuntu-24.04"]
+    # Where a trusted event goes: a fixed pool, or the one `changes` picked.
     special_runners = {
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
         "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
-        # The classifier gates every image job, so it runs hosted on every event.
-        "changes": ["ubuntu-24.04"],
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": "needs.changes.outputs.arm64",
     }
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
-        expected = special_runners.get(name, ["self-hosted", "Linux", "ci-general"])
-        if name in {"kata", "changes"}:
+        expected = special_runners.get(name, "needs.changes.outputs.general")
+        if isinstance(expected, list):
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
         routing = job["runs-on"]
         assert "github.event_name == 'pull_request'" in routing, name
         assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
         assert "ubuntu-24.04" in routing, name
-        if isinstance(expected, list):
-            assert json.dumps(expected, separators=(",", ":")) in routing, name
-        else:
-            assert expected in routing, f"{name} left its pool"
+        assert expected in routing, f"{name} left its pool"
+
+
+def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
+    """A PR's `changes` job runs PR code and has no secrets: it must not pick pools."""
+    workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
+    (step,) = [
+        step
+        for step in workflow["jobs"]["changes"]["steps"]
+        if step.get("uses") == "./.github/actions/runner-pools"
+    ]
+    assert step["if"] == "github.event_name != 'pull_request'"
+    assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
 
 
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
@@ -86,9 +97,8 @@ def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -
 def test_ci_images_build_on_their_deployment_architecture() -> None:
     """Matrix indirection must preserve both self-hosting and native builds.
 
-    One cell per artifact, and the console appears twice because a mount prefix
-    is resolved while its bundle is compiled — both variants are images, and
-    until this matrix covered them neither was built in CI at all.
+    One cell per artifact, the console included: until this matrix covered it,
+    the console image was not built in CI at all.
     """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     matrix = workflow["jobs"]["artifacts"]["strategy"]["matrix"]
@@ -96,7 +106,8 @@ def test_ci_images_build_on_their_deployment_architecture() -> None:
     assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
     cells = image_matrix("all")
     x64 = ["self-hosted", "Linux", "X64", "image-verify-x64"]
-    arm64 = ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]
+    # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
+    arm64 = ["ubuntu-24.04-arm"]
     expected = {
         "control": ("deploy/control-plane/Dockerfile", arm64),
         "web-root": ("deploy/control-plane/Dockerfile.web", arm64),

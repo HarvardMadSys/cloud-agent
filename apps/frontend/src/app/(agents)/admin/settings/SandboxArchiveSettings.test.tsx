@@ -6,10 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
-import {
-  SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-  SANDBOX_ARCHIVE_SETTINGS_CAPABILITY,
-} from '@/lib/api/adminArchiveSettings';
 
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 
@@ -74,19 +70,12 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('Multipart part bytes')).toBeVisible();
   });
 
-  it('separates saved policy from sandbox manager rollout by revision and capability', () => {
+  it('separates saved policy from sandbox manager rollout by revision', () => {
     const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 6,
-      },
-      { host: 'runner-c', capabilities: [] },
+      { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
+      { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
+      // Never confirmed a revision: it waits like any other.
+      { host: 'runner-c', sandbox_archive_settings_applied_revision: null },
     ] as AgentRunnerHost[];
     render(
       <SandboxArchiveSettingsCard
@@ -97,23 +86,15 @@ describe('sandbox archive settings card', () => {
       />,
     );
 
-    expect(screen.getByText(/Applied on 1 of 2 compatible servers/)).toHaveTextContent(
-      'Applied on 1 of 2 compatible servers. Waiting for runner-b. runner-c needs a redeploy.',
+    expect(screen.getByText(/^Applied on/)).toHaveTextContent(
+      'Applied on 1 of 3 servers. Waiting for runner-b, runner-c.',
     );
   });
 
-  it('counts a server as compatible with another bucket only if it can archive there', () => {
+  it('counts every server toward another bucket', () => {
     const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 6,
-      },
+      { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
+      { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
     ] as AgentRunnerHost[];
     render(
       <SandboxArchiveSettingsCard
@@ -125,36 +106,8 @@ describe('sandbox archive settings card', () => {
     );
 
     expect(screen.getByLabelText('S3 bucket')).toHaveValue('example-archives');
-    expect(screen.getByText(/Applied on 1 of 1 compatible server/)).toHaveTextContent(
-      'Applied on 1 of 1 compatible server. runner-b needs a redeploy.',
-    );
-  });
-
-  it('needs no redeploy for another bucket while archives are off', () => {
-    // A disabled policy reaches an older server too, in the default bucket.
-    const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-    ] as AgentRunnerHost[];
-    render(
-      <SandboxArchiveSettingsCard
-        settings={settings({ s3_uri: 's3://example-archives/cloud-agent/sandbox' })}
-        hosts={hosts}
-        busy={false}
-        onSave={vi.fn()}
-      />,
-    );
-
     expect(screen.getByText(/^Applied on/)).toHaveTextContent(
-      /^Applied on 2 of 2 compatible servers\.$/,
+      'Applied on 1 of 2 servers. Waiting for runner-b.',
     );
   });
 

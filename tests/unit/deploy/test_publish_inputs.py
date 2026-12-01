@@ -39,7 +39,7 @@ def labels(name: str, **overrides: str) -> dict[str, str]:
     result = {
         pi.ROLE_LABEL: cell.role,
         pi.REVISION_LABEL: COMMIT,
-        "org.opencontainers.image.source": "https://github.com/HarvardMadSys/hybridInference-cloud-agent",
+        "org.opencontainers.image.source": "https://github.com/HarvardMadSys/cloud-agent",
     }
     if cell.variant is not None:
         result[pi.BASE_PATH_LABEL] = cell.base_path or ""

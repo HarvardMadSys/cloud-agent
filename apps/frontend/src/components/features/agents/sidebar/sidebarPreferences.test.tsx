@@ -81,8 +81,7 @@ describe('personal sidebar preferences', () => {
     expect(moveBefore(['a', 'b'], 'other-repo', 'a')).toEqual(['a', 'b']);
     expect(manualOrder(['new', 'b', 'a'], ['a', 'b'], (id) => id)).toEqual(['a', 'b', 'new']);
   });
-  it('retires unowned fold storage and removes default-order history without migrating it', () => {
-    localStorage.setItem('agents.sidebar.projects', JSON.stringify({ 'private/old-owner': true }));
+  it('ignores task history stored while the order was by update', () => {
     localStorage.setItem(
       sidebarPreferencesKey('alice'),
       JSON.stringify({
@@ -99,11 +98,6 @@ describe('personal sidebar preferences', () => {
       group: 'flat',
       expanded: { 'alice/repo': false },
     });
-    expect(localStorage.getItem('agents.sidebar.projects')).toBeNull();
-    const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
-    expect(saved.projects).toBeUndefined();
-    expect(saved.tasks).toBeUndefined();
-    expect(saved.expanded).not.toHaveProperty('private/old-owner');
   });
   it('preserves saved manual positions while displaying last updated', () => {
     const value = {

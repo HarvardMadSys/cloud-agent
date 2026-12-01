@@ -355,15 +355,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, [config?.github_connected, repo, temporary, draft]);
 
-  // `mcp_runtimes` has been reported by /config since MCP landed and read by
-  // nothing; an older control plane omits it, and not knowing is not the same
-  // as knowing the runtime cannot.
-  const mcpRuntimes = config?.mcp_runtimes;
+  // Until /config answers, nothing says the runtime cannot take MCP servers.
   const mcpBlockedReason =
-    runtime && mcpRuntimes && !mcpRuntimes.includes(runtime)
+    runtime && config && !config.mcp_runtimes.includes(runtime)
       ? t('attach.mcpUnsupported', { runtime })
       : undefined;
-  const pluginsSupported = config?.plugin_runtimes?.includes(runtime) ?? false;
+  const pluginsSupported = config?.plugin_runtimes.includes(runtime) ?? false;
   const incompatiblePlugins = plugins.some((plugin) => !validPluginForRuntime(runtime, plugin));
   const pluginBlockedReason = !pluginsSupported
     ? t('plugins.unsupported', { runtime })
@@ -402,8 +399,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   /**
    * Go to GitHub for one step and come back here with the draft intact.
    *
-   * Straight to GitHub rather than by way of the Integrations page, which used
-   * to be where the trip ended — away from the task the owner was writing.
+   * Straight to GitHub, and back here rather than to the integrations
+   * settings, away from the task the owner was writing.
    */
   async function goToGitHub(kind: 'connect' | 'manage') {
     setLeaving(kind);

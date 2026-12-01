@@ -23,8 +23,6 @@ import { STATUS_LABEL, type TrajectoryStep } from './trajectorySteps';
 
 import type { AssistantTab } from './trajectoryInspectorTabs';
 
-export { ASSISTANT_TABS, type AssistantTab } from './trajectoryInspectorTabs';
-
 function ToolCallList({
   tools,
   onSelectStep,

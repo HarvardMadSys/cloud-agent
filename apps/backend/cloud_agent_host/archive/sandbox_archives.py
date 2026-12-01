@@ -16,12 +16,12 @@ import re
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, cast
 
 from cloud_agent_host.archive.sandbox_archive_bundle import (
-    DEFAULT_ARCHIVE_COMPRESSION_LEVEL,
     BoundedDigestWriter,
     spool_sandbox_archive,
 )
@@ -85,6 +85,12 @@ INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
 # so a host rolled back by one release still proves what this one stores.
 # Levels 6 (written from #760 until #1044) and 9 stay for their markers.
 INITIAL_ARCHIVE_COMPRESSION_LEVELS: Final = (1, 6, 9)
+# A final bundle replaces the one before it at its key and is never rebuilt to
+# match a digest, so its level only trades bytes for the stop's time, which an
+# idle stop spends on the network guard's thread: on a 460 MB workspace, 8.0 s
+# at 1 against 18.3 s at 6, for 8% more bytes. One that outgrows the object
+# ceiling at 1 is written again at 6, as finals were, so what fitted still fits.
+FINAL_ARCHIVE_COMPRESSION_LEVELS: Final = (1, 6)
 #: ``marker_payload`` default: the service reads the marker itself.
 _UNREAD: Final = object()
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -125,23 +131,23 @@ def safe_archive_error_type(error: BaseException) -> str:
     return name if _ERROR_TYPE.fullmatch(name) else "Error"
 
 
-class _RebuildTooLarge(Exception):
-    """A rebuild outgrew the object ceiling, so it is not the marked bundle."""
+class _TooLargeAtLevel(Exception):
+    """A trial write outgrew the object ceiling at its gzip level."""
 
 
-class _RebuildWriter(BoundedDigestWriter):
-    """Bound a probe's rebuild by the same object ceiling as a capture.
+class _TrialWriter(BoundedDigestWriter):
+    """Bound a write that another gzip level may follow by the object ceiling.
 
-    The marked bundle fitted under that ceiling. A rebuild at a level the
-    marker did not use can outgrow it, which is a mismatch to try the next
-    level for, not an object-limit failure.
+    Outgrowing it is not an object-limit failure but a reason to try the next
+    level: a probe's marked bundle fitted, so this level is not the one it was
+    written at, and a final's next level may fit where this one did not.
     """
 
     def write(self, chunk: bytes | bytearray | memoryview) -> int:
-        """Write and hash ``chunk``, unless the rebuild has outgrown a limit."""
+        """Write and hash ``chunk``, unless the bundle has outgrown a limit."""
         for maximum, _message in self._limits:
             if self.size + len(chunk) > maximum:
-                raise _RebuildTooLarge
+                raise _TooLargeAtLevel
         return super().write(chunk)
 
 
@@ -534,7 +540,7 @@ class SandboxArchiveService:
                     phase="initial",
                     members=members,
                     base_sha=base_sha,
-                    compression_level=INITIAL_ARCHIVE_COMPRESSION_LEVELS[0],
+                    compression_levels=INITIAL_ARCHIVE_COMPRESSION_LEVELS[:1],
                     deadline=deadline,
                     stream=None if reservation is None else reservation.stream,
                 )
@@ -920,15 +926,13 @@ class SandboxArchiveService:
                 running=False,
                 deadline=operation.deadline,
             )
-            # A final bundle is uploaded once and never rebuilt to match a
-            # digest, so its gzip level decides only how long the stop takes.
             archive = self._build(
                 spec,
                 exact,
                 phase="final",
                 members=members,
                 base_sha=None,
-                compression_level=DEFAULT_ARCHIVE_COMPRESSION_LEVEL,
+                compression_levels=FINAL_ARCHIVE_COMPRESSION_LEVELS,
                 deadline=operation.deadline,
             )
             try:
@@ -1142,10 +1146,16 @@ class SandboxArchiveService:
         phase: ArchivePhase,
         members: Sequence[SharedMemberManifest],
         base_sha: str | None,
-        compression_level: int,
+        compression_levels: Sequence[int],
         deadline: float,
         stream: BinaryIO | None = None,
     ) -> _BuiltArchive:
+        """Spool once, then keep the bundle of the first level that fits the object ceiling.
+
+        Each level but the last is a trial in scratch space of its own, gone
+        before the next level is written. The last is bounded like any bundle,
+        and only it is written to ``stream``.
+        """
         with self._spool(
             spec,
             inspection,
@@ -1154,13 +1164,12 @@ class SandboxArchiveService:
             base_sha=base_sha,
             deadline=deadline,
         ) as spooled:
-            return self._write(
-                spooled,
-                phase=phase,
-                compression_level=compression_level,
-                deadline=deadline,
-                stream=stream,
-            )
+            write = partial(self._write, spooled, phase=phase, deadline=deadline)
+            *trials, last = compression_levels
+            for level in trials:
+                with suppress(_TooLargeAtLevel):
+                    return write(compression_level=level, trial=True)
+            return write(compression_level=last, stream=stream)
 
     def _rebuild_initial(
         self,
@@ -1193,9 +1202,9 @@ class SandboxArchiveService:
                         phase="initial",
                         compression_level=level,
                         deadline=deadline,
-                        rebuild=True,
+                        trial=True,
                     )
-                except _RebuildTooLarge:
+                except _TooLargeAtLevel:
                     continue
                 if (
                     archive.size == marker.bundle_size_bytes
@@ -1274,13 +1283,13 @@ class SandboxArchiveService:
         phase: ArchivePhase,
         compression_level: int,
         deadline: float,
-        rebuild: bool = False,
+        trial: bool = False,
         stream: BinaryIO | None = None,
     ) -> _BuiltArchive:
         """Write one bundle from ``spooled`` to ``stream`` or new scratch space.
 
-        The bundle is bounded by the object ceiling. For a ``rebuild``,
-        outgrowing it raises :class:`_RebuildTooLarge` instead.
+        The bundle is bounded by the object ceiling. For a ``trial``,
+        outgrowing it raises :class:`_TooLargeAtLevel` instead.
         """
         self._check_deadline(deadline)
         if stream is None:
@@ -1291,7 +1300,7 @@ class SandboxArchiveService:
                 ),
             )
         maximum = self._config.max_archive_bytes
-        writer = _RebuildWriter if rebuild else BoundedDigestWriter
+        writer = _TrialWriter if trial else BoundedDigestWriter
         bounded = writer(
             stream,
             limits=(

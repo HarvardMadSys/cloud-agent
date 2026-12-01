@@ -32,8 +32,8 @@ from cloud_agent.api._local_browser import current_browser
 from cloud_agent.api.auth import enforce_login_limits
 from cloud_agent.api.auth_phone import enforce_code_checks, phone_flows
 from cloud_agent.api.deps import (
+    app_storage,
     get_client_ip,
-    get_storage,
     local_session_owner,
     require_store,
 )
@@ -219,7 +219,7 @@ async def delete_account(
     )
     background.add_task(
         _terminate,
-        require_store(get_storage(request)),
+        require_store(app_storage(request)),
         deleted.id,
         deleted.version,
     )

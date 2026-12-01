@@ -89,7 +89,7 @@ export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
  * ENVIRONMENT.md. A variable read through `process.env[name]` is invisible to
  * that check, and an undocumented operator knob is one nobody turns.
  */
-export const SITE_CONFIG_ENV = {
+const SITE_CONFIG_ENV = {
   appName: 'AGENT_WEB_APP_NAME',
   orgName: 'AGENT_WEB_ORG_NAME',
   orgUrl: 'AGENT_WEB_ORG_URL',
@@ -287,22 +287,19 @@ function checkedSavedSiteConfig(value: unknown, metadata: EnvSource): RuntimeSit
     [SITE_CONFIG_ENV.version]: metadata[SITE_CONFIG_ENV.version],
     [SITE_CONFIG_ENV.deployedAt]: metadata[SITE_CONFIG_ENV.deployedAt],
   };
-  for (const key of ['appName', 'orgName', 'orgUrl', 'statusUrl'] as const) {
+  for (const key of [
+    'appName',
+    'orgName',
+    'orgUrl',
+    'statusUrl',
+    'docsUrl',
+    'contactUrl',
+  ] as const) {
     if (typeof branding[key] !== 'string')
       throw new SiteConfigError('Invalid application settings.');
     env[SITE_CONFIG_ENV[key]] = branding[key];
   }
-  // Added after the other fields. The web server and the control plane deploy
-  // separately, so a control plane that predates them omits them; that means
-  // "not configured", not an invalid response that discards the rest of the
-  // saved appearance.
-  for (const key of ['docsUrl', 'contactUrl'] as const) {
-    if (branding[key] !== undefined && typeof branding[key] !== 'string')
-      throw new SiteConfigError('Invalid application settings.');
-    env[SITE_CONFIG_ENV[key]] = (branding[key] as string | undefined) ?? '';
-  }
   const site = parseRuntimeSiteConfig(env);
-  // Added later still; a control plane that predates it sends none.
   const content = parseSiteContent(saved.content);
   if (content) site.content = content;
   return site;

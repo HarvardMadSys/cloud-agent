@@ -38,10 +38,6 @@ CAPABILITIES = frozenset(p.stem for p in _PORTS.glob("*.py") if p.name != "__ini
 class AllCapabilities:
     """Mixin: answer every capability name with the fake itself."""
 
-    async def get_job_environment(self, job_id: str):
-        """Legacy fixtures have no configured environment unless overridden."""
-        return None
-
     async def maintain_environments(self) -> None:
         """Legacy fixtures have no archived environments or test leases to reap."""
         return None
@@ -64,10 +60,6 @@ class AllCapabilities:
 
     async def enabled_operator_connections(self) -> list[dict[str, Any]]:
         """Legacy fixtures' deployment provides no model of its own."""
-        return []
-
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Legacy fixtures' sandbox groups were never handed a model connection key."""
         return []
 
     async def record_sandbox_incidents(self, **_kwargs: Any) -> list[dict[str, Any]]:

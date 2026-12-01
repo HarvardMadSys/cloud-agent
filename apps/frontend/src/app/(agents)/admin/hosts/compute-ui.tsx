@@ -36,9 +36,17 @@ export function Panel({
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (typeof element.showModal === 'function') element.showModal();
     else element.setAttribute('open', '');
-    return () => element.close?.();
+    return () => {
+      element.close?.();
+      // React has already taken the dialog off the page when this runs, so the
+      // browser restores no focus and a keyboard user is left on <body>. Put
+      // it back on what opened the panel, unless something else took it.
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost && opener?.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog
