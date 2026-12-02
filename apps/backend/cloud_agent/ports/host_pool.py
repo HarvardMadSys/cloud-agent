@@ -550,9 +550,10 @@ class HostPoolRepository(Protocol):
         pinning to one would park every chat without a sandbox on a host that
         may not exist. Existing groups remain on their owning hosts.
 
-        Takes the policy row exclusively *first*, then the host row it is about
-        to point at. Every writer here uses that order, and the claim takes the
-        policy row shared, so the paths serialize with no cycle to deadlock on:
+        Takes the policy lock exclusively *first*, with the policy row, then the
+        host row it is about to point at. Every writer here uses that order, and
+        the claim holds the policy lock shared, so the paths serialize with no
+        cycle to deadlock on:
         a claim past its own read finishes before this commits, one that has
         not reached it waits and then sees this value, and a concurrent removal
         of the host being pinned cannot slip in between the check and the write.

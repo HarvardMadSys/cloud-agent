@@ -25,6 +25,7 @@ from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_topology,
 )
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,9 +60,8 @@ async def claim_environment_run(
         ):
             return None
     async with pool.acquire() as conn, conn.transaction():
-        policy = await conn.fetchrow(
-            "SELECT active_host FROM agent_runner_policy WHERE id FOR SHARE"
-        )
+        await lock_runner_policy(conn)
+        policy = await conn.fetchrow("SELECT active_host FROM agent_runner_policy WHERE id")
         await lock_compute_topology(conn)
         resource_new, resource_claims = await host_compute_admission(conn, host)
         if (

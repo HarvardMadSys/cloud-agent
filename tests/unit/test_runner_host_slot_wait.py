@@ -42,6 +42,16 @@ _REAL_SLEEP = time.sleep
 needs_waitid = pytest.mark.skipif(not hasattr(os, "waitid"), reason="no os.waitid here")
 
 
+@pytest.fixture(autouse=True)
+def _waits_last_their_whole_interval(monkeypatch):
+    """Take the jitter out: these tests time the interval a freed slot must not shorten.
+
+    Each empty-queue wait lasts a random half to all of it
+    (``test_host_work_waits.py``); here every one lasts all of it.
+    """
+    monkeypatch.setattr(host_service, "_jittered", lambda interval_s: interval_s)
+
+
 class _Children:
     """Each claimed turn's child: a real process that runs until the test ends it."""
 

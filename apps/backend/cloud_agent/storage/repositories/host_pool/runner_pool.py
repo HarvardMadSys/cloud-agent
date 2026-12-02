@@ -16,6 +16,7 @@ from cloud_agent.storage._sql.hosts import (
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
 from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
@@ -154,8 +155,9 @@ class RunnerPoolMixin(HostPoolBase):
         import has no such profile and is waited for like any other Host.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
-                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id FOR SHARE"
+                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id"
             )
             rows = await conn.fetch(
                 f"""
@@ -203,10 +205,11 @@ class RunnerPoolMixin(HostPoolBase):
         No user content, job identifiers or credentials leave this projection.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             archive_row = await conn.fetchrow(
                 """
                 SELECT sandbox_archive_settings, sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             try:
