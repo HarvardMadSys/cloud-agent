@@ -59,7 +59,6 @@ if TYPE_CHECKING:
         IdentifierKind,
         LocalAccountRepository,
         PasswordLogin,
-        SessionOwner,
     )
 
 #: Login names as HybridInference accepts them: 3-32 lowercase letters,
@@ -517,19 +516,6 @@ class LocalAccountFlows:
             if account is not None and account.email:
                 self._send(AccountMail(kind="account_reclaimed", to=account.email))
         return reset.reclaimed
-
-    async def session_owner(self, token: str | None) -> SessionOwner | None:
-        """The live session behind a presented value, or ``None``."""
-        if not tokens.looks_like_session_token(token):
-            return None
-        assert token is not None
-        return await self._accounts.session_owner(tokens.session_hash(token))
-
-    async def sign_out(self, token: str | None) -> None:
-        """Revoke the presented session, if it is one."""
-        if tokens.looks_like_session_token(token):
-            assert token is not None
-            await self._accounts.revoke_session(tokens.session_hash(token), reason="signed_out")
 
     async def _find(self, email: str) -> PasswordLogin | None:
         try:
