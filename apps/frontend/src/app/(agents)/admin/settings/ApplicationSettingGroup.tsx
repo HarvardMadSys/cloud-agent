@@ -20,7 +20,7 @@ import type {
 } from '@/lib/api/adminSettings';
 
 import { useReportPending } from '../SettingsSection';
-import type { ApplicationSettingsState } from './ApplicationSettings';
+import type { ApplicationSettingsState, SaveRefusal } from './ApplicationSettings';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 
 type Changes = Record<string, AdminSettingValue | null>;
@@ -91,12 +91,15 @@ export function SettingsIcon({
 function ReviewChanges({
   review,
   settings,
+  refusal,
   onClose,
   onConfirm,
   returnFocus,
 }: {
   review: Review;
   settings: ApplicationSettingsState;
+  /** Why the server refused applying this review. */
+  refusal: string | null;
   onClose: () => void;
   onConfirm: () => void;
   returnFocus: React.RefObject<HTMLElement>;
@@ -203,9 +206,9 @@ function ReviewChanges({
             review the changes again.
           </p>
         ) : (
-          settings.error && (
+          refusal && (
             <p role="alert" className="mx-5 mb-5 text-sm text-status-error sm:mx-6">
-              {settings.error}
+              {refusal}
             </p>
           )
         )}
@@ -313,6 +316,29 @@ export function FieldActionsMenu({
   );
 }
 
+/**
+ * Where a refused save is said, once: in its review while that is open, then
+ * at the field the server named, or above the group's actions when it named
+ * none of them.
+ */
+function placeRefusal(
+  errors: Record<string, string>,
+  refusal: SaveRefusal | null,
+  reviewing: boolean,
+): {
+  reviewRefusal: string | null;
+  fieldErrors: Record<string, string>;
+  groupRefusal: string | null;
+} {
+  const none = { reviewRefusal: null, fieldErrors: errors, groupRefusal: null };
+  if (!refusal) return none;
+  if (reviewing) return { ...none, reviewRefusal: refusal.message };
+  if (refusal.setting) {
+    return { ...none, fieldErrors: { ...errors, [refusal.setting]: refusal.message } };
+  }
+  return { ...none, groupRefusal: refusal.message };
+}
+
 function describedBy(id: string, error: string | undefined): string {
   return [`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ');
 }
@@ -354,6 +380,9 @@ export function ApplicationSettingGroup({
   const [multiline, setMultiline] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState<Review | null>(null);
+  // Why the server refused this group's last save, kept until the next edit
+  // or save: a refresh of the settings does not change it.
+  const [refusal, setRefusal] = useState<SaveRefusal | null>(null);
   const previousSaved = useRef(saved);
   const editButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -368,9 +397,14 @@ export function ApplicationSettingGroup({
     (field) =>
       !field.read_only && drafts[field.key] !== undefined && drafts[field.key] !== incoming(field),
   );
+  const { reviewRefusal, fieldErrors, groupRefusal } = placeRefusal(
+    errors,
+    refusal,
+    review !== null,
+  );
   useReportPending(
     title,
-    editing && (changed.length > 0 || shown.some((field) => errors[field.key])),
+    editing && (changed.length > 0 || shown.some((field) => fieldErrors[field.key])),
     onPendingChange,
   );
 
@@ -405,6 +439,7 @@ export function ApplicationSettingGroup({
     setReplacing({});
     setMultiline({});
     setErrors({});
+    setRefusal(null);
     clearGoverningDrafts(fields.map((field) => field.key));
     setEditing(false);
     requestAnimationFrame(() => editButton.current?.focus());
@@ -412,6 +447,7 @@ export function ApplicationSettingGroup({
 
   const prepare = () => {
     if (busy || !changed.length || !snapshot) return;
+    setRefusal(null);
     const changes: Changes = {};
     const invalid: Record<string, string> = {};
     for (const field of changed) {
@@ -432,13 +468,31 @@ export function ApplicationSettingGroup({
     const notice = review.reset
       ? `${review.reset.label} ${review.reset.secret ? 'cleared.' : 'restored to its default.'}`
       : `${title} settings saved.`;
-    if (await save(review.changes, notice, review.snapshot.revision)) {
+    setRefusal(null);
+    const { saved, refusal: refused } = await save(
+      review.changes,
+      notice,
+      review.snapshot.revision,
+    );
+    if (saved) {
       if (!review.reset) {
         returnFocus.current = editButton.current;
         cancel();
       }
       setReview(null);
+    } else if (refused) {
+      // The review says it; once it closes, the field it names does.
+      const setting = shown.some((field) => field.key === refused.setting) ? refused.setting : null;
+      setRefusal({ message: refused.message, setting });
     }
+  };
+
+  // Back to editing lands on the field a refusal named, which then says why.
+  const closeReview = () => {
+    if (refusal?.setting) {
+      returnFocus.current = document.getElementById(`application-setting-${refusal.setting}`);
+    }
+    setReview(null);
   };
 
   return (
@@ -516,7 +570,7 @@ export function ApplicationSettingGroup({
           const showInput = editable && (!field.secret || replacing[key]);
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
-          const error = errors[key];
+          const error = fieldErrors[key];
           const change = (next: string) => {
             setDrafts((previous) => {
               const updated = { ...previous };
@@ -525,6 +579,10 @@ export function ApplicationSettingGroup({
               return updated;
             });
             setErrors((previous) => ({ ...previous, [key]: '' }));
+            // An edit answers a refusal of this field, or of the group as a whole.
+            setRefusal((previous) =>
+              previous?.setting && previous.setting !== key ? previous : null,
+            );
             setGoverningDraft(key, next === incoming(field) ? undefined : next);
           };
           const fieldProps = {
@@ -573,7 +631,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={`${id}-help`}
+                        aria-describedby={describedBy(id, error)}
                         className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
                       >
                         {field.secret ? (
@@ -638,6 +696,7 @@ export function ApplicationSettingGroup({
                       onAction={(trigger) => {
                         if (!snapshot) return;
                         returnFocus.current = trigger;
+                        setRefusal(null);
                         setReview({ changes: { [key]: null }, reset: field, snapshot });
                       }}
                     />
@@ -682,6 +741,11 @@ export function ApplicationSettingGroup({
             </div>
           );
         })}
+        {groupRefusal && (
+          <p role="alert" className="break-words px-4 py-3 text-sm text-status-error sm:px-5">
+            {groupRefusal}
+          </p>
+        )}
         {editing && (
           <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border bg-surface-muted/60 px-4 py-3 sm:px-5">
             <span className="mr-auto text-xs text-muted">
@@ -716,7 +780,8 @@ export function ApplicationSettingGroup({
         <ReviewChanges
           review={review}
           settings={settings}
-          onClose={() => setReview(null)}
+          refusal={reviewRefusal}
+          onClose={closeReview}
           onConfirm={() => void apply()}
           returnFocus={returnFocus}
         />
