@@ -751,9 +751,13 @@ async def discover_for_form(
     )
 
 
-def _nothing_read(read: EffortRead) -> HTTPException:
-    """Why a refresh that could read neither listing wrote nothing, and what helps."""
-    if read.key_refused:
+def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPException:
+    """Why a refresh that could read neither listing wrote nothing, and what helps.
+
+    ``stored`` is the check entries the refresh read for, which say which
+    listing answered this key here before.
+    """
+    if read.key_refused(stored):
         return _refused(
             422,
             "model_connection_key_refused",
@@ -784,8 +788,9 @@ async def refresh_efforts(
     the facts last read, and ``kept_previous_efforts`` says so when that
     listing was read before. When neither listing can be read, nothing is
     written and the check is spent: 422 ``model_connection_key_refused`` when
-    both refused the key (401/403), which a new key fixes and a retry does
-    not, and ``model_connection_listing_unavailable`` otherwise. Nothing else
+    the provider refused the key (401/403), from both listings or from one
+    that answered it before, which a new key fixes and a retry does not, and
+    ``model_connection_listing_unavailable`` otherwise. Nothing else
     changes and no running process is closed: a turn re-checks its level when
     it is claimed.
     """
@@ -814,7 +819,7 @@ async def refresh_efforts(
     )
     refreshed = refreshed_efforts(current, read.facts)
     if refreshed is None:
-        raise _nothing_read(read)
+        raise _nothing_read(read, current)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,
         connection_id=row["id"],

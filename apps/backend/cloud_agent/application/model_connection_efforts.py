@@ -39,7 +39,9 @@ from cloud_agent.application.model_connection_check import (
     guard_base_url,
 )
 from cloud_agent.domain.model_efforts import (
+    ANTHROPIC_LISTING_PROTOCOLS,
     EFFORT_UNKNOWN,
+    OPENAI_LISTING_PROTOCOLS,
     REASON_LISTING_UNAVAILABLE,
     ListingRead,
     effort_facts,
@@ -70,16 +72,26 @@ class EffortRead:
     openai_failure: str = ""
     anthropic_failure: str = ""
 
-    @property
-    def key_refused(self) -> bool:
-        """Whether both listings refused the key (401/403), so a retry with it cannot help.
+    def key_refused(self, stored: dict[str, dict[str, Any]]) -> bool:
+        """Whether the provider refused the key (401/403), so a retry with it cannot help.
 
-        Only both: an endpoint refuses the other API's authentication whatever
-        the key (OpenAI's own Base URL answers the Anthropic-style request,
-        which carries no bearer token, with 401), so one refusal beside
-        another failure, such as a 503, says nothing about the key.
+        ``stored`` is each model's check entry, read from this endpoint with
+        this key. Never when a listing answered the key now. Both listings
+        refusing it says so, and so does one that answered it here before
+        (``_answered``): a revoked key's listing refuses it beside one this
+        endpoint does not serve (404), or beside one failing for a while
+        (503). A refusal from a listing that never answered says nothing about
+        the key beside another failure: an endpoint refuses the other API's
+        authentication whatever the key (OpenAI's own Base URL answers the
+        Anthropic-style request, which carries no bearer token, with 401).
         """
-        return self.openai_failure == self.anthropic_failure == "auth"
+        if "" in (self.openai_failure, self.anthropic_failure):
+            return False
+        if self.openai_failure == self.anthropic_failure == "auth":
+            return True
+        return (self.openai_failure == "auth" and _answered(stored, OPENAI_LISTING_PROTOCOLS)) or (
+            self.anthropic_failure == "auth" and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
+        )
 
 
 async def _listing(
@@ -146,6 +158,24 @@ def with_efforts(
 def _unread(fact: dict[str, Any]) -> bool:
     """Whether ``fact`` says only that its listing could not be read."""
     return fact.get("status") == EFFORT_UNKNOWN and fact.get("reason") == REASON_LISTING_UNAVAILABLE
+
+
+def _answered(stored: dict[str, dict[str, Any]], protocols: Iterable[str]) -> bool:
+    """Whether the listing describing ``protocols`` gave one of ``stored``'s facts.
+
+    A fact other than "could not be read" for one of its APIs, as
+    ``refreshed_efforts`` counts one it keeps: that listing answered when
+    the fact was read.
+    """
+    for entry in stored.values():
+        efforts = entry.get("efforts")
+        if not isinstance(efforts, dict):
+            continue
+        for protocol in protocols:
+            fact = efforts.get(protocol)
+            if isinstance(fact, dict) and not _unread(fact):
+                return True
+    return False
 
 
 @dataclass(frozen=True)

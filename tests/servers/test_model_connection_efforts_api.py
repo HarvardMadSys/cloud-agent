@@ -226,21 +226,49 @@ async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listin
     assert _KEY not in refused.text
 
 
+#: What the save read: both listings; only the OpenAI-style one, as at
+#: OpenAI's own Base URL, which refuses the Anthropic-style request whatever
+#: the key, or at an endpoint with no Anthropic listing; or neither.
+_BOTH_READ = _DECLARED
+_OPENAI_READ = {**_DECLARED, "anthropic_messages": _UNREAD}
+_NONE_READ = dict.fromkeys(PROTOCOLS, _UNREAD)
+_KEY_REFUSED = ("model_connection_key_refused", "update the key")
+_UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
+
+
 @pytest.mark.parametrize(
-    ("failures", "kind", "advice"),
+    ("saved", "failures", "answer"),
     [
         # A revoked key: both listings refuse it, and every retry would too.
-        (("auth", "auth"), "model_connection_key_refused", "update the key"),
+        (_BOTH_READ, ("auth", "auth"), _KEY_REFUSED),
+        # A listing that answered this key here before refuses it now: the key
+        # was revoked, whether the other listing is one this endpoint does not
+        # serve (404) ...
+        (_OPENAI_READ, ("auth", "endpoint_missing"), _KEY_REFUSED),
+        # ... or one failing for a while (503).
+        (_BOTH_READ, ("upstream_error", "auth"), _KEY_REFUSED),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
-        # the key; beside a 503 the key is not the cause.
-        (("upstream_error", "auth"), "model_connection_listing_unavailable", "try again later"),
-        (("unreachable", "unreachable"), "model_connection_listing_unavailable", "try again later"),
+        # the key, so that listing never answered: beside a 503 the key is not
+        # the cause.
+        (_OPENAI_READ, ("upstream_error", "auth"), _UNAVAILABLE),
+        # Nothing answered this key before: one refusal says nothing about it.
+        (_NONE_READ, ("auth", "endpoint_missing"), _UNAVAILABLE),
+        (_BOTH_READ, ("unreachable", "unreachable"), _UNAVAILABLE),
+    ],
+    ids=[
+        "both-refuse",
+        "answered-before-beside-404",
+        "answered-before-beside-503",
+        "never-answered-beside-503",
+        "nothing-answered-before",
+        "unreachable",
     ],
 )
 async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
-    listings, failures, kind, advice
+    listings, saved, failures, answer
 ):
-    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    kind, advice = answer
+    listings.answers["gpt-4.1"] = copy.deepcopy(saved)
     store = _Store()
     view = await _create(store)
     before = copy.deepcopy(store.model_connections.rows[view["id"]])
