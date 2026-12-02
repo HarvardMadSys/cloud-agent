@@ -59,20 +59,6 @@ ONCALL_METADATA_KEY = "oncall"
 #: stop choosing one.
 RESET_REASONING_EFFORT = "auto"
 
-#: The reasoning-effort levels this platform offers, weakest first.
-#:
-#: **Fixed, not derived per model.** Deriving them was tried and withdrawn: the
-#: providers' documented domains disagreed with what their APIs accept — Z.AI
-#: documents low/high/max for glm-5.3 and its API accepts all seven, saying so
-#: itself when handed a bad value ("reasoning_effort must be one of: none,
-#: minimal, low, medium, high, xhigh, max") — so a domain copied from a doc is
-#: a guess wearing a citation. Four levels everywhere is a claim that holds.
-#:
-#: Still narrowed by what a runtime can express, which is verified per pinned
-#: CLI and load-bearing: claude-code turns a level it does not know into
-#: `high` without complaint.
-PLATFORM_REASONING_EFFORTS = ("low", "medium", "high", "max")
-
 #: Caller metadata is stored on the first turn, copied onto every later turn of
 #: the conversation and returned with every job read, so it is bounded by key
 #: count and by its serialized size rather than left to the proxy in front.

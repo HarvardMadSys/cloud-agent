@@ -71,7 +71,7 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
             generation=first,
             host="shared-runner",
         )
-        is None
+        is False
     )
     async with pool.acquire() as conn:
         member = await conn.fetchrow(
@@ -125,10 +125,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     )
     sibling = await _create_job(store, task_prompt="forked sibling")
     async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state = 'quiescent' WHERE id = $1",
-            sandbox["sandbox_id"],
-        )
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (

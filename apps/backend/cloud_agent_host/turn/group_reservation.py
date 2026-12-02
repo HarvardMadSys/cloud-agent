@@ -146,7 +146,6 @@ def plan_group(
             if existing
             else (stamp.get("sandbox_image_digest") or None)
         ),
-        shared_live=True,
         resident_slot_capacity=capacity,
         memory_limit=memory_limit,
         cpu_limit=cpu_limit,
@@ -174,8 +173,6 @@ def _refuse_a_changed_group(
     job: ClaimedJob, existing: dict[str, Any], stamp: dict[str, Any]
 ) -> None:
     """Refuse a group the control plane describes as something this turn cannot reuse."""
-    if existing and existing.get("shared_live") is not True:
-        raise GroupRefused("the control plane returned a non-shared sandbox mapping")
     if not existing and not str(stamp.get("sandbox_image_digest") or "").strip():
         raise GroupRefused("shared live chat creation requires an inspected image digest")
     if existing and existing.get("runtime_id") != job.runtime:
@@ -240,7 +237,6 @@ def reserve_group(
                 "sandbox_image_digest": seed_spec.sandbox_image_digest,
                 "execution_profile": plan.job.execution_profile,
                 "host": host,
-                "shared_live": True,
                 "resident_slot_capacity": plan.capacity,
                 "memory_limit": seed_spec.memory_limit,
                 "cpu_limit": seed_spec.cpu_limit,

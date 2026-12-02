@@ -105,6 +105,21 @@ def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     )
 
 
+def _first_refusal(exc: Exception) -> str | None:
+    """Name the first field a 422 refused, as ``location:type``.
+
+    Only the location and the error type are kept: FastAPI also echoes the
+    refused input, which is not this log's to keep.
+    """
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 422:
+        return None
+    try:
+        first = exc.response.json()["detail"][0]
+        return f"{'.'.join(str(part) for part in first['loc'])}:{first['type']}"
+    except (ValueError, LookupError, TypeError):
+        return None
+
+
 class ControlPlane:
     """Thin client for the worker endpoints, using the capability token."""
 
@@ -410,14 +425,22 @@ class ControlPlane:
         """Report one closed attempt's resource and timing telemetry. Best-effort.
 
         Swallowed like every other observability write: a turn that ran must
-        not fail because the platform could not record its telemetry.
+        not fail because the platform could not record its telemetry. A failure
+        is logged, though: the route takes only the shared-member shape and
+        refuses an unknown field, so a report that drifted from it loses the
+        attempt's resource row, and the log says which field.
         """
         try:
             self._post(f"/v1/agent/worker/jobs/{self.job_id}/resources", rollup)
         except LeaseLost:
             raise
-        except Exception:
-            pass
+        except Exception as exc:
+            _log_control_failure("report_resources", self.job_id, exc)
+            refused = _first_refusal(exc)
+            if refused is not None:
+                logger.warning(
+                    "agent_resources_refused job_id=%s first_error=%s", self.job_id, refused
+                )
 
     def report_turn_resources(self, payload: dict[str, Any]) -> None:
         """Report one cumulative whole-turn member execution snapshot.

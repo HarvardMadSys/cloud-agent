@@ -217,6 +217,46 @@ downgrade records every host whose first import is complete as having been
 offered the lease, as the release before this one expects, so that release
 imports no lease late after a rollback.
 
+### The attempt's Gateway grant is dropped
+
+`0135_drop_attempt_grant` drops `grant_id` and its index from
+`agent_attempts`, and the two triggers that told an owner's tabs when an
+`agent_attempt_ledger` row changed, with their function
+`agent_notify_usage_changed`. Nothing has written the column or the ledger
+since the Gateway's grants were removed, so neither trigger could fire; the
+Usage pages read what agents report. The column's contents are lost. The
+ledger, and the grant columns of `agent_thread_sandbox_memberships` and
+`agent_session_forks`, stay until a later revision drops them: this release
+reads none of them and only clears the membership's two when it mints a
+residency, and the release being replaced writes them when it opens or renews a
+residency, admits a turn or prepares a Fork. The control
+plane being replaced keeps serving. Each table's lock is waited for at most
+five seconds, so a long read makes the migration fail and roll back with
+nothing changed, and it can be applied again. The downgrade puts the column,
+its index, the function and the triggers back.
+
+### Sandbox groups lose their snapshot state
+
+`0136_drop_sandbox_snapshot_state` drops `snapshot_state` from
+`agent_sandboxes`. Nothing has moved it since the platform publisher was
+removed (#1103): a group created since stays `quiescent`, and one an earlier
+release left `pending`, `snapshotting` or `importing` stays there. The
+lifecycle trigger no longer records it in a new group's `created` event or as
+a `snapshot_state_changed` event; events already recorded stay. Admin's
+sandbox answers no longer carry `snapshot_state`, and the database browser no
+longer lists it. The control plane being replaced reads the column in its Admin
+sandbox views and in its database browser's `agent_sandboxes`, so until its
+replacement serves, those fail; apply the migration with the writers stopped,
+or accept that for the length of the deployment. The table's lock is waited
+for at most five seconds, as above. The downgrade puts the column back, every
+group `quiescent`, and records its changes again.
+
+## The usage collector's setting is gone
+
+**Usage idle check interval** (`ledger_idle_s`) under **Admin → Settings**
+paced the usage collector, which went with the Gateway's grants. Nothing has
+read it since; a value an administrator saved is ignored.
+
 ## A sign-in from before browser sessions ends
 
 A session cookie is now read only as a browser session, which holds the

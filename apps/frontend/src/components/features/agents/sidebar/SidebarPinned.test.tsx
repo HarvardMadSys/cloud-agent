@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -55,14 +56,14 @@ import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences
 
 function conversation(id: string, repo: string, pinned: boolean): AgentConversationApi {
   return {
-    job: {
+    job: jobRow({
       id,
       thread_id: id,
       repo,
       state: 'succeeded',
       task_prompt: id,
       pinned_at: pinned ? '2026-09-10T00:00:00Z' : null,
-    } as AgentJobApi,
+    }),
     title: id,
     archived: false,
     last_activity_at: '2026-09-10T00:00:00Z',

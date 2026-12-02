@@ -18,11 +18,15 @@ _THIS = "0048_sandbox_plugins"
 
 async def test_plugin_upgrade_defaults_and_rollback_preserve_existing_chats(store):
     """Older writers can omit plugins; rollback removes only the new column."""
-    job = await _create_job(store, setup_script="npm ci", metadata={"origin": "test"})
+    job = await _create_job(store, metadata={"origin": "test"})
     config = _db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
+        # A chat from before environments, with its own setup script.
+        await conn.execute(
+            "UPDATE agent_threads SET setup_script = 'npm ci' WHERE id = $1", job["thread_id"]
+        )
         original_memory = dict(
             await conn.fetchrow(
                 "INSERT INTO agent_user_memories (user_id, portrait, memories) "

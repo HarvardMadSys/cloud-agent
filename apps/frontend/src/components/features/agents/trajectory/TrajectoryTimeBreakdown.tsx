@@ -100,7 +100,7 @@ function attemptTimings(
       attempt_id: number;
       attempt_no: number | null;
       duration_ms: number | null;
-    }> = [...(compact?.attempts ?? job.attempt_telemetry ?? [])];
+    }> = [...(compact?.attempts ?? job.attempt_telemetry)];
     const selected = job.telemetry_attempt_id;
     if (
       compact === undefined &&

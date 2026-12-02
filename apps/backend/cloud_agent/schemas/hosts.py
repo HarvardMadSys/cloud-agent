@@ -205,7 +205,6 @@ class RetainedSandboxBeat(BaseModel):
             "Null is unknown or currently active, not an immediate deadline."
         ),
     )
-    shared_live: Literal[True] = True
     members: list[HeartbeatMember] = Field(default_factory=list, max_length=128)
     resource_usage: SandboxResourceSample | None = None
     terminal_count: StrictInt | None = Field(None, ge=0, le=4096)
@@ -247,7 +246,6 @@ class RetainedSandboxStop(BaseModel):
     # idle stops carry the origin member's positive activation generation.
     activation_generation: int = Field(..., ge=0)
     reason: Literal["idle", "orphaned_attempt", "lost"] = "idle"
-    shared_live: Literal[True] = True
     member_activation_generations: (
         dict[Annotated[str, Field(min_length=1, max_length=256)], Annotated[int, Field(ge=0)]]
         | None

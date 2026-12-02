@@ -40,7 +40,7 @@ async def test_a_residency_two_groups_report_is_renewed_once_and_lost_once(resid
     """
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.beat_answers = {("th-1", 1): "agr-1"}  # th-gone absent → not extended → lost
+    store.beat_extends = {("th-1", 1)}  # th-gone is not extended, so it is lost
     group = _live_group(("th-1", 1), ("th-gone", 4))
     second = {**group, "sandbox_id": "asbx_2", "container_id": "fedcba9876543210"}
 

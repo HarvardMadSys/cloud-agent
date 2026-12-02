@@ -3,7 +3,7 @@
 Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
 the message queue or a tool approval changed. Its publication hints and the
 wake-ups of the snapshot, publish and ledger workers went with those workers:
-``0128`` and ``0129`` drop them. Negative answers are made exact with a
+``0132`` and ``0133`` drop them. Negative answers are made exact with a
 sentinel: Postgres delivers notifications in commit order, so if the sentinel
 sent afterwards is the next one heard, nothing was sent before it.
 """
@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
 #: The channel ``0032``'s triggers woke the control plane's background workers
-#: on, until ``0129`` dropped them with the workers.
+#: on, until ``0133`` dropped them with the workers.
 BACKGROUND = "agent_background_work"
 
 
@@ -226,10 +226,9 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
 
 async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
     config = _db_config()
-    # What 0032 made and stands at head: 0128 and 0129 dropped the rest.
+    # What 0032 made and stands at head: 0132, 0133 and 0135 dropped the rest.
     standing = {
         "agent_notify_owner",
-        "agent_notify_usage_changed",
         "agent_notify_queue_changed",
         "agent_notify_mcp_changed",
         "agent_notify_mcp_decided",

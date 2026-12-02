@@ -187,8 +187,6 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
         for row in rows:
-            if row.get("shared_live") is not True:
-                raise ValueError("sandbox manager returned a non-shared sandbox")
             members = heartbeat_members(
                 item for item in row.get("members") or [] if isinstance(item, dict)
             )

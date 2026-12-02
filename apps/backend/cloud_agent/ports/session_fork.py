@@ -67,6 +67,6 @@ class SessionForkRepository(Protocol):
         A stale ``preparing`` operation has no receipt the control plane can
         trust, so it is failed without exposing its hidden target. Its exact
         source/target residency generations are lapsed for member-scoped host
-        cleanup and grant revocation; siblings are never touched.
+        cleanup; siblings are never touched.
         """
         ...

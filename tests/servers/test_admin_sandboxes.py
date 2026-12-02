@@ -56,7 +56,6 @@ def sandbox():
         "active_attempt_count": 0,
         "resident_slot_capacity": 8,
         "active_operation_count": 1,
-        "snapshot_state": "pending",
         "terminal_count": 2,
         "terminal_count_observed_at": END,
         "resource_usage": {
@@ -159,7 +158,6 @@ def sandbox_detail(**overrides):
         "sandbox": sandbox()
         | {
             "active_operation_count": 0,
-            "snapshot_state": "none",
             "terminal_count": None,
             "terminal_count_observed_at": None,
             "resource_usage": None,
@@ -190,7 +188,6 @@ def terminal_probe(setup, monkeypatch):
                     "container_id": "container-one",
                     "generation": 1,
                     "running": True,
-                    "shared_live": True,
                     "docker_status": "running",
                     "terminal_count": 0,
                     "group_busy": False,
@@ -319,7 +316,6 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     row = body["sandboxes"][0]
     assert row["resident_slot_capacity"] == 8
     assert row["active_operation_count"] == 1
-    assert row["snapshot_state"] == "pending"
     assert row["terminal_count"] == 2
     assert row["terminal_count_observed_at"] == END.isoformat().replace("+00:00", "Z")
     assert row["resource_usage"]["sample_id"] == "resource-sample-1"
@@ -629,7 +625,6 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
         {"container_id": "container-replaced"},
         {"generation": 2},
         {"running": False},
-        {"shared_live": False},
     ],
 )
 async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive_container(

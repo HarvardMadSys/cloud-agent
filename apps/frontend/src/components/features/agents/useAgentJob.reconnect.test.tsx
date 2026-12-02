@@ -24,6 +24,7 @@ import { APIError } from '@/lib/utils/errors';
 
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import { STREAM_RETRY_MAX_MS, STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -76,7 +77,7 @@ function event(
   } as AgentThreadEventApi;
 }
 
-const settled = {
+const settled = jobRow({
   id: 'settled-job',
   state: 'succeeded',
   conversation_state: 'idle',
@@ -90,7 +91,7 @@ const settled = {
   published_pr_url: null,
   revision: 2,
   thread_revision: 3,
-} as AgentJobApi;
+});
 
 function serve(job: AgentJobApi): void {
   vi.mocked(getAgentJob).mockResolvedValue(job);

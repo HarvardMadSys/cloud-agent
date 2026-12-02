@@ -79,8 +79,7 @@ class PostgresConversationCommands:
         execution_profile: str | None = None,
         reasoning_effort: str | None = None,
         base_sha: str | None = None,
-        setup_script: str | None = None,
-        environment_selection: dict[str, Any] | None = None,
+        environment_selection: dict[str, Any],
         plugins: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         mcp_bindings: list[dict[str, Any]] | None = None,
@@ -95,6 +94,10 @@ class PostgresConversationCommands:
 
         A null ``repo`` creates a temporary workspace: a conversation whose
         sandbox starts empty and whose turns are never published.
+
+        ``environment_selection`` chooses the environment the conversation is
+        bound to (:func:`bind_environment`), and its setup script; the binding
+        is frozen in this transaction, so every conversation created has one.
 
         ``ssh_server_ids`` are enabled for the new chat in this transaction,
         so its first claim already carries them; any that is not the owner's
@@ -137,11 +140,9 @@ class PostgresConversationCommands:
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                binding_id = None
-                if environment_selection is not None:
-                    binding_id, setup_script = await bind_environment(
-                        conn, user_id, repo, environment_selection
-                    )
+                binding_id, setup_script = await bind_environment(
+                    conn, user_id, repo, environment_selection
+                )
                 # What every turn of this conversation shares is written once,
                 # here, on the thread; the turns below carry only their own.
                 await conn.execute(
@@ -151,7 +152,7 @@ class PostgresConversationCommands:
                          setup_script, execution_profile,
                          goal_id, goal_objective, goal_state, goal_max_rounds,
                          goal_revision, goal_created_at, goal_updated_at,
-                         user_input_seq, plugins)
+                         user_input_seq, plugins, environment_binding_id)
                     VALUES ($1, $2, $3, $4, 'fallback', $5, $6,
                             CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                             $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'active' END,
@@ -163,7 +164,7 @@ class PostgresConversationCommands:
                             -- itself with: a thread that says one while its own
                             -- first turn says zero makes that turn look older
                             -- than the message that created it.
-                            $10, $11::jsonb)
+                            $10, $11::jsonb, $12)
                     """,
                     thread_id,
                     user_id,
@@ -176,13 +177,8 @@ class PostgresConversationCommands:
                     new_goal_id(),
                     user_input_seq,
                     json.dumps(plugins or []),
+                    binding_id,
                 )
-                if binding_id is not None:
-                    await conn.execute(
-                        "UPDATE agent_threads SET environment_binding_id=$2 WHERE id=$1",
-                        thread_id,
-                        binding_id,
-                    )
                 await write_mcp_bindings(conn, thread_id=thread_id, bindings=mcp_bindings)
                 if ssh_server_ids:
                     await enable_ssh_servers(
@@ -347,9 +343,9 @@ class PostgresConversationCommands:
         archive changes, so the same commit can end everything the chat would
         otherwise keep doing: queued turns are cancelled, a running turn is
         asked to stop, an active goal is paused, and the chat's residency is
-        released. The caller revokes each returned grant and asks the owning
-        host to close that member's process; a missed request is repeated by
-        the host's next residency heartbeat, which now finds it lost.
+        released. The caller asks each returned residency's host to close
+        that member's process; a missed request is repeated by the host's next
+        residency heartbeat, which now finds it lost.
 
         The job, residency and sandbox ledgers are kept. A fork's shared
         workspace is never removed here; the sandbox deletion worker removes a
@@ -843,7 +839,7 @@ async def insert_follow_up(
     )
     sandbox = await conn.fetchrow(
         """
-        SELECT g.state, m.context_status, TRUE AS shared_live
+        SELECT g.state, m.context_status
         FROM agent_thread_sandbox_memberships m
         JOIN agent_sandboxes g ON g.id = m.sandbox_id
         WHERE m.thread_id = $1

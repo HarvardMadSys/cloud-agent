@@ -316,7 +316,7 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
       .map((event) => event.attempt_id),
   );
   const telemetryByAttemptId = new Map(
-    (job.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt]),
+    job.attempt_telemetry.map((attempt) => [attempt.attempt_id, attempt]),
   );
   const attempts = attemptIds.map((id, index): AgentAttempt => {
     const recorded = telemetryByAttemptId.get(id);

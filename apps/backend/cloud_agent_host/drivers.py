@@ -1,7 +1,7 @@
 """Driver → Session → Turn: the platform's handle on an Agent CLI.
 
 This is the object model used by the retained native-session design
-(``docs/developer/context-recall.md``),
+("Sandbox groups and Fork" in ``docs/developer/context-recall.md``),
 layered over the dialect adapters in :mod:`cloud_agent_host.runtimes`:
 
 - each CLI's package under **runtimes/** is its *dialect* layer — how the CLI
@@ -109,7 +109,7 @@ _LiveRuntimeT = TypeVar("_LiveRuntimeT", bound=ResidentLiveRuntime)
 # Floor events: the minimum any driver must yield around a turn,
 # synthesized here so a dialect adapter cannot forget them. They are the
 # runner's control-flow signal, not stream rows — the platform's stored
-# vocabulary stays the runtimes.py kinds.
+# vocabulary stays the runtimes/events.py kinds.
 TURN_STARTED = "turn_started"
 TURN_COMPLETED = "turn_completed"
 TURN_FAILED = "turn_failed"

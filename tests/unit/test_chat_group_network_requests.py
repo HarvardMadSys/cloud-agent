@@ -108,7 +108,6 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
         generation=3,
         runtime_id="claude-code",
         sandbox_image_digest="sha256:image-pinned",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     docker.add_sandbox(spec, running=True)

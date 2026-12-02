@@ -264,7 +264,6 @@ export function SandboxDetails({
     ['Sessions / capacity', `${sandbox.member_count} / ${sandbox.resident_slot_capacity}`],
     ['Terminals', terminalCount(observation, observedNow)],
     ['Active operations', sandbox.active_operation_count],
-    ['Snapshot', sandbox.snapshot_state],
     ['Idle timeout', dateTime(sandbox.idle_deadline)],
     ['Last activity', dateTime(sandbox.last_activity_at)],
     ['Execution profile', sandbox.execution_profile],

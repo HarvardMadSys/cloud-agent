@@ -112,7 +112,7 @@ async def test_shared_child_workspace_hydrates_its_db_owned_alias_before_use():
             self.registered.append(sandbox)
 
     sandbox_manager = SandboxManager()
-    sandbox = {"shared_live": True, "sandbox_id": "asbx_shared"}
+    sandbox = {"sandbox_id": "asbx_shared"}
 
     assert (
         await hydrate_shared_sandbox_manager({"thread_sandbox": sandbox}, sandbox_manager)

@@ -89,7 +89,9 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
     "effort_unknown": (
         "This model's provider has not declared which reasoning levels it accepts, so only "
-        "Auto can run. Refresh its reasoning levels in Settings, or leave reasoning on Auto."
+        "Auto can run. Leave reasoning on Auto. On a connection of your own, refresh its "
+        "reasoning levels in Settings; a model this deployment provides is refreshed by the "
+        "deployment administrator."
     ),
     "effort_level_unsupported": (
         "That reasoning level is not one this model's provider declares for this agent. "

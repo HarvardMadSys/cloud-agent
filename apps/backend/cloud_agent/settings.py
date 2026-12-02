@@ -422,9 +422,6 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
     ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    # The longest an idle usage collector waits on its wake-up before looking
-    # anyway.
-    _numeric("ledger_idle_s", "Usage idle check interval (seconds)", "Operations", 30.0, 1, 300),
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
