@@ -187,7 +187,7 @@ export function concurrencyFacts(
     'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
-  const requested = host.slots_desired ?? null;
+  const requested = host.slots_desired;
   const reported = host.slots_total;
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;

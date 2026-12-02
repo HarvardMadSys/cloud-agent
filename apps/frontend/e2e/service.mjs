@@ -187,6 +187,7 @@ export function createFixture() {
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
         model_connection_required: false,
+        disabled_model_connections: 0,
         model_connections: [connection],
         provided_sources: [],
         model_sign_in: null,

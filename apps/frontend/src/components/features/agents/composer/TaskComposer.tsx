@@ -119,7 +119,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, []);
   // Restore this account's unsent text and settings on any return to New task.
-  // The older GitHub receipt remains a scoped fallback for an existing trip.
+  // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
     const saved = readNewTaskDraft(draftStore.value);
     const returning = peekComposerDraft(userId);
