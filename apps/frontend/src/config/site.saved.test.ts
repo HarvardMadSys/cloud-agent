@@ -144,7 +144,7 @@ describe('saved public site settings', () => {
     { ...saved, branding: { ...saved.branding, statusUrl: 'https://%' } },
     { ...saved, branding: { ...saved.branding, appName: 42 } },
   ])(
-    'returns safe display defaults for malformed saved settings without restoring legacy branding',
+    'returns safe display defaults for malformed saved settings without the environment branding',
     (value) => {
       const site = parseSavedSiteConfig(value, {
         AGENT_WEB_APP_NAME: 'Old environment branding',

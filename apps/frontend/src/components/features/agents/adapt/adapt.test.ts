@@ -802,9 +802,9 @@ describe('toDisplayJob', () => {
     });
     expect(job.startedAt).toBe('2026-09-10T10:05:00Z');
     expect(job.finishedAt).toBe('2026-09-10T10:06:00Z');
-    const legacy = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
-    expect(legacy.startedAt).toBeUndefined();
-    expect(legacy.finishedAt).toBeUndefined();
+    const untimed = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
+    expect(untimed.startedAt).toBeUndefined();
+    expect(untimed.finishedAt).toBeUndefined();
   });
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {

@@ -258,7 +258,7 @@ function adaptJob(
     // after the literal rather than spread inside it: a ternary returning an
     // object, spread into another object, is indented differently by Prettier
     // and ESLint and the two refuse to agree. Both fields are optional; a
-    // goalless conversation, or an older deployment, carries neither.
+    // goalless conversation carries neither.
     ...(job.goal ? { goal: toDisplayGoal(job.goal) } : {}),
     // Through the same helper the stored turns use, not a second copy of it:
     // written out inline, every job got a `goalTurn` — including the ones whose
