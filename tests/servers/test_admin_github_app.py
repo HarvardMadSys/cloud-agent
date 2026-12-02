@@ -179,12 +179,31 @@ async def test_an_organization_gets_its_own_page_and_a_private_app_stays_private
 
 
 @pytest.mark.parametrize(
+    ("organization", "page"),
+    [
+        ("", "https://github.com/settings/apps/new"),
+        (" example-org ", "https://github.com/organizations/example-org/settings/apps/new"),
+    ],
+)
+async def test_an_empty_organization_is_the_administrators_own_account(organization, page):
+    """The page sends an empty login for that account; spaces around a login are dropped."""
+    started = await _start(_Store(), organization=organization)
+
+    assert started["page"] == page
+
+
+@pytest.mark.parametrize(
     ("body", "error"),
     [
         ({"name": "x" * 35}, "github_app_name_invalid"),
         ({"name": "   "}, "github_app_name_invalid"),
         ({"name": "Agents", "organization": "../evil"}, "github_app_owner_invalid"),
         ({"name": "Agents", "organization": "-org"}, "github_app_owner_invalid"),
+        # Only white space: stripped, it would name the administrator's own account.
+        # The page's JavaScript trim keeps U+0085 and U+001C-U+001F, so it sends the last two.
+        ({"name": "Agents", "organization": "   "}, "github_app_owner_invalid"),
+        ({"name": "Agents", "organization": "\u0085"}, "github_app_owner_invalid"),
+        ({"name": "Agents", "organization": "\x1c\x1d\x1e\x1f"}, "github_app_owner_invalid"),
     ],
 )
 async def test_a_bad_name_or_owner_is_refused_before_any_state(body, error):

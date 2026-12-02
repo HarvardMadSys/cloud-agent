@@ -189,9 +189,15 @@ def _checked_name(name: str) -> str:
 
 
 def _checked_owner(organization: str | None) -> str | None:
-    owner = (organization or "").strip()
-    if not owner:
+    """The organization's login, or ``None`` for the administrator's own account.
+
+    Only an empty value names that account. One of nothing but white space is
+    a login typed wrong: the page trims it first, but JavaScript's ``trim``
+    keeps U+0085 and U+001C-U+001F, which ``str.strip`` removes.
+    """
+    if not organization:
         return None
+    owner = organization.strip()
     if not _LOGIN.fullmatch(owner):
         raise Refused(
             "invalid",
