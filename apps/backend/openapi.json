@@ -15816,17 +15816,10 @@
             "type": "array"
           },
           "runtime_registry_url": {
-            "anyOf": [
-              {
-                "maxLength": 2048,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The npm registry this deployment downloads agent versions from; empty is the public registry.",
-            "title": "Runtime Registry Url"
+            "maxLength": 2048,
+            "title": "Runtime Registry Url",
+            "type": "string"
           },
           "sandbox_archive_settings": {
             "$ref": "#/components/schemas/HostSandboxArchiveSettings",
@@ -15848,7 +15841,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "The complete runtime settings for this host: per-host overrides, then global admin values, then built-in defaults. Clearing an override returns the next level's value, never a legacy environment value.",
+            "description": "The complete runtime settings for this host: per-host overrides, then global admin values, then built-in defaults. Clearing an override returns the next level's value, never the host's environment value.",
             "title": "Settings",
             "type": "object"
           },
@@ -15889,6 +15882,7 @@
           "host",
           "status",
           "sandbox_archive_settings",
+          "runtime_registry_url",
           "heartbeat_interval_seconds"
         ],
         "title": "HostHeartbeatResponse",
