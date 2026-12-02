@@ -1995,11 +1995,6 @@
             ],
             "title": "Runtime Version"
           },
-          "snapshot_state": {
-            "default": "none",
-            "title": "Snapshot State",
-            "type": "string"
-          },
           "state": {
             "default": "running",
             "enum": [
@@ -7599,26 +7594,12 @@
         "description": "Interactive terminal sessions retained by one live workspace.",
         "properties": {
           "max_input_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Input Bytes"
+            "title": "Max Input Bytes",
+            "type": "integer"
           },
           "max_sessions": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Sessions"
+            "title": "Max Sessions",
+            "type": "integer"
           },
           "profiling": {
             "anyOf": [
@@ -7638,6 +7619,10 @@
             "type": "array"
           }
         },
+        "required": [
+          "max_sessions",
+          "max_input_bytes"
+        ],
         "title": "AgentTerminalSessionListResponse",
         "type": "object"
       },
@@ -8289,11 +8274,6 @@
             ],
             "title": "Current Job Id"
           },
-          "history_version": {
-            "default": 2,
-            "title": "History Version",
-            "type": "integer"
-          },
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/AgentJobResponse"
@@ -8318,34 +8298,6 @@
               }
             ],
             "title": "Next Cursor"
-          },
-          "pending_messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentPendingMessageResponse"
-            },
-            "title": "Pending Messages",
-            "type": "array"
-          },
-          "pending_messages_complete": {
-            "default": true,
-            "title": "Pending Messages Complete",
-            "type": "boolean"
-          },
-          "queue_paused_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stopped",
-                  "failed",
-                  "archived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Paused Reason"
           },
           "repo": {
             "anyOf": [
@@ -19207,7 +19159,7 @@
       },
       "OwnerResourceHistory": {
         "additionalProperties": false,
-        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` keeps its name for older clients; with a long range each entry is\na week or a month, which ``period.bucket`` names.",
+        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` has one entry per bucket of ``period``: a day, or with a long\nrange a week or a month, which ``period.bucket`` names.",
         "properties": {
           "day_timezone": {
             "const": "UTC",
@@ -20856,12 +20808,6 @@
             "title": "Sandbox Id",
             "type": "string"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "terminal_count": {
             "anyOf": [
               {
@@ -20935,12 +20881,6 @@
             ],
             "title": "Reason",
             "type": "string"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "thread_id": {
             "maxLength": 128,
@@ -25776,17 +25716,6 @@
             "title": "Day Timezone",
             "type": "string"
           },
-          "days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Days"
-          },
           "first_record_at": {
             "anyOf": [
               {
@@ -25800,21 +25729,14 @@
             "title": "First Record At"
           },
           "preset": {
-            "anyOf": [
-              {
-                "enum": [
-                  "today",
-                  "7d",
-                  "30d",
-                  "all"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "today",
+              "7d",
+              "30d",
+              "all"
             ],
-            "title": "Preset"
+            "title": "Preset",
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -25828,6 +25750,7 @@
           }
         },
         "required": [
+          "preset",
           "since",
           "until",
           "bucket"
@@ -27197,99 +27120,9 @@
         "type": "object"
       },
       "WorkerResourcesRequest": {
-        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nHistorical sampled counters are cumulative deltas, not rates. Current\nshared-member reports intentionally omit them because a container delta\nincludes concurrent siblings. ``sampler_version`` identifies that semantic\nshape; ``coverage = 0`` and absent counters stay visibly unavailable while\ntool timing and guest process rows can still be present.",
+        "additionalProperties": false,
+        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nA member's turn shares its container with its siblings, so a container\ndelta is never one member's work: ``shared-member-v1``, the only shape a\nhost reports, carries no aggregate counters and no sampled tool rows, and\na report that carries any is refused. The stored row keeps them null with\n``coverage = 0``, visibly unavailable, while tool timing and guest process\nrows can still be present.",
         "properties": {
-          "coverage": {
-            "default": 0.0,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage",
-            "type": "number"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_avg_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Avg Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "net_rx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Rx Bytes"
-          },
-          "net_tx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Tx Bytes"
-          },
           "process_events_lost": {
             "default": 0,
             "minimum": 0.0,
@@ -27326,14 +27159,8 @@
             "title": "Processes Truncated",
             "type": "boolean"
           },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
           "sampler_version": {
-            "maxLength": 64,
+            "const": "shared-member-v1",
             "title": "Sampler Version",
             "type": "string"
           },
@@ -27719,12 +27546,6 @@
               }
             ],
             "title": "Sandbox Image Digest"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "stop_timeout_seconds": {
             "default": 10,
@@ -28189,12 +28010,6 @@
             ],
             "title": "Sandbox Image Digest"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "start_seq": {
             "default": 0,
             "minimum": 0.0,
@@ -28243,36 +28058,13 @@
         "type": "object"
       },
       "WorkerToolCallResources": {
-        "description": "One tool call's slice of a closed window, reported by the runner.\n\nExclusive and shared counters are mutually exclusive by construction, and\nthe store holds that as a constraint: a row carrying both has lost the\nonly distinction these two columns exist to preserve.",
+        "additionalProperties": false,
+        "description": "One tool call's window, and what the guest observer charged to it.\n\nA member's turn shares its container with its siblings, so no call is\nsampled from the container's counters: a row carrying any (a sample count,\na measured span, an exclusive or shared counter) is refused.",
         "properties": {
           "call_seq": {
             "minimum": 1.0,
             "title": "Call Seq",
             "type": "integer"
-          },
-          "cpu_usec_exclusive": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Exclusive"
-          },
-          "cpu_usec_shared": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Shared"
           },
           "duration_ms": {
             "anyOf": [
@@ -28285,48 +28077,6 @@
               }
             ],
             "title": "Duration Ms"
-          },
-          "measured_span_ms": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Span Ms"
-          },
-          "mem_peak_exclusive_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Exclusive Bytes"
-          },
-          "mem_peak_shared_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Shared Bytes"
-          },
-          "overlap_n": {
-            "default": 1,
-            "minimum": 1.0,
-            "title": "Overlap N",
-            "type": "integer"
           },
           "process_count": {
             "default": 0,
@@ -28386,12 +28136,6 @@
             "default": false,
             "title": "Process Resources Partial",
             "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
           },
           "timing_source": {
             "default": "message",
@@ -40105,7 +39849,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread": {
       "get": {
-        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nVersion 2 retains the message/job arrays and chronological order. Wide\nmessages are explicit previews with a chunked detail endpoint. Queue\nsnapshots advertise completeness; the dedicated queue endpoint is unchanged.",
+        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nMessages and jobs come in chronological order. Wide messages are explicit\npreviews with a chunked detail endpoint. The waiting queue is its own read\n(``/threads/{id}/messages``).",
         "operationId": "get_agent_thread_v1_agent_jobs__job_id__thread_get",
         "parameters": [
           {
@@ -47983,27 +47727,7 @@
         "operationId": "read_owner_resources_v1_agent_usage_resources_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48022,26 +47746,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {
@@ -48095,27 +47801,7 @@
         "operationId": "read_owner_tokens_v1_agent_usage_tokens_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48134,26 +47820,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {

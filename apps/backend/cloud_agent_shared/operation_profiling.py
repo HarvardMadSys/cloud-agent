@@ -18,10 +18,8 @@ Field semantics and operation boundaries are defined in ``profiling.schema`` and
 from __future__ import annotations
 
 import logging
-import threading as threading
 import time as time
 
-from .profiling import export as _export
 from .profiling.context import (
     answer_from_headers as answer_from_headers,
     attach_selection as attach_selection,
@@ -32,12 +30,7 @@ from .profiling.context import (
     parse_context as parse_context,
     start_stage_recording as start_stage_recording,
 )
-from .profiling.export import (
-    _emit as _emit,
-    _Exporter as _Exporter,
-    close_sink as close_sink,
-    flush_sink as flush_sink,
-)
+from .profiling.export import _emit
 from .profiling.measurement import (
     attach_remote_stages as attach_remote_stages,
     bind as bind,
@@ -65,26 +58,21 @@ from .profiling.policy import (
     RuntimePolicyStore as RuntimePolicyStore,
     active_run as active_run,
     budget_state as budget_state,
-    control_state as control_state,
     install_policy_provider as install_policy_provider,
     policy_provider as policy_provider,
     policy_store as policy_store,
     profile_mode as profile_mode,
-    reason as reason,
     refresh_policy as refresh_policy,
-    reset_cache as reset_cache,
     reset_policy as reset_policy,
 )
 from .profiling.runs import (
     manifest_for_measurement as manifest_for_measurement,
-    manifest_for_run as manifest_for_run,
     parse_run as parse_run,
 )
 from .profiling.schema import (
     BOUNDARIES_BY_OPERATION as BOUNDARIES_BY_OPERATION,
     BOUNDARY_VERSION as BOUNDARY_VERSION,
     CLOCK_DOMAIN_ID as CLOCK_DOMAIN_ID,
-    COVERAGE_BROWSER_INTERACTION as COVERAGE_BROWSER_INTERACTION,
     COVERAGE_BY_OPERATION as COVERAGE_BY_OPERATION,
     COVERAGE_HOST_STARTUP as COVERAGE_HOST_STARTUP,
     COVERAGE_SERVER_REQUEST as COVERAGE_SERVER_REQUEST,
@@ -178,18 +166,10 @@ def finish(
         _emit(record)
 
 
-def __getattr__(name: str) -> _Exporter | None:
-    """Expose the live exporter handle for existing process diagnostics."""
-    if name == "_EXPORTER":
-        return _export._EXPORTER
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 __all__ = [
     "BOUNDARIES_BY_OPERATION",
     "BOUNDARY_VERSION",
     "CLOCK_DOMAIN_ID",
-    "COVERAGE_BROWSER_INTERACTION",
     "COVERAGE_BY_OPERATION",
     "COVERAGE_HOST_STARTUP",
     "COVERAGE_SERVER_REQUEST",
@@ -249,21 +229,17 @@ __all__ = [
     "attributed_stage",
     "bind",
     "budget_state",
-    "close_sink",
     "collection_complete",
     "context_call_id",
-    "control_state",
     "discard",
     "expect_fragment",
     "finalize",
     "finish",
-    "flush_sink",
     "fragment_truncated",
     "frozen_record",
     "handoff_context",
     "install_policy_provider",
     "manifest_for_measurement",
-    "manifest_for_run",
     "mark",
     "measurement_context",
     "parse_context",
@@ -271,10 +247,8 @@ __all__ = [
     "policy_provider",
     "policy_store",
     "profile_mode",
-    "reason",
     "record_fragment",
     "refresh_policy",
-    "reset_cache",
     "reset_policy",
     "set_attributes",
     "span",

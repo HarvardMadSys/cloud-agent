@@ -31,6 +31,9 @@ from cloud_agent_host import environment_process
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
 from cloud_agent_host.environment_preparation import run_step
 from cloud_agent_host.environment_process import EnvironmentProcess
+
+#: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
+NOT_YET = 3
 from cloud_agent_host.setup import SCRIPT_OUTPUT_WAIT_S, run_setup
 
 #: How long a script's last output takes to arrive once its receipt is read:
@@ -751,7 +754,7 @@ class _ClockGuest(_Sandbox):
             self._turned.wait_for(lambda: self.now >= until, timeout=10)
             if self.now >= self.ends_at:
                 return SimpleNamespace(returncode=0, stdout=b"0 0")
-            return SimpleNamespace(returncode=environment_process._NOT_YET, stdout=b"")
+            return SimpleNamespace(returncode=NOT_YET, stdout=b"")
 
     def turn(self, seconds):
         with self._turned:
@@ -899,7 +902,7 @@ class _TurnedClock:
         return self.now
 
 
-@pytest.mark.parametrize("ending", [137, environment_process._NOT_YET])
+@pytest.mark.parametrize("ending", [137, NOT_YET])
 def test_guest_waits_that_end_at_once_start_no_closer_than_the_floor(guest, ending, monkeypatch):
     # As when the script's own processes kill each wait, or one finds a clock
     # that makes it exit at once.
@@ -1004,7 +1007,7 @@ def test_the_guest_wait_reads_once_and_no_more_than_a_receipt(tmp_path):
     status = tmp_path / "status"
     started = time.monotonic()
     absent = _wait_script(status, 0)
-    assert (absent.returncode, absent.stdout) == (environment_process._NOT_YET, b"")
+    assert (absent.returncode, absent.stdout) == (NOT_YET, b"")
     assert time.monotonic() - started < 5
 
     status.write_text("7 12")
@@ -1019,5 +1022,5 @@ def test_the_guest_wait_reads_once_and_no_more_than_a_receipt(tmp_path):
     elsewhere.write_text("0 0")
     status.symlink_to(elsewhere)
     linked = _wait_script(status, 0)
-    assert linked.returncode not in (0, environment_process._NOT_YET)
+    assert linked.returncode not in (0, NOT_YET)
     assert linked.stdout == b""

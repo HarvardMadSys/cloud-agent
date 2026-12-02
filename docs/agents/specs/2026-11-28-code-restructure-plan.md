@@ -1,7 +1,7 @@
 # Restructuring the code: a plan
 
 - **Date**: 2026-11-28.
-- **Status**: proposed; nothing has moved yet.
+- **Status**: proposed. Only step 0b has shipped: #1198 deleted `storage/_sql/attempts.py`. Nothing has moved yet.
 - **Builds on**: the November structural refactor, whose record was deleted in #1186 once its work shipped (`git show fd18c99^:docs/agents/specs/2026-11-05-structural-refactor.zh-CN.md`); [Code structure](../../developer/code-structure.md); [AGENTS.md](../../../AGENTS.md) §2 to §4.
 
 ## Decision
@@ -617,8 +617,7 @@ Phase 0 first, so later pull requests update one map. Phases 1, 3 and 4 can run
 in parallel; their pull requests share only code structure and its catalog,
 so merge those one at a time. Phase 2 after phase 1, phase 5 last. Rebase each
 move on `dev` and search again before merging: new code may import the old
-path. Let the removals forced by the eight markers dated 2026-11-30
-(Appendix A) land first; no move here relocates those files.
+path.
 
 ## Splits the size limit will force
 
@@ -697,15 +696,10 @@ scope:
   Settings, which a provided connection cannot do.
 - `apps/backend/cloud_agent/storage/_sql/accounts.py:13` mentions the removed
   Gateway mode.
-- `scripts/convert_legacy_database_copy.py` (its module docstring, and the
-  report's `"namespace"` value at line 338) tells operators to adopt the copy,
-  which `identity_namespace.py` says is impossible.
-- Eight markers dated 2026-11-30 make `tests/unit/test_compat_markers.py` fail
-  from 2026-12-01: `api/_mcp_relay_callers.py:143`,
-  `application/turn_claim.py:248` and `:565`,
-  `sandbox_manager/sandbox_manager_client.py:592` and `:606`,
-  `schemas/hosts.py:130` and `:297` (all under `apps/backend/cloud_agent/`),
-  and `scripts/check_mixed_protocol.py:68`.
+
+Two further findings are resolved: #1198 deleted
+`scripts/convert_legacy_database_copy.py`, and #1204 removed the code behind
+the compatibility markers dated 2026-11-30.
 
 ## Appendix B: how the numbers were measured
 

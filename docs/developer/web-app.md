@@ -70,8 +70,8 @@ Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agent
 
 ### Conversation history API
 
-`GET /v1/agent/jobs/{job_id}/thread` answers with `history_version: 2`. The
-message and job arrays keep their chronological order but are a bounded page:
+`GET /v1/agent/jobs/{job_id}/thread` answers with a bounded page of the
+conversation. The message and job arrays keep their chronological order:
 at most 50 turn and message entries by default, `limit` up to 100, and at most
 512 KiB serialized. Small histories stay complete. `current_job_id` names the
 newest turn whatever the page, and `anchor=true` starts the page at the
@@ -90,9 +90,8 @@ A message longer than 4,096 Unicode characters carries `content_truncated` and
 `GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
 16,384 characters per request, with offsets in Unicode characters rather than
 UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
-fields need the single-job detail read. A false `pending_messages_complete`
-means read the queue from `GET /v1/agent/threads/{thread_id}/messages`; an
-omitted queue snapshot is not an empty queue.
+fields need the single-job detail read. The page carries no waiting messages:
+read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
 ## Conversation view
 
@@ -262,8 +261,8 @@ conversation, the control is behind the composer's options button.
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
 listed and verified, the Base URL is guarded, no redirect is followed, and
-only the category of a failure is answered
-([design](../agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md)).
+only the category of a failure is answered. The owner's key, or a provided
+connection's, is decrypted in the control plane for that one call.
 A rewrite on the owner's own connection is billed by the owner's provider. One
 on a provided model is added to the owner's use of that model. Each owner may
 start 30 rewrites an hour and run one at a time, counted per control-plane

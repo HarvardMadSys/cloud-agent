@@ -169,7 +169,6 @@ for (const variant of variants) {
           definitions: [],
           values: {},
           secret_configured: {},
-          bootstrap: [],
           setup: { required: false, groups: [], bootstrap_missing: [] },
         },
       }),

@@ -112,7 +112,6 @@ def sandbox_spec_from_inspection(inspection: ChatSandboxInspection) -> ChatSandb
             cpu_limit=labels[CHAT_CPU_LIMIT_LABEL],
             disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
             stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
-            shared_live=True,
             resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
             labels=(
                 {ENVIRONMENT_TEST_LABEL: environment_run} if environment_run is not None else {}

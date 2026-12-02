@@ -35,7 +35,7 @@ async def inventory_rows(
                LEFT(t.repo,256) AS repo,LEFT(g.user_id,256) AS user_id,
                g.host,g.container_id,g.container_name,g.runtime_id,g.runtime_version,
                g.execution_profile,g.state,g.memory_limit,g.cpu_limit,g.disk_limit_mib,
-               g.resident_slot_capacity,g.active_operation_count,g.snapshot_state,
+               g.resident_slot_capacity,g.active_operation_count,
                g.terminal_count,g.terminal_count_observed_at,
                g.resource_snapshot,g.resource_sampled_at,g.resource_received_at,
                members.member_count,members.active_attempt_count,

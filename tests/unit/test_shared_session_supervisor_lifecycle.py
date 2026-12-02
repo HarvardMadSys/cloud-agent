@@ -7,6 +7,7 @@ import json
 
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
+from tests.support.supervisor_stand_ins import StandInTurn as _Turn
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
     _UNBLOCKED_S,
@@ -14,7 +15,6 @@ from tests.unit.test_shared_session_supervisor import (
     Any,
     ChatSandboxSpec,
     ChatSandboxStatus,
-    GuestObserverCursor,
     ProcessBackend,
     ResidentLaunch,
     RetainedChatLost,
@@ -32,7 +32,6 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
     _Transport,
     _TransportFactory,
-    _Turn,
     create_app,
     logging,
     pytest,
@@ -42,6 +41,7 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import StaleStartFence
 

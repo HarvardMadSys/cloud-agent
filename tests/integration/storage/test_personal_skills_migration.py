@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -13,7 +14,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 async def test_personal_skills_upgrade_and_rollback_preserve_existing_jobs(store):
     await _create_job(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, "0012_host_concurrency")
     conn = await asyncpg.connect(**config)
     try:

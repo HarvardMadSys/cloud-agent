@@ -18,6 +18,7 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.schemas.compute import RenewalPolicy
 
 NOW = datetime.now(UTC)
@@ -225,7 +226,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -249,7 +250,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -275,7 +276,7 @@ async def test_scheduler_still_extends_when_the_move_is_stuck(monkeypatch):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -304,7 +305,7 @@ def old_node_scheduler(operations, *, expires, existing=None):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )

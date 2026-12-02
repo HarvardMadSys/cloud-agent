@@ -46,7 +46,6 @@ def _member_script(monkeypatch: pytest.MonkeyPatch) -> str:
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))

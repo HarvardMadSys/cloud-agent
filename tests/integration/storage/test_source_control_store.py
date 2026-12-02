@@ -17,12 +17,12 @@ capability exists for:
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 import pytest_asyncio
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 
 import cloud_agent.source_control.source_control as source_control
@@ -36,25 +36,8 @@ from cloud_agent.storage.repositories.source_control import PostgresSourceContro
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-owner"
 _OTHER = "user-other"
-
-
-def _test_db_config() -> dict[str, Any]:
-    """Resolve and safety-check the shared test database configuration."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 @pytest_asyncio.fixture
@@ -62,14 +45,14 @@ async def pool():
     """A pool over a clean shared test database."""
     import asyncpg
 
-    db_config = _test_db_config()
+    config = db_config()
     try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
         return  # unreachable
 
-    apply_migrations(db_config)
+    apply_migrations(config)
 
     async def _clear() -> None:
         async with pool.acquire() as conn:
@@ -505,7 +488,7 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
     """The lock holder must not wait forever for a second pooled connection."""
     import asyncpg
 
-    single_pool = await asyncpg.create_pool(**_test_db_config(), min_size=1, max_size=1)
+    single_pool = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1)
     single_store = PostgresSourceControlRepository(single_pool)
 
     async def round_trip() -> None:
@@ -535,7 +518,7 @@ async def test_trying_the_github_account_lock_waits_on_no_connection(store) -> N
     import asyncpg
 
     await _connect_with_token(store)
-    single_pool = await asyncpg.create_pool(**_test_db_config(), min_size=1, max_size=1)
+    single_pool = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1)
     single_store = PostgresSourceControlRepository(single_pool)
     try:
         async with (
@@ -653,7 +636,7 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
             refresh_token_ciphertext=cipher.encrypt("ghr_old"),
             refresh_expires_at=datetime.now(UTC) + timedelta(days=180),
         )
-    small_pool = await asyncpg.create_pool(**_test_db_config(), min_size=1, max_size=3)
+    small_pool = await asyncpg.create_pool(**db_config(), min_size=1, max_size=3)
     small_store = PostgresSourceControlRepository(small_pool)
     github = _GitHub()
     burst = [

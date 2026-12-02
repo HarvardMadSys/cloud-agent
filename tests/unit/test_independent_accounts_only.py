@@ -97,7 +97,7 @@ async def test_the_app_serves_no_gateway_route():
 async def test_the_prompt_rewrite_that_came_back_runs_on_a_model_connection():
     """The Gateway-grant rewrite stays removed; this one calls the owner's chosen connection.
 
-    See ``docs/agents/specs/2026-11-29-prompt-rewrite-on-model-connections.md``.
+    See "Prompt rewrite" in ``docs/developer/web-app.md``.
     """
     from cloud_agent.api import prompt_rewrite as api
     from cloud_agent.application import prompt_rewrite as service

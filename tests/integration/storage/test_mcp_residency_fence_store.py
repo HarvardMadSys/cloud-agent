@@ -44,7 +44,7 @@ async def _revoke(db, store, job, attempt, sandbox, revocation):
                 generation=sandbox["residency_generation"],
                 host="shared-runner",
             )
-            is not None
+            is True
         )
     elif revocation == "rotate":
         replacement = await store.residency.establish_residency(

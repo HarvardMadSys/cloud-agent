@@ -24,6 +24,7 @@ async def _last_job_model(store, user_id: str, model: str, connection_id: str | 
         runtime="claude-code",
         model=model,
         model_connection_id=connection_id,
+        environment_selection={},
     )
 
 

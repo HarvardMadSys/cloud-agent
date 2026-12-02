@@ -76,9 +76,6 @@ IO_EXEMPTIONS: dict[str, frozenset[str]] = {
     # its daemon exporter thread, and ``atexit`` to flush that exporter. It
     # opens no connection. It writes to a file the deployment names.
     "profiling": frozenset({"socket", "threading", "atexit"}),
-    # The collector's stable facade starts no thread; it re-exports
-    # ``threading`` for callers that patch the collector through it.
-    "operation_profiling.py": frozenset({"threading"}),
 }
 
 #: The control-plane package, which the runner image does not ship. This is the

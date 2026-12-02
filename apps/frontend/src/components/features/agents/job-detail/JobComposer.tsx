@@ -418,6 +418,7 @@ export function JobComposer({
                         label={t('composer.reasoningForTurn')}
                         value={effort}
                         offer={effortOffer}
+                        connectionId={choice.connectionId}
                         dropped={effortDropped}
                         onChange={setChosenEffort}
                       />

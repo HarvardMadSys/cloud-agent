@@ -15,7 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
-import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
+import { agentConfig, providedSource, undeclaredEfforts } from '@/test/connectionConfig';
 
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
@@ -226,7 +226,24 @@ describe('TaskComposer reasoning levels', () => {
     choose('Model', 'mine');
     expect(reasoningOptions()).toEqual(['Auto']);
     expect(screen.getByText('Auto only')).toBeVisible();
-    expect(screen.getByText(/does not declare which reasoning levels/)).toBeInTheDocument();
+    expect(screen.getByText(/does not declare which reasoning levels/)).toHaveTextContent(
+      'Refresh its reasoning levels in Settings',
+    );
+  });
+
+  it('leaves the undeclared levels of a provided model to its administrator', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue({
+      ...config(),
+      provided_sources: [providedSource(['house-model'], {}, ['codex'])],
+    });
+    render(<TaskComposer />);
+    await chooseRepository();
+    choose('Agent', 'Codex');
+    choose('Model', 'house-model');
+    expect(reasoningOptions()).toEqual(['Auto']);
+    const note = screen.getByText(/does not declare which reasoning levels/);
+    expect(note).toHaveTextContent('its administrator refreshes the reasoning levels');
+    expect(note).not.toHaveTextContent('Settings');
   });
 
   it('puts a level the new model does not offer back on Auto, visibly', async () => {

@@ -165,7 +165,7 @@ function WorkspacePanelsView({
           <RecordedDiffPanel
             selection={recordedFile}
             turnNo={
-              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo ?? 1
+              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo
             }
             onClose={onCloseRecordedFile}
           />

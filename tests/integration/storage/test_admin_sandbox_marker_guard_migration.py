@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ async def _marker_versions(pool: asyncpg.Pool) -> tuple[str, str]:
 
 @pytest.mark.asyncio
 async def test_a_group_is_marked_once_a_transaction_and_on_every_write_after_a_downgrade(pool):
-    config = _db_config()
+    config = db_config()
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_threads (id, user_id, repo, title, execution_profile) "

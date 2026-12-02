@@ -279,7 +279,6 @@ function adaptJob(
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
     sandbox: sandboxLabel(events, job.current_attempt_id),
     attempts,
-    attemptTelemetryAvailable: job.attempt_telemetry !== undefined,
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
     telemetryAttemptNo: telemetryAttemptIndex >= 0 ? telemetryAttemptIndex + 1 : undefined,
     events: renderedEvents,
@@ -317,7 +316,7 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
       .map((event) => event.attempt_id),
   );
   const telemetryByAttemptId = new Map(
-    (job.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt]),
+    job.attempt_telemetry.map((attempt) => [attempt.attempt_id, attempt]),
   );
   const attempts = attemptIds.map((id, index): AgentAttempt => {
     const recorded = telemetryByAttemptId.get(id);

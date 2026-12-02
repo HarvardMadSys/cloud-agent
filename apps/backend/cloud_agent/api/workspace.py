@@ -719,13 +719,8 @@ async def list_agent_job_terminals(
                 measure.outcome = "completed"
                 measure.measurement.facts["terminal_count"] = len(payload.get("terminals") or [])
             # The sandbox manager's advertised limits are what the browser enforces
-            # before asking; an older sandbox manager that sends none keeps the old shape.
-            response = measured_response(
-                AgentTerminalSessionListResponse,
-                measure,
-                payload,
-                omit_if_none=("max_sessions", "max_input_bytes"),
-            )
+            # before asking.
+            response = measured_response(AgentTerminalSessionListResponse, measure, payload)
             record_measurement(
                 store=_require_store(store),
                 job=job,

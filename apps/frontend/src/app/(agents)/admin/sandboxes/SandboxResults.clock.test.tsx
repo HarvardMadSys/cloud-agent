@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -30,6 +31,7 @@ vi.mock('./inventory', async (original) => {
 const observedAt = '2026-10-10T10:00:00Z';
 function sandbox(index: number, age = 5): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: `sandbox-${index}`,
     generation: 1,
     state: 'running',
@@ -93,6 +95,7 @@ function inventory(rows: AdminSandbox[]) {
     sandbox: rows[0],
     members: [],
     observed_at: observedAt,
+    deletion_attempts: [],
   });
 }
 

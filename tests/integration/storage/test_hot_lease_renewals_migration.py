@@ -27,7 +27,7 @@ from tests.integration.storage.test_host_pool_store import (
     hosts as hosts,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
@@ -142,7 +142,7 @@ async def test_lease_renewals_update_their_rows_in_place(
         ttl_seconds=60,
     )
     assert residency is not None
-    renewing = await asyncpg.create_pool(**_db_config(), min_size=1, max_size=1)
+    renewing = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1)
     try:
         beats = Storage(renewing)
         before = await _flushed_updates(renewing, db)
@@ -169,7 +169,7 @@ async def test_lease_renewals_update_their_rows_in_place(
 
 async def test_the_live_set_indexes_replace_the_expiry_indexes_and_back(db):
     """Upgrade swaps the indexes and sets the fillfactor; downgrade undoes both."""
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         await _assert_indexes(db, present=_EXPIRY_INDEXES, absent=_LIVE_INDEXES)
@@ -199,7 +199,7 @@ async def test_an_interrupted_build_is_replaced(db, store: Storage, hosts):
     await _enrol(store, "runner-a", hosts=hosts, slots_total=2)
     for _ in range(2):
         await _resident_chat(store, "runner-a", hosts)
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         # Two attempts on one host and two memberships of one owner fail a
@@ -350,9 +350,7 @@ async def test_the_reapers_read_the_live_sets_and_only_the_reaped_groups(db):
     async def capture_queries(conn: asyncpg.Connection) -> None:
         conn.add_query_logger(captured.append)
 
-    reading = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
-    )
+    reading = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1, init=capture_queries)
     try:
         reaping = Storage(reading)
         assert await reaping.attempt_commands.reap_expired(max_attempts=3) == []

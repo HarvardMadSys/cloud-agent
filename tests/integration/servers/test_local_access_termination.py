@@ -240,7 +240,7 @@ async def test_a_resident_member_is_not_extended_once_access_ends(api):
     beat = await api.store.residency.heartbeat_residencies(
         residencies=[key], ttl_seconds=1800, host=queue._HOST
     )
-    assert beat == {}
+    assert beat == set()
 
 
 async def test_a_queued_turn_is_refused_at_claim_and_cancelled_by_the_pass(api):
@@ -412,7 +412,7 @@ async def test_revocation_closes_a_member_running_on_the_owner_connection(api):
         await api.store.residency.heartbeat_residencies(
             residencies=[key], ttl_seconds=1800, host=queue._HOST
         )
-        == {}
+        == set()
     )
 
     generation = revoked.account.version

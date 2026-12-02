@@ -373,7 +373,6 @@ class TestConfigImport:
             """
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
 
     def test_one_bad_entry_does_not_lose_the_others(self) -> None:
@@ -395,7 +394,6 @@ class TestConfigImport:
             '"env":{"API_KEY":"${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
@@ -407,7 +405,6 @@ class TestConfigImport:
             '"headers":{"Authorization":"Bearer ${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.auth_kind.value == "static"
         assert draft.header_auth.header_name == "Authorization"
         assert draft.header_auth.scheme == "Bearer"

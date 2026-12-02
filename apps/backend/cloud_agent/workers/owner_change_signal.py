@@ -134,10 +134,6 @@ class SharedReads:
             # on them, so do not report it as never retrieved.
             task.exception()
 
-    def running(self) -> int:
-        """How many reads are under way; for tests and diagnostics."""
-        return len(self._running)
-
 
 class OwnerChangeSignal:
     """Per-owner change sets for the change streams of this process."""
@@ -193,7 +189,3 @@ class OwnerChangeSignal:
         for waiting in self._waiting.values():
             for subscription in waiting:
                 subscription.resync()
-
-    def subscribers(self, user_id: str) -> int:
-        """How many streams collect ``user_id``'s changes; for tests and diagnostics."""
-        return len(self._waiting.get(user_id, ()))

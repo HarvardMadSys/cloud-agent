@@ -25,8 +25,13 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
@@ -39,7 +44,6 @@ from cloud_agent_shared import operation_profiling
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 ADMIN = {"Authorization": "Bearer admin-chain-test"}
 JOB_ID = "ajob_chain"
 THREAD_ID = "athr_chain"
@@ -47,25 +51,6 @@ USER_ID = "user-chain"
 ATTEMPT_ID = 7
 RUN_ID = "chain-run-1"
 SANDBOX_ID = "asbx_chain"
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 class _Identity:
@@ -129,7 +114,7 @@ def expires_at() -> datetime:
 @pytest_asyncio.fixture
 async def chain(monkeypatch, tmp_path, expires_at):
     """A real app over a real database, and a credential for one attempt."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -171,13 +156,11 @@ async def chain(monkeypatch, tmp_path, expires_at):
             }
         ),
     )
-    operation_profiling.reset_cache()
-    from cloud_agent_host.service import measurement_sender
-
+    forget_profiling()
     # This process remembers which measurements it has delivered, so a test
     # inherits the previous one's decisions unless it clears them -- and a
     # record the earlier test sent would look like a retry here.
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     app = create_app()
     app.dependency_overrides[get_storage] = lambda: _ChainStorage(Storage(pool))
@@ -195,7 +178,7 @@ async def chain(monkeypatch, tmp_path, expires_at):
         apply_migrations(config)
         await _reset()
         await pool.close()
-        operation_profiling.reset_cache()
+        forget_profiling()
 
 
 async def _serve(app: Any) -> tuple[Any, Any, str]:
@@ -298,7 +281,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     operation_profiling.mark(measurement, "sandbox_running")
     operation_profiling.set_attributes(measurement, startup_path="new_group")
     operation_profiling.finish(measurement, outcome="dispatched")
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     frozen = [json.loads(line) for line in sink.read_text().splitlines() if line.strip()]
     assert len(frozen) == 1
 
@@ -385,7 +368,7 @@ async def test_delivering_the_same_record_twice_stores_one(chain, expires_at):
     assert measurement is not None
     assert operation_profiling.bind(measurement, job_id=JOB_ID)
     operation_profiling.finish(measurement, outcome="dispatched")
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     body = {
         "record": json.loads(sink.read_text().splitlines()[0]),
         "run": _manifest(expires_at),
@@ -540,9 +523,9 @@ async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
                                          memory_limit, cpu_limit, stop_timeout_seconds,
                                          state, last_activity_at, idle_timeout_seconds,
                                          active_operation_count, resident_slot_capacity,
-                                         workspace_epoch, snapshot_state)
+                                         workspace_epoch)
             VALUES ($1, $2, $3, 1, 'host-that-ran-it', 'c1', 'r1', 'trusted-v1',
-                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1, 'quiescent')
+                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1)
             ON CONFLICT (id) DO NOTHING
             """,
             SANDBOX_ID,

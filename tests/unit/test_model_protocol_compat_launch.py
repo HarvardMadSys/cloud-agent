@@ -26,7 +26,6 @@ from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
 from cloud_agent_host.container.exact_container import ProvenContainers
 from cloud_agent_host.member_setup.compat_helper import (
     HELPER_PATH,
-    LAUNCHER,
     compat_token_env,
     helper_archive,
     install_compat_helper,
@@ -46,6 +45,7 @@ from cloud_agent_host.runtimes import (
     RuntimeConnectionUnsupportedError,
     connection_base_url,
 )
+from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER

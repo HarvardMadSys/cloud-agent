@@ -128,11 +128,6 @@ class ImportDraft:
     package_ecosystem: str | None = None
     warnings: tuple[str, ...] = ()
 
-    @property
-    def needs_a_secret(self) -> bool:
-        """Whether the user still has to supply a value before this can work."""
-        return any(secret.value is None for secret in self.secrets)
-
     def summary(self) -> dict[str, Any]:
         """Render the draft for the confirmation step.
 

@@ -148,7 +148,6 @@ def _launch_context(environment: BoundEnvironment | None):
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
     )
     launch = ResidentLaunch(
         thread_id="athr_owner",
@@ -208,7 +207,6 @@ def test_the_script_crosses_stdin_into_the_member_tmpfs():
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     script = f"unset OPENAI_API_KEY OPENAI_BASE_URL\nexport OPENAI_API_KEY={OWNER_OPENAI}\n"
     path = ChatSandboxManager.write_member_inference_env(
@@ -250,7 +248,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
-        backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
+        backend=SimpleNamespace(gid=10001, base_env=lambda: {}, runtime=None),
         spawn=lambda spec, argv, **kwargs: object(),
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
@@ -264,7 +262,6 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     stored = root / "1" / "inference-env.sh"
 

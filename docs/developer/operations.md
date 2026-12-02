@@ -156,8 +156,7 @@ separate re-encryption procedure.
 
 Database access, the settings encryption root, recovery authentication, host
 provisioning, networking and listeners, host isolation, build routing, mounted
-files and trusted compute deployment profiles stay deployment configuration.
-Admin Settings lists them with their values hidden
+files and trusted compute deployment profiles stay deployment configuration
 ([environment inventory](../../ENVIRONMENT.md#settings-and-bootstrap-configuration)).
 
 ## The edge and request logs
@@ -562,8 +561,8 @@ history is best-effort and never holds up a deletion.
 **Remove stale entry** is available when the owning host has not reported for
 more than 90 seconds. It hides the entry from the default inventory without
 contacting the sandbox manager, so a retired host does not leave an entry that
-can never be cleared. The server refuses it while turns, workspace operations,
-snapshots or a deletion are active. It keeps every record and deletes nothing:
+can never be cleared. The server refuses it while turns, workspace operations or
+a deletion are active. It keeps every record and deletes nothing:
 no container or file is removed, no archive is made and no disk is freed, so
 restore the sandbox manager connection to finish archival and deletion. Undo it
 with **Include removed** and **Restore to inventory**; a matching host
@@ -585,7 +584,7 @@ and stay selected, and expired reviews and changed containers are refused.
 CPU is occupied cores between Docker samples, memory excludes inactive file
 cache, and network and block I/O show cumulative counters and rates, all for the
 whole shared container. The details also show process and terminal counts,
-session capacity, active operations, snapshot state and sandbox age (counted from
+session capacity, active operations and sandbox age (counted from
 group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
 original age. Readings older than 90 seconds are marked stale and left out of the
@@ -603,8 +602,8 @@ container ID, image or generation:
 | Route | What it reads |
 |---|---|
 | `GET /v1/agent/usage/containers` | Containers behind chats the owner has not deleted, active first, with limits and the latest sample of a running one. Fresh samples (90 seconds) are summed into current CPU and memory. |
-| `GET /v1/agent/usage/resources?days=` | Per UTC day: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
-| `GET /v1/agent/usage/tokens?days=` | The admin Usage aggregation, filtered to the owner's runs: reported tokens and turns by day and by model (see [Usage](#usage)). |
+| `GET /v1/agent/usage/resources?range=` | For `today`, `7d`, `30d` or `all` (`7d` when absent), per UTC day, week or month: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
+| `GET /v1/agent/usage/tokens?range=` | The admin Usage aggregation over the same range, filtered to the owner's runs: reported tokens and turns by bucket and by model (see [Usage](#usage)). |
 
 Running time counts the `starting`, `running` and `stopping` states. Each
 accepted sample adds the time since the
@@ -1242,7 +1241,7 @@ To turn it on:
 
 Nothing on the platform scans what goes through the relay; branch protection,
 GitHub's push protection and the repository's CI still apply
-([design](../agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md)).
+([AGENTS.md §7](../../AGENTS.md#github)).
 
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull
@@ -1913,8 +1912,8 @@ starts from the conversation's own base, so the Git view shows all its changes.
 Pull requests the agent opens through [the GitHub relay](#the-github-relay) are
 recorded in `agent_thread_pull_requests`: a job's `published_pr_url` is the first
 its turn opened, and `workspace_pr_url` the conversation's newest. A Fork does
-not inherit them, and a pull request opened on GitHub directly is not recorded
-([design](../agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md)).
+not inherit them, and a pull request opened on GitHub directly is not
+recorded.
 Admission checks free space only through the
 [storage reserve](#how-full-is-the-sandbox-storage).
 
@@ -2440,7 +2439,7 @@ or a timeout means the route failed.
 Each sandbox group (setup, the agent and every Fork sibling) gets one routable
 Docker bridge, a `/29` from `AGENT_EGRESS_CHAT_NETWORK_POOL`, and there is no
 other network to select
-([design](../agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)). The
+([AGENTS.md §7](../../AGENTS.md#the-sandbox-network)). The
 bridge's host interface is named with this deployment's prefix: `ca` and five
 hex digits derived from `AGENT_SANDBOX_NAMESPACE`, then eight derived from the
 group. Docker routes and masquerades the bridge, and this deployment's host
@@ -2741,8 +2740,8 @@ An owner registers their own Linux servers under **Settings → SSH connections*
 (`/settings/ssh-connections`), checks each one, and turns servers on per chat from
 **+ → SSH servers**. The agent then runs `ssh`, `scp` and `rsync` against them
 from the sandbox; the platform never runs a command on a server. The
-[SSH server design](../agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md)
-and the owner SSH servers entry in [AGENTS.md](../../AGENTS.md) §7 describe the
+owner SSH servers entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the
 accepted risks.
 
 - **Key.** Each server's Ed25519 private key is encrypted with
@@ -2788,9 +2787,9 @@ An owner adds their own inference endpoint under **Settings → Models**
 then appear in the composer for the agents that can use them, beside any
 [provided models](#provided-models), and take precedence over a same-named
 provided model for that owner. Turns run on the owner's key and bill. The
-[model connection design](../agents/specs/2026-10-27-user-model-connections.zh-CN.md)
-and the owner model connections entry in [AGENTS.md](../../AGENTS.md) §7 describe
-the protocol matrix and the accepted risks.
+owner model connections entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the protocol matrix and the
+accepted risks.
 
 - **Turning it off.** `AGENT_MODEL_CONNECTIONS_ENABLED` is on unless set to `0`,
   `false` or `no`. Off, it stops new connections and new turns or messages on
@@ -2965,7 +2964,7 @@ key cannot prove a request is one of them: the owner can read their key at the
 provider, and a sandbox holds it. The provider therefore issues the deployment
 a secret and asks for it with each request, in the `X-Application-Secret`
 header
-([design](../agents/specs/2026-11-29-sign-in-provider-secret.md)).
+([AGENTS.md §7](../../AGENTS.md#owner-model-connections)).
 
 Save it as **Application secret** in the same section. It is optional, takes
 at least 32 printable characters without spaces, and has no environment
@@ -3007,8 +3006,8 @@ A deployment can offer models of its own. An administrator saves a provider's
 Base URL and the deployment's key under **Admin → Settings → Models**; the
 connection offers every model the provider lists for that key, and every
 admitted owner finds them in the composer with nothing to set up. The
-[design](../agents/specs/2026-11-12-platform-model-relay.zh-CN.md) and the
-provided models entry in [AGENTS.md](../../AGENTS.md) §7 describe the
+provided models entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
 **Where the key is.** Only in the control plane, encrypted under the settings
