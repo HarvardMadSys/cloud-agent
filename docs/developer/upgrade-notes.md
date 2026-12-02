@@ -260,9 +260,10 @@ group `quiescent`, and records its changes again.
   goal of that conversation pauses;
 - an environment snapshot that a test run saved is retired, and its host
   deletes the object;
-- a conversation from before environments gets the environment binding every
-  new conversation gets; one with a setup script runs it once more, through
-  environment preparation, on its next turn;
+- a conversation from before environments gets an environment binding that
+  carries its setup script and is not required, so its turns run as they did:
+  the script runs when a workspace is made, and never again in one it already
+  ran in;
 - a renewal policy saved without a move-out window gets the default, two
   hours.
 
@@ -316,11 +317,7 @@ laid out:
 - A container whose image lacks `/usr/local/bin/member-process-reaper` is
   refused, and `AGENT_MEMBER_PROCESS_REAPER_SOURCE` is gone: remove it from any
   `.env`.
-- Fork needs the group's recorded, reviewed fork helper: a group created from
-  an image without it can no longer be forked.
-- A final archive marker in the old `blocked` state is no longer read as
-  `skipped`, and a container without the MCP gateway or the browser launcher
-  logs a failure.
+- A container without the MCP gateway or the browser launcher logs a failure.
 - Agent versions downloaded under the former shared repository name
   `<namespace>-agent-runtime` are no longer used or cleaned up. Remove them
   with `docker image rm`; they carry this deployment's namespace label.
