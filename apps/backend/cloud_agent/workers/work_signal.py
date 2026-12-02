@@ -12,18 +12,24 @@ and while an operator pins new chats to one host, a conversation with no group
 yet runs there (``0129``). Then only that host is woken, and every other host
 keeps waiting instead of spending a claim on work it cannot take.
 
-An empty one, work any host may take, such as every new conversation, wakes one
-waiting host rather than all of them: woken together, a thousand idle hosts
-spent a thousand claims and two thousand credential reads on one turn, and
-held the whole pool for a second. The one woken is the host whose own wait
-ends soonest, so its claim is one it was about to make anyway. Its claim's
-answer comes back here (:meth:`WorkSignal.claim_answered`). If it found
-nothing, the next waiting host that has not claimed since the change is woken,
-and so on until a claim takes work of that kind or every waiting host has
-tried, so a host that cannot take the work does not leave it to the others'
-timeouts. A woken host that has not answered within :data:`CLAIM_ANSWER_S`
-counts as having found nothing. Every host that is not woken still claims when
-its own wait times out, as before.
+Otherwise the work is a turn any host may take, such as every new
+conversation's, and the notification names the turn (``:`` and its job id,
+``0129``). It wakes one waiting host rather than all of them: woken together, a
+thousand idle hosts spent a thousand claims and two thousand credential reads
+on one turn, and held the whole pool for a second. The one woken is the host
+whose own wait ends soonest, so its claim is one it was about to make anyway.
+
+Every claim's answer comes back here with the turn it took
+(:meth:`WorkSignal.claim_answered`), and a turn taken closes the change that
+announced it, whoever took it. A woken host that found nothing wakes the next
+waiting host that has not claimed since its change, and so on until a claim
+takes that turn or every waiting host has tried, so a host that cannot take
+the work does not leave it to the others' timeouts. A woken host that has not
+answered within :data:`CLAIM_ANSWER_S` counts as having found nothing. That is
+checked lazily, whenever the signal is next used (a notification, a wait or a
+claim's answer), not on a timer of its own; with hosts waiting, waits arrive
+all the time. Every host that is not woken still claims when its own wait times
+out, as before.
 
 The token a host passes back is this process's own, so it assumes what the
 lifespan already does: one main API process. Its reaper and maintenance loops
@@ -49,7 +55,17 @@ WAKE_HOSTS = 1
 #: How long a woken host has to answer with a claim before the next host is
 #: woken anyway. A host can be woken and not claim: it stopped, an environment
 #: test took the slot it had, or it is refreshing its runtime qualification.
+#: Checked lazily (``WorkSignal._expire``).
 CLAIM_ANSWER_S = 1.0
+
+#: What starts a payload that names a turn rather than a host (``0129``). No host
+#: name can start with it (``HOST_NAME_PATTERN``).
+TURN_PREFIX = ":"
+
+#: The most changes kept open at once. A change is open until a claim takes its
+#: turn or every waiting host has tried; past this the oldest is forgotten, and
+#: its turn is left to the hosts' timeouts.
+OPEN_CHANGES = 4096
 
 
 class _Wait:
@@ -87,10 +103,10 @@ class WorkSignal:
         #: Wake-ups a change found no parked host for. The next host that waits
         #: with a token from before that change claims at once instead.
         self._spare = 0
-        #: The latest change a claim of work any host may take settled: the
-        #: change its host was woken for, or for a host that was not woken (its
-        #: own timeout's claim), every change so far.
-        self._taken = 0
+        #: Changes any host may take whose turn no claim has taken yet, oldest
+        #: first: by generation, the turn each announced, or ``None`` for a
+        #: notification that named none.
+        self._open: dict[int, str | None] = {}
 
     def token_for(self, host: str | None) -> str:
         """The token ``host`` passes back to wait for a newer one."""
@@ -101,18 +117,22 @@ class WorkSignal:
         """The current token of a wait that names no host."""
         return self.token_for(None)
 
-    def notify(self, host: str | None = None) -> None:
+    def notify(self, host: str | None = None, *, turn: str | None = None) -> None:
         """Advance the tokens a change concerns and wake the waits it is for.
 
-        Without ``host`` the change may be any host's work: every token
-        advances, and :data:`WAKE_HOSTS` waiting hosts are woken, with every
-        wait that names no host. With one it is work only that host can take:
-        its token and the host-less one advance, and only those waits are
-        released.
+        Without ``host`` the change may be any host's work, ``turn`` when the
+        notification named it: every token advances, the change stays open
+        until a claim takes that turn, and :data:`WAKE_HOSTS` waiting hosts are
+        woken, with every wait that names no host. With ``host`` it is work only
+        that host can take: its token and the host-less one advance, and only
+        those waits are released.
         """
         self._expire()
         if host is None:
             self._generation += 1
+            self._open[self._generation] = turn
+            while len(self._open) > OPEN_CHANGES:
+                del self._open[next(iter(self._open))]
             self._release(None)
             woken = self._wake(self._generation, WAKE_HOSTS)
             self._spare = min(WAKE_HOSTS, self._spare + WAKE_HOSTS - woken)
@@ -156,38 +176,53 @@ class WorkSignal:
                 del self._waits[host]
         return self.token_for(host)
 
-    def claim_answered(self, host: str, *, claimed: bool, any_host: bool) -> None:
-        """A claim by ``host`` answered, with a turn or with nothing.
+    def claim_answered(self, host: str, *, claimed: str | None) -> None:
+        """A claim by ``host`` answered, with the turn it took or with nothing.
 
-        ``any_host`` says the turn was one any host could have taken, rather
-        than one that had to run on this host. A host woken for such work that
-        found nothing wakes the next waiting host that has not claimed since
-        that change, unless a claim has taken work of that kind since. A turn
-        only this host could take settles nothing: its next claim answers.
+        A turn taken closes every change that announced it, whoever took it: a
+        host woken for that change that then finds nothing wakes no one, and no
+        chain walks the waiting hosts for a turn a timeout's claim already took.
+        It closes nothing else, so a turn only this host could take (a retained
+        group's, or a pinned new chat's) settles no change any host may take,
+        and neither does another change's turn. A woken host whose change is
+        still open owes an answer for it, which its next claim gives. A woken
+        host that found nothing wakes the next waiting host that has not
+        claimed since its change.
         """
-        woken = self._woken.get(host)
-        if claimed and any_host:
-            # A woken host took what it was woken for, normally; a change after
-            # that one is still another turn's. A host nobody woke may have
-            # taken any of them.
-            settled = self._generation if woken is None else woken[0]
-            self._taken = max(self._taken, settled)
-        if woken is not None:
-            if claimed and not any_host:
-                self._woken[host] = (woken[0], time.monotonic())
+        woken = self._woken.pop(host, None)
+        if claimed is not None:
+            for generation in [g for g, turn in self._open.items() if turn == claimed]:
+                del self._open[generation]
+        if woken is None:
+            self._expire()
+            return
+        generation = woken[0]
+        if claimed is None:
+            self._pass_on(generation)
+        elif generation in self._open:
+            if self._open[generation] is None:
+                # A notification that named no turn (one not from the trigger):
+                # nothing says which turn it was, so the host it woke settles it
+                # by taking any turn, as every success did before turns were named.
+                del self._open[generation]
             else:
-                del self._woken[host]
-                if not claimed:
-                    self._pass_on(woken[0])
+                self._woken[host] = (generation, time.monotonic())
         self._expire()
+
+    def outstanding(self) -> int:
+        """How many changes any host may take are still open; for tests and diagnostics."""
+        return len(self._open)
 
     def waiting(self, host: str | None) -> int:
         """How many waits of ``host`` are parked; for tests and diagnostics."""
         return len(self._waits.get(host, ()))
 
     def notified(self, payload: str) -> None:
-        """Work may have appeared, for the host the payload names or for any host."""
-        self.notify(payload or None)
+        """Work may have appeared: for the host the payload names, or the turn any host may take."""
+        if payload.startswith(TURN_PREFIX):
+            self.notify(turn=payload.removeprefix(TURN_PREFIX) or None)
+        else:
+            self.notify(payload or None)
 
     def reset(self, *, listening: bool) -> None:
         """A notification sent while nothing listened is gone: claim to find out.
@@ -199,6 +234,7 @@ class WorkSignal:
         _ = listening
         self._instance = secrets.token_hex(6)
         self._woken.clear()
+        self._open.clear()
         self._spare = 0
         for key in list(self._waits):
             self._release(key)
@@ -243,10 +279,16 @@ class WorkSignal:
         return woken
 
     def _pass_on(self, generation: int) -> None:
-        """Hand a woken host's wake-up on, unless the work has been taken since."""
-        if self._taken >= generation:
+        """Hand a woken host's wake-up on, unless the change's turn has been taken.
+
+        With no waiting host left that has not claimed since, the change closes:
+        its turn is left to the hosts' timeouts, and to a spare wake-up for a
+        host whose claim was in flight.
+        """
+        if generation not in self._open:
             return
         if not self._wake(generation, 1):
+            del self._open[generation]
             self._spare = min(WAKE_HOSTS, self._spare + 1)
 
     def _expire(self) -> None:

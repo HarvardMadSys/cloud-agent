@@ -52,7 +52,6 @@ from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.host_pool import hash_secret
-from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -358,17 +357,6 @@ async def _worker_sandbox_manager(
     return sandbox_manager
 
 
-def _any_host_could_take(claim: dict[str, Any]) -> bool:
-    """Whether a claimed turn was one any host could have taken.
-
-    A new conversation has no group yet, and a group a claim is restoring had
-    been handed over to whichever host restores it first. Any other group's
-    turn could only run on the host that holds the group.
-    """
-    group = claim.get("thread_sandbox")
-    return not isinstance(group, dict) or group.get("state") == GroupState.RESTORING
-
-
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
 async def worker_claim(
     body: WorkerClaimRequest,
@@ -396,8 +384,9 @@ async def worker_claim(
     The per-host credential opens registration/heartbeat/claim surfaces and
     never enters the sandbox; only the returned per-attempt tokens go in.
 
-    The answer is reported to the work signal, which wakes the next waiting
-    host when a host woken for work any host may take found none.
+    The answer is reported to the work signal with the turn taken, if any: it
+    closes the change that announced that turn, and when a host woken for a
+    turn any host may take finds nothing, the next waiting host is woken.
     """
     job_store = _require_store(store)
     from cloud_agent.settings import setting_env
@@ -418,9 +407,7 @@ async def worker_claim(
     )
     if signal is not None:
         signal.claim_answered(
-            claiming_host["host"],
-            claimed=claim is not None,
-            any_host=claim is not None and _any_host_could_take(claim),
+            claiming_host["host"], claimed=None if claim is None else str(claim["id"])
         )
     if claim is None:
         return None

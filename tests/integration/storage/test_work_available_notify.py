@@ -23,6 +23,7 @@ from tests.integration.storage.test_agent_job_store import (
     store as store,
 )
 from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.workers.notifications import listen
@@ -62,7 +63,7 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(store
     heard = await _listen()
     try:
         job = await _create_job(store)
-        assert await heard.next() == "", "a new message is work"
+        assert await heard.next() == f":{job['id']}", "a new message is work, its turn named"
         assert await _nothing_heard_since(heard, pool), "one notification per transaction"
 
         claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
@@ -72,7 +73,7 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(store
         assert await store.attempt_commands.release_claim(
             job_id=job["id"], attempt_id=claim["attempt_id"]
         )
-        assert await heard.next() == "", "a claim handed back is work again"
+        assert await heard.next() == f":{job['id']}", "a claim handed back is work again"
 
         claim = await _claim(store, worker_id="w2", lease_ttl_seconds=60)
         assert claim is not None
@@ -85,7 +86,8 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(store
             to_state="failed",
             detail="the agent exited",
         )
-        assert await heard.next() == "", "an ended turn releases the follow-up behind it"
+        # Nothing is queued behind it, so the turn itself is named.
+        assert await heard.next() == f":{job['id']}", "an ended turn may release a follow-up"
 
         async with pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = 'queued' WHERE FALSE")
@@ -110,7 +112,7 @@ async def test_a_turn_only_its_groups_host_can_take_names_that_host(store, pool)
                 "UPDATE agent_sandboxes SET state = 'lost' WHERE id = $1", sandbox["sandbox_id"]
             )
             await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
-        assert await heard.next() == "", "a group pinned to no host leaves the turn to any"
+        assert await heard.next() == f":{job['id']}", "a group on no host leaves the turn to any"
     finally:
         await heard.connection.close()
 
@@ -136,7 +138,25 @@ async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(store
         assert await store.host_pool.set_active_runner_host(host=None)
         async with pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
-        assert await heard.next() == "", "unpinned, any host may take it"
+        assert await heard.next() == f":{job['id']}", "unpinned, any host may take it"
+    finally:
+        await heard.connection.close()
+
+
+async def test_an_ended_turn_names_the_turn_its_end_releases(store, pool):
+    """A claim of that turn is what settles the change; the ended one is never claimed."""
+    job = await _create_job(store)
+    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None and claim["id"] == job["id"]
+    follow = await append_follow_up(
+        pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and then"
+    )
+    assert follow is not None and follow.get("error") is None
+    heard = await _listen()
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
+        assert await heard.next() == f":{follow['id']}"
     finally:
         await heard.connection.close()
 
