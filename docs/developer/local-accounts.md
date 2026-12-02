@@ -80,7 +80,7 @@ still sets one is refused too.
 
 | Value | Purpose |
 | --- | --- |
-| `AGENT_LOCAL_SESSION_SECRET` | At least 32 random bytes, different from `AGENT_SESSION_SECRET`. Keys the stored hashes of sessions, emailed tokens and abuse counters. The `keys` service generates it on a new installation with the bundled database. |
+| `AGENT_LOCAL_SESSION_SECRET` | At least 32 random bytes. Keys the stored hashes of sessions, emailed tokens and abuse counters. The `keys` service generates it on a new installation with the bundled database. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Required at startup. Encrypts personal model keys and other stored credentials, each in its own domain. A new deployment generates it into its settings. |
 | `AGENT_MODEL_CONNECTIONS_ENABLED` | On unless `0`, `false` or `no`. When off, no model can be set up and no new turn starts, on any connection. |
 | `AGENT_WEB_BASE_URL` | Seeds the **Web app URL** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |

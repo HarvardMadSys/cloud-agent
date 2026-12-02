@@ -10,6 +10,8 @@ tested directly rather than through a server.
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -409,6 +411,30 @@ class TestConfigImport:
         assert draft.header_auth.header_name == "Authorization"
         assert draft.header_auth.scheme == "Bearer"
         assert draft.secrets[0].value is None
+
+    def test_an_http_sse_transport_is_refused_by_name_and_not_offered(self) -> None:
+        """The 2024-11-05 transport is named, with Streamable HTTP as the way on."""
+        from cloud_agent.application import mcp_connection_inputs as inputs
+        from cloud_agent.domain.errors import Refused
+        from cloud_agent.mcp.models import HTTP_SSE_UNSUPPORTED
+
+        with pytest.raises(Refused) as refused:
+            inputs.parse_transport("http-sse")
+        assert refused.value.message == HTTP_SSE_UNSUPPORTED
+        with pytest.raises(Refused) as unknown:
+            inputs.parse_transport("carrier-pigeon")
+        assert "streamable-http" in unknown.value.message
+        assert "http-sse" not in unknown.value.message
+
+    @pytest.mark.parametrize("declared", ["sse", "http+sse"])
+    def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
+        """Importing it would save a connection the platform never opens."""
+        entry = {"type": declared, "url": "https://docs.example/sse"}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"old": entry}}))
+        assert result.drafts == ()
+        [(name, reason)] = result.rejected
+        assert name == "old"
+        assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
 
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""

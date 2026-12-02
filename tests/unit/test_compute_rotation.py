@@ -421,7 +421,7 @@ async def test_replacement_profile_preserves_the_hosts_explicit_storage_path():
         source_bundle="/bundle.tar.gz",
         source_sha256="a" * 64,
         deployment_sha="b" * 40,
-        environment_ref="deployment:spare",
+        environment_ref="stored-profile:spare:environment",
         data_mount="/profile-disk",
         sandbox_storage_path="/spare-data",
     )

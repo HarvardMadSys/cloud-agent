@@ -10,7 +10,7 @@ import os
 import shlex
 import tarfile
 import threading
-from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
@@ -41,6 +41,9 @@ from cloud_agent_host.runtime_images import (
     VERSION_LABEL,
     WORK_LABEL,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 NODE = NodeObservation(
     provider_node_id="node-1",
@@ -91,31 +94,33 @@ def setup(tmp_path, *, unsafe_member=None):
             archive.addfile(member, io.BytesIO(data))
         if unsafe_member:
             archive.addfile(unsafe_member)
-    source = tmp_path / "source.tar.gz"
-    source.write_bytes(buffer.getvalue())
+    bundles = {"stored-profile:pilot:bundle": buffer.getvalue()}
     env = dict.fromkeys(_REQUIRED_ENV, "value")
     files = {}
     secrets = {}
     for prefix in ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"):
         for suffix in ("SSH_KEY", "SSH_KNOWN_HOSTS"):
             filename = ".compute-secrets/" + prefix.lower() + "-" + suffix.lower()
-            ref = "deployment:" + prefix.lower() + "-" + suffix.lower()
+            ref = "stored-profile:pilot:file:" + filename
             env[prefix + "_" + suffix] = "{deploy_root}/" + filename
             files[filename] = ref
             secrets[ref] = "DEDICATED TUNNEL KEY" if suffix == "SSH_KEY" else "verified-host-key"
     env["AGENT_SANDBOX_MANAGER_TOKEN"] = "sandbox-manager-secret-$literal"
-    secrets["deployment:env"] = "\n".join(f"{key}={value}" for key, value in env.items())
+    secrets["stored-profile:pilot:environment"] = "\n".join(
+        f"{key}={value}" for key, value in env.items()
+    )
     profile = DeploymentProfile(
         id="pilot",
         label="Pilot",
-        source_bundle=str(source),
+        source_bundle="stored-profile:pilot:bundle",
         source_sha256=hashlib.sha256(buffer.getvalue()).hexdigest(),
         deployment_sha="a" * 40,
-        environment_ref="deployment:env",
+        environment_ref="stored-profile:pilot:environment",
         files=files,
     )
     resolver = AsyncMock()
     resolver.resolve.side_effect = lambda ref: secrets[ref]
+    resolver.bundle.side_effect = lambda ref: bundles[ref]
     transport = AsyncMock()
     transport.run.side_effect = [
         json.dumps(PREFLIGHT),
@@ -168,7 +173,9 @@ async def test_selected_storage_path_is_used_by_bootstrap_and_daemon_attestation
         ),
         json.dumps({"ready": True, "blocked_reasons": []}),
     ]
-    secrets["deployment:env"] += "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    secrets["stored-profile:pilot:environment"] += (
+        "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    )
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert result.ready
     params = json.loads(shlex.split(transport.run.call_args.args[1])[-1])
@@ -291,7 +298,7 @@ async def test_machine_replacement_stops_bootstrap_even_when_address_unchanged(t
 @pytest.mark.asyncio
 async def test_profile_cannot_copy_management_credentials_or_widen_isolation(tmp_path):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\nAGENT_SANDBOX_BACKEND=container"
+    secrets["stored-profile:pilot:environment"] += "\nAGENT_SANDBOX_BACKEND=container"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert transport.run.await_count == 1
@@ -581,62 +588,12 @@ def test_profile_rejects_system_root_or_traversal():
         "source_bundle": "/bundle",
         "source_sha256": "a" * 64,
         "deployment_sha": "b" * 40,
-        "environment_ref": "deployment:env",
+        "environment_ref": "stored-profile:pilot:environment",
     }
     with pytest.raises(ValidationError):
         DeploymentProfile(**kwargs, deploy_root="/opt")
     with pytest.raises(ValidationError):
-        DeploymentProfile(**kwargs, files={"../outside": "deployment:file"})
-
-
-@pytest.mark.asyncio
-async def test_checked_operator_example_loads_and_renders_real_bootstrap_payload(
-    tmp_path, monkeypatch
-):
-    """The shipped runbook profile must satisfy the actual deployment boundary."""
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-    repo = Path(__file__).resolve().parents[2]
-    document = json.loads((repo / "deploy/control-plane/compute.example.json").read_text())
-    _, bundle_profile, _, _ = setup(tmp_path)
-    document["deployment_profiles"][0].update(
-        source_bundle=bundle_profile.source_bundle,
-        source_sha256=bundle_profile.source_sha256,
-        deployment_sha=bundle_profile.deployment_sha,
-    )
-    for name in document["deployment_secrets"]:
-        secret_path = tmp_path / name
-        secret_path.write_text(
-            (repo / "deploy/control-plane/compute-host.env.example").read_text()
-            if name == "pilot-env"
-            else "trusted-test-tunnel-material"
-        )
-        document["deployment_secrets"][name] = str(secret_path)
-    config_path = tmp_path / "compute.json"
-    config_path.write_text(json.dumps(document))
-    monkeypatch.setenv("AGENT_COMPUTE_CONFIG", str(config_path))
-    configuration = ComputeConfiguration.from_env()
-    resolver = AsyncMock()
-    resolver.resolve.side_effect = lambda ref: Path(
-        configuration.deployment_secrets[ref.removeprefix("deployment:")]
-    ).read_text()
-    bootstrap = SshHostBootstrap(transport=AsyncMock(), resolver=resolver)
-    payload = await bootstrap._archive(configuration.profiles["pilot"], INTENT, SecretStr("once"))
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        env = dotenv_values(
-            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
-        )
-        assert env["AGENT_MCP_TUNNEL_REMOTE_PORT"] == "8001"
-        assert env["AGENT_CONTROL_PLANE_TUNNEL_REMOTE_PORT"] == "8000"
-        assert "AGENT_TUNNEL_SSH_KEY" not in env
-        assert env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"] == "19092"
-        assert "{" not in archive.extractfile(".env").read().decode()
-        secrets = [m for m in archive.getmembers() if m.name.startswith(".compute-secrets/")]
-        assert len(secrets) == 4
-        # The secrets above were written without a final newline, as an Admin
-        # request delivers them; OpenSSH cannot read a key in that form.
-        for member in secrets:
-            assert archive.extractfile(member).read() == b"trusted-test-tunnel-material\n"
+        DeploymentProfile(**kwargs, files={"../outside": "stored-profile:id:file:outside"})
 
 
 @pytest.mark.parametrize(
@@ -1370,7 +1327,7 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
 )
 async def test_deployment_environment_rejects_unrelated_and_control_plane_authority(tmp_path, name):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += f"\n{name}=must-not-leave-control-plane"
+    secrets["stored-profile:pilot:environment"] += f"\n{name}=must-not-leave-control-plane"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap._archive(profile, INTENT, SecretStr("enrollment"))
     transport.run.assert_not_awaited()
@@ -1382,7 +1339,7 @@ async def test_deployment_environment_rejects_unrelated_and_control_plane_author
 @pytest.mark.asyncio
 async def test_a_template_can_name_the_sandbox_image_published_for_the_deployed_commit(tmp_path):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_IMAGE=ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}"
         "\nAGENT_SANDBOX_IMAGE_PULL=true"
     )
@@ -1427,7 +1384,7 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
 )
 async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\n" + stale
+    secrets["stored-profile:pilot:environment"] += "\n" + stale
     with pytest.raises(ProviderError, match="removed Gateway inference relay"):
         await bootstrap._archive(profile, INTENT, None)
     transport.run.assert_not_awaited()
@@ -1438,7 +1395,7 @@ async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_
     """The model relay's tunnel is optional, but present it is held to the rule
     the other two are: its key and known_hosts are this profile's own files."""
     bootstrap, profile, _transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY=/etc/somewhere/else"
@@ -1449,9 +1406,9 @@ async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_
 
     bootstrap, profile, _transport, secrets = setup(tmp_path)
     for name in ("model.key", "model.known_hosts"):
-        profile.files[".compute-secrets/" + name] = "deployment:" + name
-        secrets["deployment:" + name] = "DEDICATED MODEL TUNNEL " + name
-    secrets["deployment:env"] += (
+        profile.files[".compute-secrets/" + name] = "stored-profile:pilot:file:" + name
+        secrets["stored-profile:pilot:file:" + name] = "DEDICATED MODEL TUNNEL " + name
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY={deploy_root}/.compute-secrets/model.key"

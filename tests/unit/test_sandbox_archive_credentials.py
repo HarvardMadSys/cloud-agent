@@ -58,7 +58,6 @@ def test_a_key_sealed_under_another_settings_key_does_not_open(
 
 def test_sealing_without_an_encryption_key_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     with pytest.raises(SandboxArchivePolicyError, match="encryption key"):
         seal_archive_storage({"aws_secret_access_key": _SECRET})
 

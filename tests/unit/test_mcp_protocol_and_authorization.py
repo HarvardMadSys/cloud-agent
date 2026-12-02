@@ -232,7 +232,7 @@ class TestProtocol:
 
     def test_prefers_this_platforms_newest_shared_revision(self) -> None:
         """A server's own ordering states its preference, not ours."""
-        assert protocol.negotiate_version(["2024-11-05", "2025-11-25"]) == "2025-11-25"
+        assert protocol.negotiate_version(["2025-06-18", "2025-11-25"]) == "2025-11-25"
 
     def test_refuses_a_server_that_shares_no_revision(self) -> None:
         """Continuing would fail later in a way that looks like our bug."""
@@ -896,7 +896,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -920,7 +920,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         first = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -945,7 +945,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -967,7 +967,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append((connection, secret))
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -1003,7 +1003,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append(connection)
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -1040,7 +1040,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")

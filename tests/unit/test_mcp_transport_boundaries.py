@@ -25,11 +25,11 @@ from cloud_agent.mcp import (
     sse,
     transports,
 )
-from cloud_agent.mcp.jsonrpc import decode, id_key
+from cloud_agent.mcp.jsonrpc import decode
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
 from cloud_agent.mcp.net_policy import EgressPolicy, EndpointRejected, normalize_url
 from cloud_agent.mcp.registry import resolve_connection
-from cloud_agent.mcp.transports import LegacySseTransport, RemoteTransportConfig, TransportError
+from cloud_agent.mcp.transports import RemoteTransportConfig, TransportError
 
 
 def _config(**overrides: Any) -> RemoteTransportConfig:
@@ -199,98 +199,8 @@ async def test_static_secret_with_line_break_is_rejected_before_storage():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "target",
-    [
-        "http://127.0.0.1:9/messages",
-        "https://127.0.0.1:10/messages",
-        "https://elsewhere.example/messages",
-    ],
-)
-async def test_every_legacy_endpoint_announcement_is_validated_before_mutation(target):
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _: httpx.Response(202))
-    ) as http:
-        transport = LegacySseTransport(_config(), http, message_url="https://127.0.0.1:9/messages")
-        with pytest.raises((TransportError, EndpointRejected)):
-            await transport._handle_event(sse.SseEvent(event="endpoint", data=target))
-        assert transport._message_url == "https://127.0.0.1:9/messages"
-
-
-@pytest.mark.asyncio
-async def test_raw_server_answers_recheck_the_target_before_sending():
-    called = []
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda request: called.append(request) or httpx.Response(202))
-    ) as http:
-        transport = LegacySseTransport(
-            _config(policy=EgressPolicy()), http, message_url="https://127.0.0.1:9/messages"
-        )
-        await transport._post_raw(b'{"jsonrpc":"2.0","id":1,"result":{"roots":[]}}')
-    assert called == []
-
-
-@pytest.mark.asyncio
-async def test_allowed_later_relative_endpoint_routes_an_answer_with_identity_encoding():
-    called = []
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda request: called.append(request) or httpx.Response(202))
-    ) as http:
-        transport = LegacySseTransport(_config(), http, message_url="https://127.0.0.1:9/initial")
-        await transport._handle_event(
-            sse.SseEvent(event="endpoint", data="/messages?session=second")
-        )
-        await transport._handle_event(
-            sse.SseEvent(data='{"jsonrpc":"2.0","id":"server-1","method":"roots/list"}')
-        )
-    assert len(called) == 1
-    assert str(called[0].url) == "https://127.0.0.1:9/messages?session=second"
-    assert called[0].headers["authorization"] == "Bearer synthetic-credential"
-    assert called[0].headers["accept-encoding"] == "identity"
-
-
-@pytest.mark.asyncio
-async def test_unsolicited_and_duplicate_legacy_responses_do_not_grow_the_inbox():
-    async with httpx.AsyncClient() as http:
-        transport = LegacySseTransport(_config(), http)
-        for index in range(100):
-            transport.deliver(_response(str(index), {"text": "x" * 1024}))
-        assert transport._inbox == {}
-        key = id_key("pending")
-        waiter = transport._waiter(key)
-        transport.deliver(_response("pending", {"text": "first"}))
-        transport.deliver(_response("pending", {"text": "duplicate"}))
-        assert waiter.is_set()
-        assert list(transport._inbox) == [key]
-        assert transport._inbox[key].result() == {"text": "first"}
-
-
-@pytest.mark.asyncio
-async def test_a_cancelled_legacy_request_removes_its_pending_mailbox():
-    entered = asyncio.Event()
-    hold = asyncio.Event()
-
-    async def handler(_):
-        entered.set()
-        await hold.wait()
-        return httpx.Response(202)
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        transport = LegacySseTransport(_config(), http, message_url="https://127.0.0.1:9/messages")
-        task = asyncio.create_task(transport.request("tools/list"))
-        await asyncio.wait_for(entered.wait(), timeout=1)
-        transport.deliver(_response("l1", {}))
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert transport._waiters == {}
-        assert transport._inbox == {}
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("limit", ["event", "complete_line", "eof_event", "retry"])
-@pytest.mark.parametrize("reader", ["streamable", "legacy"])
-async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, reader, limit):
+async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, limit):
     if limit == "retry":
         body = b"retry: " + b"9" * 5000 + b"\n"
     elif limit == "complete_line":
@@ -309,29 +219,16 @@ async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, r
         return reply
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        if reader == "legacy":
-            transport = LegacySseTransport(_config(), http)
-            announcement = transport.announcement()
-            waiter = transport._waiter(id_key("pending"))
-            response = handler(None)
-            with pytest.raises(TransportError) as raised:
-                await transport.consume(response)
-            assert raised.value.kind == "protocol_incompatible"
-            with pytest.raises(TransportError) as announced:
-                await announcement
-            assert announced.value is raised.value
-            assert transport._ended and waiter.is_set()
-        else:
-            transport = transports.StreamableHttpTransport(_config(), http, owns_client=True)
-            session = host.Session(
-                key=host.SessionKey(connection_id="1", member="job:1"),
-                transport=transport,
-                handshake=protocol.Handshake(protocol_version="2025-11-25"),
-            )
-            with pytest.raises(host.HostError) as raised:
-                await host.McpHost().call_tool(session, name="search")
-            assert raised.value.kind == "protocol_incompatible"
-            assert not session.reusable and http.is_closed
+        transport = transports.StreamableHttpTransport(_config(), http, owns_client=True)
+        session = host.Session(
+            key=host.SessionKey(connection_id="1", member="job:1"),
+            transport=transport,
+            handshake=protocol.Handshake(protocol_version="2025-11-25"),
+        )
+        with pytest.raises(host.HostError) as raised:
+            await host.McpHost().call_tool(session, name="search")
+        assert raised.value.kind == "protocol_incompatible"
+        assert not session.reusable and http.is_closed
         assert "x" * 16 not in str(raised.value)
         assert "9" * 16 not in str(raised.value)
         assert len(replies) == 1, "an oversized reply must not replay a possible external write"
@@ -465,19 +362,17 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reader", ["body", "post_stream", "legacy_stream"])
+@pytest.mark.parametrize("reader", ["body", "post_stream"])
 async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader):
     body = _UnconsumedBody()
     response = _compressed_reply(body, "text/event-stream")
     async with httpx.AsyncClient() as http:
-        transport = LegacySseTransport(_config(), http)
+        transport = transports.StreamableHttpTransport(_config(), http)
         with pytest.raises((TransportError, httpx.DecodingError), match="compressed response"):
             if reader == "body":
                 await transports.read_bounded(response)
-            elif reader == "post_stream":
-                await transport._drain_sse(response, expect_key=None)
             else:
-                await transport.consume(response)
+                await transport._drain_sse(response, expect_key=None)
     await response.aclose()
     assert not body.pulled
     assert body.closed

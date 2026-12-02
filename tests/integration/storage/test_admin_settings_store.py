@@ -148,7 +148,6 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
     monkeypatch.delenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", raising=False)
     monkeypatch.setenv(
         "AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-root-key-over-thirty-two-bytes"
