@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping  # noqa: TC003 -- public dataclass type introspection
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime  # noqa: TC003 -- public dataclass type introspection
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, overload
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from typing import assert_type
+from typing import Any, Literal
 
 from .clock import clock
 from .schema import (
@@ -24,48 +20,15 @@ from .schema import (
 
 
 @dataclass(frozen=True)
-class AdmissionInstance(Mapping[str, Any]):
+class AdmissionInstance:
     """One producer instance's immutable contribution to a run budget."""
 
     instance: str
     max_operations: int
 
-    @overload
-    def __getitem__(self, key: Literal["instance"]) -> str: ...
-
-    @overload
-    def __getitem__(self, key: Literal["max_operations"]) -> int: ...
-
-    @overload
-    def __getitem__(self, key: str) -> Any: ...
-
-    def __getitem__(self, key: str) -> Any:
-        """Return one field through the legacy mapping interface."""
-        if key == "instance":
-            return self.instance
-        if key == "max_operations":
-            return self.max_operations
-        raise KeyError(key)
-
-    def __iter__(self) -> Iterator[str]:
-        """Iterate fields in their stable wire order."""
-        return iter(("instance", "max_operations"))
-
-    def __len__(self) -> int:
-        """Return the fixed number of admission fields."""
-        return 2
-
     def to_payload(self) -> dict[str, Any]:
         """Return the catalogue and handoff representation."""
         return {"instance": self.instance, "max_operations": self.max_operations}
-
-
-if TYPE_CHECKING:
-
-    def _assert_admission_mapping_types(entry: AdmissionInstance) -> None:
-        """Pin the legacy literal-key value types for static consumers."""
-        assert_type(entry["instance"], str)
-        assert_type(entry["max_operations"], int)
 
 
 @dataclass(frozen=True)
@@ -99,20 +62,10 @@ class RunManifest:
                 dict(sorted((str(key), str(value)) for key, value in self.target.items()))
             ),
         )
-        admissions: list[AdmissionInstance] = []
-        for item in self.admission_instances:
-            if isinstance(item, AdmissionInstance):
-                admissions.append(item)
-            elif isinstance(item, Mapping):
-                admissions.append(
-                    AdmissionInstance(
-                        instance=item["instance"],
-                        max_operations=item["max_operations"],
-                    )
-                )
-            else:
-                raise TypeError("admission_instances entries must be mappings")
-        object.__setattr__(self, "admission_instances", tuple(admissions))
+        admissions = tuple(self.admission_instances)
+        if not all(isinstance(item, AdmissionInstance) for item in admissions):
+            raise TypeError("admission_instances entries must be AdmissionInstance")
+        object.__setattr__(self, "admission_instances", admissions)
 
     def _wire_identity(self) -> dict[str, Any]:
         """Return the fields shared by the catalogue and handoff projections."""
