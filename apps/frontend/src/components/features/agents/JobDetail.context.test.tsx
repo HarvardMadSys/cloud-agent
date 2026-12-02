@@ -121,6 +121,7 @@ function job(id: string, threadId: string): AgentJob {
     title: `Task ${threadId}`,
     prompt: 'Fix the issue',
     state: 'done',
+    conversationState: 'idle',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',

@@ -40,13 +40,13 @@ HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runti
 
 # Whether the host holding group ``g`` can fork one of its members at a
 # historical anchor. The host must prove the shared-live contract, which
-# includes forking at an anchor, and the fork must run the way
-# it was tested: the container's own fork helper understands the anchor (the
-# original helper ignored it and silently forked the latest message), and the
-# host drives the CLI version the container runs. A host running the very image
-# the group was created from satisfies both, and is the only proof for a group
-# whose helper version is unrecorded or outside the reviewed pin. A helper pin
-# change therefore requires an explicit review of retained-group compatibility.
+# includes forking at an anchor, and the fork must run the way it was tested:
+# the container's fork helper understands the anchor, and the host drives the
+# CLI version the container runs. A host running the very image the group was
+# created from satisfies both, whatever helper the group recorded, and is the
+# only proof for a group whose helper is not the reviewed pin, such as one
+# created before the pin last changed. A helper pin change therefore requires
+# an explicit review of retained-group compatibility.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host

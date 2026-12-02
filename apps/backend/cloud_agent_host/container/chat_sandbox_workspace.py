@@ -171,9 +171,9 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # its config and plugins run as that member, with that member's
         # credentials, at every process start. Fork copies a child's home
         # through a pipe between the two UIDs, so no sibling needs to read it.
-        # Claude now loads settings and its sessions/ process registry from
-        # /home/agent-member-N/.claude-members, outside this traversal. Only projects/
-        # remains shared; never widen other legacy shared Claude files.
+        # Claude loads settings and its sessions/ process registry from
+        # /home/agent-member-N/.claude-members, outside this traversal; of
+        # /agent-state/claude, only projects/ is shared, so only it is opened.
         # Normalize shared roots while pruning every private-home collection.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.

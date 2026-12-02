@@ -126,16 +126,13 @@ class RunsMixin(BindingsMixin):
         host: str,
         credential_hash: str,
         attestation: dict[str, Any],
-        *,
-        snapshot_capable: bool = False,
     ) -> dict[str, Any] | None:
-        """Lease a test, or a prebuild to a snapshot-capable host, within slot capacity."""
+        """Lease a test or a prebuild within slot capacity."""
         return await claim_queued_run(
             self._pool,
             host,
             credential_hash,
             attestation,
-            snapshot_capable=snapshot_capable,
             run_view=self._environment_run_view,
         )
 

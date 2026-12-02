@@ -170,10 +170,9 @@ COMPOSE_PROJECT="${COMPOSE_PROJECT:-$(from_env COMPOSE_PROJECT)}"
 export COMPOSE_PROJECT
 
 # A second stack of *this* deployment under a different compose project name is
-# the failure this catches, and it is not hypothetical: this host was brought up
-# by hand as project `agenthost` while the script used
-# `hybridinference-agent-remote`. Deploying produced *two* complete stacks — six
-# runners claiming instead of three, and two sandbox managers.
+# the failure this catches: a host brought up by hand under another project name
+# than the script's ends up with *two* complete stacks, twice the runners
+# claiming and two sandbox managers.
 #
 # The sandbox managers are the dangerous half. The control plane stores one `sandbox_manager_url`
 # per host, so whichever stack heartbeats last wins it, and a job claimed by a

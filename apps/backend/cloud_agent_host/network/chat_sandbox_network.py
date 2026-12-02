@@ -1178,11 +1178,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         if network_name not in current.networks:
             return False
         endpoint_ids = dict(current.network_ids)
-        recorded_id = endpoint_ids.get(network_name)
-        if recorded_id is None:
-            # Compatibility for synthetic embeddings and pre-field test
-            # inspections. Real Docker inspections always include this entry.
-            return True
+        recorded_id = endpoint_ids.get(network_name, "")
         if recorded_id == "":
             # Docker records a stopped container's pending connection by name
             # and fills NetworkID only when the container starts.

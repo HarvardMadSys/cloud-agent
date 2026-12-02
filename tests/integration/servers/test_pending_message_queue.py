@@ -50,6 +50,7 @@ from cloud_agent.storage.repositories import pending_messages as pending_message
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
 from cloud_agent_shared.shared_protocol import (
+    FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -151,13 +152,12 @@ class Api:
         return response.json()
 
     async def turns(self, thread_id: str) -> list[dict[str, Any]]:
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT id, turn_no, state, task_prompt, model, reasoning_effort, "
-                "turn_source, parent_job_id, client_request_id "
-                "FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
-                thread_id,
-            )
+        rows = await self.pool.fetch(
+            "SELECT id, turn_no, state, task_prompt, model, reasoning_effort, "
+            "turn_source, parent_job_id, client_request_id "
+            "FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
+            thread_id,
+        )
         return [dict(row) for row in rows]
 
     async def queue(self, thread_id: str) -> dict[str, Any]:
@@ -232,10 +232,9 @@ class Api:
         assert response.status_code == 200, response.text
         claim = response.json()
         assert claim is not None and claim["job_id"] == expected_job_id, claim
-        async with self.pool.acquire() as conn:
-            claim["lease_generation"] = await conn.fetchval(
-                "SELECT lease_generation FROM agent_attempts WHERE id = $1", claim["attempt_id"]
-            )
+        claim["lease_generation"] = await self.pool.fetchval(
+            "SELECT lease_generation FROM agent_attempts WHERE id = $1", claim["attempt_id"]
+        )
         return claim
 
     async def start(self, job: dict[str, Any]) -> dict[str, Any]:
@@ -252,9 +251,10 @@ class Api:
             container_name=known["container_name"] if known else f"chat-{thread_id}",
             runtime_id="claude-code",
             runtime_version=claim.get("runtime_version"),
-            # The runner reserves with its own image, the one it attested.
+            # The runner reserves with the image it attested, and that image's fork helper.
             sandbox_image_digest=_IMAGE_DIGEST,
             execution_profile=claim["execution_profile"],
+            fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
         )
         assert reserved is not None
         self._sandboxes[thread_id] = reserved

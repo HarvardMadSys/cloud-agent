@@ -66,7 +66,6 @@ function childSession(
 ): SideChatSession | null {
   if (
     !child.id ||
-    !child.thread_id ||
     child.thread_id === source.threadId ||
     (session.threadId && session.threadId !== child.thread_id) ||
     child.sandbox_id !== session.sandboxId ||
@@ -85,7 +84,7 @@ export function useSideChatSession(
   tab?: SideChatTab,
 ) {
   const t = useT();
-  const keys = userId ? sideChatKeys(userId, source.threadId ?? source.id, tab?.id) : null;
+  const keys = userId ? sideChatKeys(userId, source.threadId, tab?.id) : null;
   const key = keys?.session ?? '';
   const [session, setSession] = useState<SideChatSession | null>(null);
   const [status, setStatus] = useState<Status>('preparing');
@@ -198,8 +197,7 @@ export function useSideChatSession(
             const child = await forkAgentJob(saved.anchorJobId, { requestId: saved.operation.id });
             // Persist the receipt before validating it. Neither a validation
             // error nor a reload can turn this committed operation into a fork.
-            if (child.id && child.thread_id)
-              saved = { ...saved, jobId: child.id, threadId: child.thread_id };
+            if (child.id) saved = { ...saved, jobId: child.id, threadId: child.thread_id };
             save(key, saved);
             const validated = childSession(snapshot.source, saved, child);
             if (!validated) throw new Error('sideChat.invalidChild');

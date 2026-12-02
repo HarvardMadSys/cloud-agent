@@ -191,6 +191,16 @@ for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_SESSION_REDIRECT_URI \
     || die "remove ${retired} from this deployment's .env: Cloud Agent no longer supports Gateway sign-in or Gateway inference (see docs/developer/upgrade-notes.md#independent-accounts-cutover)"
 done
 
+# The settings root key's retired name is refused before anything starts: the
+# keys service and the control plane would refuse it too, after the pull. The
+# key is the value, so the same value under the new name reads every setting.
+if [[ -n "$(from_env AGENT_SESSION_SECRET)" ]]; then
+  if [[ -z "$(from_env AGENT_SETTINGS_ENCRYPTION_KEY)" ]]; then
+    die "AGENT_SESSION_SECRET in this deployment's .env is no longer read as the settings root key: set AGENT_SETTINGS_ENCRYPTION_KEY to the same value (every saved setting stays readable), then remove AGENT_SESSION_SECRET (see docs/developer/upgrade-notes.md)"
+  fi
+  die "remove AGENT_SESSION_SECRET from this deployment's .env: nothing reads it, and AGENT_SETTINGS_ENCRYPTION_KEY is the settings root key"
+fi
+
 # The target API uses the same exact generation as the deployment waiter when
 # deciding whether a replica may materialize a new retained group. Export it
 # for every Compose invocation, including a bounded cold-start bootstrap.
@@ -229,9 +239,6 @@ compose() {
   local command=(docker compose -p "${COMPOSE_PROJECT}")
   [ ! -f .env ] || command+=(--env-file .env)
   command+=(-f "${COMPOSE_FILE}")
-  if [[ -n "${AGENT_COMPUTE_DIRECTORY:-$(from_env AGENT_COMPUTE_DIRECTORY)}" ]]; then
-    command+=(-f "$SCRIPT_DIR/docker-compose.compute.yml")
-  fi
   if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
     command+=(-f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}")
   fi

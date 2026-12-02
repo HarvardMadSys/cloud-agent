@@ -347,7 +347,7 @@ function operationsPage(): FileOperationsPageApi {
 /** The fields of the page's job that the view reads. */
 type ContextJob = ComponentProps<typeof ContextView>['job'];
 
-const JOB: ContextJob = { id: 'j2', state: 'done', conversationState: 'idle' };
+const JOB: ContextJob = { id: 'j2', threadId: 'j2', state: 'done', conversationState: 'idle' };
 
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
@@ -386,7 +386,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     const commands = await vi.waitFor(() => card('Command Executions'));
     expect(events.compareDocumentPosition(files)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(files.compareDocumentPosition(commands)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // No legacy block came back with them.
+    // None of the blocks this layout replaced came back with them.
     for (const name of ['Compactions', 'Largest changes', 'Turns', 'What each agent reports']) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }

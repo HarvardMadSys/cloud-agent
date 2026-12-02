@@ -2,9 +2,9 @@
 
 The control plane answers every heartbeat with the values an admin set for this
 host (see :mod:`cloud_agent_shared.host_settings`). This module holds them
-beside the host's legacy bootstrap values. Once the first answer arrives, every
-setting uses an admin value or its built-in default; clearing a value never
-reactivates the host's old environment variable.
+beside the host's bootstrap values, which come from its environment. Once the
+first answer arrives, every setting uses an admin value or its built-in default;
+clearing a value never brings the host's environment value back.
 
 Two processes apply them. The runner hands its share to each turn as it starts
 it, so a turn keeps the values it began with. The sandbox manager is a separate
@@ -200,7 +200,7 @@ class SandboxArchiveRuntimeSettings:
         return before != applied
 
     def invalidate(self) -> int | None:
-        """Forget confirmation when a beat omits policy or a re-offer begins."""
+        """Forget confirmation when a re-offer begins."""
         with self._lock:
             before = self._applied_revision
             # Re-offering is also the sandbox manager liveness check. A confirmation

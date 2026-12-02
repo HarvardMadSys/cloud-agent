@@ -21,7 +21,6 @@ from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
-from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration, ComputeSecretResolver
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -173,24 +172,6 @@ class FakeTunnels:
         await asyncio.sleep(0)
 
 
-class MemoryResolver(ComputeSecretResolver):
-    """Use in-memory mounted configuration with the real encrypted credential store."""
-
-    def __init__(
-        self,
-        secrets: ComputeSecretStore,
-        configuration: ComputeConfiguration,
-        mounted: dict[str, str],
-    ) -> None:
-        super().__init__(secrets, configuration)
-        self.mounted = mounted
-
-    async def resolve(self, ref: str) -> str:
-        if ref in self.mounted:
-            return self.mounted[ref]
-        return await super().resolve(ref)
-
-
 @dataclass
 class Harness:
     repository: MemoryRepository
@@ -289,7 +270,7 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness
     repository = MemoryRepository()
     secrets = ComputeSecretStore(repository, key="k" * 32)
     configuration = ComputeConfiguration()
-    resolver = ComputeSecretResolver(secrets, configuration)
+    resolver = ComputeSecretResolver(secrets)
     for connection_id, address in (("control-key", "control.example.org"),):
         repository.connections[connection_id] = {
             "id": connection_id,
@@ -546,28 +527,10 @@ async def test_machine_aliases_share_route_reservations(harness: Harness) -> Non
 
 
 @pytest.mark.asyncio
-async def test_operator_and_custom_routes_are_not_reused(harness: Harness) -> None:
+async def test_custom_routes_are_not_reused(harness: Harness) -> None:
     first_port = 20000 + int(hashlib.sha256(b"prepare-one").hexdigest()[:8], 16) % 30000
-    profile = DeploymentProfile(
-        id="legacy",
-        label="Legacy",
-        source_bundle="/unused/source.tar.gz",
-        source_sha256="b" * 64,
-        deployment_sha=SHA,
-        environment_ref="deployment:legacy-host",
-    )
-    harness.configuration = ComputeConfiguration(
-        profiles={profile.id: profile}, deployment_secrets={"legacy-host": "/mounted/legacy.env"}
-    )
-    harness.resolver = MemoryResolver(
-        harness.secrets,
-        harness.configuration,
-        {
-            "deployment:legacy-host": f"AGENT_SANDBOX_MANAGER_REVERSE_BIND={ENDPOINT.gateway_ip}\nAGENT_SANDBOX_MANAGER_REVERSE_PORT={first_port}\n"
-        },
-    )
     custom_assets = {
-        "environment": f"AGENT_SANDBOX_MANAGER_REVERSE_BIND={ENDPOINT.gateway_ip}\nAGENT_SANDBOX_MANAGER_REVERSE_PORT={first_port + 1}\n",
+        "environment": f"AGENT_SANDBOX_MANAGER_REVERSE_BIND={ENDPOINT.gateway_ip}\nAGENT_SANDBOX_MANAGER_REVERSE_PORT={first_port}\n",
         "files": {},
     }
     harness.repository.profiles["custom"] = {
@@ -583,7 +546,7 @@ async def test_operator_and_custom_routes_are_not_reused(harness: Harness) -> No
     metadata = harness.repository.profiles[result["profiles"][0]["id"]]["configuration"][
         "automatic_setup"
     ]
-    assert metadata["reverse_port"] not in {first_port, first_port + 1}
+    assert metadata["reverse_port"] != first_port
 
 
 @pytest.mark.asyncio

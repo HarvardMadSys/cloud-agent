@@ -129,7 +129,6 @@ def test_initial_environment_import_preserves_legacy_logging_normalization(
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
     monkeypatch.setenv("AGENT_LOG_LEVEL", level)
     monkeypatch.setenv("AGENT_LOG_FORMAT", format_name)
     imported = settings.initial_settings()

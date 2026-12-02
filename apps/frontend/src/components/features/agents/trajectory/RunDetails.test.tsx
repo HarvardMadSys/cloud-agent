@@ -60,14 +60,18 @@ function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThread
 
 const HISTORY_JOB: AgentJobApi = {
   id: 'ajob_0',
+  thread_id: 'athr_1',
+  parent_job_id: 'previous-job',
   turn_no: 2,
   state: 'succeeded',
+  conversation_state: 'idle',
   repo: 'acme/widgets',
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
   reasoning_effort: 'high',
   base_sha: 'abcdef1',
+  output_branch: 'agent/checkout',
   cancel_requested: false,
   current_attempt_id: 4,
   published_pr_url: null,
@@ -93,8 +97,10 @@ const HISTORY_JOB: AgentJobApi = {
 /** The turn the page has loaded: a later, finished turn of the same task. */
 const CURRENT_JOB: AgentJob = {
   id: 'ajob_1',
+  threadId: 'athr_1',
   title: 'Add checkout',
   state: 'done',
+  conversationState: 'idle',
   repo: 'acme/widgets',
   baseSha: 'abcdef1',
   branch: 'agent/checkout',

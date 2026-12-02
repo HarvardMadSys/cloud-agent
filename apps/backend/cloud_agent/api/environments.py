@@ -37,7 +37,6 @@ from cloud_agent_shared.environment import (
     environment_payload,
     parse_env,
 )
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.storable_text import storable_json
 
 
@@ -623,9 +622,8 @@ async def claim_environment_test(
 ) -> dict[str, Any] | None:
     """Hand an enrolled host a test or prebuild lease."""
     store = require_store(store)
-    snapshot_capable = ENVIRONMENT_SNAPSHOT_CAPABILITY in body.capabilities
     run = await store.environments.claim_environment_run(
-        host["host"], host["credential_hash"], body.attestation, snapshot_capable=snapshot_capable
+        host["host"], host["credential_hash"], body.attestation
     )
     if run is None:
         return None
@@ -648,11 +646,7 @@ async def claim_environment_test(
             503, "Environment credentials or repository access are unavailable"
         ) from None
     snapshots = _snapshots(store)
-    snapshot = (
-        await snapshots.capture_target(run, host["host"])
-        if snapshot_capable and snapshots is not None
-        else None
-    )
+    snapshot = await snapshots.capture_target(run, host["host"]) if snapshots is not None else None
     if run.get("purpose") == "prebuild" and snapshot is None:
         # Its snapshot was deleted after the claim query chose it.
         await store.environments.fail_environment_preflight(
@@ -664,7 +658,7 @@ async def claim_environment_test(
         return None
     return {
         **run,
-        "environment": environment_payload(bound, body.capabilities),
+        "environment": environment_payload(bound),
         "clone_token": clone_token,
         "snapshot": snapshot,
     }

@@ -77,10 +77,8 @@ export interface AgentHostCapacityInventory {
   stopped: number | null;
   /** Fixed keys: created, paused, restarting, removing, dead. */
   other_states: Record<string, number | null> | null;
-  /** Bounded identifier, e.g. 'unscoped_legacy_containers' or 'docker_timeout'. */
+  /** Bounded identifier, e.g. 'unknown_state' or 'docker_timeout'. */
   reason: string | null;
-  /** Chat containers carrying no namespace label; counted in no total. */
-  unscoped_legacy_containers: number | null;
   /** One sandbox id was seen on more than one container. */
   duplicate_sandbox_id: boolean;
 }
@@ -210,16 +208,15 @@ export interface AgentRunnerHost {
    * Turns at once an operator asked this host to run, set from the Servers
    * page, or null when the host runs its own default. The host takes it up on
    * its next heartbeat and reports it back as `slots_total`; the scheduler
-   * admits against the lower of the two meanwhile. Absent from a control plane
-   * older than this field; the page reads it as null.
+   * admits against the lower of the two meanwhile.
    */
-  slots_desired?: number | null;
+  slots_desired: number | null;
   /**
    * Why this host is claiming nothing despite having room — it could not start
    * the process a turn runs in, repeatedly. Empty means nothing is wrong; null
    * means this host does not report it.
    */
-  launch_error?: string | null;
+  launch_error: string | null;
   runner_version: string | null;
   sandbox_manager_url: string | null;
   last_heartbeat_at: string | null;
@@ -251,28 +248,27 @@ export interface AgentRunnerHost {
   capacity: AgentHostCapacity | null;
   /**
    * Runtime settings set for this server on the admin page, by key. They win
-   * over the global values. Absent from a control plane older than settings.
+   * over the global values.
    */
-  settings_desired?: HostSettingValues;
+  settings_desired: HostSettingValues;
   /**
    * The runtime settings this host reported applying on its last heartbeat, or
    * null when it has not reported them yet.
    */
-  settings_applied?: HostSettingValues | null;
+  settings_applied: HostSettingValues | null;
   /**
    * What this host's own `.env` (or the built-in default) gives each setting
    * with no admin value. Clearing an admin value returns the host to this.
    */
-  settings_local?: HostSettingValues | null;
+  settings_local: HostSettingValues | null;
   /** Archive-policy revision this host's sandbox manager confirmed applying. */
-  sandbox_archive_settings_applied_revision?: number | null;
+  sandbox_archive_settings_applied_revision: number | null;
   /**
    * True when this host can be given untrusted (Kata) work and reports no
    * container disk quota, so a new untrusted sandbox's writable layer is
-   * unbounded. A recommendation only; nothing is refused. Absent from a
-   * control plane older than the warning; the page reads it as false.
+   * unbounded. A recommendation only; nothing is refused.
    */
-  untrusted_without_disk_quota?: boolean;
+  untrusted_without_disk_quota: boolean;
 }
 
 /** Which unit a runtime setting's whole number counts. */

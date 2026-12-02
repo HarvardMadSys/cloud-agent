@@ -519,9 +519,7 @@ async def test_a_team_environment_its_owner_lost_fails_the_turn_before_any_crede
 
 
 @pytest.mark.parametrize("snapshot_capable", [False, True])
-async def test_snapshot_fields_and_a_snapshot_go_only_to_a_runner_that_reads_them(
-    monkeypatch, snapshot_capable
-):
+async def test_a_snapshot_goes_only_to_a_runner_that_reads_it(monkeypatch, snapshot_capable):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -564,16 +562,14 @@ async def test_snapshot_fields_and_a_snapshot_go_only_to_a_runner_that_reads_the
         response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
     assert response.status_code == 200, response.text
     environment = response.json()["environment"]
+    assert environment["update_script"] == "npm run generate"
+    assert environment["setup_fingerprint"] == "f" * 64
     if snapshot_capable:
-        assert environment["update_script"] == "npm run generate"
-        assert environment["setup_fingerprint"] == "f" * 64
         assert response.json()["environment_snapshot"] == snapshot
         store.environment_snapshots.snapshot_for_claim.assert_awaited_once_with(
             user_id="user-owner", binding_id="frozen-binding", base_image=image
         )
     else:
-        # A runner a release behind would refuse both fields.
-        assert "update_script" not in environment and "setup_fingerprint" not in environment
         assert response.json()["environment_snapshot"] is None
         store.environment_snapshots.snapshot_for_claim.assert_not_awaited()
 

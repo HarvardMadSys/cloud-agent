@@ -2299,8 +2299,8 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         home = tmp_path / f"member-{slot}"
         home.mkdir()
         config = home / ".claude-members" / f"member-{slot}"
-        # Exercise the actual preparation script twice, as a native resume
-        # after sandbox manager/container restart would do, against legacy state.
+        # Run the actual preparation script twice, as a native resume after a
+        # restart would, beside the shared settings file planted above.
         for _ in range(2):
             subprocess.run(
                 ["python3", "-I", "-c", calls[slot][0][3], str(config), str(projects)], check=True
@@ -2761,10 +2761,10 @@ def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
 ):
     """Codex review P1 on #568: the set-aside name must not decide adoption.
 
-    A sibling may create entries in the sticky collection. It takes the name
-    the previous release used for the set-aside home, for a whole range of
-    PIDs, plus other obvious spellings; the poisoned home is still never
-    adopted, on this start or the next.
+    A sibling may create entries in the sticky collection. It takes a
+    PID-numbered set-aside name for a whole range of PIDs, plus other obvious
+    spellings; the poisoned home is still never adopted, on this start or the
+    next.
     """
     base, _state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)

@@ -219,35 +219,6 @@ function RowToggle({
   );
 }
 
-/**
- * Fill in what a control plane older than this page does not send.
- *
- * The two halves deploy separately on purpose, and the UI may ship first: a
- * control plane without the collector omits `capacity`, `capacity_epoch` and
- * `observed_at` entirely rather than sending nulls. Absent is not the same
- * value as null to the helpers below — `capacity === null` is false for
- * `undefined`, so the type guard that decides "this host was measured" would
- * say yes and then read a field off nothing. Normalizing once, at the funnel
- * every pool response passes through, is what keeps that a single rule instead
- * of a second spelling of "no observation" in every reader.
- */
-function normalizeHosts(hosts: AgentRunnerHost[]): AgentRunnerHost[] {
-  return hosts.map((host) => ({
-    ...host,
-    capacity: host.capacity ?? null,
-    capacity_epoch: host.capacity_epoch ?? null,
-    // The requested executor count arrived later still, and "never sent"
-    // must read as "not set" rather than leave the cell and its control to
-    // disagree.
-    slots_desired: host.slots_desired ?? null,
-    // Runtime settings arrived last of all. Nothing set and nothing reported
-    // are the honest readings of a control plane that sends neither.
-    settings_desired: host.settings_desired ?? {},
-    settings_applied: host.settings_applied ?? null,
-    settings_local: host.settings_local ?? null,
-  }));
-}
-
 export default function AdminHostsPage() {
   const { state } = useAuth();
   // Keyed on the account: switching users remounts the view, which aborts
@@ -374,7 +345,7 @@ function HostsView() {
   }, []);
 
   const applyPool = useCallback((next: AgentRunnerHostPool) => {
-    const hosts = normalizeHosts(next.hosts);
+    const hosts = next.hosts;
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
     setPool({
       hosts,
@@ -974,7 +945,7 @@ function HostsView() {
                           {/* A recommendation, not a refusal: this host takes
                                 untrusted work and gives each new sandbox an
                                 unbounded writable layer on the disk above. */}
-                          {host.untrusted_without_disk_quota === true && (
+                          {host.untrusted_without_disk_quota && (
                             <span
                               role="status"
                               title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."

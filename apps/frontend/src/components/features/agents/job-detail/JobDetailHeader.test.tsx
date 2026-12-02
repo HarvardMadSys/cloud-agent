@@ -33,6 +33,7 @@ const job: AgentJob = {
   title: 'Fix the issue',
   repo: 'owner/repository',
   state: 'queued',
+  conversationState: 'queued',
   archivedAt: null,
   baseSha: 'abcdef1',
   branch: 'agent/task',

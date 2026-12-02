@@ -68,10 +68,10 @@ def validate_sandbox_storage_path(value: str) -> str:
 
 
 class DeploymentProfile(ComputeValue):
-    """Operator configuration only; selected by the control plane or an explicit ID.
+    """A deployment profile registered in Admin; selected by the control plane or an explicit ID.
 
-    source_bundle is a trusted local git-archive tar for deployment_sha. Its
-    digest is checked before upload. Environment and files are trusted secret
+    source_bundle references the stored git-archive tar for deployment_sha. Its
+    digest is checked before upload. Environment and files are stored secret
     references; cloud account and management SSH credentials are never copied.
     """
 
@@ -89,7 +89,7 @@ class DeploymentProfile(ComputeValue):
     # ``dataMount``) that holds Docker's and containerd's state under their
     # default paths. A Host's whole state is what moves between nodes.
     data_mount: str | None = Field(default=None, pattern=r"^/[a-zA-Z0-9/_-]+$")
-    # A per-Host creation value takes precedence over the legacy profile mount.
+    # A per-Host creation value takes precedence over the profile's mount.
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
 
     @field_validator("sandbox_storage_path")
