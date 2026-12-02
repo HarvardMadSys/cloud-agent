@@ -79,12 +79,15 @@ def _model_source() -> str:
 class _Container:
     """One networkless probe container, removed on close."""
 
-    def __init__(self, docker: str, image: str, label: str) -> None:
+    def __init__(self, docker: str, image: str, label: str, runtime: str | None = None) -> None:
         self.docker = docker
         created = subprocess.run(
             [
                 docker,
                 "create",
+                # The sandboxes' runtime: the CLI under test is a registry
+                # package's code, and on a Kata host it runs in its own kernel.
+                *(["--runtime", runtime] if runtime else []),
                 "--network",
                 "none",
                 "--cap-drop",
@@ -278,14 +281,17 @@ def probe_runtime(
     version: str,
     label: str,
     timeout_s: float = PROBE_TIMEOUT_S,
+    container_runtime: str | None = None,
 ) -> ProbeResult:
     """Run one turn of ``runtime_id`` ``version`` from ``image``; never raises.
 
     ``label`` (``key=value``) marks the probe container so a runner restarted
-    mid-probe can find and remove what it left behind.
+    mid-probe can find and remove what it left behind. ``container_runtime``
+    is the Docker runtime the host's sandboxes use (``kata``), or ``None`` for
+    Docker's default.
     """
     try:
-        box = _Container(docker, image, label)
+        box = _Container(docker, image, label, container_runtime)
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         return ProbeResult(False, str(exc))
     outcome: list[ProbeResult] = []

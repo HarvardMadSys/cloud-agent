@@ -122,6 +122,10 @@ _FETCH = (
     '--before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
+#: What an install container may use. Its scripts are a package's and its
+#: dependencies' code, so it gets a sandbox's bounds, not the host's.
+_INSTALL_MEMORY = "4g"
+_INSTALL_CPUS = "2"
 
 
 class _StepError(Exception):
@@ -165,6 +169,7 @@ class RuntimeDownloads:
         image_menu: Callable[[], dict[str, list[str]]],
         network: str = "bridge",
         registry: str | None = None,
+        container_runtime: str | None = None,
         probe: Callable[..., ProbeResult] = probe_runtime,
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -175,6 +180,7 @@ class RuntimeDownloads:
         self._image_menu = image_menu
         self._network = network
         self._registry = registry
+        self._container_runtime = container_runtime
         self._probe = probe
         self._on_change = on_change
         self._clock = clock
@@ -459,6 +465,9 @@ class RuntimeDownloads:
         created = self._docker_run(
             [
                 "create",
+                # The sandboxes' runtime: on a Kata host the scripts' root is
+                # a guest kernel's, not the host's.
+                *(["--runtime", self._container_runtime] if self._container_runtime else []),
                 "--network",
                 network,
                 # Root, so the tree is owned by root, but a root with nothing
@@ -471,6 +480,10 @@ class RuntimeDownloads:
                 "no-new-privileges",
                 "--pids-limit",
                 "1024",
+                "--memory",
+                _INSTALL_MEMORY,
+                "--cpus",
+                _INSTALL_CPUS,
                 "--label",
                 f"{WORK_LABEL}={self._namespace}",
                 "--env",
@@ -567,6 +580,7 @@ class RuntimeDownloads:
                 runtime_id=target.runtime,
                 version=target.version,
                 label=f"{WORK_LABEL}={self._namespace}",
+                container_runtime=self._container_runtime,
             )
             if not result.ok:
                 raise _StepError(result.detail or f"{name} failed its check")
