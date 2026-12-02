@@ -215,16 +215,4 @@ describe('the agent package registry', () => {
     );
     expect(screen.getByRole('button', { name: 'Update to 0.150.0' })).toBeDisabled();
   });
-
-  it('opens on the Agent versions tab from a link to its old category tab', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue(registrySnapshot());
-    window.history.replaceState(null, '', '/admin/settings?tab=application-Agent%20versions');
-    render(<AdminSettingsPage />);
-
-    await screen.findByLabelText(REGISTRY);
-    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-  });
 });

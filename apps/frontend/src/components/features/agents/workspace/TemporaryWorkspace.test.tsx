@@ -25,6 +25,7 @@ vi.mock('@/lib/api/agents', () => ({ downloadAgentWorkspace: vi.fn() }));
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    turnNo: 1,
     title: 'Plot the survey results',
     prompt: 'Plot the survey results',
     state: 'done',

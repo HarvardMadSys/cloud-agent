@@ -1,5 +1,11 @@
 import { expect, test } from './network-change';
-import { agentConfig, chatOnly, connectionView, offers } from './modelConnectionFixtures';
+import {
+  agentConfig,
+  chatOnly,
+  connectionList,
+  connectionView,
+  offers,
+} from './modelConnectionFixtures';
 
 const id = `mconn_${'b'.repeat(32)}`;
 
@@ -118,9 +124,7 @@ for (const text of variants) {
     );
     await context.route('**/api/v1/agent/model-connections', async (route) => {
       if (route.request().method() === 'GET')
-        return route.fulfill({
-          json: { enabled: true, configured: true, connections: saved ? [saved] : [] },
-        });
+        return route.fulfill({ json: connectionList(saved ? [saved] : []) });
       expect(route.request().postDataJSON()).toEqual({
         name: 'My provider',
         base_url: 'https://provider.example/v1',

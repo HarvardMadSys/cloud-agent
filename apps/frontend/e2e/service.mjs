@@ -367,7 +367,6 @@ export function createFixture() {
             created_at: timestamp,
           },
         ],
-        pending_messages: [],
       });
     } else if (/\/thread\/events$/.test(api)) json(res, { events: [], next_cursor: 0 });
     else if (/\/thread\/environment$/.test(api))

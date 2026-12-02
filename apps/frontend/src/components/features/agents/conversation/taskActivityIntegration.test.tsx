@@ -31,6 +31,9 @@ const job = {
   metadata: null,
   created_at: null,
   updated_at: null,
+  turn_no: 1,
+  revision: 1,
+  thread_revision: 1,
 } satisfies AgentJobApi;
 
 function event(

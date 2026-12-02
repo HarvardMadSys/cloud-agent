@@ -19,6 +19,7 @@ function day(date: string, turns: number) {
     main_requests: turns,
     compactions: 0,
     peak_prompt_tokens: null,
+    prompt_tokens: 0,
   };
 }
 

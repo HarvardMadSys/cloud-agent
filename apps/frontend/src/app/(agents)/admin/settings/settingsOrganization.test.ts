@@ -50,10 +50,6 @@ describe('application settings organization', () => {
     expect(applicationCategoryName(category)).toBe(expected);
   });
 
-  it('sends a link to the former Identity & access tab to Accounts', () => {
-    expect(applicationCategoryName('Identity & access')).toBe('Accounts');
-  });
-
   it('orders tabs as administrators reach for them, with unknown categories after', () => {
     const categories = [
       'Operations',

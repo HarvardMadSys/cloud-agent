@@ -17,7 +17,7 @@ const buttonClass = 'ui-button ui-button-secondary min-h-11';
 /** Whether a refresh changed any model's declared levels; when they were read is not a change. */
 function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
   const levels = (connection: ModelConnection) =>
-    JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts ?? null]));
+    JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts]));
   return levels(before) === levels(after);
 }
 

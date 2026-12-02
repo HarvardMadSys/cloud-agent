@@ -3,7 +3,7 @@ import type { AgentJob } from './types';
 
 export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined {
   return jobs.reduce<AgentJobApi | undefined>(
-    (latest, job) => (!latest || (job.turn_no ?? 1) > (latest.turn_no ?? 1) ? job : latest),
+    (latest, job) => (!latest || job.turn_no > latest.turn_no ? job : latest),
     undefined,
   );
 }

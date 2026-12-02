@@ -240,7 +240,7 @@ describe('RunDetails', () => {
 
   it.each([
     {
-      detail: 'source checkout exceeds the retained import size limit',
+      detail: "source archive exceeds this host's 1.00 GiB retained import size limit",
       guidance: /Ask an admin to raise the repository import limit/,
     },
     {

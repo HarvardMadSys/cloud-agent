@@ -101,6 +101,8 @@ const anchor = {
   title: 'Main task',
   title_source: 'manual',
   turn_no: 2,
+  revision: 1,
+  thread_revision: 1,
   current_attempt_id: null,
   metadata: null,
   detail: null,

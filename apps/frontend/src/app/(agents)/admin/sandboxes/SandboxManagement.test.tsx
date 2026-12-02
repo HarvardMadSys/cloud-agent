@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -31,6 +32,7 @@ function detail(overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
   return {
     observed_at: observedAt,
     sandbox: {
+      ...SANDBOX_DEFAULTS,
       id: 'sandbox-one',
       origin_thread_id: 'thread-one',
       title: 'Fix login',
@@ -73,6 +75,7 @@ function detail(overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
         updated_at: observedAt,
       },
     ],
+    deletion_attempts: [],
   };
 }
 
@@ -142,7 +145,6 @@ describe('sandbox member visibility and control', () => {
       { terminal_count_observed_at: '2026-10-10T09:57:00Z' },
       'Terminal activity is stale. Refresh details',
     ],
-    [{ generation: undefined }, 'container identity is unavailable'],
   ] as const)(
     'does not offer stopping when the reviewed snapshot is unsafe: %j',
     async (overrides, message) => {
@@ -351,7 +353,6 @@ describe('sandbox member visibility and control', () => {
     { state: 'stopped', snapshot_state: 'pending' },
     { state: 'stopped', snapshot_state: 'snapshotting' },
     { state: 'stopped', snapshot_state: 'importing' },
-    { state: 'stopped', generation: undefined },
   ] as const)('refuses inventory removal for an unsafe reviewed state: %j', async (overrides) => {
     vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
     mount();
@@ -456,7 +457,6 @@ describe('sandbox member visibility and control', () => {
     { snapshot_state: 'pending' },
     { snapshot_state: 'snapshotting' },
     { snapshot_state: 'importing' },
-    { generation: undefined },
     { deletion_state: 'pending' },
     { deletion_state: 'archived' },
   ] as const)(
@@ -785,7 +785,6 @@ describe('archive before physical sandbox deletion', () => {
     { state: 'stopped', snapshot_state: 'pending' },
     { state: 'stopped', snapshot_state: 'snapshotting' },
     { state: 'stopped', snapshot_state: 'importing' },
-    { state: 'stopped', generation: undefined },
     { state: 'stopped', container_id: null },
     { state: 'stopped', deletion_state: 'pending' },
     { state: 'stopped', deletion_state: 'archived' },

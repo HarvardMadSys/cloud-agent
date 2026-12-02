@@ -34,7 +34,6 @@ vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
 
 const WEEK = {
   preset: '7d' as const,
-  days: null,
   since: '2026-10-09T00:00:00Z',
   until: '2026-10-15T12:00:00Z',
   day_timezone: 'UTC' as const,

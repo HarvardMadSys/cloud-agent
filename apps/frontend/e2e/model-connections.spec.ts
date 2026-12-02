@@ -1,6 +1,6 @@
 import { expect, test } from './network-change';
 
-import { chatOnly, connectionView, offers } from './modelConnectionFixtures';
+import { chatOnly, connectionList, connectionView, offers } from './modelConnectionFixtures';
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -26,9 +26,7 @@ for (const viewport of [
     let submitted: Record<string, unknown> | null = null;
     await page.route('**/api/v1/agent/model-connections', async (route) => {
       if (route.request().method() === 'GET') {
-        await route.fulfill({
-          json: { enabled: true, configured: true, connections: saved ? [saved] : [] },
-        });
+        await route.fulfill({ json: connectionList(saved ? [saved] : []) });
         return;
       }
       submitted = route.request().postDataJSON();
@@ -112,7 +110,7 @@ test('personal connections fold beneath available models and keep a half-filled 
   let reads = 0;
   await page.route('**/api/v1/agent/model-connections', async (route) => {
     reads += 1;
-    await route.fulfill({ json: { enabled: true, configured: true, connections: [] } });
+    await route.fulfill({ json: connectionList([]) });
   });
   await page.goto('/settings/models');
 

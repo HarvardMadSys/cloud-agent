@@ -65,10 +65,10 @@ export interface AgentJobApi {
   /** The pull request the agent opened during this turn, if any. */
   published_pr_url: string | null;
   detail: string | null;
-  /** Raised by one on every change to this turn's row (absent on older servers). */
-  revision?: number;
+  /** Raised by one on every change to this turn's row. */
+  revision: number;
   /** The same counter for the conversation's row: title, pin, archive. */
-  thread_revision?: number;
+  thread_revision: number;
   metadata: Record<string, unknown> | null;
   created_at: string | null;
   updated_at: string | null;
@@ -101,10 +101,9 @@ export interface AgentJobApi {
   resources?: AttemptResourcesApi | null;
   /** Lightweight retry summaries; resource detail is loaded only on selection. */
   attempt_telemetry?: AgentAttemptSummaryApi[];
-  /** Conversation fields are optional so pre-thread deployments remain readable. */
   thread_id?: string | null;
   parent_job_id?: string | null;
-  turn_no?: number;
+  turn_no: number;
   /** Set on turns created by a fork: the original turn this row copies. */
   forked_from_job_id?: string | null;
 }

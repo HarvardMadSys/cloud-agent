@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -233,6 +234,7 @@ const AGENT_CONFIG = agentConfig({
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
@@ -286,6 +288,8 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     created_at: null,
     updated_at: null,
     turn_no: 2,
+    revision: 1,
+    thread_revision: 1,
     state: 'succeeded',
     task_prompt: 'Later',
     runtime: 'claude-code',
@@ -313,6 +317,8 @@ function sideChatFixture() {
     native_state: 'ready',
     native_fork_available: true,
     turn_no: 1,
+    revision: 1,
+    thread_revision: 1,
     state: 'succeeded',
     conversation_state: 'idle',
     task_prompt: 'Main',
@@ -1385,13 +1391,12 @@ describe('JobDetail', () => {
       patch: '',
       commits: [],
     });
-    // Absent by default: the stats bar is additive, and every case here
-    // predates it. The bar's own file covers what it renders when present.
+    // None by default: the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
     vi.mocked(createAgentTerminal).mockReset();
     vi.mocked(deleteAgentTerminal).mockReset();
-    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
     vi.mocked(resizeAgentTerminal).mockReset();
     vi.mocked(streamAgentTerminal).mockReset();
     vi.mocked(writeAgentTerminalInput).mockReset();
@@ -1407,27 +1412,7 @@ describe('JobDetail', () => {
         job={makeJob({
           skills: [{ id: 7, name: 'Review', description: 'Review changes', revision: 1 }],
         })}
-        threadJobs={[
-          {
-            id: 'ajob_later',
-            repo: 'owner/repository',
-            base_sha: 'abcdef1',
-            cancel_requested: false,
-            current_attempt_id: null,
-            published_pr_url: null,
-            detail: null,
-            metadata: null,
-            created_at: null,
-            updated_at: null,
-            turn_no: 2,
-            state: 'queued',
-            task_prompt: 'Later',
-            runtime: 'claude-code',
-            model: 'qwen-test',
-            model_connection_id: TEST_CONNECTION,
-            skills: [],
-          },
-        ]}
+        threadJobs={[laterTurn({ state: 'queued', skills: [] })]}
       />,
     );
     // The size is still the assertion: this job carries one skill and the
@@ -2235,6 +2220,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -2311,6 +2297,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_2',
               turnNo: 2,
+              state: 'done',
               forkable: true,
               messages: [],
               events: [
@@ -4575,9 +4562,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(terminal).not.toHaveTextContent('pytest -q');
     expect(terminal).not.toHaveTextContent('2 passed');
     expect(terminal).not.toHaveTextContent('Terminal input is available after the agent finishes');
@@ -4610,9 +4595,7 @@ describe('JobDetail', () => {
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
   });
 
@@ -5057,6 +5040,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Earlier answer', attemptNo: 1 }],
@@ -5091,6 +5075,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -5136,6 +5121,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_success',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Settled answer', attemptNo: 1 }],
@@ -5143,6 +5129,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_failed',
               turnNo: 2,
+              state: 'failed',
               forkable: false,
               messages: [
                 {
@@ -5183,6 +5170,7 @@ describe('JobDetail', () => {
     const historicalTurn = {
       jobId: 'ajob_0',
       turnNo: 1,
+      state: 'done' as const,
       forkable: true,
       messages: HISTORY,
       events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
@@ -5793,6 +5781,7 @@ describe('the trajectory tab', () => {
         {
           jobId: 'ajob_0',
           turnNo: 1,
+          state: 'done',
           forkable: true,
           messages: HISTORY,
           events: [{ kind: 'message', text: 'Earlier answer' }],
@@ -5887,6 +5876,7 @@ describe('conversation turn navigation', () => {
   const EARLIER_TURN = {
     jobId: 'ajob_0',
     turnNo: 1,
+    state: 'done' as const,
     forkable: false,
     messages: [
       {

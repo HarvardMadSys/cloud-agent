@@ -5,9 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { SandboxStatus } from './SandboxStatus';
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 
 function sandbox(fields: Partial<AdminSandbox>): AdminSandbox {
-  return { state: 'stopped', active_attempt_count: 0, ...fields } as AdminSandbox;
+  return {
+    ...SANDBOX_DEFAULTS,
+    state: 'stopped',
+    active_attempt_count: 0,
+    ...fields,
+  } as AdminSandbox;
 }
 
 afterEach(cleanup);

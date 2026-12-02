@@ -6,6 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // The calls are mocked; the error helpers and the vocabulary are the real ones.
@@ -59,6 +60,8 @@ function ready(model: string, runtimes = EVERY): api.ModelStatus {
       },
     },
     checked_at: '2026-10-28T00:00:00Z',
+    efforts: {},
+    efforts_checked_at: null,
   };
 }
 
@@ -126,13 +129,7 @@ function fillNew(models: string[]) {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    checks_per_hour: 20,
-    max_models: 16,
-    connections: [connection],
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));
 });
 afterEach(cleanup);
 
@@ -255,12 +252,7 @@ describe('adding a connection', () => {
   });
 
   it('adds model IDs from the keyboard and caps them at the server limit', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      max_models: 2,
-      connections: [],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { max_models: 2 }));
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     const input = screen.getByLabelText('Model IDs');
@@ -449,11 +441,9 @@ describe('a saved connection', () => {
   });
 
   it('allows cleanup while the deployment gate is off but prevents new use', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: false,
-      connections: [{ ...connection, enabled: false }],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, enabled: false }], { enabled: false }),
+    );
     renderSettings();
     expect(await screen.findByText(/not available on this deployment/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
@@ -528,11 +518,9 @@ describe('reasoning levels', () => {
   const refreshedAt = '2026-11-30T00:00:00Z';
 
   it('says what the provider declares, and that a model verified earlier is unknown', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [{ ...connection, model_status: [declared, ready('another-model')] }],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
+    );
     renderSettings();
     expect(
       await within(region()).findByText('Reasoning levels the provider declares: high, max'),
@@ -648,12 +636,7 @@ describe('signing in at the deployment provider', () => {
   const offer = { name: 'Example Inference', base_url: 'https://api.provider.example/v1' };
 
   it('offers it above adding a connection by hand, and steps aside while a form is open', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [],
-      sign_in: offer,
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
     renderSettings();
     const button = await screen.findByRole('button', {
       name: 'Create or link a Example Inference account',
@@ -666,24 +649,16 @@ describe('signing in at the deployment provider', () => {
   });
 
   it('offers nothing while connections are switched off', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: false,
-      connections: [connection],
-      sign_in: offer,
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([connection], { enabled: false, sign_in: offer }),
+    );
     renderSettings();
     await screen.findByRole('article', { name: connection.name });
     expect(screen.queryByRole('button', { name: /Create or link/ })).not.toBeInTheDocument();
   });
 
   it('reads in Chinese', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [],
-      sign_in: offer,
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
     renderSettings('zh-CN');
     expect(
       await screen.findByRole('button', { name: '创建或关联 Example Inference 账号' }),

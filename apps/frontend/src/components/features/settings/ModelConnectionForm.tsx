@@ -6,7 +6,6 @@ import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import {
   createModelConnection,
   invalidFields,
-  MAX_MODELS,
   refusedModels,
   takenModel,
   updateModelConnection,
@@ -139,13 +138,13 @@ function Field({
  */
 export function ModelConnectionForm({
   connection,
-  maxModels = MAX_MODELS,
+  maxModels,
   operate,
   onSaved,
   onCancel,
 }: {
   connection?: ModelConnection;
-  maxModels?: number;
+  maxModels: number;
   operate: Operate;
   /** `null`: saved, but another change overtook its answer; the page re-reads. */
   onSaved: (connection: ModelConnection | null) => void;
