@@ -22,10 +22,9 @@ from __future__ import annotations
 # it by this deployment's work label. It is made from the sandbox image or
 # one committed from it, so it carries only that image's runtime and helper
 # labels and the download's own. Any other label of this platform's marks a
-# container someone else owns, such as a chat, snapshot or copy source made
-# from a version an earlier release kept with the work label still on it.
-# Those, another deployment's check, and Compose services stay for the
-# inventory to count. `probes_removed` stays the count of self-tests only.
+# container someone else owns, such as a chat, snapshot, copy source or
+# environment test (``hybridinference.environment-test``). Those, another
+# deployment's check, and Compose services stay for the inventory to count. `probes_removed` stays the count of self-tests only.
 _QUIESCE = r"""
 import json, shutil, subprocess, sys
 from pathlib import Path
