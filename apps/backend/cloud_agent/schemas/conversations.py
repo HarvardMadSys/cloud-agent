@@ -11,9 +11,7 @@ from cloud_agent.schemas.jobs import (
     AgentJobResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.messages import (
-    AgentPendingMessageResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     AgentThreadMessageResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    QueuePausedReason,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
 AgentSessionState = Literal[
@@ -239,22 +237,15 @@ class AgentThreadResponse(BaseModel):
     title: str
     messages: list[AgentThreadMessageResponse]
     jobs: list[AgentJobResponse]
-    history_version: int = 2
     #: Latest turn identity does not depend on which history page is shown.
     current_job_id: str | None = None
     #: Continue in the requested direction (older by default, newer with after).
     next_cursor: str | None = None
     #: Reload only the mutable tail; retain already loaded older pages.
     sync_cursor: str | None = None
-    #: False means use the existing /threads/{id}/messages endpoint for the queue.
-    pending_messages_complete: bool = True
     created_at: str | None = None
     updated_at: str | None = None
     archived_at: str | None = None
-    #: Messages written while a turn was running, in the order they will go.
-    pending_messages: list[AgentPendingMessageResponse] = Field(default_factory=list)
-    #: Why the queue is not moving by itself, until the owner continues it.
-    queue_paused_reason: QueuePausedReason | None = None
 
 
 class AgentThreadStatsResponse(BaseModel):

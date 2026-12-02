@@ -603,8 +603,8 @@ container ID, image or generation:
 | Route | What it reads |
 |---|---|
 | `GET /v1/agent/usage/containers` | Containers behind chats the owner has not deleted, active first, with limits and the latest sample of a running one. Fresh samples (90 seconds) are summed into current CPU and memory. |
-| `GET /v1/agent/usage/resources?days=` | Per UTC day: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
-| `GET /v1/agent/usage/tokens?days=` | The admin Usage aggregation, filtered to the owner's runs: reported tokens and turns by day and by model (see [Usage](#usage)). |
+| `GET /v1/agent/usage/resources?range=` | For `today`, `7d`, `30d` or `all` (`7d` when absent), per UTC day, week or month: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
+| `GET /v1/agent/usage/tokens?range=` | The admin Usage aggregation over the same range, filtered to the owner's runs: reported tokens and turns by bucket and by model (see [Usage](#usage)). |
 
 Running time counts the `starting`, `running` and `stopping` states. Each
 accepted sample adds the time since the

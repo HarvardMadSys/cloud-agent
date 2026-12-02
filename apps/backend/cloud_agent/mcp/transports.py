@@ -85,9 +85,6 @@ PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 #: The header carrying a server-assigned session.
 SESSION_ID_HEADER = "mcp-session-id"
 
-#: Response headers a client must act on, and the only ones it reads.
-_FORWARDED_RESPONSE_HEADERS = ("content-type", SESSION_ID_HEADER, PROTOCOL_VERSION_HEADER)
-
 #: The largest response body this platform will read into memory.
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 

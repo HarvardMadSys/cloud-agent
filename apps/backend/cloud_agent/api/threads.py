@@ -127,9 +127,9 @@ async def get_agent_thread(
 ) -> AgentThreadResponse:
     """Return a bounded recent history page; follow cursors for explicit backfill.
 
-    Version 2 retains the message/job arrays and chronological order. Wide
-    messages are explicit previews with a chunked detail endpoint. Queue
-    snapshots advertise completeness; the dedicated queue endpoint is unchanged.
+    Messages and jobs come in chronological order. Wide messages are explicit
+    previews with a chunked detail endpoint. The waiting queue is its own read
+    (``/threads/{id}/messages``).
     """
     job_store = _require_store(store)
     try:

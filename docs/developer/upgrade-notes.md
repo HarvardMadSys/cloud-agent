@@ -172,6 +172,77 @@ serving; while both serve, each treats the other's rows as stale and reduces
 them again, and every answer stays exact. The downgrade drops the column, and
 an earlier release reduces the rows this one wrote once more.
 
+### Five tables nothing reads are dropped
+
+`0132_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
+model from the Gateway's catalog, which chooses nothing),
+`agent_pr_archive_checks` (archiving on merge, removed in #736),
+`agent_sandbox_snapshots` and `agent_snapshot_jobs` (the platform publisher's,
+removed in #1103) with their two trigger functions, and
+`agent_mcp_catalog_cache` (the MCP catalogue's cache before 0061;
+`agent_mcp_catalog_snapshots` stays). Their contents are lost. The control
+plane being replaced reads none of them and keeps serving. Dropping the two
+publisher tables also locks `agent_sandboxes` and `agent_jobs`; each lock is
+waited for at most five seconds, so a long read makes the migration fail and
+roll back with nothing changed, and it can be applied again. The downgrade
+puts every table, trigger and function back, empty.
+
+### The background workers' wake-ups are dropped
+
+`0133_drop_background_wakeups` drops the six triggers that notified
+`agent_background_work` when a job or attempt finished, a member's turn ended
+or a sandbox group's snapshot state moved, and their functions
+`agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
+listened on that channel since the snapshot, publish and ledger workers were
+removed. It changes no rows, and the control plane being replaced keeps
+serving. Each trigger's table lock is waited for at most five seconds, so a
+long read makes the migration fail and roll back with nothing changed, and it
+can be applied again. The downgrade puts the triggers back.
+
+### The runner lease's late import is finished
+
+`0134_finish_late_settings_import` settles each host that was never offered
+the runner lease (`AGENT_LEASE_TTL`), which became a host setting after hosts
+had imported their own values once: one whose last report carries a lease (41
+to 900 seconds, not the default 120) that no administrator has set or reset,
+for that server or for every server, gets it as that server's setting now; one
+whose last report predates the lease setting has its first import opened again,
+so its next complete heartbeat imports whatever it reports that no
+administrator has set or reset. It changes only those hosts' rows, and the
+control plane being replaced keeps serving. `settings_late_imported`, which
+recorded who had been offered the lease, stays until a later revision drops
+it: this release no longer reads it, and the release being replaced reads it
+on every heartbeat. Running the migration again changes nothing. Its
+downgrade records every host whose first import is complete as having been
+offered the lease, as the release before this one expects, so that release
+imports no lease late after a rollback.
+
+## A sign-in from before browser sessions ends
+
+A session cookie is now read only as a browser session, which holds the
+browser's signed-in accounts. A cookie from before browser sessions (#1135),
+naming a single account's session, no longer signs anyone in: its holder signs
+in again, and nothing else of theirs changes. Such a cookie can still be live
+for up to **Session lifetime** (`accounts.session_ttl_days`, 30 days by
+default) after the sign-in that set it. The session rows stay until they
+expire, as every session's do.
+
+## Answers kept for older clients are gone
+
+The web app of this release reads none of these; a script that calls the API
+may:
+
+- `GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue
+  (`pending_messages`, `pending_messages_complete`, `queue_paused_reason`), nor
+  sends `history_version`. Read the queue from
+  `GET /v1/agent/threads/{thread_id}/messages`.
+- `GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take only
+  `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are no
+  longer read: a request with only them reads `7d`. The answer's `period`
+  always names its `preset` and no longer has `days`.
+- `GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when the
+  deployment's Terms files are in use; the files are in `terms_by_locale`.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock

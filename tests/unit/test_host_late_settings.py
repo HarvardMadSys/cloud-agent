@@ -28,7 +28,6 @@ from cloud_agent_host.service.runtime_settings import RuntimeSettings
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
-    LATE_IMPORT_KEYS,
     RUNNER_SETTING_KEYS,
     validate_admin_change,
 )
@@ -41,12 +40,11 @@ def _no_snapshot():
     settings.reset_settings()
 
 
-def test_the_lease_is_a_bounded_runner_setting_imported_late() -> None:
+def test_the_lease_is_a_bounded_runner_setting() -> None:
     lease = HOST_SETTINGS_BY_KEY["lease_ttl_s"]
     assert lease.env == "AGENT_LEASE_TTL"
     assert lease.scope == "runner"
     assert "lease_ttl_s" in RUNNER_SETTING_KEYS
-    assert "lease_ttl_s" in LATE_IMPORT_KEYS
     # Above one heartbeat interval plus one request timeout, at most the cap.
     assert lease.minimum > attempt_lease._UNRENEWABLE_LEASE_S
     assert lease.maximum == 900
@@ -161,12 +159,24 @@ def test_with_another_registry_saved_only_hosts_reporting_it_are_current(monkeyp
     assert runtime_upgrades.registry_url() == "https://npm.example.org"
     hosts = _hosts(
         {"runtime_registry_url": "https://npm.example.org"},
-        None,
         {"runtime_registry_url": ""},
     )
-    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-1", "runner-2"]
+    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-1"]
     # Offline hosts are not waited for.
-    assert runtime_upgrades.registry_lagging_hosts(_hosts(None, status="offline")) == []
+    assert (
+        runtime_upgrades.registry_lagging_hosts(
+            _hosts({"runtime_registry_url": ""}, status="offline")
+        )
+        == []
+    )
+
+
+def test_a_host_that_downloads_nothing_is_not_waited_for(monkeypatch) -> None:
+    """Only a container backend downloads versions, and only it reports a registry."""
+    row = settings.initial_settings()
+    row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org/"}))
+    settings.apply_settings(1, row)
+    assert runtime_upgrades.registry_lagging_hosts(_hosts(None, {})) == []
 
 
 def test_the_registry_cache_is_kept_per_registry(monkeypatch) -> None:

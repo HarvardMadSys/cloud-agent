@@ -40,9 +40,7 @@ class UsageRange(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    preset: RangePreset | None = None
-    #: Days, for a read that named a day count rather than a preset.
-    days: int | None = None
+    preset: RangePreset
     since: datetime
     until: datetime
     day_timezone: Literal["UTC"] = "UTC"
@@ -122,15 +120,6 @@ def resolve_range(
         bucket=bucket_size(since, until),
         first_record_at=first if preset == "all" else None,
     )
-
-
-def day_range(days: int, *, max_days: int, now: datetime | None = None) -> UsageRange:
-    """The legacy ``days=N`` read: the last N UTC days, today included."""
-    if not 1 <= days <= max_days:
-        raise ValueError(f"Choose between 1 and {max_days} days.")
-    until = (now or datetime.now(UTC)).astimezone(UTC)
-    since = _midnight(until) - timedelta(days=days - 1)
-    return UsageRange(days=days, since=since, until=until, bucket=bucket_size(since, until))
 
 
 def bucket_dates(spans: list[Bucket]) -> list[tuple[date, date]]:

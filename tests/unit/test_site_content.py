@@ -164,7 +164,6 @@ def test_terms_files_replace_the_admin_settings(site_dir: Path) -> None:
 
     assert auth._terms() == {
         "terms_url": "",
-        "terms_text": "Terms.",
         "terms_by_locale": {"en": "Terms.", "zh-CN": "条款。"},
     }
 

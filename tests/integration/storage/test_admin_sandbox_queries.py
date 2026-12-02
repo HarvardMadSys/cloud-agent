@@ -768,13 +768,7 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         from_states=("running",),
         to_state="succeeded",
     )
-    # This test starts after the completed publication pipeline. Unfinished
-    # snapshots are a separate stop blocker and must not wake the group later.
     async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandbox_snapshots SET state='failed' WHERE sandbox_id=$1",
-            sandbox["sandbox_id"],
-        )
         await conn.execute(
             "UPDATE agent_sandboxes SET snapshot_state='quiescent' WHERE id=$1",
             sandbox["sandbox_id"],
