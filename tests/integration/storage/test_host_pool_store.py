@@ -133,6 +133,7 @@ async def _create_job(store: Storage, **overrides) -> dict:
         "task_prompt": "do the thing",
         "runtime": "claude-code",
         "model": "glm-5.1",
+        "environment_selection": {},
     }
     params.update(overrides)
     return await store.conversation_commands.create_job(**params)

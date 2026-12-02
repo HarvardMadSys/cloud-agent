@@ -157,6 +157,7 @@ async def _create_job(store: Storage, *, user_id: str = _OWNER) -> dict[str, Any
         runtime="claude-code",
         model="glm-5.1",
         base_sha="deadbeef",
+        environment_selection={},
     )
 
 

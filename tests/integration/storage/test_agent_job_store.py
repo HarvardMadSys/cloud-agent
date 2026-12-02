@@ -107,8 +107,11 @@ async def _create_job(store: Storage, **overrides) -> dict:
         "runtime": "claude-code",
         "model": "glm-5.1",
         "base_sha": "deadbeef",
+        "environment_selection": {},
     }
     params.update(overrides)
+    if params["environment_selection"] is None:
+        params["environment_selection"] = {}
     return await store.conversation_commands.create_job(**params)
 
 

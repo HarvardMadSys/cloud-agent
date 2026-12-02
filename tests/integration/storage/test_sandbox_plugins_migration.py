@@ -18,7 +18,11 @@ _THIS = "0048_sandbox_plugins"
 
 async def test_plugin_upgrade_defaults_and_rollback_preserve_existing_chats(store):
     """Older writers can omit plugins; rollback removes only the new column."""
-    job = await _create_job(store, setup_script="npm ci", metadata={"origin": "test"})
+    job = await _create_job(
+        store,
+        environment_selection={"has_setup_override": True, "setup_override": "npm ci"},
+        metadata={"origin": "test"},
+    )
     config = _db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)

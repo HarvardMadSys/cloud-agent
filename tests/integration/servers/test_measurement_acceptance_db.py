@@ -414,6 +414,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         runtime=RUNTIME,
         model=MODEL,
         base_sha="a" * 40,
+        environment_selection={},
     )
     claim = await store.attempt_commands.claim_job(
         worker_id="acceptance-worker",

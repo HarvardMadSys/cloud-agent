@@ -36,8 +36,7 @@ class ConversationCommands(Protocol):
         execution_profile: str | None = None,
         reasoning_effort: str | None = None,
         base_sha: str | None = None,
-        setup_script: str | None = None,
-        environment_selection: dict[str, Any] | None = None,
+        environment_selection: dict[str, Any],
         plugins: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         mcp_bindings: list[dict[str, Any]] | None = None,
@@ -49,6 +48,10 @@ class ConversationCommands(Protocol):
         ssh_server_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Create a queued job and return it.
+
+        ``environment_selection`` chooses the environment the new conversation
+        is bound to, and its setup script; the binding is frozen in the same
+        transaction, so every conversation created has one.
 
         ``ssh_server_ids`` enables the owner's ready SSH servers for the new
         chat in the same transaction, so its first turn can already reach
