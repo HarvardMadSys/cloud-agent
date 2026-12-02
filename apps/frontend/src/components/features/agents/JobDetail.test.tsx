@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { soleTurnConversationState } from '@/test/conversationState';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
 import '@testing-library/jest-dom/vitest';
 
@@ -236,6 +237,7 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -287,6 +289,7 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     updated_at: null,
     turn_no: 2,
     state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
     runtime: 'claude-code',
     model: 'qwen-test',
@@ -670,9 +673,8 @@ describe('JobDetail', () => {
     ['signed out', {}, undefined, undefined],
     ['queued', { state: 'queued' }, 'alice', undefined],
     ['running', { state: 'running' }, 'alice', undefined],
-    ['a later queued turn', {}, 'alice', 'queued'],
-    ['a later running turn', {}, 'alice', 'running'],
-    ['a later publishing turn', {}, 'alice', 'publishing'],
+    ['a later queued turn', { conversationState: 'queued' }, 'alice', 'queued'],
+    ['a later running turn', { conversationState: 'running' }, 'alice', 'running'],
   ] as const)(
     'disables PR watching when the conversation is %s',
     async (_reason, overrides, userId, latestState) => {
@@ -758,7 +760,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
-  it.each([null, 'queued', 'running', 'publishing'])(
+  it.each([null, 'queued', 'running'])(
     'keeps PR watching disabled when the latest queue turn state is %s',
     async (latestJobState) => {
       vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
@@ -878,7 +880,7 @@ describe('JobDetail', () => {
     }
   });
 
-  it.each(['queued', 'running', 'publishing'] as const)(
+  it.each(['queued', 'running'] as const)(
     'polls a historical conversation while the latest queue turn is %s until it settles',
     async (initialState) => {
       vi.useFakeTimers();
@@ -1407,27 +1409,7 @@ describe('JobDetail', () => {
         job={makeJob({
           skills: [{ id: 7, name: 'Review', description: 'Review changes', revision: 1 }],
         })}
-        threadJobs={[
-          {
-            id: 'ajob_later',
-            repo: 'owner/repository',
-            base_sha: 'abcdef1',
-            cancel_requested: false,
-            current_attempt_id: null,
-            published_pr_url: null,
-            detail: null,
-            metadata: null,
-            created_at: null,
-            updated_at: null,
-            turn_no: 2,
-            state: 'queued',
-            task_prompt: 'Later',
-            runtime: 'claude-code',
-            model: 'qwen-test',
-            model_connection_id: TEST_CONNECTION,
-            skills: [],
-          },
-        ]}
+        threadJobs={[laterTurn({ state: 'queued', skills: [] })]}
       />,
     );
     // The size is still the assertion: this job carries one skill and the

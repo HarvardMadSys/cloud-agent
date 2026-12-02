@@ -111,6 +111,7 @@ function conversation(id: string, repo = 'owner/repo'): AgentConversationApi {
       turn_no: 1,
       repo,
       state: 'succeeded',
+      conversation_state: 'idle',
       task_prompt: 'Follow-up',
       created_at: '2026-09-01T00:00:00Z',
     } as AgentJobApi,
@@ -781,13 +782,12 @@ describe('sidebar navigation interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
     fireEvent.click(await screen.findByRole('button', { name: 'owner/empty · Already added' }));
     expect(screen.getAllByTitle('owner/empty')).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!).addedProjects).toEqual(
-      ['owner/empty'],
-    );
+    const preferences = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
+    expect(preferences.addedProjects).toEqual(['owner/empty']);
   });
   it('shows a spinner while running and clears completion unread dots when opened', async () => {
     const running = conversation('a');
-    running.job.state = 'running';
+    Object.assign(running.job, { state: 'running', conversation_state: 'running' });
     api.list.mockResolvedValue({ conversations: [running, base[1]], next_cursor: null });
     const { rerender } = render(<AgentsSidebar />);
     await screen.findByRole('link', { name: 'Task a' });

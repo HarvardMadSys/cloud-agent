@@ -46,9 +46,6 @@ export function agentLiveStatus(
     } else if (event.event_type === 'tool_result') {
       if (typeof payload.tool_use_id === 'string' && payload.tool_use_id) {
         pendingTools.delete(`id:${payload.tool_use_id}`);
-      } else if (pendingTools.size === 1) {
-        // An id-less legacy result can settle only an unambiguous single call.
-        pendingTools.clear();
       }
       response = 'waiting';
     } else if (event.event_type === 'message') {
@@ -72,8 +69,6 @@ export function agentLiveStatus(
           'cancelled_by_owner',
           'workspace_finalizing',
           'shared_workspace_settled',
-          'publishing',
-          'shared_snapshot_publishing',
         ].includes(phase)
       ) {
         pendingTools.clear();

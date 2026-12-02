@@ -681,13 +681,13 @@ describe('owner-wide agent notifications', () => {
     );
   });
 
-  it('seeds history quietly and alerts once when an observed turn finishes, after publishing', async () => {
+  it('seeds history quietly and alerts once when an observed turn finishes', async () => {
     list.mockResolvedValue(
       page([job(), job({ id: 'old', thread_id: 'old-thread', state: 'succeeded' })]),
     );
     await mount();
     expect(notify).not.toHaveBeenCalled();
-    await changed(job({ state: 'publishing', revision: 2 }));
+    await changed(job({ state: 'running', revision: 2 }));
     expect(notify).not.toHaveBeenCalled();
     await changed(job({ state: 'succeeded', revision: 3 }));
     expect(notify).toHaveBeenCalledExactlyOnceWith(

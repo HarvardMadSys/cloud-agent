@@ -23,6 +23,7 @@ const JOB: AgentJob = {
   id: 'ajob_workspace',
   title: 'Generate artifacts',
   state: 'done',
+  conversationState: 'idle',
   repo: 'owner/repo',
   baseSha: 'abcdef1',
   branch: 'agent/ajob_workspace',

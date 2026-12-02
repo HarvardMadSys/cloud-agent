@@ -7,6 +7,7 @@ import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -71,6 +72,7 @@ function session(
       runtime: 'codex',
       model: 'model',
       state: 'succeeded',
+      conversation_state: soleTurnConversationState(job.state ?? 'succeeded'),
       published_pr_url: 'https://github.com/owner/alpha/pull/1',
       ...job,
     } as AgentJobApi,
@@ -92,12 +94,7 @@ function listing(options: AgentSessionListOptions = {}) {
     (item) =>
       Boolean(item.archived_at) === (options.archived ?? true) &&
       (!options.search || item.title.toLowerCase().includes(options.search.toLowerCase())) &&
-      (!options.state ||
-        (item.job.conversation_state
-          ? item.job.conversation_state === options.state
-          : options.state === 'idle'
-            ? item.job.state === 'succeeded' || item.job.state === 'cancelled'
-            : item.job.state === options.state)),
+      (!options.state || item.job.conversation_state === options.state),
   );
   const facets = new Map<string | null, number>();
   for (const item of matches) facets.set(item.job.repo, (facets.get(item.job.repo) ?? 0) + 1);

@@ -187,6 +187,7 @@ function conversation(streamed: AgentEvent[] = []): AgentJob {
     title: 'Current task',
     prompt: 'Keep going',
     state: 'running',
+    conversationState: 'running',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',

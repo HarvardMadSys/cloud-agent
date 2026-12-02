@@ -87,7 +87,7 @@ describe('recorded turn outputs', () => {
     expect(recordedTurnOutputs(JOB, [event(patch()), marker])).toBeNull();
   });
 
-  it.each(['queued', 'running', 'publishing'] as const)(
+  it.each(['queued', 'running'] as const)(
     'does not advertise outputs while a turn is %s',
     (state) => {
       expect(

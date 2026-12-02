@@ -9,13 +9,13 @@ import type { AgentGoal, AgentJob, AgentJobState, GoalTurn } from '../types';
  * Preserve a server result as a per-turn display state.
  *
  * Historical turns and their actions keep the distinction between success,
- * failure and cancellation. Conversation badges use `toConversationState`
- * to present successful and stopped turns as idle regardless of publication.
+ * failure and cancellation. Conversation badges read the conversation's own
+ * `conversation_state` instead, which shows successful and stopped turns as idle.
  */
 export function toDisplayState(job: AgentJobApi): AgentJobState {
   if (job.state === 'queued') return 'queued';
-  if (job.state === 'running' || job.state === 'publishing') return 'running';
-  // Retain the legacy result values for historical turn consumers.
+  if (job.state === 'running') return 'running';
+  // A successful turn says whether it opened a pull request.
   if (job.state === 'succeeded') return job.published_pr_url ? 'done' : 'needs_review';
   if (job.state === 'failed') return 'failed';
   if (job.state === 'cancelled') return 'cancelled';

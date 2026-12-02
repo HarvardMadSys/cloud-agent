@@ -235,8 +235,7 @@ export function usePendingMessages({
   // conversation (its pause), or to one of its turns is pushed and read at
   // once; the clock is then only a backstop.
   const pushLive = useAgentPushLive();
-  const latestTurnActive =
-    latestJobState === 'queued' || latestJobState === 'running' || latestJobState === 'publishing';
+  const latestTurnActive = latestJobState === 'queued' || latestJobState === 'running';
   const interval = !threadId
     ? null
     : waiting || active || latestTurnActive || !loaded

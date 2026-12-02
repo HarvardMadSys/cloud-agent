@@ -29,9 +29,7 @@ export function sideChatAnchor(
   jobs: AgentJobApi[],
 ) {
   const rows = jobs.filter((row) => row.thread_id === source.threadId);
-  const anchor =
-    latestJob(rows.filter((row) => ['running', 'publishing'].includes(row.state))) ??
-    latestJob(rows);
+  const anchor = latestJob(rows.filter((row) => row.state === 'running')) ?? latestJob(rows);
   return { jobId: anchor?.id ?? source.id, sandboxId: source.sandboxId ?? '' };
 }
 

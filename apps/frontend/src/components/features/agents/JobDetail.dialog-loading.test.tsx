@@ -78,6 +78,7 @@ const job: AgentJob = {
   title: 'Current task',
   prompt: 'Fix the issue',
   state: 'running',
+  conversationState: 'running',
   repo: 'owner/repository',
   baseRef: 'dev',
   baseSha: 'abcdef1',

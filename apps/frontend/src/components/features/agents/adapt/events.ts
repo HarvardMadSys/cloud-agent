@@ -441,9 +441,7 @@ export function displayEvents(events: AgentJobEventApi[], job?: AgentJobApi): Ag
         ? 'failed'
         : row.output !== undefined
           ? 'received'
-          : job &&
-              (job.state === 'running' || job.state === 'publishing') &&
-              job.current_attempt_id === event.attempt_id
+          : job && job.state === 'running' && job.current_attempt_id === event.attempt_id
             ? 'waiting'
             : 'not_recorded';
       const rowIndex = rows.push(row) - 1;

@@ -331,7 +331,7 @@ export interface AgentJob {
   /** A cancelled live turn must no longer request an answer or approval. */
   cancelRequested?: boolean;
   /** Authoritative activity across all turns, including when viewing a historical job. */
-  conversationState?: ConversationState;
+  conversationState: ConversationState;
   /** Short badge text next to the title, e.g. gate hold or failure reason. */
   stateNote?: string;
   /**

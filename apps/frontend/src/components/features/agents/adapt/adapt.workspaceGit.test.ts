@@ -16,6 +16,7 @@ const JOB: AgentJobApi = {
   model: 'glm-5.1',
   base_sha: 'abcdef1234567890',
   state: 'running',
+  conversation_state: 'running',
   cancel_requested: false,
   current_attempt_id: 1,
   published_pr_url: null,

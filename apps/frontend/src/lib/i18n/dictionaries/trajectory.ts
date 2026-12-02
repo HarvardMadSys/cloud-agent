@@ -197,7 +197,6 @@ export const trajectoryEn = {
     "The permission mode is the CLI's own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.",
 
   'runDetails.summary': 'Turn {number} summary',
-  'runDetails.publishing': 'Publishing',
   'runDetails.notRecorded': 'Status not recorded',
   'runDetails.elapsed': 'Elapsed',
   'runDetails.failureMissing':
