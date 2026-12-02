@@ -121,9 +121,9 @@ class ConversationCommands(Protocol):
         A chat need not be archived or idle: the same commit cancels its
         queued turns, asks a running turn to stop, pauses its goal and
         releases its residency. ``released_residencies`` lists each released
-        generation with its host and grant id for the caller to revoke and to
-        close on the owning host. The job, residency and sandbox ledgers are
-        kept; uploaded files and unsent messages are deleted outright.
+        generation with its host, for the caller to close on the owning host.
+        The job, residency and sandbox ledgers are kept; uploaded files and
+        unsent messages are deleted outright.
         """
         ...
 

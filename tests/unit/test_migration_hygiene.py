@@ -265,6 +265,7 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         "agent_mcp_transport_sessions",  # created and dropped by 0008
         "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
         "agent_snapshot_jobs",  # 0001 -> dropped by 0132
+        "agent_attempt_ledger",  # 0001 -> dropped by 0135
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (

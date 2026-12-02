@@ -266,7 +266,7 @@ class _SuspendableTerminalProcess(_TerminalProcess):
 
 class _WorkspaceBackend(RetainedChatBackend):
     def __init__(self) -> None:
-        self.spec = SimpleNamespace(thread_id="athr_source", shared_live=True)
+        self.spec = SimpleNamespace(thread_id="athr_source")
         self.manager = SimpleNamespace(
             require_network=lambda _spec: None,
             import_base_bundle=self._import_base_bundle,
@@ -947,7 +947,6 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
     assert "base-bundle-stream-v1" not in health.json()["capabilities"]
     rows = listed.json()["sandboxes"]
     assert len(rows) == 1
-    assert rows[0]["shared_live"] is True
     assert {member["thread_id"] for member in rows[0]["members"]} == {
         "athr_source",
         "athr_child",

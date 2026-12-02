@@ -299,7 +299,7 @@ async def _reserve_retained_chat(
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=job["execution_profile"],
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
@@ -372,7 +372,7 @@ async def _reserve_shared_chat(
         fork_helper_version=fork_helper_version,
         disk_limit_mib=disk_limit_mib,
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
@@ -1063,7 +1063,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
         )
-        is None
+        is False
     )
     assert (
         await heartbeat_one(
@@ -1072,7 +1072,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             generation=residencies["source"]["generation"],
             host="shared-runner",
         )
-        == ""
+        is True
     )
     retried_residencies = await store.session_fork.establish_session_fork_residencies(
         operation_id=operation["id"],
@@ -1185,8 +1185,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # A STOPPED heartbeat can be sampled after the fork registered its new
     # residency generation but before the source process was restarted. By the
     # time it is committed, Fork is READY and the durable process generation is
-    # newer. Neither reconciliation nor grant release may roll that process
-    # back to stopped after the operation fence itself has cleared.
+    # newer. Neither reconciliation nor a residency release may roll that
+    # process back to stopped after the operation fence itself has cleared.
     assert (
         await store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
@@ -1221,7 +1221,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
         )
-        is None
+        is False
     )
     assert (
         await heartbeat_one(
@@ -1230,7 +1230,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             generation=residencies["source"]["generation"],
             host="shared-runner",
         )
-        == ""
+        is True
     )
     same_request = await store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
@@ -1282,7 +1282,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
 
 
 async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage):
-    """Fork hands two fresh member grants to the group's machine; not a removed one."""
+    """Fork hands two fresh member residencies to the group's machine; not a removed one."""
     job, claim, sandbox = await _reserve_shared_chat(store)
     fence = {
         "thread_id": job["thread_id"],
@@ -1424,7 +1424,6 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
                 "thread_id": child["thread_id"],
                 "generation": residencies["target"]["generation"],
                 "host": "shared-runner",
-                "grant_id": "",
             }
         ],
     }
@@ -3364,7 +3363,7 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
             host="runner-a",
             sandbox_id=sandbox["sandbox_id"],
         )
-        is None
+        is False
     )
     async with pool.acquire() as conn:
         member = await conn.fetchrow(
@@ -4249,8 +4248,6 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
                 "thread_id": job["thread_id"],
                 "generation": residency["generation"],
                 "host": "shared-runner",
-                # No platform grant: turns run on the owner's connection key.
-                "grant_id": None,
             },
         }
     ]
@@ -4469,7 +4466,6 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
                 "thread_id": job["thread_id"],
                 "generation": sandbox["residency_generation"],
                 "host": "runner-a",
-                "grant_id": None,
             },
         }
     ]
@@ -4677,9 +4673,6 @@ async def test_model_credential_follows_the_fence(pool, store: Storage):
     identity = await store.credential_queries.resolve_model_credential(**fence)
     assert identity is not None
     assert identity["user_id"] == "user-1"
-    # The budget assertion that sat here went with the column: a grant scopes
-    # what may be called, and the per-user daily quota governs how much. Every
-    # fence assertion below — the subject of this test — is unchanged.
 
     # A different generation never resolves.
     assert (
@@ -5049,8 +5042,8 @@ async def test_a_turn_reserved_but_not_admitted_can_still_be_handed_back(store: 
 async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(store: Storage):
     """The aborted attempt takes its activation of the chat's member with it.
 
-    Grant renewal hands back an attempt whose grant the Gateway will not
-    renew, and that attempt may already have reserved its chat. The member
+    A claim handed back because its credentials could not be prepared may
+    already have reserved its chat. The member
     went on naming the aborted attempt as its active one, which nothing
     clears once the attempt is no longer running: every later reservation
     of the chat was refused, and its group never counted as idle.

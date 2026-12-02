@@ -81,7 +81,7 @@ class AllCapabilities:
         job = await self.get_job(job_id)  # type: ignore[attr-defined]
         sandbox = job.get("thread_sandbox")
         thread_id = job.get("thread_id")
-        group = isinstance(sandbox, dict) and sandbox.get("shared_live") is True
+        group = isinstance(sandbox, dict)
         state = (sandbox.get("state") or "running") if group else None
         return TerminalControlRoute(
             thread_id=thread_id,

@@ -47,7 +47,6 @@ def _context(runtime_id="claude-code", **changes):
         sandbox_id="asbx_group",
         generation=1,
         runtime_id=runtime_id,
-        shared_live=True,
     )
     launch = replace(
         ResidentLaunch(

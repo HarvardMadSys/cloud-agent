@@ -17,10 +17,11 @@ database that is not there is a failure to report, never a reason to skip.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -45,6 +46,7 @@ from cloud_agent.application.pending_messages import settle_queue, settle_waitin
 from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
+from cloud_agent.storage._sql.sandbox_transitions import ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories import pending_messages as pending_message_storage
 from cloud_agent.workers.attempts import reap_expired_attempts
@@ -55,6 +57,9 @@ from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_RUNTIME_PINS,
     shared_deployment_capability,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -1391,22 +1396,45 @@ async def test_guarded_submit_waits_for_actual_sibling_admission_at_the_group_lo
     admission_pid = None
     group = await api.store.sandbox.thread_sandbox(thread_id=thread_id)
     assert group is not None
-    original_capture = api.store.sandbox._capture_attempt_ledger
 
-    async def hold_admission(conn: Any, **fields: Any) -> None:
+    async def hold_admission(conn: Any) -> None:
         nonlocal admission_pid
-        await original_capture(conn, **fields)
-        if fields["thread_id"] == sibling["thread_id"]:
-            # Hold the admission's next write boundary in its own transaction.
-            # Its attempt and membership are already locked in normal order.
-            await conn.fetchval(
-                "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
-            )
-            admission_pid = await conn.fetchval("SELECT pg_backend_pid()")
-            admission_holds_group.set()
-            await release_admission.wait()
+        # Hold the admission's next write boundary in its own transaction.
+        # Its attempt and membership are already locked in normal order.
+        await conn.fetchval(
+            "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
+        )
+        admission_pid = await conn.fetchval("SELECT pg_backend_pid()")
+        admission_holds_group.set()
+        await release_admission.wait()
 
-    monkeypatch.setattr(api.store.sandbox, "_capture_attempt_ledger", hold_admission)
+    class _HeldConnection:
+        """The repository's connection, held just before the sibling's admission writes its group."""
+
+        def __init__(self, conn: Any) -> None:
+            self._conn = conn
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._conn, name)
+
+        async def execute(self, query: str, *args: Any, **kwargs: Any) -> Any:
+            if query is ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL and args[:1] == (sibling["thread_id"],):
+                await hold_admission(self._conn)
+            return await self._conn.execute(query, *args, **kwargs)
+
+    class _HeldPool:
+        def __init__(self, pool: Any) -> None:
+            self._pool = pool
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._pool, name)
+
+        @contextlib.asynccontextmanager
+        async def acquire(self) -> AsyncIterator[_HeldConnection]:
+            async with self._pool.acquire() as conn:
+                yield _HeldConnection(conn)
+
+    monkeypatch.setattr(api.store.sandbox, "_pool", _HeldPool(api.store.sandbox._pool))
     admission = asyncio.create_task(api.start(ordinary))
     watch = None
     before = await api.queue(thread_id)

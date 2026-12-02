@@ -341,7 +341,6 @@ class _SharedLiveAttempt:
             runtime_id=str(reservation["runtime_id"]),
             runtime_version=reservation.get("runtime_version"),
             sandbox_image_digest=reservation.get("sandbox_image_digest"),
-            shared_live=True,
             resident_slot_capacity=int(reservation.get("resident_slot_capacity") or plan.capacity),
             memory_limit=str(reservation.get("memory_limit") or seed_spec.memory_limit),
             cpu_limit=str(reservation.get("cpu_limit") or seed_spec.cpu_limit),

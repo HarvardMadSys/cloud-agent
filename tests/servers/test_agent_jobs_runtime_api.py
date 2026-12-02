@@ -980,13 +980,13 @@ async def test_session_delete_conflicts_have_actionable_types(
 
 
 @pytest.mark.parametrize("manager_fails", [False, True])
-async def test_session_delete_revokes_and_closes_released_residencies(
+async def test_session_delete_closes_released_residencies(
     store: FakeStorage, monkeypatch, manager_fails: bool
 ):
     """A deleted chat's credential ends now; its host is told to close the process."""
     released = [
-        {"thread_id": "athr_1", "generation": 4, "host": "runner-a", "grant_id": "agr_1"},
-        {"thread_id": "athr_2", "generation": 2, "host": "runner-a", "grant_id": ""},
+        {"thread_id": "athr_1", "generation": 4, "host": "runner-a"},
+        {"thread_id": "athr_2", "generation": 2, "host": "runner-a"},
     ]
     delete = AsyncMock(
         return_value={"thread_ids": ["athr_1", "athr_2"], "released_residencies": released}
@@ -1027,13 +1027,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
 
     monkeypatch.setattr(residency, "RELEASED_RESIDENCY_CLOSE_TIMEOUT_S", 0.2)
     released = [
-        {
-            "thread_id": f"athr_{index}",
-            "generation": 1,
-            "host": "runner-a",
-            "grant_id": f"agr_{index}",
-        }
-        for index in range(20)
+        {"thread_id": f"athr_{index}", "generation": 1, "host": "runner-a"} for index in range(20)
     ]
     thread_ids = [row["thread_id"] for row in released]
     monkeypatch.setattr(
@@ -1427,7 +1421,7 @@ async def test_a_follow_up_resend_after_the_sandbox_is_lost_returns_the_first_tu
     first = await _send(client, store, parent_id, body, headers=headers)
     assert first.status_code == 201, first.text
 
-    store.jobs[parent_id]["thread_sandbox"] = {"shared_live": True, "context_status": "lost"}
+    store.jobs[parent_id]["thread_sandbox"] = {"context_status": "lost"}
 
     again = await _send(client, store, parent_id, body, headers=headers)
     assert again.status_code == 201, again.text
@@ -1660,7 +1654,6 @@ async def test_follow_up_receipts_include_retained_membership_on_create_and_repl
     store.jobs[parent_id]["state"] = "succeeded"
     sandbox = {
         "sandbox_id": "asbx_side_contract",
-        "shared_live": True,
         "fork_anchor_job_id": "ajob_main_anchor",
         "native_state": "ready",
         "origin_thread_id": "athread_main",

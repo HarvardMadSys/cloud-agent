@@ -93,7 +93,6 @@ def test_the_runners_identity_is_one_the_sandbox_manager_accepts():
         runtime_version="0.145.0",
         sandbox_image_digest="sha256:image",
         disk_limit_mib=16384,
-        shared_live=True,
         resident_slot_capacity=8,
     )
     identity = _group_identity(

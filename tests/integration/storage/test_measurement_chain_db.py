@@ -539,9 +539,9 @@ async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
                                          memory_limit, cpu_limit, stop_timeout_seconds,
                                          state, last_activity_at, idle_timeout_seconds,
                                          active_operation_count, resident_slot_capacity,
-                                         workspace_epoch, snapshot_state)
+                                         workspace_epoch)
             VALUES ($1, $2, $3, 1, 'host-that-ran-it', 'c1', 'r1', 'trusted-v1',
-                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1, 'quiescent')
+                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1)
             ON CONFLICT (id) DO NOTHING
             """,
             SANDBOX_ID,

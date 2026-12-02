@@ -347,9 +347,9 @@ class PostgresConversationCommands:
         archive changes, so the same commit can end everything the chat would
         otherwise keep doing: queued turns are cancelled, a running turn is
         asked to stop, an active goal is paused, and the chat's residency is
-        released. The caller revokes each returned grant and asks the owning
-        host to close that member's process; a missed request is repeated by
-        the host's next residency heartbeat, which now finds it lost.
+        released. The caller asks each returned residency's host to close
+        that member's process; a missed request is repeated by the host's next
+        residency heartbeat, which now finds it lost.
 
         The job, residency and sandbox ledgers are kept. A fork's shared
         workspace is never removed here; the sandbox deletion worker removes a
@@ -843,7 +843,7 @@ async def insert_follow_up(
     )
     sandbox = await conn.fetchrow(
         """
-        SELECT g.state, m.context_status, TRUE AS shared_live
+        SELECT g.state, m.context_status
         FROM agent_thread_sandbox_memberships m
         JOIN agent_sandboxes g ON g.id = m.sandbox_id
         WHERE m.thread_id = $1

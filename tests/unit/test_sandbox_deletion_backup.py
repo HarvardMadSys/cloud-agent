@@ -625,6 +625,22 @@ def test_durable_commit_receipt_recovers_crash_after_container_removal(archive_s
     assert manager.removals == 1
 
 
+def test_a_receipt_whose_spec_names_shared_live_still_commits(archive_setup, monkeypatch):
+    """An archive prepared before the spec lost ``shared_live`` finishes after the upgrade."""
+    manager, _supervisor, service, identity, *_ = archive_setup
+    receipt = service.prepare(identity)
+    prepared = service._directory(identity) / "prepare.json"
+    record = json.loads(prepared.read_text())
+    record["spec"]["shared_live"] = True
+    prepared.write_text(json.dumps(record))
+    _upload(service, identity, receipt, monkeypatch)
+
+    result = service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
+
+    assert result["deleted"]
+    assert manager.removals == 1
+
+
 @pytest.mark.asyncio
 async def test_internal_archive_routes_require_host_sandbox_manager_auth(archive_setup):
     manager, supervisor, service, identity, *_ = archive_setup

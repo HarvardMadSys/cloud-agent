@@ -435,7 +435,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=str(job["execution_profile"]),
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     assert await store.attempt_commands.append_event(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),

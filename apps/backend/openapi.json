@@ -1995,11 +1995,6 @@
             ],
             "title": "Runtime Version"
           },
-          "snapshot_state": {
-            "default": "none",
-            "title": "Snapshot State",
-            "type": "string"
-          },
           "state": {
             "default": "running",
             "enum": [
@@ -20813,12 +20808,6 @@
             "title": "Sandbox Id",
             "type": "string"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "terminal_count": {
             "anyOf": [
               {
@@ -20892,12 +20881,6 @@
             ],
             "title": "Reason",
             "type": "string"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "thread_id": {
             "maxLength": 128,
@@ -27660,12 +27643,6 @@
             ],
             "title": "Sandbox Image Digest"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "stop_timeout_seconds": {
             "default": 10,
             "maximum": 300.0,
@@ -28128,12 +28105,6 @@
               }
             ],
             "title": "Sandbox Image Digest"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "start_seq": {
             "default": 0,
