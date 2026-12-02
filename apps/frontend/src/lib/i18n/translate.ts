@@ -83,9 +83,13 @@ export type Translator = (key: TranslationKey, vars?: TranslationVars) => string
  */
 export type Message = { key: TranslationKey; vars?: TranslationVars } | { text: string };
 
-/** What a failed request says: its error's own words, or else `key`'s. */
+/**
+ * What a failed request says: its error's own words, or else `key`'s. An error
+ * with no words of its own, such as `jsonOrThrow`'s for an error body without
+ * a message, says `key`'s too: an empty message would be shown as nothing.
+ */
 export function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
-  return cause instanceof Error ? { text: cause.message } : { key, vars };
+  return cause instanceof Error && cause.message.trim() ? { text: cause.message } : { key, vars };
 }
 
 /** `message` in the language `t` translates into. */

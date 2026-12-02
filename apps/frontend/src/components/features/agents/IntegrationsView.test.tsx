@@ -14,6 +14,7 @@ import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { APIError } from '@/lib/utils/errors';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
@@ -905,6 +906,16 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(2);
+  });
+
+  it('words an error that came with no words of its own, in either language', async () => {
+    // An error body without a message: the client's error has an empty one.
+    mockedGetIntegrations.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
+    renderSwitchable(<IntegrationsView />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
   });
 });
 

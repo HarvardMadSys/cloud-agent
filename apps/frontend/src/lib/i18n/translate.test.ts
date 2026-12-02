@@ -61,6 +61,24 @@ describe('loadDictionary', () => {
   });
 });
 
+describe('failure', () => {
+  it("says an error's own words, and the page's when it has none", async () => {
+    const { failure } = await freshTranslate();
+    const { APIError } = await import('@/lib/utils/errors');
+    expect(failure(new Error('GitHub did not answer.'), 'integrations.loadFailed')).toEqual({
+      text: 'GitHub did not answer.',
+    });
+    // An error body without a message: shown as its text, it would say nothing.
+    for (const empty of [new APIError('UNKNOWN_ERROR', '', 500), new Error(' \n')]) {
+      expect(failure(empty, 'integrations.disconnectFailed', { name: 'GitHub' })).toEqual({
+        key: 'integrations.disconnectFailed',
+        vars: { name: 'GitHub' },
+      });
+    }
+    expect(failure('offline', 'gitPanel.loadFailed')).toEqual({ key: 'gitPanel.loadFailed' });
+  });
+});
+
 /**
  * Every module `entry` imports for its values, directly or through another.
  * `import type` is erased from the bundle, and a dynamic `import()` is a chunk

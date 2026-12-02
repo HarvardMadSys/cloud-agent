@@ -17,7 +17,13 @@ import {
 } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
 import type { Locale } from '@/lib/i18n/locales';
-import type { TranslationKey, TranslationVars, Translator } from '@/lib/i18n/translate';
+import {
+  failure,
+  say,
+  type Message,
+  type TranslationKey,
+  type Translator,
+} from '@/lib/i18n/translate';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
@@ -43,18 +49,6 @@ const PROVIDER_COPY: Record<
   github: { name: 'GitHub', description: 'integrations.githubDescription' },
   gitlab: { name: 'GitLab', description: 'integrations.gitlabDescription' },
 };
-
-/**
- * A notice or error on the page. Its own words are kept as a key and
- * translated as they are shown, so a change of language says one already on
- * screen again in the new language; what the service wrote is shown as sent.
- */
-type Message = { key: TranslationKey; vars?: TranslationVars } | { text: string };
-
-/** What a failed request says: the service's own words, or else the page's. */
-function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
-  return cause instanceof Error ? { text: cause.message } : { key, vars };
-}
 
 function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProviderApi {
   return {
@@ -423,8 +417,6 @@ export function IntegrationsView({
   }
 
   const providersByName = new Map(providers.map((provider) => [provider.provider, provider]));
-  const say = (message: Message) =>
-    'text' in message ? message.text : t(message.key, message.vars);
 
   return (
     <SettingsPage
@@ -436,7 +428,7 @@ export function IntegrationsView({
           className="mt-6 rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300"
           role="status"
         >
-          {say(notice)}
+          {say(t, notice)}
         </div>
       ) : null}
       {error ? (
@@ -444,7 +436,7 @@ export function IntegrationsView({
           className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >
-          <span className="min-w-0 break-words">{say(error)}</span>
+          <span className="min-w-0 break-words">{say(t, error)}</span>
           <button
             type="button"
             onClick={() => void load()}
