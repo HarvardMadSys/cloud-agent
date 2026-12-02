@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
 import {
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE,
   getAgentTrajectoryTimings,
@@ -151,6 +152,7 @@ function total(attempts: AttemptTiming[], field: 'durationMs' | 'toolsMs' | 'oth
 }
 
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
+  const t = useT();
   const trajectoryCache = useRef(new Map<string, AgentTrajectoryJobTimingApi>());
   const [loaded, setLoaded] = useState<{
     source: AgentJobApi[];
@@ -214,24 +216,30 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
 
   return (
     <section
-      aria-label="Time breakdown"
+      aria-label={t('trajectory.time.title')}
       className="border-t border-gray-100 px-4 py-3 dark:border-white/5"
     >
-      <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">Time breakdown</h3>
+      <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+        {t('trajectory.time.title')}
+      </h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-muted">Timing not recorded yet.</p>
+        <p className="mt-1 text-[11px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
             {[
-              { label: 'Recorded execution', value: total(attempts, 'durationMs'), tone: '' },
               {
-                label: 'Using tools',
+                label: t('trajectory.time.execution'),
+                value: total(attempts, 'durationMs'),
+                tone: '',
+              },
+              {
+                label: t('trajectory.time.tools'),
                 value: total(attempts, 'toolsMs'),
                 tone: 'text-amber-600 dark:text-amber-400',
               },
               {
-                label: 'Other work',
+                label: t('trajectory.time.other'),
                 value: total(attempts, 'otherMs'),
                 tone: 'text-violet-600 dark:text-violet-400',
               },
@@ -247,28 +255,30 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             ))}
           </dl>
           <p className="mt-2 text-[10px] leading-relaxed text-muted">
-            Tool time counts overlapping calls once. Other work includes model work and overhead.
-            {approximate ? ' ≈ uses message timing, including event-processing delay.' : ''}
-            {complete < attempts.length ? ' ≥ marks a partial total; — means unavailable.' : ''}
+            {t('trajectory.time.note')}
+            {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
+            {complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
           </p>
           {attempts.length > 1 ? (
             <details className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
-              <summary className="cursor-pointer">By turn and attempt ({attempts.length})</summary>
+              <summary className="cursor-pointer">
+                {t('trajectory.time.byAttempt', { count: attempts.length })}
+              </summary>
               <div className="mt-2 max-h-40 overflow-auto">
                 <table className="w-full whitespace-nowrap text-left tabular-nums">
                   <thead>
                     <tr>
                       <th scope="col" className="pb-1 font-medium">
-                        Turn / attempt
+                        {t('trajectory.time.turnAttempt')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        Execution
+                        {t('trajectory.time.executionColumn')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        Tools
+                        {t('trajectory.lane.tools')}
                       </th>
                       <th scope="col" className="pb-1 text-right font-medium">
-                        Other
+                        {t('trajectory.lane.other')}
                       </th>
                     </tr>
                   </thead>

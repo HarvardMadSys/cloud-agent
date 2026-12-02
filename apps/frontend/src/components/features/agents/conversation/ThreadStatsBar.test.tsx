@@ -2,9 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentThreadStats, type AgentThreadStatsApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import {
   reportJobStreamClosed,
   reportJobStreamEvent,
@@ -25,6 +28,9 @@ import type { AgentJob } from '../types';
 vi.mock('@/lib/api/agents', () => ({
   getAgentThreadStats: vi.fn(),
 }));
+
+// The bar's words as an English reader sees them.
+const t: Translator = (key, vars) => translate('en', key, vars);
 
 function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
   return {
@@ -54,7 +60,7 @@ function makeJob(): AgentJob {
 
 describe('statSegments', () => {
   it('states the whole conversation when every measure is available', () => {
-    const text = statSegments(makeStats())
+    const text = statSegments(makeStats(), t)
       .map((segment) => segment.text)
       .join(' | ');
 
@@ -65,7 +71,7 @@ describe('statSegments', () => {
   });
 
   it('shows a measured zero instead of treating it as missing', () => {
-    const speed = statSegments(makeStats({ output_tokens_per_second: 0 })).find(
+    const speed = statSegments(makeStats({ output_tokens_per_second: 0 }), t).find(
       (segment) => segment.key === 'speed',
     );
     expect(speed?.text).toBe('0 tok/s');
@@ -81,6 +87,7 @@ describe('statSegments', () => {
         output_tokens_per_second: null,
         tokens_source: 'unavailable',
       }),
+      t,
     );
     const tokens = segments.find((segment) => segment.key === 'tokens');
 
@@ -92,19 +99,19 @@ describe('statSegments', () => {
   });
 
   it('singularizes a one-turn thread', () => {
-    const segments = statSegments(makeStats({ turns: 1, tool_calls: 1 }));
+    const segments = statSegments(makeStats({ turns: 1, tool_calls: 1 }), t);
 
     expect(segments[0].text).toBe('1 turn · 1 tool call');
   });
 
   it('says how many tool calls failed when any did', () => {
-    const segments = statSegments(makeStats({ failed_tool_calls: 2 }));
+    const segments = statSegments(makeStats({ failed_tool_calls: 2 }), t);
 
     expect(segments[0].title).toBe('2 tool calls returned an error.');
   });
 
   it('labels the time split as derived from message arrival', () => {
-    const segments = statSegments(makeStats());
+    const segments = statSegments(makeStats(), t);
 
     expect(segments.find((segment) => segment.key === 'time')?.title).toMatch(
       /includes the model’s thinking before the tool ran/,
@@ -112,7 +119,7 @@ describe('statSegments', () => {
   });
 
   it('omits the speed segment when neither number exists', () => {
-    const segments = statSegments(makeStats({ output_tokens_per_second: null }));
+    const segments = statSegments(makeStats({ output_tokens_per_second: null }), t);
 
     expect(segments.some((segment) => segment.key === 'speed')).toBe(false);
   });
@@ -623,5 +630,47 @@ describe('ThreadStatsBar', () => {
     rerender(<ThreadStatsBar job={{ ...running, state: 'done' } as AgentJob} />);
 
     await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('ThreadStatsBar in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.mocked(getAgentThreadStats).mockReset();
+  });
+
+  it('states the whole conversation in Chinese, numbers unchanged', () => {
+    const zh: Translator = (key, vars) => translate('zh-CN', key, vars);
+    const segments = statSegments(makeStats({ failed_tool_calls: 2 }), zh);
+
+    expect(segments.map((segment) => segment.text).join(' | ')).toBe(
+      '3 轮 · 56 次工具调用 | 模型 12m 58s · 工具 19.7s | ' +
+        '135 tok/s | 缓存命中 0% | 输入 5.8M tok · 输出 89.7k tok',
+    );
+    expect(segments[0].title).toBe('2 次工具调用返回了错误。');
+    expect(
+      statSegments(
+        makeStats({ input_tokens: null, output_tokens: null, tokens_source: 'unavailable' }),
+        zh,
+      ).find((segment) => segment.key === 'tokens')?.title,
+    ).toBe('此对话的运行时不报告 token 数，因此不显示。');
+  });
+
+  it('labels the bar under the composer for a Chinese reader', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats({ turns: 1, tool_calls: 1 }));
+    render(
+      <LocaleProvider>
+        <ThreadStatsBar job={makeJob()} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByLabelText('对话总计')).toHaveTextContent('1 轮 · 1 次工具调用');
   });
 });

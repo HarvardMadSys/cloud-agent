@@ -566,6 +566,34 @@ describe('workspace navigation and copying', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('无法复制。请选中文本后手动复制。');
   });
 
+  it('names the pane, its path box and an unavailable workspace in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAgentJobFiles).mockRejectedValue(
+      new APIError('UNAVAILABLE', 'workspace is not running', 503),
+    );
+    render(
+      <LocaleProvider>
+        <WorkspaceFiles job={JOB} active />
+      </LocaleProvider>,
+    );
+
+    const pane = await screen.findByRole('region', { name: '工作区文件' });
+    expect(await within(pane).findByText('不可用')).toBeInTheDocument();
+    expect(
+      within(pane).getByRole('textbox', { name: '相对于仓库根目录的文件或文件夹路径' }),
+    ).toHaveAttribute('placeholder', '输入路径以打开文件或文件夹…');
+    const list = within(pane).getByRole('tablist', { name: '文件列表' });
+    expect(
+      within(list)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['文件', '更改']);
+    expect(within(pane).getByRole('button', { name: '刷新文件' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: '隐藏文件树' })).toBeInTheDocument();
+    // The server's own words stay as it sent them.
+    expect(within(pane).getAllByText('workspace is not running')).not.toHaveLength(0);
+  });
+
   it('discards clipboard feedback after another file is selected', async () => {
     let finishCopy!: () => void;
     writeClipboard.mockReturnValue(

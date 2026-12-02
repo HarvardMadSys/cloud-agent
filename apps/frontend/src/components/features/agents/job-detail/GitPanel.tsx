@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ownerFailureMessage } from '../adapt/jobState';
@@ -24,6 +25,7 @@ const DIFF_LINE_CLASS = {
 type GitView = 'diff' | 'review' | 'commits';
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
+  const t = useT();
   const region = useRef<HTMLPreElement>(null);
   // Rows the owner has asked to see, MAX_DIFF_LINES more at a time. Another
   // file, or a new diff of this one, starts again from its first rows.
@@ -32,13 +34,16 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   if (!current) setDrawn({ file, rows: MAX_DIFF_LINES });
   const shown = file.lines.slice(0, current ? drawn.rows : MAX_DIFF_LINES);
   const remaining = file.lines.length - shown.length;
+  const rest = t(remaining === 1 ? 'gitPanel.showRest.one' : 'gitPanel.showRest.other', {
+    count: remaining.toLocaleString(),
+  });
   return (
     <>
       <pre
         ref={region}
         tabIndex={0}
         role="region"
-        aria-label={`Diff for ${file.path}`}
+        aria-label={t('gitPanel.diffFor', { path: file.path })}
         className="ui-focus-ring max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
       >
         <code>
@@ -52,8 +57,10 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
       {remaining > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[11px] text-muted">
           <p>
-            Diff limited to the first {shown.length.toLocaleString()} of{' '}
-            {file.lines.length.toLocaleString()} lines.
+            {t('gitPanel.diffLimited', {
+              shown: shown.length.toLocaleString(),
+              total: file.lines.length.toLocaleString(),
+            })}
           </p>
           <button
             type="button"
@@ -65,8 +72,8 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
             className="ui-focus-ring rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
           >
             {remaining > MAX_DIFF_LINES
-              ? `Show ${MAX_DIFF_LINES.toLocaleString()} more lines`
-              : `Show the remaining ${remaining.toLocaleString()} line${remaining === 1 ? '' : 's'}`}
+              ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString() })
+              : rest}
           </button>
         </div>
       ) : null}
@@ -110,7 +117,9 @@ export function GitPanel({
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so the read below needs no `t`: a change of
+  // language re-renders the panel and does not read the workspace again.
+  const [error, setError] = useState<Message | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
   const gitTarget = useMemo(
@@ -150,7 +159,7 @@ export function GitPanel({
       .catch((cause: unknown) => {
         if (!cancelled) {
           setLive(null);
-          setError(cause instanceof Error ? cause.message : 'Could not load Git workspace');
+          setError(failure(cause, 'gitPanel.loadFailed'));
         }
       })
       .finally(() => {
@@ -185,6 +194,10 @@ export function GitPanel({
     [files],
   );
 
+  const changedFiles = t(files.length === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', {
+    count: files.length,
+  });
+
   useEffect(() => {
     if (files.length && !files.some((file) => file.path === selectedPath)) {
       setSelectedPath(files[0].path);
@@ -192,7 +205,7 @@ export function GitPanel({
   }, [files, selectedPath]);
 
   return (
-    <div className="agent-git-workspace min-w-0 space-y-4" aria-label="Git workspace">
+    <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
       <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 dark:border-white/10 pb-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
@@ -206,7 +219,7 @@ export function GitPanel({
             only to vanish reads as a fault. The Refresh button carries the wait. */}
         {error || (!loading && !live?.available) ? (
           <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">
-            Unavailable
+            {t('gitPanel.unavailable')}
           </span>
         ) : null}
         <button
@@ -215,14 +228,14 @@ export function GitPanel({
           disabled={loading}
           className="ml-auto rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50"
         >
-          {loading ? 'Refreshing…' : 'Refresh'}
+          {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>
       </header>
 
       <div
         className="flex items-center gap-5 border-b border-gray-200 dark:border-white/10"
         role="tablist"
-        aria-label="Git views"
+        aria-label={t('gitPanel.views')}
       >
         {(['diff', 'review', 'commits'] as GitView[]).map((item, index, views) => (
           <button
@@ -256,7 +269,7 @@ export function GitPanel({
                 : 'border-transparent text-muted hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
-            {item}
+            {t(`gitPanel.view.${item}`)}
           </button>
         ))}
         {view === 'diff' && files.length ? (
@@ -268,7 +281,9 @@ export function GitPanel({
       </div>
 
       {error ? (
-        <p className="text-xs text-red-600 dark:text-red-400">{ownerFailureMessage(error)}</p>
+        <p className="text-xs text-red-600 dark:text-red-400">
+          {ownerFailureMessage(say(t, error))}
+        </p>
       ) : null}
 
       <div id={`${gitId}-panel-${view}`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
@@ -276,10 +291,8 @@ export function GitPanel({
           <section className="agent-git-diff overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
             <div className="agent-git-file-list border-b border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60">
               <div className="flex items-center px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
-                <span>
-                  {files.length} changed file{files.length === 1 ? '' : 's'}
-                </span>
-                <span className="ml-auto font-mono">Changes</span>
+                <span>{changedFiles}</span>
+                <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
               </div>
               <div className="max-h-[34rem] overflow-auto border-t border-gray-200 dark:border-white/10">
                 {files.map((file) => (
@@ -306,11 +319,9 @@ export function GitPanel({
             </div>
             <div className="min-w-0 bg-white dark:bg-gray-900">
               <label className="agent-git-file-picker border-b border-border bg-surface-muted px-3 py-2 text-xs text-muted">
-                <span>
-                  {files.length} changed file{files.length === 1 ? '' : 's'}
-                </span>
+                <span>{changedFiles}</span>
                 <Select
-                  aria-label="Changed file"
+                  aria-label={t('gitPanel.changedFile')}
                   value={selected?.path ?? ''}
                   onValueChange={setSelectedPath}
                   className="ui-input mt-1 block w-full min-w-0 py-2 font-mono text-xs"
@@ -328,17 +339,19 @@ export function GitPanel({
           </section>
         ) : view === 'diff' ? (
           <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
-            No changes yet.
+            {t('gitPanel.noChanges')}
           </div>
         ) : view === 'review' ? (
           <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
             <div className="flex items-center gap-3">
               <div>
                 <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                  {files.length} changed file{files.length === 1 ? '' : 's'}
+                  {changedFiles}
                 </p>
                 <p className="mt-1 text-xs text-muted">
-                  Compared with {job.baseRef || job.baseSha || 'the pinned base'}
+                  {t('gitPanel.comparedWith', {
+                    base: job.baseRef || job.baseSha || t('gitPanel.pinnedBase'),
+                  })}
                 </p>
               </div>
               <p className="ml-auto font-mono text-xs">
@@ -367,13 +380,13 @@ export function GitPanel({
                   rel="noopener noreferrer"
                   className="inline-flex rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
                 >
-                  Open pull request
+                  {t('turnResults.pullRequest')}
                 </a>
                 <ReviewButton onReview={onReview} />
                 <WatchPullRequestButton onWatchPr={onWatchPr} />
               </div>
             ) : (
-              <p className="text-xs text-muted">No pull request yet. Ask the agent to open one.</p>
+              <p className="text-xs text-muted">{t('gitPanel.noPullRequest')}</p>
             )}
           </section>
         ) : (
@@ -397,9 +410,7 @@ export function GitPanel({
                 ))}
               </ul>
             ) : (
-              <p className="px-5 py-12 text-center text-sm text-muted">
-                Commit history is available for live workspaces.
-              </p>
+              <p className="px-5 py-12 text-center text-sm text-muted">{t('gitPanel.noCommits')}</p>
             )}
           </section>
         )}

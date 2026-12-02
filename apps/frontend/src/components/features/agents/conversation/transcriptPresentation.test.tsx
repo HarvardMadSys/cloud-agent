@@ -3,6 +3,9 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import {
   TranscriptPresentationControl,
   transcriptPresentationKey,
@@ -43,6 +46,19 @@ describe('activity display menu', () => {
       'true',
     );
     expect(screen.getByRole('menuitemradio', { name: 'Detailed' })).toHaveFocus();
+  });
+
+  it('names the modes in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <DisplayControl />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '执行过程：标准' }));
+    expect(screen.getByRole('menuitemradio', { name: '紧凑' })).toBeVisible();
+    expect(screen.getByRole('menuitemradio', { name: '详细' })).toBeVisible();
   });
 
   it('supports keyboard navigation and consumes Escape before run cancellation', () => {

@@ -4,6 +4,8 @@ import '@/styles/terminal.css';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -74,6 +76,7 @@ export function TerminalWorkspace({
   active,
   ready = true,
 }: TerminalWorkspaceProps) {
+  const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [maxSessions, setMaxSessions] = useState(DEFAULT_MAX_SESSIONS);
@@ -86,7 +89,9 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so the listing below needs no `t`, and a
+  // change of language says a failure already on screen again.
+  const [error, setError] = useState<Message | null>(null);
   const loadedWorkspaceRef = useRef<string | null>(null);
   const currentWorkspaceRef = useRef(workspaceKey);
   const workspaceGenerationRef = useRef(0);
@@ -187,7 +192,7 @@ export function TerminalWorkspace({
         if (requestIsCurrent(requestWorkspace, generation)) {
           loadedWorkspaceRef.current = null;
           setLoadFailed(true);
-          setError(cause instanceof Error ? cause.message : 'Could not load terminals');
+          setError(failure(cause, 'terminal.loadFailed'));
         }
       })
       .finally(() => {
@@ -275,7 +280,7 @@ export function TerminalWorkspace({
       setFocusId(session.id);
     } catch (cause: unknown) {
       if (requestIsCurrent(requestWorkspace, generation)) {
-        setError(cause instanceof Error ? cause.message : 'Could not create terminal');
+        setError(failure(cause, 'terminal.createFailed'));
       }
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
@@ -305,7 +310,7 @@ export function TerminalWorkspace({
       } catch {
         // Preserve the original kill error when reconciliation is unavailable.
       }
-      setError(cause instanceof Error ? cause.message : 'Could not kill terminal');
+      setError(failure(cause, 'terminal.killFailed'));
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
@@ -342,7 +347,7 @@ export function TerminalWorkspace({
   return (
     <section
       ref={sectionRef}
-      aria-label="Workspace terminal"
+      aria-label={t('terminal.region')}
       className="flex h-full min-h-0 flex-col overflow-y-auto"
     >
       {error ? (
@@ -350,12 +355,12 @@ export function TerminalWorkspace({
           role="alert"
           className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
         >
-          {error}
+          {say(t, error)}
           {/* A terminal opened while the listing was out hides the empty
               state's Retry, and nothing more opens until the listing lands. */}
           {loadFailed && visible.length ? (
             <button type="button" onClick={retryLoad} className="ml-2 underline">
-              Retry
+              {t('common.retry')}
             </button>
           ) : null}
         </p>
@@ -414,11 +419,10 @@ export function TerminalWorkspace({
             </svg>
           </span>
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            {loading || awaitingInitialLoad ? 'Loading terminals…' : 'No open terminals'}
+            {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}
           </p>
           <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
-            Terminal changes appear in this workspace&apos;s Git and Files views, but do not
-            automatically update an existing pull request.
+            {t('terminal.emptyNote')}
           </p>
           {loadFailed ? (
             <button
@@ -426,12 +430,12 @@ export function TerminalWorkspace({
               onClick={retryLoad}
               className="mt-4 inline-flex items-center rounded-md border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
             >
-              Retry
+              {t('common.retry')}
             </button>
           ) : (
             <button
               type="button"
-              aria-label="New terminal"
+              aria-label={t('terminal.new')}
               onClick={() => void create('new')}
               disabled={!canCreate || busy}
               className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-2 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50"
@@ -439,15 +443,13 @@ export function TerminalWorkspace({
               <span aria-hidden="true" className="text-base leading-none">
                 +
               </span>
-              {busy ? 'Starting…' : 'New terminal'}
+              {t(busy ? 'terminal.starting' : 'terminal.new')}
             </button>
           )}
         </div>
       )}
       {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">
-          Changes appear in Git and Files, but do not automatically update an existing pull request.
-        </p>
+        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">{t('terminal.note')}</p>
       ) : null}
     </section>
   );

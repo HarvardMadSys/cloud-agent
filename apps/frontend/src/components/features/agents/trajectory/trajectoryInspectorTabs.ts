@@ -1,36 +1,40 @@
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { TrajectoryStep } from './trajectorySteps';
 
 export type AssistantTab = 'summary' | 'preview' | 'raw';
 
-const ASSISTANT_TABS: Array<{ key: AssistantTab; label: string }> = [
-  { key: 'summary', label: 'Summary' },
-  { key: 'preview', label: 'Preview' },
-  { key: 'raw', label: 'Raw' },
+/** A tab and the key of its name. */
+type Tab<T> = { key: T; label: TranslationKey };
+
+const ASSISTANT_TABS: Array<Tab<AssistantTab>> = [
+  { key: 'summary', label: 'stepDetails.tab.summary' },
+  { key: 'preview', label: 'stepDetails.preview' },
+  { key: 'raw', label: 'stepDetails.tab.raw' },
 ];
 
 export type ToolTab = 'summary' | 'payload' | 'result' | 'schema' | 'timing';
 
-const TOOL_TABS: Array<{ key: ToolTab; label: string }> = [
-  { key: 'summary', label: 'Summary' },
-  { key: 'payload', label: 'Payload' },
-  { key: 'result', label: 'Result' },
-  { key: 'schema', label: 'Schema' },
-  { key: 'timing', label: 'Timing' },
+const TOOL_TABS: Array<Tab<ToolTab>> = [
+  { key: 'summary', label: 'stepDetails.tab.summary' },
+  { key: 'payload', label: 'stepDetails.payload' },
+  { key: 'result', label: 'stepDetails.result' },
+  { key: 'schema', label: 'stepDetails.schema' },
+  { key: 'timing', label: 'stepDetails.timing' },
 ];
 
 export type HarnessTab = 'systemPrompt' | 'tools';
 
-const HARNESS_TABS: Array<{ key: HarnessTab; label: string }> = [
-  { key: 'systemPrompt', label: 'System Prompt' },
-  { key: 'tools', label: 'Tools' },
+const HARNESS_TABS: Array<Tab<HarnessTab>> = [
+  { key: 'systemPrompt', label: 'stepDetails.tab.systemPrompt' },
+  { key: 'tools', label: 'stepDetails.tab.tools' },
 ];
 
 export type RunTab = 'overview' | 'usage' | 'raw';
 
-export const RUN_TABS: Array<{ key: RunTab; label: string }> = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'usage', label: 'Usage' },
-  { key: 'raw', label: 'Raw' },
+export const RUN_TABS: Array<Tab<RunTab>> = [
+  { key: 'overview', label: 'stepDetails.tab.overview' },
+  { key: 'usage', label: 'stepDetails.tab.usage' },
+  { key: 'raw', label: 'stepDetails.tab.raw' },
 ];
 
 export type EventTab = 'summary' | 'raw';
@@ -42,9 +46,9 @@ export type InspectorSelection =
    *  even when the conversation's rows have not been read yet. */
   | { kind: 'run'; jobId: string; turnNo: number; tab: RunTab };
 
-const EVENT_TABS: Array<{ key: EventTab; label: string }> = [
-  { key: 'summary', label: 'Summary' },
-  { key: 'raw', label: 'Raw' },
+const EVENT_TABS: Array<Tab<EventTab>> = [
+  { key: 'summary', label: 'stepDetails.tab.summary' },
+  { key: 'raw', label: 'stepDetails.tab.raw' },
 ];
 
 /**
@@ -56,7 +60,7 @@ const EVENT_TABS: Array<{ key: EventTab; label: string }> = [
  * reported none keeps Summary and Raw rather than opening views that would
  * have to explain their own emptiness.
  */
-export function tabsForStep(step: TrajectoryStep): Array<{ key: StepTab; label: string }> {
+export function tabsForStep(step: TrajectoryStep): Array<Tab<StepTab>> {
   if (step.kind === 'assistant') return ASSISTANT_TABS;
   if (step.kind === 'tool') return TOOL_TABS;
   return step.harness ? HARNESS_TABS : EVENT_TABS;

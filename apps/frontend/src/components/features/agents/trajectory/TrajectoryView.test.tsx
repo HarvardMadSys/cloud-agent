@@ -3,9 +3,12 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { TrajectoryView } from './TrajectoryView';
 import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 
@@ -746,5 +749,50 @@ describe('TrajectoryView overview', () => {
     // A gesture that had reached the old end carries on into the steps that
     // arrived while it was held.
     expect(document.querySelectorAll('[data-timeline-focus="inside"]').length).toBeGreaterThan(8);
+  });
+});
+
+describe('TrajectoryView in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names the overview, its controls and the step list in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={EVENTS} />
+      </LocaleProvider>,
+    );
+
+    const trajectory = await screen.findByRole('region', { name: '轨迹' });
+    expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
+    expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
+    // The lanes, and who each step came from.
+    expect(screen.getByText('模型')).toBeInTheDocument();
+    const toolRow = screen.getByText('Compiling hybridinference').closest('button')!;
+    expect(within(toolRow).getByText('工具')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveAttribute(
+      'placeholder',
+      '搜索步骤',
+    );
+    expect(screen.getByRole('button', { name: '会话日志' })).toHaveAttribute(
+      'title',
+      '下载会话日志',
+    );
+    expect(screen.getByRole('region', { name: '时间分布' })).toHaveTextContent('还没有记录时间。');
+    expect(screen.getByText('第 1 轮')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '运行详情 ›' })).toBeInTheDocument();
+    // The tool's own name and output are what was recorded.
+    expect(within(toolRow).getByText('Bash')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
+      target: { value: 'nothing like this' },
+    });
+    expect(screen.getByText('没有与“nothing like this”匹配的步骤。')).toBeInTheDocument();
   });
 });

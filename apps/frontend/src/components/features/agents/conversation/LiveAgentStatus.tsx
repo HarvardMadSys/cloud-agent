@@ -1,9 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
+import type { LiveNote } from '../trajectory/agentLiveStatus';
+
+/**
+ * The notes `agentLiveStatus` infers, in the reader's language. Typed by its
+ * `LiveNote`, so a note added or renamed there must be given its words here.
+ */
+const NOTES: Record<LiveNote, TranslationKey> = {
+  'Running tool call': 'liveStatus.runningTool',
+  'Waiting for LLM response': 'liveStatus.waiting',
+  'Receiving LLM response': 'liveStatus.receiving',
+};
 
 function ActivityTimer({ startedAt }: { startedAt?: string }) {
+  const t = useT();
   const [observedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -22,7 +36,7 @@ function ActivityTimer({ startedAt }: { startedAt?: string }) {
   return (
     <span
       role="timer"
-      aria-label="Elapsed activity time"
+      aria-label={t('liveStatus.elapsed')}
       aria-live="off"
       className="shrink-0 whitespace-nowrap tabular-nums"
     >
@@ -32,7 +46,11 @@ function ActivityTimer({ startedAt }: { startedAt?: string }) {
 }
 
 export function LiveAgentStatus({ job }: { job: AgentJob }) {
+  const t = useT();
   if (job.state !== 'running' || !job.liveNote) return null;
+  const note = Object.hasOwn(NOTES, job.liveNote)
+    ? t(NOTES[job.liveNote as LiveNote])
+    : job.liveNote;
 
   return (
     <div className="mb-2 flex items-start gap-2.5 px-2 text-[13px] leading-5 text-gray-600 dark:text-gray-300">
@@ -42,13 +60,13 @@ export function LiveAgentStatus({ job }: { job: AgentJob }) {
       />
       <span
         role="status"
-        aria-label="Agent status"
+        aria-label={t('liveStatus.region')}
         aria-live="polite"
         aria-atomic="true"
-        title={job.liveNote}
+        title={note}
         className="min-w-0 flex-1 [overflow-wrap:anywhere]"
       >
-        {job.liveNote}
+        {note}
       </span>
       <ActivityTimer
         key={`${job.id}:${job.currentAttemptId ?? ''}:${job.liveNote}:${job.liveNoteStartedAt ?? ''}`}
