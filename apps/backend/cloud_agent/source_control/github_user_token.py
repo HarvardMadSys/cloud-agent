@@ -26,7 +26,9 @@ in the five minutes before expiry asks, and the pool is everyone's.
 - Across processes, the renewal holds the account lock that connect and
   disconnect take, for its claim, its GitHub call and its fenced write. A
   renewal in another process that finds the lock taken gives its connection
-  back, and reads the row again until the token is renewed or the lock is free.
+  back and tries again until the lock is free, then claims under it. If the
+  lock is still held after a lease, the caller gets a retryable
+  :class:`UserTokenUnavailable`, never the current token.
 
 Only the renewal itself keeps a connection across the GitHub call, because the
 lock lives on it and disconnect needs it held: disconnect revokes the whole
@@ -34,7 +36,8 @@ grant with the token it finds, and a token a concurrent refresh had just
 retired would not revoke the grant that refresh renewed. A lock that is free
 while the lease is live means the last attempt failed or its process died: the
 current token is used while it still works, and the lease lapses into the next
-attempt.
+attempt. That is the only way a due token is handed out: from under the
+caller's own lock, after its claim found nothing to do.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ import asyncio
 import enum
 import functools
 import math
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -67,13 +71,20 @@ _REFRESH_LEASE_DB_MARGIN_SECONDS = 30
 #: How long a caller that lost the race waits for the winner's token.
 _WAIT_ATTEMPTS = 10
 _WAIT_INTERVAL_S = 0.3
-#: How often a renewal looks again while another session holds the account
-#: lock. It holds no connection in between.
+#: How often a renewal tries the account lock again while another session
+#: holds it. It holds no connection in between.
 _LOCK_POLL_INTERVAL_S = 0.1
+#: What a renewal's wait for the account lock is measured on.
+_clock = time.monotonic
 
 
 class UserTokenUnavailable(Exception):
-    """The token is being renewed elsewhere and has already lapsed. Try again."""
+    """No token can be handed out until a renewal finishes. Try again.
+
+    The token lapsed and no renewal landed in time, another session held the
+    account lock for longer than a lease, or shutdown stopped the renewal. None
+    of these is a reason to reconnect.
+    """
 
 
 @dataclass(frozen=True)
@@ -142,18 +153,34 @@ async def user_access_token(
         return _stored(account, app_credentials.cipher)
     renewal, started = _join_renewal(user_id, store=store, app_credentials=app_credentials)
     try:
-        # Shielded: a caller that goes away must cancel neither the renewal the
-        # others await nor a refresh whose spent token only its write can save.
-        return await asyncio.shield(renewal)
+        return await _shared_outcome(renewal)
     except UserTokenUnavailable:
         raise
     except Exception:
         if started:
             raise
-        # The renewal this caller joined failed. It does what it would have
-        # done after losing the race to that renewal: use the current token
-        # while it still works.
-        return await _await_renewal(user_id, store=store, cipher=app_credentials.cipher)
+    # The renewal this caller joined failed, perhaps while another session
+    # held the lock. Only a renewal under its own lock may settle for the
+    # current token, so the next one decides, and its outcome is the answer.
+    renewal, _ = _join_renewal(user_id, store=store, app_credentials=app_credentials)
+    return await _shared_outcome(renewal)
+
+
+async def _shared_outcome(renewal: asyncio.Task[LiveUserToken | None]) -> LiveUserToken | None:
+    """The renewal's result, with neither side's cancellation reaching the other.
+
+    Shielded: a caller that goes away must cancel neither the renewal the
+    others await nor a refresh whose spent token only its write can save. A
+    renewal stopped from outside, as by shutdown, reaches its callers as a
+    retryable failure, not as a cancellation none of them asked for.
+    """
+    try:
+        return await asyncio.shield(renewal)
+    except asyncio.CancelledError:
+        caller = asyncio.current_task()
+        if renewal.cancelled() and (caller is None or not caller.cancelling()):
+            raise UserTokenUnavailable("the GitHub token renewal was interrupted") from None
+        raise
 
 
 def _join_renewal(
@@ -162,7 +189,7 @@ def _join_renewal(
     """This process's renewal for the user, and whether this call started it."""
     loop = asyncio.get_running_loop()
     renewal = _renewals.get(user_id)
-    if renewal is not None and renewal.get_loop() is loop:
+    if renewal is not None and not renewal.done() and renewal.get_loop() is loop:
         return renewal, False
     renewal = loop.create_task(
         _renew(user_id, store=store, app_credentials=app_credentials),
@@ -187,34 +214,33 @@ async def _renew(
     outcome = await _refresh_when_unlocked(user_id, store=store, app_credentials=app_credentials)
     if outcome is not _Lost.LOST:
         return outcome
-    # Poll only after releasing the account lock; a refresh or reconnect needs
-    # that same lock to publish what this caller awaits.
+    # Lost only under this renewal's own lock, so no renewal was in flight to
+    # retire the current token. Poll only after releasing the lock; a refresh
+    # or reconnect needs that same lock to publish what this caller awaits.
     return await _await_renewal(user_id, store=store, cipher=app_credentials.cipher)
 
 
 async def _refresh_when_unlocked(
     user_id: str, *, store: SourceControlRepository, app_credentials: Any
 ) -> LiveUserToken | _Lost | None:
-    """Refresh holding the account lock, or wait for whoever holds it.
+    """Refresh holding the account lock, or wait for whoever holds it to let go.
 
-    The holder is another process's renewal, or a connect or disconnect, and
-    its outcome is in the row once it lets go: a token that is no longer due,
-    or none at all. Waiting holds no connection between looks, and lasts at
-    most one lease, within which a renewal finishes or loses its lease.
+    The holder is another process's renewal, or a connect or disconnect. Each
+    look is one try of the lock, on a connection held only for the try. Once
+    the lock is free, the claim made under it finds what the holder left: a
+    renewed token, none, or a failed attempt's lease. While someone else
+    holds it the current token is never the answer, since it may be the one
+    their refresh retires. A wait that outlasts a lease, within which a
+    renewal finishes or loses its lease, means the lock changed hands or its
+    holder is stuck, so the caller is told to try again.
     """
-    loop = asyncio.get_running_loop()
-    give_up_at = loop.time() + _refresh_lease_seconds(float(app_credentials.request_timeout_s))
+    give_up_at = _clock() + _refresh_lease_seconds(float(app_credentials.request_timeout_s))
     while True:
         async with store.try_serialize_github_account(user_id=user_id) as account_store:
             if account_store is not None:
                 return await _refresh(user_id, account_store, app_credentials=app_credentials)
-        account = await store.get_github_account(user_id=user_id)
-        if not account or not account.get("access_token_ciphertext"):
-            return None
-        if not _renewal_due(account):
-            return _stored(account, app_credentials.cipher)
-        if loop.time() >= give_up_at:
-            return _Lost.LOST
+        if _clock() >= give_up_at:
+            raise UserTokenUnavailable("the user's GitHub token is being renewed elsewhere")
         await asyncio.sleep(_LOCK_POLL_INTERVAL_S)
 
 
