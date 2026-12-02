@@ -51,6 +51,10 @@ async def test_the_column_goes_and_the_other_transitions_are_still_recorded(stor
     config = _db_config()
     _job, _claim, sandbox = await _reserve_shared_chat(store)
     sandbox_id = sandbox["sandbox_id"]
+    # A group created at head: its creation no longer names the column.
+    (created, *_rest) = await _events(pool, sandbox_id)
+    assert created["event_type"] == "created"
+    assert set(created["details"]) == {"container_present", "inventory_archived", "deletion_state"}
     downgrade_to(config, _BEFORE)
     try:
         assert await _column_stands(pool)
@@ -75,16 +79,6 @@ async def test_the_column_goes_and_the_other_transitions_are_still_recorded(stor
         assert [(row["event_type"], row["to_state"]) for row in changed] == [
             ("state_changed", "stopping")
         ]
-        # A new group's creation no longer names the column.
-        _other, _other_claim, created = await _reserve_shared_chat(store)
-        (first, *_rest) = await _events(pool, created["sandbox_id"])
-        assert first["event_type"] == "created"
-        assert "snapshot_state" not in first["details"]
-        assert set(first["details"]) == {
-            "container_present",
-            "inventory_archived",
-            "deletion_state",
-        }
     finally:
         apply_migrations(config)
 
