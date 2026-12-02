@@ -11,7 +11,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -30,7 +30,7 @@ _PRESERVED_TABLES = {
 async def test_user_memory_edits_upgrade_constraints_and_round_trip_preserve_sources(store, pool):
     """Edits are owner scoped; rollback removes them without changing source data."""
     job = await _create_job(store, user_id="alice", task_prompt="I prefer readable API tests.")
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         async with pool.acquire() as conn:

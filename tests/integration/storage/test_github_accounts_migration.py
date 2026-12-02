@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -18,7 +19,7 @@ async def _grants(conn) -> list[dict]:
 
 
 async def test_the_revision_adds_the_account_table_and_leaves_grants_as_they_were(store):
-    config = _db_config()
+    config = db_config()
     conn = await asyncpg.connect(**config)
     try:
         # A grant from before this revision: no account row to go with it.

@@ -50,13 +50,13 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     HOST,
     REPO,
     _arrange_chain,
-    _db_config,
     _dsn,
     _reset,
     _SandboxManager,
     _serve,
     _signed_in_owner,
 )
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.process_state import (
     forget_applied_profiling_policy,
@@ -146,7 +146,7 @@ class _ControlChain:
 @pytest_asyncio.fixture
 async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     """The whole control plane, in Admin control mode, over a real database."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment

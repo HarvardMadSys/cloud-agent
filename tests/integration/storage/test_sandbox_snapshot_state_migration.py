@@ -17,7 +17,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -48,7 +48,7 @@ async def _events(pool: asyncpg.Pool, sandbox_id: str) -> list[dict[str, Any]]:
 
 
 async def test_the_column_goes_and_the_other_transitions_are_still_recorded(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     _job, _claim, sandbox = await _reserve_shared_chat(store)
     sandbox_id = sandbox["sandbox_id"]
     # A group created at head: its creation no longer names the column.
@@ -84,7 +84,7 @@ async def test_the_column_goes_and_the_other_transitions_are_still_recorded(stor
 
 
 async def test_a_downgrade_puts_the_column_back_quiescent_and_records_it_again(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     _job, _claim, sandbox = await _reserve_shared_chat(store)
     sandbox_id = sandbox["sandbox_id"]
     assert not await _column_stands(pool)

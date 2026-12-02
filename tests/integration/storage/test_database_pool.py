@@ -10,10 +10,10 @@ still rolled back.
 
 from __future__ import annotations
 
-import os
 from urllib.parse import quote
 
 import pytest
+from tests.support.db import db_config
 
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
 
@@ -21,16 +21,10 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 def _dsn() -> str:
-    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    name = base if worker == "master" else f"{base}_{worker}"
-    if "_test_" not in name:
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{name}' is not a test database.")
-    user = quote(os.getenv("TEST_DB_USER", "postgres"), safe="")
-    password = quote(os.getenv("TEST_DB_PASSWORD", "postgres"), safe="")
-    host = os.getenv("TEST_DB_HOST", "localhost")
-    port = os.getenv("TEST_DB_PORT", "5432")
-    return f"postgresql://{user}:{password}@{host}:{port}/{name}"
+    config = db_config()
+    user = quote(config["user"], safe="")
+    password = quote(config["password"], safe="")
+    return f"postgresql://{user}:{password}@{config['host']}:{config['port']}/{config['database']}"
 
 
 async def test_a_released_connection_is_not_reset_but_its_transaction_is_rolled_back():

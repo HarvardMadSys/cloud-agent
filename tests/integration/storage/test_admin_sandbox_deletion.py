@@ -12,7 +12,7 @@ from tests.integration.storage.test_agent_job_store import (
 )
 from tests.integration.storage.test_attempt_ledger import db as db, store as store
 from tests.integration.storage.test_sandbox_restore_store import _RESTORE_HOST, _host
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.usage import START
@@ -987,7 +987,7 @@ async def test_retry_budget_migrations_upgrade_previous_release_request(db, stor
     assert request_id is not None
     assert requested_at is not None
 
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, "0085_terminal_resume_index")
         async with db.acquire() as conn:

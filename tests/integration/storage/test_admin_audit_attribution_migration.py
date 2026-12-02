@@ -13,7 +13,8 @@ import json
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET, make_account
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -137,7 +138,7 @@ async def _results(conn) -> dict[tuple[str, str], tuple[str, dict]]:
 async def test_existing_rows_gain_attribution_and_worker_steps_become_results(store) -> None:
     admin = await make_account(store, "juncheng@example.edu", admission="approved", admin=True)
     alice = await make_account(store, "alice@example.edu", admission="approved")
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
@@ -210,7 +211,7 @@ async def test_existing_rows_gain_attribution_and_worker_steps_become_results(st
 
 
 async def test_the_downgrade_drops_the_attribution_and_keeps_the_rows(store) -> None:
-    config = _db_config()
+    config = db_config()
     conn = await asyncpg.connect(**config)
     try:
         await conn.execute("DELETE FROM agent_admin_audit_outcomes")

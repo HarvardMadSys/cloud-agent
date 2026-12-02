@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
@@ -71,7 +71,7 @@ async def _connection(conn: asyncpg.Connection) -> None:
 
 @pytest.mark.asyncio
 async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         async with pool.acquire() as conn:
@@ -145,7 +145,7 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
 
 @pytest.mark.asyncio
 async def test_a_downgrade_drops_what_was_added_and_an_upgrade_puts_it_back(pool) -> None:
-    config = _db_config()
+    config = db_config()
     # A later revision drops most of what this one added; this one is what is tested.
     downgrade_to(config, _THIS)
     try:

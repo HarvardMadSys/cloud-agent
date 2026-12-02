@@ -22,7 +22,7 @@ from tests.integration.storage.test_agent_job_store import (
     store as store,
 )
 from tests.integration.storage.test_mcp_connection_store import _connect, _invocation
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
@@ -59,7 +59,7 @@ class Heard:
 
 
 async def _listen(channel: str) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()), channel)
+    heard = Heard(await asyncpg.connect(**db_config()), channel)
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -225,7 +225,7 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
 
 
 async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
-    config = _db_config()
+    config = db_config()
     # What 0032 made and stands at head: 0132, 0133 and 0135 dropped the rest.
     standing = {
         "agent_notify_owner",
