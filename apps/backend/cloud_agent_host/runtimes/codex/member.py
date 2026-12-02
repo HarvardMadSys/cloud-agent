@@ -36,7 +36,7 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
-        return member_state_argv(manager, launch, state_dir)
+        return member_state_argv(manager, state_dir)
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
@@ -79,9 +79,7 @@ class CodexMember(MemberLaunch):
         return [*argv[:at], *option, *argv[at:]], env
 
 
-def member_state_argv(
-    manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
-) -> tuple[str, ...]:
+def member_state_argv(manager: ChatSandboxManager, state_dir: str) -> tuple[str, ...]:
     """The member command that creates its Codex home from the image's bootstrap config."""
     script = (
         'set -eu; source="$1"; target="$2"; trusted="$3"; '

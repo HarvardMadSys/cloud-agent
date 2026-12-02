@@ -1144,12 +1144,12 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     """
     from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
     from cloud_agent_host.container.sandbox import ContainerBackend
+    from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
-    downloaded = "\n".join(  # the ``default`` namespace's repository
-        f"default-agent-runtime-37a8eec1ce19:claude-code_2.1.{n}_0123456789ab" for n in range(70)
-    )
+    repo = repository("default")
+    downloaded = "\n".join(f"{repo}:claude-code_2.1.{n}_0123456789ab" for n in range(70))
     inspected = json.dumps(
         {
             "Id": "sha256:local",

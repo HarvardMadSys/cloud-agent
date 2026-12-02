@@ -75,6 +75,8 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_host_token
 from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.policy import reset_policy
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -167,12 +169,12 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     )
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     # The product default needs no opt-in mode or namespace. A stale descriptor
     # outside environment mode must not silently start a static experiment.
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "stale-environment-run",
@@ -184,7 +186,7 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     )
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
     forget_profiling()
-    operation_profiling.reset_policy()
+    reset_policy()
 
     from cloud_agent.sandbox_manager import sandbox_manager_routing
 
@@ -273,7 +275,7 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         await _reset(pool)
         await pool.close()
         forget_profiling()
-        operation_profiling.reset_policy()
+        reset_policy()
 
 
 async def _no_wait(interval: float) -> None:

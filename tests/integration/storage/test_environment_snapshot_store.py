@@ -583,17 +583,20 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
     assert await snapshots.queue_after_test(prebuild["id"]) is None
     # Workspaces already starting from the old one get a grace period.
     await snapshots.maintain()
-    assert await snapshots.deletions() == []
+    assert await snapshots.deletions("host-a") == []
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             first,
         )
     await snapshots.maintain()
-    deletions = await snapshots.deletions()
+    deletions = await snapshots.deletions("host-a")
     assert [d["snapshot_id"] for d in deletions] == [first] and deletions[0]["object_key"]
-    assert await snapshots.confirm_deleted(first)
-    assert not await snapshots.confirm_deleted(first)
+    # Only the host it was handed to closes it: another's word would end the
+    # retries while the object stays stored.
+    assert not await snapshots.confirm_deleted(first, "host-b")
+    assert await snapshots.confirm_deleted(first, "host-a")
+    assert not await snapshots.confirm_deleted(first, "host-a")
     # Every host that holds its image is told to drop it; unknown images are left alone.
     assert await snapshots.retired_images([first, newer, "0" * 32]) == [
         {"snapshot_id": first, "owner": owner_hash("alice")}
@@ -823,8 +826,8 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, poo
     assert await _claim(store) is None
 
 
-async def test_only_a_prebuild_snapshot_is_handed_out(store, pool, monkeypatch):
-    """A test runs its scripts with runtime values, so no container a test ran is served."""
+async def test_a_snapshot_saved_by_a_test_is_never_handed_out(store, pool, monkeypatch):
+    """Only a prebuild's container is an installation alone; a test's ran with runtime values."""
     _snapshot_id, binding, run = await _ready_snapshot(store, pool, monkeypatch)
     async with pool.acquire() as conn:
         await conn.execute(
@@ -851,11 +854,45 @@ async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, 
                 25 - index,
             )
     snapshots = store.environment_snapshots
-    first = {d["snapshot_id"] for d in await snapshots.deletions()}
+    first = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
     assert first == set(ids[:20])
-    # Those just handed out wait behind the ones not yet tried.
-    second = {d["snapshot_id"] for d in await snapshots.deletions()}
-    assert len(second) == 20 and set(ids[20:]) <= second
+    # Those just handed out are leased, so the ones not yet tried come next…
+    second = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
+    assert second == set(ids[20:])
+    # …and once the leases end, the ones a bucket kept are tried again.
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
+            "WHERE id = ANY($1::text[])",
+            ids[:20],
+        )
+    third = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
+    assert third == set(ids[:20])
+
+
+async def test_a_deletion_is_leased_to_one_host_then_handed_on(store, pool, monkeypatch):
+    snapshot_id, _binding, _run = await _ready_snapshot(store, pool, monkeypatch)
+    snapshots = store.environment_snapshots
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET state='deleting' WHERE id=$1", snapshot_id
+        )
+    # Never handed out: no host may close it yet.
+    assert not await snapshots.confirm_deleted(snapshot_id, "host-a")
+    assert [d["snapshot_id"] for d in await snapshots.deletions("host-a")] == [snapshot_id]
+    # Within host-a's lease another host is not handed it, so the two never
+    # delete one object at once and host-a's confirmation still counts.
+    assert await snapshots.deletions("host-b") == []
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
+            "WHERE id=$1",
+            snapshot_id,
+        )
+    # Still stored when the lease ends: handed on, and only the new host closes it.
+    assert [d["snapshot_id"] for d in await snapshots.deletions("host-b")] == [snapshot_id]
+    assert not await snapshots.confirm_deleted(snapshot_id, "host-a")
+    assert await snapshots.confirm_deleted(snapshot_id, "host-b")
 
 
 async def _configured(store, monkeypatch):
@@ -959,14 +996,14 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
     )
     # Workspaces already starting from it get the same grace period.
     await snapshots.maintain()
-    assert await snapshots.deletions() == []
+    assert await snapshots.deletions("host-a") == []
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             snapshot_id,
         )
     await snapshots.maintain()
-    assert [d["snapshot_id"] for d in await snapshots.deletions()] == [snapshot_id]
+    assert [d["snapshot_id"] for d in await snapshots.deletions("host-a")] == [snapshot_id]
     assert await snapshots.retired_images([snapshot_id]) == [
         {"snapshot_id": snapshot_id, "owner": owner_hash("alice")}
     ]
@@ -1163,14 +1200,14 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
         "detail": "The installation changed",
     }
     assert await handed_out() is None
-    assert await snapshots.deletions() == []
+    assert await snapshots.deletions("host-a") == []
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             snapshot_id,
         )
     await snapshots.maintain()
-    assert [d["snapshot_id"] for d in await snapshots.deletions()] == [snapshot_id]
+    assert [d["snapshot_id"] for d in await snapshots.deletions("host-a")] == [snapshot_id]
     assert await snapshots.retired_images([snapshot_id]) == [
         {"snapshot_id": snapshot_id, "owner": owner_hash("alice")}
     ]

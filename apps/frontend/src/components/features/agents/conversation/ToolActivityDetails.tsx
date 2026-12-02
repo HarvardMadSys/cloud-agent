@@ -60,13 +60,10 @@ const PROMPT_LABELS: Record<'Prompt' | 'Message', TranslationKey> = {
 
 /**
  * A recorded call's name in the reader's language. The parsed activity keeps
- * its English name, which the overview also compares; a name this table does
- * not know is shown as it is.
+ * its English name, which the overview also compares.
  */
-export function activityTitle(t: Translator, title: string): string {
-  return Object.hasOwn(ACTIVITY_TITLES, title)
-    ? t(ACTIVITY_TITLES[title as ToolActivityTitle])
-    : title;
+export function activityTitle(t: Translator, title: ToolActivityTitle): string {
+  return t(ACTIVITY_TITLES[title]);
 }
 
 export function Status({ value }: { value?: string }) {

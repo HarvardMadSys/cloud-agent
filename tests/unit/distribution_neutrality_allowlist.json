@@ -2,7 +2,7 @@
   "persistent-identifier": {
     ".github/workflows/ci.yml": 2,
     "ENVIRONMENT.md": 3,
-    "apps/backend/cloud_agent/providers/compute/release_scripts.py": 16,
+    "apps/backend/cloud_agent/providers/compute/release_scripts.py": 7,
     "apps/backend/cloud_agent_host/archive/sandbox_archive_bundle.py": 3,
     "apps/backend/cloud_agent_host/archive/sandbox_checkpoints.py": 1,
     "apps/backend/cloud_agent_host/container/chat_sandbox_markers.py": 1,
@@ -97,7 +97,7 @@
     "tests/unit/test_cloud_agent_mcp.py": 1,
     "tests/unit/test_codex_plugins.py": 8,
     "tests/unit/test_codex_private_home_fork.py": 1,
-    "tests/unit/test_compute_host_bootstrap.py": 4,
+    "tests/unit/test_compute_host_bootstrap.py": 2,
     "tests/unit/test_context_snapshots.py": 1,
     "tests/unit/test_cross_artifact_contracts.py": 2,
     "tests/unit/test_deploy_config.py": 21,

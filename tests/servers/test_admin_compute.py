@@ -1397,7 +1397,7 @@ async def test_omitted_storage_path_preserves_the_profile_mount(compute_api):
     saved = repo.allocations[operation["allocation_id"]]["deployment_profile"]
     assert saved["sandbox_storage_path"] is None
     assert saved["data_mount"] == "/profile-data"
-    assert "sandbox_storage_path" not in repo.operations[operation["id"]]["parameters"]
+    assert repo.operations[operation["id"]]["parameters"]["sandbox_storage_path"] is None
     inventory = await client.get("/admin/agent/servers", headers=ADMIN)
     assert inventory.status_code == 200
     assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/profile-data"

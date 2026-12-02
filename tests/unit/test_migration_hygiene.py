@@ -18,7 +18,7 @@ reviewers. Both facts are worth pinning, because the failure modes are quiet:
 The distinction this file cares about is *live* versus *created*. Several
 tables are created and dropped inside the chain -- ``agent_thread_residencies``
 (created in the baseline, dropped by ``0004``) and ``agent_mcp_legacy_bindings``
-(created by ``0008``, dropped by ``0137``). Those are history, correct and
+(created by ``0008``, dropped by ``0138``). Those are history, correct and
 finished. Only a table that is still standing after the last revision can be
 an orphan, so the set is computed by replaying the chain rather than by
 scanning for ``CREATE TABLE``.
@@ -294,8 +294,8 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
     live = _live_tables()
     retired_in_chain = {
         "agent_thread_residencies",  # 0001 -> dropped by 0004
-        "agent_mcp_legacy_bindings",  # created by 0008's helpers -> dropped by 0137
-        "agent_mcp_connectors",  # created by 0008's helpers -> dropped by 0137
+        "agent_mcp_legacy_bindings",  # created by 0008's helpers -> dropped by 0138
+        "agent_mcp_connectors",  # created by 0008's helpers -> dropped by 0138
         "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
         "agent_snapshot_jobs",  # 0001 -> dropped by 0132
     }
@@ -309,6 +309,6 @@ def test_the_replay_reads_what_upgrade_calls() -> None:
     """``0008`` creates its tables in helpers; reading only ``upgrade()``'s body misses them.
 
     Missed, a table can stand unread with nothing noticing, as
-    ``agent_mcp_legacy_bindings`` did until ``0137``.
+    ``agent_mcp_legacy_bindings`` did until ``0138``.
     """
     assert "agent_mcp_transport_sessions" in _live_tables()

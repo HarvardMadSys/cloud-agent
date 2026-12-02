@@ -6,10 +6,10 @@ flag or a version the route did not ask for.
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
+from datetime import MAXYEAR, UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
@@ -397,10 +397,31 @@ class BroadcastPreviewResponse(BaseModel):
     delivery_problem: str | None = None
 
 
+#: Why a ``scheduled_at`` too late for the store, which converts each time to UTC, is refused.
+SCHEDULED_TOO_LATE = "Choose an earlier time: this one is later than the server can store."
+
+
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
     scheduled_at: datetime | None = None
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _storable(cls, scheduled_at: datetime | None) -> datetime | None:
+        """Refuse a time too late for the store, which converts each time to UTC.
+
+        An offset is less than a day, so only a time on the last day of the
+        year 9999 can fail to convert at this end. One that fails at the other
+        end, in the year 1, is in the past and refused as such.
+        """
+        if scheduled_at is not None and scheduled_at.year == MAXYEAR:
+            try:
+                # A time without an offset is this server's local time, as the store reads it.
+                scheduled_at.astimezone(UTC)
+            except (OverflowError, ValueError):
+                raise ValueError(SCHEDULED_TOO_LATE) from None
+        return scheduled_at
 
 
 class BroadcastEntry(BaseModel):
@@ -488,6 +509,28 @@ class LocaleRequest(_Request):
 
     locale: Literal["en", "zh-CN"]
     chosen_at: datetime | None = None
+
+    @field_validator("chosen_at")
+    @classmethod
+    def _has_utc_time(cls, chosen_at: datetime | None) -> datetime | None:
+        """Read a time without an offset as UTC, and refuse one UTC cannot hold.
+
+        The route compares the choice in UTC. Read as this server's local time,
+        a time without an offset would be kept at an instant that depends on
+        the host's time zone (in the year 1, on its local mean time), so it is
+        read as UTC, the zone the page writes every time in. Then only a time
+        with an offset within a day of either end of what a ``datetime`` holds
+        can fail to convert.
+        """
+        if chosen_at is None:
+            return None
+        if chosen_at.tzinfo is None:
+            return chosen_at.replace(tzinfo=UTC)
+        try:
+            chosen_at.astimezone(UTC)
+        except OverflowError:
+            raise ValueError("This time is out of range.") from None
+        return chosen_at
 
 
 class LocaleResponse(BaseModel):

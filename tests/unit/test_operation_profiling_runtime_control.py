@@ -32,6 +32,17 @@ from tests.support.observers import acting_control_state
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 
 from cloud_agent_shared import operation_profiling as profiling
+from cloud_agent_shared.profiling.measurement import to_record
+from cloud_agent_shared.profiling.policy import policy_provider, refresh_policy, reset_policy
+from cloud_agent_shared.profiling.schema import (
+    ENV_PROFILING_RUN,
+    ENV_PROFILING_SINK,
+    PRODUCER_INSTANCE_ID,
+    SOURCE_ENVIRONMENT,
+    STOP_REASON_EXPIRED,
+    STOP_REASON_STOPPED,
+    STOP_REASON_UNAVAILABLE,
+)
 
 RUN_A = "admin-20260921T120000Z-aaaa1111"
 RUN_B = "admin-20260921T121000Z-bbbb2222"
@@ -83,11 +94,11 @@ class _FlakyProvider(_FakeProvider):
 @pytest.fixture(autouse=True)
 def _clean_profiling_state(monkeypatch):
     """Every test starts from a process that never read a control source."""
-    monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
-    monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     forget_profiling()
-    profiling.reset_policy()
+    reset_policy()
     yield
     # The provider is process-global, so a test that installed one must not be
     # able to answer for the next test's process.
@@ -147,7 +158,7 @@ def _state(
     )
 
 
-def _stopped(*, revision: int = 2, reason: str = profiling.STOP_REASON_STOPPED):
+def _stopped(*, revision: int = 2, reason: str = STOP_REASON_STOPPED):
     """Return the configuration a Stop publishes: the tombstone, and no run."""
     return profiling.ControlState(
         mode=profiling.MODE_ADMIN,
@@ -176,7 +187,7 @@ def _enable_environment(monkeypatch, **overrides) -> dict:
     }
     run.update(overrides)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
     return run
 
@@ -213,7 +224,7 @@ def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
 ):
     """Compose passes a blank RUN when none is set: no experiment, and no warning."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, run)
+    monkeypatch.setenv(ENV_PROFILING_RUN, run)
     forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
@@ -232,7 +243,7 @@ def test_environment_mode_collects_for_its_static_run(monkeypatch):
 
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     assert measurement is not None
-    assert measurement.run_manifest.source == profiling.SOURCE_ENVIRONMENT
+    assert measurement.run_manifest.source == SOURCE_ENVIRONMENT
     # A static descriptor has no control source, so it carries no configuration
     # version: nothing published it and nothing can withdraw it.
     assert measurement.control_revision == 0
@@ -337,7 +348,7 @@ def test_an_admin_run_is_selected_through_the_published_snapshot(monkeypatch):
     provider = _admin(monkeypatch, _state(run=run, revision=3))
 
     assert provider.reads == 1
-    assert profiling.policy_provider() is provider
+    assert policy_provider() is provider
     assert profiling.active_run() is run
     assert acting_control_state().config_version == 3
     assert acting_control_state().mode == profiling.MODE_ADMIN
@@ -375,11 +386,11 @@ def test_an_installed_provider_that_was_not_read_collects_nothing(monkeypatch):
     _admin(monkeypatch, _state(run=run, revision=1))
     assert profiling.active_run() is run
 
-    profiling.reset_policy()
+    reset_policy()
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
 
-    profiling.refresh_policy()
+    refresh_policy()
     assert profiling.active_run() is run
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
 
@@ -413,14 +424,14 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     assert profiling.active_run() is run
 
     provider.broken = True
-    profiling.refresh_policy()
+    refresh_policy()
 
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
     control = acting_control_state()
     assert control.config_version == 5
     assert control.mode == profiling.MODE_ADMIN
-    assert control.stop_reason == profiling.STOP_REASON_UNAVAILABLE
+    assert control.stop_reason == STOP_REASON_UNAVAILABLE
 
     # Still the anti-rollback floor: an older answer cannot bring the run back.
     profiling.policy_store().publish(_state(run=run, revision=4), run=run)
@@ -428,7 +439,7 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
 
     # The source answering again restores what it says, at the same version.
     provider.broken = False
-    profiling.refresh_policy()
+    refresh_policy()
     assert profiling.active_run() is run
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
 
@@ -505,7 +516,7 @@ def test_the_experiment_deadline_is_what_ends_an_open_measurement(monkeypatch, c
     profiling.finish(measurement, outcome="completed")
 
     record = _records(caplog)[0]
-    assert record["facts"]["profiling_stopped"] == profiling.STOP_REASON_EXPIRED
+    assert record["facts"]["profiling_stopped"] == STOP_REASON_EXPIRED
     # A sample cut off by the deadline is a floor, not a duration, and it says so.
     assert record["collection_complete"] is False
     assert record["duration_us"] == 0
@@ -922,11 +933,11 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
     _measurement, context = _admin_context(monkeypatch)
 
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     profiling.install_policy_provider(None)
     forget_profiling()
 
-    profiling.reset_policy()
+    reset_policy()
 
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
@@ -951,7 +962,7 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
     attached = profiling.attach_selection(context)
     assert attached is not None
     assert attached.run_id == RUN_A
-    assert attached.run_manifest.source == profiling.SOURCE_ENVIRONMENT
+    assert attached.run_manifest.source == SOURCE_ENVIRONMENT
 
 
 def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
@@ -1074,7 +1085,7 @@ def test_budget_state_names_its_scope_and_counts_what_was_spent(monkeypatch):
 
     untouched = profiling.budget_state(RUN_A)
     assert untouched["scope"] == "producer_instance"
-    assert untouched["instance"] == profiling.PRODUCER_INSTANCE_ID
+    assert untouched["instance"] == PRODUCER_INSTANCE_ID
     assert untouched["max_operations"] is None
     assert untouched["used"] == 0
     assert untouched["exhausted"] is False
@@ -1273,7 +1284,7 @@ def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path
                 ],
             )
         ),
-        profiling.ENV_PROFILING_SINK: str(sink),
+        ENV_PROFILING_SINK: str(sink),
     }
     if mode is not None:
         env[profiling.ENV_PROFILING_MODE] = mode
@@ -1360,7 +1371,7 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     assert context["expires_at"] is None
     assert context["run"]["continuous"] is True
     provider.state = _stopped()
-    profiling.refresh_policy()
+    refresh_policy()
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
     recorder = profiling.start_stage_recording(context, producer="broker")
     assert recorder is not None
@@ -1374,7 +1385,7 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     assert manifest["admission_instances"][0]["max_operations"] == 0
     json.dumps(manifest, allow_nan=False)
     profiling.finalize(active, outcome="completed")
-    record = profiling.to_record(active, outcome="completed")
+    record = to_record(active, outcome="completed")
     json.dumps(record, allow_nan=False)
     assert record["run_expires_at"] is None
     assert record["collection_complete"] is True

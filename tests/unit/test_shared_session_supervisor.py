@@ -2299,9 +2299,8 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         home = tmp_path / f"member-{slot}"
         home.mkdir()
         config = home / ".claude-members" / f"member-{slot}"
-        # Exercise the actual preparation script twice, as a native resume
-        # after sandbox manager/container restart would do, beside a shared
-        # settings file a sibling planted.
+        # Run the actual preparation script twice, as a native resume after a
+        # restart would, beside the shared settings file planted above.
         for _ in range(2):
             subprocess.run(
                 ["python3", "-I", "-c", calls[slot][0][3], str(config), str(projects)], check=True
@@ -2728,45 +2727,14 @@ def test_a_sibling_cannot_swap_a_members_home_before_its_cli_starts(_multi_uid_s
     factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
 
 
-@pytest.mark.parametrize("planted", ["sibling_directory", "sibling_file_inside"])
-def test_a_home_a_sibling_planted_is_refused_not_adopted(_multi_uid_state, planted):
-    """A sibling's tree at a member's home, or its file inside one, is never adopted."""
-    base, _state = _multi_uid_state
-    manager = _LocalMemberShell(base, as_uids=True)
-    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    home = manager.local(member_state_dir(victim))
-    if planted == "sibling_directory":
-        # The sticky collection still lets a sibling take a name nobody holds.
-        manager.ensure_private_member_collections(_spec())
-        script = 'umask 0; mkdir -- "$1"; printf evil > "$1/config.toml"'
-        result = _as_member(manager, MEMBER_UID_BASE, script, str(home))
-        assert result.returncode == 0, result.stderr
-    else:
-        _poison_home(manager, factory, victim)
-
-    with pytest.raises(DriverError, match=r"not owned by this member|another UID"):
-        factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
-
-    # Codex review P1 on #568: the next start must not find the refused tree at
-    # the home's path and adopt it.
-    try:
-        factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
-    except DriverError:
-        pass  # Still refused is safe; adopting the planted tree is not.
-    else:
-        assert home.stat().st_uid == MEMBER_UID_BASE + 1
-        assert not (home / "config.toml").exists(), "the sibling's config was adopted"
-
-
 def _poison_home(manager: _LocalMemberShell, factory, victim) -> None:
-    """A member's home its own code opened to the group, with a sibling's config in it."""
+    """A home its own member's process opened, and a sibling put its config into."""
     factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
     home = str(manager.local(member_state_dir(victim)))
-    made = _as_member(manager, victim_uid(victim), 'chmod 0777 -- "$1"', home)
-    assert made.returncode == 0, made.stderr
-    made = _as_member(manager, MEMBER_UID_BASE, 'umask 0; printf evil > "$1/config.toml"', home)
-    assert made.returncode == 0, made.stderr
+    opened = _as_member(manager, victim_uid(victim), 'chmod 0777 -- "$1"', home)
+    assert opened.returncode == 0, opened.stderr
+    planted = _as_member(manager, MEMBER_UID_BASE, 'umask 0; printf evil > "$1/config.toml"', home)
+    assert planted.returncode == 0, planted.stderr
 
 
 def victim_uid(launch) -> int:

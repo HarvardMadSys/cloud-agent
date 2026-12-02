@@ -59,6 +59,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 
 class _UnusedClient:
@@ -126,9 +127,9 @@ async def _drain(writer: Any, count: int) -> None:
 def _clean_measurement_state(monkeypatch, tmp_path):
     """Every test starts from a process that has never read the switch."""
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     forget_profiling()
     forget_measured_interactions()
     yield
@@ -168,7 +169,7 @@ def _enable(monkeypatch, **overrides: Any) -> dict[str, Any]:
     }
     run.update(overrides)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
     forget_measured_interactions()
     return run
@@ -764,7 +765,7 @@ async def test_an_expired_run_collects_nothing_further(
     job_id = await _ready_job(client, store)
 
     run["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
 
     response = await client.get(f"/v1/agent/jobs/{job_id}/files")

@@ -37,6 +37,7 @@ from cloud_agent.workers.profiling_control import (
     ProfilingPolicyWorker,
 )
 from cloud_agent_shared import operation_profiling as profiling
+from cloud_agent_shared.profiling.policy import reset_policy
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 
@@ -596,10 +597,10 @@ def _admin_collector(monkeypatch):
     """This process under Admin control, with nothing published yet."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
     forget_profiling()
-    profiling.reset_policy()
+    reset_policy()
     yield
     forget_profiling()
-    profiling.reset_policy()
+    reset_policy()
 
 
 async def test_a_control_plane_that_cannot_read_its_row_stops_selecting(_admin_collector):

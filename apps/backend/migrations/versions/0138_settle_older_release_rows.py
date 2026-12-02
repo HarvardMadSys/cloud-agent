@@ -48,16 +48,16 @@ The downgrade puts the dropped tables, columns, keys and indexes back, empty.
 The rows it settled stay as they are: the release before this one reads each
 of them as it reads rows it wrote itself.
 
-Revision ID: 0137_settle_older_release_rows
-Revises: 0136_drop_sandbox_snapshot_state
+Revision ID: 0138_settle_older_release_rows
+Revises: 0137_snapshot_deletion_host
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0137_settle_older_release_rows"
-down_revision = "0136_drop_sandbox_snapshot_state"
+revision = "0138_settle_older_release_rows"
+down_revision = "0137_snapshot_deletion_host"
 branch_labels = None
 depends_on = None
 

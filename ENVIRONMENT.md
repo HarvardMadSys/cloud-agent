@@ -107,16 +107,12 @@ and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-a
 
 The service is **Sandbox Manager** (`sandbox-manager` in Compose,
 `cloud_agent_host.sandbox_manager` in Python), configured by the
-`AGENT_SANDBOX_MANAGER_*` variables. Its former names, the
-`AGENT_WORKSPACE_BROKER_*` and `AGENT_BROKER_*` variables and the
-`workspace-broker` network alias, are no longer read
-([upgrade notes](docs/developer/upgrade-notes.md#the-former-sandbox-manager-names-are-no-longer-read)).
-A few old names stay on purpose: the `broker_url` database column (the API
-takes a host's address only as `sandbox_manager_url`), the storage keys of the
-two saved settings, the telemetry producer ID, and the paths
-`/var/lib/freeinference-broker` (in retained sandboxes) and
-`/var/lib/hybridinference/broker-archives` (in the manager), which hold
-lifecycle fences and pending deletion receipts.
+`AGENT_SANDBOX_MANAGER_*` variables. A few old names stay on purpose: the
+`broker_url` database column (the API takes a host's address only as
+`sandbox_manager_url`), the storage keys of the two saved settings, the
+telemetry producer ID, and the paths `/var/lib/freeinference-broker` (in
+retained sandboxes) and `/var/lib/hybridinference/broker-archives` (in the
+manager), which hold lifecycle fences and pending deletion receipts.
 
 ## The one rule
 

@@ -543,7 +543,7 @@ class _RetiringSupervisor:
         return self.held
 
 
-def _retire(monkeypatch, supervisor) -> list[list[str]]:
+def _retire(monkeypatch, supervisor, confirmed: int = 204) -> list[list[str]]:
     from cloud_agent_host import environment_tests
 
     monkeypatch.setattr(
@@ -567,7 +567,7 @@ def _retire(monkeypatch, supervisor) -> list[list[str]]:
             return httpx.Response(
                 200, json={"snapshots": [{"snapshot_id": ids[0], "owner": OWNER}]}
             )
-        return httpx.Response(204)
+        return httpx.Response(confirmed)
 
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://t") as client:
         environment_tests._delete_retired_snapshots(client)
@@ -583,6 +583,16 @@ def test_a_host_drops_every_retired_image_it_holds(monkeypatch):
     assert [len(batch) for batch in asked] == [100, 50]
     assert [batch[0]["snapshot_id"] for batch in supervisor.deletes[1:]] == [held[0], held[100]]
     assert all(item["object_key"] is None for batch in supervisor.deletes[1:] for item in batch)
+
+
+def test_a_deletion_handed_on_is_logged_and_the_pass_goes_on(monkeypatch, caplog):
+    """A 409 means the lease ended and another host holds it; nothing to retry here."""
+    supervisor = _RetiringSupervisor([SNAPSHOT])
+    with caplog.at_level("INFO", logger="cloud_agent_host.environment_tests"):
+        asked = _retire(monkeypatch, supervisor, confirmed=409)
+    assert asked == [[SNAPSHOT]]
+    (record,) = [r for r in caplog.records if r.msg == "environment_snapshot_deletion_not_held"]
+    assert record.snapshot_id == SNAPSHOT
 
 
 def test_a_sandbox_manager_that_cannot_list_images_still_deletes_stored_objects(monkeypatch):

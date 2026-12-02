@@ -1,9 +1,9 @@
 """Connector rows for migration tests, as an earlier registration left them.
 
-No connector ever ran, and ``0137`` drops these tables. The migrations that
+No connector ever ran, and ``0138`` drops these tables. The migrations that
 repaired and then retired connector routes still have to be tested over the
 rows a release before them wrote, so those tests seed them directly, below
-``0137``.
+``0138``.
 """
 
 from __future__ import annotations

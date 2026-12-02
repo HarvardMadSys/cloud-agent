@@ -1,4 +1,4 @@
-"""``0137_settle_older_release_rows`` against a real database.
+"""``0138_settle_older_release_rows`` against a real database.
 
 It settles four kinds of row only an earlier release wrote, each as the code
 that used to handle it on every read or pass did, and changes no other row. It
@@ -22,10 +22,10 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0136_drop_sandbox_snapshot_state"
-_THIS = "0137_settle_older_release_rows"
-_USER = "user-0137"
-_BINDING = "abind-0137-existing"
+_BEFORE = "0137_snapshot_deletion_host"
+_THIS = "0138_settle_older_release_rows"
+_USER = "user-0138"
+_BINDING = "abind-0138-existing"
 _FINGERPRINT = "f" * 64
 _TEST_SNAPSHOT = "a" * 32
 _PREBUILD_SNAPSHOT = "b" * 32
@@ -51,14 +51,14 @@ _DROPPED = (
 
 
 async def _thread(conn: Any, name: str, *, setup: str | None = None, goal: bool = False) -> str:
-    thread_id = f"athr_0137_{name}"
+    thread_id = f"athr_0138_{name}"
     await conn.execute(
         """
         INSERT INTO agent_threads
             (id, user_id, repo, title, title_source, execution_profile, setup_script,
              goal_id, goal_objective, goal_state, goal_revision)
         VALUES ($1, $2, 'owner/repo', 'Older', 'fallback', 'trusted-v1', $3,
-                CASE WHEN $4 THEN 'agoal_0137' END, CASE WHEN $4 THEN 'ship it' END,
+                CASE WHEN $4 THEN 'agoal_0138' END, CASE WHEN $4 THEN 'ship it' END,
                 CASE WHEN $4 THEN 'active' END, CASE WHEN $4 THEN 1 ELSE 0 END)
         """,
         thread_id,
@@ -116,7 +116,7 @@ async def _store_as_before(pool: asyncpg.Pool) -> dict[str, Any]:
                 INSERT INTO agent_environment_runs (id, user_id, repo, base_sha, binding_id, purpose)
                 VALUES ($1, $2, 'owner/repo', $3, $4, $5)
                 """,
-                f"arun-0137-{purpose}",
+                f"arun-0138-{purpose}",
                 _USER,
                 "c" * 40,
                 _BINDING,
@@ -127,13 +127,13 @@ async def _store_as_before(pool: asyncpg.Pool) -> dict[str, Any]:
                 INSERT INTO agent_environment_snapshots
                     (id, user_id, environment_id, revision, setup_fingerprint, state, run_id,
                      object_key, sha256, size_bytes, base_image, source_sha, ready_at)
-                VALUES ($1, $2, 'aenv-0137', 1, $3, 'ready', $4,
+                VALUES ($1, $2, 'aenv-0138', 1, $3, 'ready', $4,
                         'objects/' || $1, $3, 10, 'sha256:image', $5, NOW())
                 """,
                 snapshot,
                 _USER,
                 _FINGERPRINT,
-                f"arun-0137-{purpose}",
+                f"arun-0138-{purpose}",
                 "c" * 40,
             )
         for name, (policy, _after) in _POLICIES.items():
@@ -142,7 +142,7 @@ async def _store_as_before(pool: asyncpg.Pool) -> dict[str, Any]:
                 INSERT INTO agent_compute_allocations (id, name, provider_id, mode, policy)
                 VALUES ($1, $1, 'existing_ssh', 'attach', $2::jsonb)
                 """,
-                f"acomp-0137-{name}",
+                f"acomp-0138-{name}",
                 json.dumps(policy),
             )
         for state in ("pending", "succeeded"):
@@ -152,7 +152,7 @@ async def _store_as_before(pool: asyncpg.Pool) -> dict[str, Any]:
                     (id, request_id, fingerprint, kind, state, parameters)
                 VALUES ($1, $1, 'f', 'acquire', $2, $3::jsonb)
                 """,
-                f"aop-0137-{state}",
+                f"aop-0138-{state}",
                 state,
                 json.dumps({"policy": {"enabled": False}}),
             )
@@ -186,24 +186,24 @@ async def _read(pool: asyncpg.Pool) -> dict[str, Any]:
             "SELECT id, state, detail FROM agent_environment_snapshots WHERE user_id = $1", _USER
         )
         allocations = await conn.fetch(
-            "SELECT id, policy, revision FROM agent_compute_allocations WHERE id LIKE 'acomp-0137-%'"
+            "SELECT id, policy, revision FROM agent_compute_allocations WHERE id LIKE 'acomp-0138-%'"
         )
         operations = await conn.fetch(
-            "SELECT id, parameters FROM agent_compute_operations WHERE id LIKE 'aop-0137-%'"
+            "SELECT id, parameters FROM agent_compute_operations WHERE id LIKE 'aop-0138-%'"
         )
         autoscaling = await conn.fetchval(
             "SELECT renewal_policy FROM agent_cloudlab_autoscaling_policy"
         )
     return {
-        "jobs": {row["id"].removeprefix("athr_0137_"): dict(row) for row in jobs},
-        "threads": {row["id"].removeprefix("athr_0137_"): dict(row) for row in threads},
+        "jobs": {row["id"].removeprefix("athr_0138_"): dict(row) for row in jobs},
+        "threads": {row["id"].removeprefix("athr_0138_"): dict(row) for row in threads},
         "snapshots": {row["id"]: (row["state"], row["detail"]) for row in snapshots},
         "allocations": {
-            row["id"].removeprefix("acomp-0137-"): (json.loads(row["policy"]), row["revision"])
+            row["id"].removeprefix("acomp-0138-"): (json.loads(row["policy"]), row["revision"])
             for row in allocations
         },
         "operations": {
-            row["id"].removeprefix("aop-0137-"): json.loads(row["parameters"]) for row in operations
+            row["id"].removeprefix("aop-0138-"): json.loads(row["parameters"]) for row in operations
         },
         "autoscaling": json.loads(autoscaling),
     }
@@ -230,8 +230,8 @@ async def _standing(pool: asyncpg.Pool) -> set[tuple[str, str | None]]:
 
 async def _clean_up(pool: asyncpg.Pool, autoscaling: Any) -> None:
     async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_compute_operations WHERE id LIKE 'aop-0137-%'")
-        await conn.execute("DELETE FROM agent_compute_allocations WHERE id LIKE 'acomp-0137-%'")
+        await conn.execute("DELETE FROM agent_compute_operations WHERE id LIKE 'aop-0138-%'")
+        await conn.execute("DELETE FROM agent_compute_allocations WHERE id LIKE 'acomp-0138-%'")
         await conn.execute("DELETE FROM agent_environment_snapshots WHERE user_id = $1", _USER)
         await conn.execute("DELETE FROM agent_environment_runs WHERE user_id = $1", _USER)
         await conn.execute("DELETE FROM agent_jobs WHERE user_id = $1", _USER)

@@ -66,13 +66,14 @@ _PRIVATE_MEMBER_HOME_CLAIM = (
 # earlier start having managed to set a bad one aside. Every legitimate writer
 # of a provider home runs as its member -- the CLI, plugin installation, lock
 # cleanup, and the fork copy's unpack -- so an entry owned by any other UID was
-# put there by someone else, for instance after code running as the member
-# opened its home to the group. Such a home is refused, and first renamed to an
-# unpredictable name so the next start can begin clean: a sibling can create
-# entries in the sticky collection, and a guessable name it had taken would
-# make the rename fail. If the rename still fails, the start is refused all the
-# same. A walk that cannot be completed is refused too. The walk stops at the
-# first foreign entry; a clean home costs one lstat per entry.
+# put there by someone else, such as a sibling writing into a home its own
+# member's processes had opened (the claim above closes it again on the next
+# start, but not what was written meanwhile). Such a home is refused, and first
+# renamed to an unpredictable name so the next start can begin clean: a sibling
+# can create entries in the sticky collection, and a guessable name it had
+# taken would make the rename fail. If the rename still fails, the start is
+# refused all the same. A walk that cannot be completed is refused too. The walk
+# stops at the first foreign entry; a clean home costs one lstat per entry.
 _PRIVATE_MEMBER_HOME_VERIFY = (
     'foreign=$(find "$target" -xdev ! -uid "$(id -u)" -print -quit); '
     'if test -n "$foreign"; then '
@@ -85,7 +86,7 @@ _PRIVATE_MEMBER_HOME_VERIFY = (
 PRIVATE_MEMBER_HOME_PROLOGUE = (
     _PRIVATE_MEMBER_HOME_CHECK + _PRIVATE_MEMBER_HOME_CLAIM + _PRIVATE_MEMBER_HOME_VERIFY
 )
-#: For a home the step empties before it writes one: a fork child's.
+#: For a home the script empties before it fills it: a fork child's.
 NEW_PRIVATE_MEMBER_HOME_PROLOGUE = _PRIVATE_MEMBER_HOME_CHECK + _PRIVATE_MEMBER_HOME_CLAIM
 
 

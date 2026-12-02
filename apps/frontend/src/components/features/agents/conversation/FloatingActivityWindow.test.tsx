@@ -16,7 +16,7 @@ function Harness({ visible = true, bottom = 100 }: { visible?: boolean; bottom?:
           overview={{
             taskActivity: {
               kind: 'tasks',
-              title: 'Task progress',
+              title: 'Tasks',
               tasks: [{ subject: 'Review the panel', blockedBy: [], blocks: [] }],
             },
             subagents: [],

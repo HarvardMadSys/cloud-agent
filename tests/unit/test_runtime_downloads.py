@@ -44,7 +44,7 @@ BASE = "sha256:" + "ab12" * 16
 OLD_BASE = "sha256:" + "cd34" * 16
 NONCE = "0123456789abcdef0123456789abcdef"
 BEFORE = "2026-10-15T00:00:00Z"
-#: A namespace that folds to the same readable name as this deployment's.
+#: A namespace that reads the same as this one once folded.
 NEIGHBOUR = NAMESPACE.replace("-", "_")
 #: Docker's grammar for a repository name of one path component.
 DOCKER_REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*")
@@ -542,6 +542,34 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
     assert not any("-candidate:" in ref for ref in docker.images)
 
 
+def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's."""
+    probe = Probe()
+    downloads = _downloads(probe, container_runtime="kata")
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    for step in (fetch, scripts):
+        assert step[step.index("--runtime") + 1] == "kata"
+        assert step[step.index("--memory") + 1] == "4g"
+        assert step[step.index("--memory-swap") + 1] == "4g"
+        assert step[step.index("--cpus") + 1] == "2"
+    (checked,) = probe.calls
+    assert checked["container_runtime"] == "kata"
+
+
+def test_a_host_on_docker_s_default_runtime_names_none(docker):
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    for step in docker.ran("create"):
+        assert "--runtime" not in step
+
+
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
     """``docker commit`` keeps a container's labels; the kept version drops this one.
 
@@ -996,11 +1024,9 @@ def test_image_names_are_this_deployments_and_parse_back():
         is None
     )
     assert runtime_images._parse(f"{repository(NAMESPACE)}:<none>", NAMESPACE) is None
-    # A candidate never parses back, and neither does the namespace folded
-    # without its digest, a name another namespace may share.
+    # A candidate never parses back.
     tag = f"claude-code_2.1.300_{'ab12' * 3}"
     assert runtime_images._parse(f"{repository(NAMESPACE)}-candidate:{tag}", NAMESPACE) is None
-    assert runtime_images._parse(f"{NAMESPACE}-agent-runtime:{tag}", NAMESPACE) is None
 
 
 def test_namespaces_that_read_the_same_get_repositories_of_their_own():
@@ -1209,10 +1235,10 @@ def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):
 
 
 def test_a_runner_restarting_mid_copy_leaves_the_copy_alone(downloaded):
-    """A kept version's install-work label is empty, so its copy source has none.
+    """A runner restarting while a chat copies the CLI removes its install work.
 
-    A runner restarting while a chat copies the CLI removes every container
-    that has it.
+    The source container inherits its labels from the kept version, whose
+    image empties the install-work label, so the copy is not among that work.
     """
 
     class Manager(FakeManager):

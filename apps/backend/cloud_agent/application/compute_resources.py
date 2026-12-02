@@ -466,10 +466,6 @@ class ComputeCommands:
         """Record one attachment or acquisition before any external side effect."""
         kind = "acquire"
         parameters = request.model_dump(mode="json")
-        if request.sandbox_storage_path is None:
-            # Preserve fingerprints of requests recorded before this optional
-            # creation field existed.
-            parameters.pop("sandbox_storage_path")
         existing = await self._existing(request.request_id, kind, parameters)
         if existing is not None:
             return existing

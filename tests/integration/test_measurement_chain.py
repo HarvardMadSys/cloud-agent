@@ -34,6 +34,7 @@ from cloud_agent.measurement import measurement_ingest
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 RUN_ID = "e2e-run-1"
 # Frozen for the module: a helper that re-derived it per call would state a
@@ -52,7 +53,7 @@ def _deployment(monkeypatch, tmp_path):
     use_session_secret(monkeypatch)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": RUN_ID,
@@ -63,7 +64,7 @@ def _deployment(monkeypatch, tmp_path):
             }
         ),
     )
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     forget_profiling()
     forget_measured_interactions()
     yield
@@ -128,7 +129,7 @@ async def collector_client(store: FakeStorage, monkeypatch):
 def _emitted() -> list[dict[str, object]]:
     """Return every record the collector froze, draining the exporter first."""
     flush_profiling_sink()
-    sink = os.environ[operation_profiling.ENV_PROFILING_SINK]
+    sink = os.environ[ENV_PROFILING_SINK]
     if not os.path.exists(sink):
         return []
     with open(sink) as handle:
