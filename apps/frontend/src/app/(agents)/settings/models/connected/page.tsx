@@ -12,6 +12,7 @@ import {
 } from '@/components/features/agents/githubReturn';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { finishModelSignIn, type ModelSignInResult } from '@/lib/api/modelConnections';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 
 type CallbackProblem =
   | 'modelSignIn.denied'
@@ -41,7 +42,9 @@ function ConnectedInner() {
   const router = useRouter();
   const params = useSearchParams();
   const started = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  // A key, or the server's words, translated as it is shown: a change of
+  // language says it again, and the effect below need not depend on `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [saved, setSaved] = useState<ModelSignInResult | null>(null);
   const code = params?.get('code') ?? '';
   const state = params?.get('state') ?? '';
@@ -52,7 +55,7 @@ function ConnectedInner() {
     if (started.current) return;
     started.current = true;
     if (problem) {
-      setError(t(problem));
+      setError({ key: problem });
       return;
     }
     const back = () => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models);
@@ -67,19 +70,15 @@ function ConnectedInner() {
         if (result.skipped_models.length) setSaved(result);
         else back();
       })
-      .catch((cause: unknown) =>
-        setError(
-          cause instanceof Error && cause.message ? cause.message : t('modelSignIn.finishFailed'),
-        ),
-      );
-  }, [code, problem, router, state, t]);
+      .catch((cause: unknown) => setError(failure(cause, 'modelSignIn.finishFailed')));
+  }, [code, problem, router, state]);
 
   if (error) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
         <h1 className="text-xl font-semibold">{t('modelSignIn.failedTitle')}</h1>
         <p role="alert" className="max-w-md text-center text-sm text-muted">
-          {error}
+          {say(t, error)}
         </p>
         <Link href={SETTINGS_PATHS.models} className="ui-button ui-button-secondary min-h-11">
           {t('modelSignIn.back')}
