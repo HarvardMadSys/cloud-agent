@@ -14,7 +14,7 @@
 // before, the page says so and asks again until the ranking is complete.
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import {
@@ -32,7 +32,7 @@ import { ContextActivityHeatmap } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
-import { Card, LoadError, RangeNote, Tile, errorText } from './UsageParts';
+import { Card, LoadError, RangeNote, Tile, errorKey } from './UsageParts';
 import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
 
 /** How soon to ask again while runs are still being read. */
@@ -48,17 +48,19 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
-  const { t } = useLocale();
   const [page, setPage] = useState<ContextInsightsPage | null>(null);
   const [rows, setRows] = useState<ConversationContext[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<TranslationKey | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
-  const fail = useCallback((cause: unknown) => setError(errorText(cause, t)), [t]);
 
+  // The error is a key, translated as it is shown, so this read does not
+  // depend on `t`: a change of language re-renders the insights from what they
+  // hold. Reading them again sent a second request and kept an error in the
+  // language it was set in until that request failed too.
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
@@ -73,14 +75,14 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
           setError(null);
         },
         (cause: unknown) => {
-          if (!controller.signal.aborted && request === latest.current) fail(cause);
+          if (!controller.signal.aborted && request === latest.current) setError(errorKey(cause));
         },
       )
       .finally(() => {
         if (request === latest.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [range, sort, filters, attempt, fail]);
+  }, [range, sort, filters, attempt]);
 
   // Ask again while the ranking is incomplete; a later read profiles more runs.
   const incomplete = page !== null && !page.profiling.complete && !error;
@@ -102,7 +104,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
     } catch (cause) {
-      if (request === latest.current) fail(cause);
+      if (request === latest.current) setError(errorKey(cause));
     } finally {
       setLoadingMore(false);
     }
@@ -155,7 +157,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
     <Card id="settings-context-insights" title={t('contextInsights.title')} action={controls}>
       <p className="mt-1 text-sm text-muted">{t('contextInsights.description')}</p>
       <RangeNote period={page?.period} bars={false} />
-      {error ? <LoadError message={error} onRetry={retry} /> : null}
+      {error ? <LoadError error={error} onRetry={retry} /> : null}
       <ContextInsightsFilterBar
         filters={filters}
         projects={projects}
