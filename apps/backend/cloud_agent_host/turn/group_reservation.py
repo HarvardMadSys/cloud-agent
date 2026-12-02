@@ -259,14 +259,19 @@ def reserve_group(
             f"could not reserve shared chat sandbox: {owner_visible_error(exc)}"
         ) from exc
 
+    # The attempt builds its container with the answer's sessions, limits and
+    # stop timeout, so each must be the one requested.
     if (
-        reservation.get("memory_limit") != seed_spec.memory_limit
+        reservation.get("resident_slot_capacity") != plan.capacity
+        or reservation.get("memory_limit") != seed_spec.memory_limit
         or reservation.get("cpu_limit") != seed_spec.cpu_limit
         or reservation.get("disk_limit_mib") != seed_spec.disk_limit_mib
+        or reservation.get("stop_timeout_seconds") != seed_spec.stop_timeout_s
     ):
         raise GroupRefused(
             "Site misconfigured: the control plane did not confirm the reserved "
-            "container CPU, memory and disk limits. Update the control plane and host together."
+            "container's sessions, stop timeout, and CPU, memory and disk limits. "
+            "Update the control plane and host together."
         )
     return reservation
 

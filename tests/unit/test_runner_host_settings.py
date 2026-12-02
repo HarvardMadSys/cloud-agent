@@ -615,9 +615,14 @@ def test_a_claim_attests_the_disk_quota_a_new_group_would_get(
         {"disk_limit_mib": None},
         {"memory_limit": "4g"},
         {"cpu_limit": "2"},
+        {"resident_slot_capacity": 3},
+        {"resident_slot_capacity": None},
+        {"stop_timeout_seconds": 30},
+        {"stop_timeout_seconds": None},
     ],
 )
-def test_a_reservation_cannot_drop_or_change_the_requested_resource_limits(monkeypatch, change):
+def test_a_reservation_cannot_drop_or_change_the_requested_container(monkeypatch, change):
+    """The attempt builds its container from the answer, so it must confirm what was asked."""
     run = _run_new_chat(
         monkeypatch,
         {"sandbox_cpu_millicores": 750, "sandbox_memory_mib": 8192, "sandbox_disk_mib": 20480},
@@ -629,7 +634,7 @@ def test_a_reservation_cannot_drop_or_change_the_requested_resource_limits(monke
 
 
 @pytest.mark.parametrize("disk_limit_mib", [0, 20480])
-def test_a_response_omitting_the_disk_limit_confirms_none(monkeypatch, disk_limit_mib):
+def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch, disk_limit_mib):
     """The control plane answers every limit it reserved, an unbounded disk's zero included."""
     run = _run_new_chat(
         monkeypatch,
