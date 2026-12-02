@@ -41,18 +41,24 @@ HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runti
 # Whether the host holding group ``g`` can fork one of its members at a
 # historical anchor. The host must prove the shared-live contract, which
 # includes forking at an anchor, and the fork must run the way it was tested:
-# the container carries the reviewed fork helper, which forks at the anchor a
-# request names (every group records its image's helper when it is created),
-# and the host drives the CLI version the container runs, as a host running the
-# very image the group was created from does. A helper pin change therefore
-# requires an explicit review of retained-group compatibility.
+# the container's fork helper understands the anchor, and the host drives the
+# CLI version the container runs. A host running the very image the group was
+# created from satisfies both, whatever helper the group recorded, and is the
+# only proof for a group whose helper is not the reviewed pin, such as one
+# created before the pin last changed. A helper pin change therefore requires
+# an explicit review of retained-group compatibility.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
       AND h.status = 'online'
       AND h.capabilities @> '{SHARED_SANDBOX_CAPABILITY_JSON}'::jsonb
-      AND g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
-      AND (h.sandbox_image_digest = g.sandbox_image_digest OR {HOST_SHIPS_GROUP_CLI})
+      AND (
+          h.sandbox_image_digest = g.sandbox_image_digest
+          OR (
+              g.fork_helper_version = '{SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]}'
+              AND {HOST_SHIPS_GROUP_CLI}
+          )
+      )
 )"""
 
 # Every runnable chat is a member of a retained shared-live group: one
