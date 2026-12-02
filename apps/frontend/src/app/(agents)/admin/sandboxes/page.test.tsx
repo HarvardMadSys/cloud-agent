@@ -9,7 +9,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));

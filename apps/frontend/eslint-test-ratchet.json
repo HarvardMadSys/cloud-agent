@@ -26,7 +26,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2129 }] }
+      "rules": { "max-lines": ["error", { "max": 2104 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
@@ -34,7 +34,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1855 }] }
+      "rules": { "max-lines": ["error", { "max": 1854 }] }
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
@@ -50,7 +50,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/measurements/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1373 }] }
+      "rules": { "max-lines": ["error", { "max": 1372 }] }
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
@@ -62,7 +62,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1241 }] }
+      "rules": { "max-lines": ["error", { "max": 1240 }] }
     }
   ]
 }

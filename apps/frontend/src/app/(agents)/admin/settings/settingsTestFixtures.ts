@@ -42,7 +42,6 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
       'future.maximum': 10,
     },
     secret_configured: {},
-    bootstrap: [],
     ...over,
   };
 }
@@ -120,7 +119,6 @@ export function accountProviderSnapshot(
     secret_configured: Object.fromEntries(
       ACCOUNT_FIELDS.filter(([, , , , extra]) => extra?.secret).map(([key]) => [key, false]),
     ),
-    bootstrap: [],
     ...over,
   };
 }

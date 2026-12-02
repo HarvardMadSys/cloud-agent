@@ -36,8 +36,7 @@ Bootstrap configuration covers database access, the settings encryption root
 (`AGENT_SETTINGS_ENCRYPTION_KEY`, or the legacy `AGENT_SESSION_SECRET`),
 recovery access (`ADMIN_TOKEN`), host enrollment and sandbox manager
 provisioning, networking, tunnels and listeners, host isolation, image and
-build routing, mounted paths, and trusted compute deployment profiles. The
-Settings page lists these names with their values hidden.
+build routing, mounted paths, and trusted compute deployment profiles.
 
 ### Deployment keys
 

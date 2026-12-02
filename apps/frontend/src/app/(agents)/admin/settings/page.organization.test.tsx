@@ -106,7 +106,6 @@ function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
     })),
     values: Object.fromEntries(FIELDS.map(([key, , , kind]) => [key, initial(kind)])),
     secret_configured: {},
-    bootstrap: [],
     ...over,
   };
 }

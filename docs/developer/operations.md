@@ -156,8 +156,7 @@ separate re-encryption procedure.
 
 Database access, the settings encryption root, recovery authentication, host
 provisioning, networking and listeners, host isolation, build routing, mounted
-files and trusted compute deployment profiles stay deployment configuration.
-Admin Settings lists them with their values hidden
+files and trusted compute deployment profiles stay deployment configuration
 ([environment inventory](../../ENVIRONMENT.md#settings-and-bootstrap-configuration)).
 
 ## The edge and request logs
