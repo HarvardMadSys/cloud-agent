@@ -56,6 +56,11 @@ const MODELS_TAB_AFTER = 2;
 /** The tabs whose own settings this page saves. */
 type SaveTab = 'versions' | 'sandbox';
 
+/** Why the server refused the last save made on `tab`, if that tab saves its own settings. */
+function refusalOn(tab: string, refusals: Partial<Record<SaveTab, string>>): string | undefined {
+  return tab === 'versions' || tab === 'sandbox' ? refusals[tab] : undefined;
+}
+
 const ALERT_CLASS =
   'mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400';
 
@@ -145,9 +150,9 @@ function SettingsView() {
   const [denied, setDenied] = useState(false);
   // A failed read of the Sandbox and Agent versions settings. Retry reads again.
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Why the server refused the last save, shown on the tab it was made on until
-  // the next save. Reading again does not answer it.
-  const [refusal, setRefusal] = useState<{ tab: SaveTab; message: string } | null>(null);
+  // Why the server refused each tab's last save, shown on that tab until its
+  // next save. Reading again, or saving on the other tab, does not answer it.
+  const [refusals, setRefusals] = useState<Partial<Record<SaveTab, string>>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
@@ -178,7 +183,7 @@ function SettingsView() {
     setArchiveSettings(null);
     setNotice(null);
     setLoadError(null);
-    setRefusal(null);
+    setRefusals({});
     setDenied(true);
     return true;
   }, []);
@@ -323,7 +328,7 @@ function SettingsView() {
     if (writing.current || revoked.current) return;
     writing.current = true;
     setBusy(true);
-    setRefusal(null);
+    setRefusals(({ [tab]: _answered, ...others }) => others);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
@@ -335,7 +340,7 @@ function SettingsView() {
       setNotice(message);
     } catch (cause) {
       if (mounted.current && !revokedBy(cause))
-        setRefusal({ tab, message: getErrorMessage(cause) });
+        setRefusals((current) => ({ ...current, [tab]: getErrorMessage(cause) }));
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -348,6 +353,7 @@ function SettingsView() {
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
+  const tabRefusal = refusalOn(selectedTab, refusals);
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
   const searchItems = [
     ...buildSettingsSearchItems({
@@ -490,9 +496,9 @@ function SettingsView() {
               </button>
             </div>
           )}
-          {refusal?.tab === selectedTab && (
+          {tabRefusal && (
             <p role="alert" className={`${ALERT_CLASS} break-words`}>
-              {refusal.message}
+              {tabRefusal}
             </p>
           )}
           {showHostStatus && notice && (

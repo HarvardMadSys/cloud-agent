@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
-import { getAgentRunnerHosts, setAgentHostSettings } from '@/lib/api/admin';
+import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
+import { getRuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
 
@@ -204,6 +206,38 @@ describe('a refused Sandbox save', () => {
     submit(input);
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('stays through a save on Agent versions, which is not its tab', async () => {
+    const versions = {
+      ...pool(),
+      hosts: [
+        host({
+          runtime_versions: { 'claude-code': '2.1.220' },
+          runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
+        }),
+      ],
+    };
+    list.mockReset().mockResolvedValue(versions);
+    vi.mocked(getRuntimeVersions).mockImplementation(async (runtime) => ({
+      runtime,
+      versions: [],
+      deprecated: null,
+      error: null,
+    }));
+    vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versions);
+    openSandbox();
+    await refuseSave();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+    const select = await screen.findByLabelText('Claude Code');
+    chooseOption(select, '2.1.235');
+    submit(select);
+    await waitFor(() =>
+      expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
   });
 
   it('still offers Retry when reading the settings failed', async () => {

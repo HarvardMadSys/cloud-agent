@@ -27,6 +27,8 @@ type Changes = Record<string, AdminSettingValue | null>;
 // `snapshot` is what the review shows as current. It applies only at that
 // snapshot's revision, so another admin's later save is never overwritten unseen.
 type Review = { changes: Changes; reset?: AdminSettingDefinition; snapshot: AgentAdminSettings };
+/** A refused save, with the review whose Apply it answered. */
+type Refused = SaveRefusal & { review: Review };
 const INPUT_CLASS =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
@@ -317,14 +319,14 @@ export function FieldActionsMenu({
 }
 
 /**
- * Where a refused save is said, once: in its review while that is open, then
- * at the field the server named, or above the group's actions when it named
- * none of them.
+ * Where a refused save is said, once: in the review it answered while that is
+ * open, then at the field the server named, or above the group's actions when
+ * it named none of them. Another review opened meanwhile does not answer it.
  */
 function placeRefusal(
   errors: Record<string, string>,
-  refusal: SaveRefusal | null,
-  reviewing: boolean,
+  refusal: Refused | null,
+  review: Review | null,
 ): {
   reviewRefusal: string | null;
   fieldErrors: Record<string, string>;
@@ -332,7 +334,7 @@ function placeRefusal(
 } {
   const none = { reviewRefusal: null, fieldErrors: errors, groupRefusal: null };
   if (!refusal) return none;
-  if (reviewing) return { ...none, reviewRefusal: refusal.message };
+  if (review) return review === refusal.review ? { ...none, reviewRefusal: refusal.message } : none;
   if (refusal.setting) {
     return { ...none, fieldErrors: { ...errors, [refusal.setting]: refusal.message } };
   }
@@ -382,7 +384,7 @@ export function ApplicationSettingGroup({
   const [review, setReview] = useState<Review | null>(null);
   // Why the server refused this group's last save, kept until the next edit
   // or save: a refresh of the settings does not change it.
-  const [refusal, setRefusal] = useState<SaveRefusal | null>(null);
+  const [refusal, setRefusal] = useState<Refused | null>(null);
   const previousSaved = useRef(saved);
   const editButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -397,11 +399,7 @@ export function ApplicationSettingGroup({
     (field) =>
       !field.read_only && drafts[field.key] !== undefined && drafts[field.key] !== incoming(field),
   );
-  const { reviewRefusal, fieldErrors, groupRefusal } = placeRefusal(
-    errors,
-    refusal,
-    review !== null,
-  );
+  const { reviewRefusal, fieldErrors, groupRefusal } = placeRefusal(errors, refusal, review);
   useReportPending(
     title,
     editing && (changed.length > 0 || shown.some((field) => fieldErrors[field.key])),
@@ -447,7 +445,6 @@ export function ApplicationSettingGroup({
 
   const prepare = () => {
     if (busy || !changed.length || !snapshot) return;
-    setRefusal(null);
     const changes: Changes = {};
     const invalid: Record<string, string> = {};
     for (const field of changed) {
@@ -483,13 +480,13 @@ export function ApplicationSettingGroup({
     } else if (refused) {
       // The review says it; once it closes, the field it names does.
       const setting = shown.some((field) => field.key === refused.setting) ? refused.setting : null;
-      setRefusal({ message: refused.message, setting });
+      setRefusal({ message: refused.message, setting, review });
     }
   };
 
-  // Back to editing lands on the field a refusal named, which then says why.
+  // Back to editing from a refused review lands on the field it named, which then says why.
   const closeReview = () => {
-    if (refusal?.setting) {
+    if (refusal?.setting && refusal.review === review) {
       returnFocus.current = document.getElementById(`application-setting-${refusal.setting}`);
     }
     setReview(null);
@@ -696,7 +693,6 @@ export function ApplicationSettingGroup({
                       onAction={(trigger) => {
                         if (!snapshot) return;
                         returnFocus.current = trigger;
-                        setRefusal(null);
                         setReview({ changes: { [key]: null }, reset: field, snapshot });
                       }}
                     />
