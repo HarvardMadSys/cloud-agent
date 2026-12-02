@@ -14,6 +14,10 @@ import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './
 import { toDiffFileDetails, toDiffFiles } from './diff';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
 
+/** A conversation's first two turns, as the control plane sends them. */
+const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
+const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
+
 describe('owner failure wording', () => {
   it.each([
     'retained sandbox activation lease expired; context marked lost',
@@ -639,8 +643,8 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the publisher will use', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/ajob_1');
+  it('states the branch the control plane names for the workspace', () => {
+    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
   });
 
   it("carries the conversation goal and this round's report", () => {
@@ -1047,7 +1051,7 @@ describe('toDisplayJob', () => {
       ),
     ).toEqual({ kind: 'user_message', text: 'also check the docs', sourceEventId: 9 });
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1075,7 +1079,7 @@ describe('toDisplayJob', () => {
 
   it('renders earlier thread messages without duplicating the current turn', () => {
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1119,20 +1123,11 @@ describe('toDisplayJob', () => {
   });
 
   it('reconstructs a previous turn with its tool activity in stream order', () => {
-    const current = { ...JOB, id: 'ajob_2', thread_id: 'thread_1', turn_no: 2 };
+    const current = SECOND_TURN;
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [
-          {
-            ...JOB,
-            id: 'ajob_1',
-            thread_id: 'thread_1',
-            turn_no: 1,
-            native_fork_available: true,
-          },
-          current,
-        ],
+        jobs: [{ ...FIRST_TURN, native_fork_available: true }, current],
         messages: [
           { id: 1, role: 'user', content: 'first question', job_id: 'ajob_1', created_at: null },
           { id: 2, role: 'assistant', content: 'first answer', job_id: 'ajob_1', created_at: null },
@@ -1174,17 +1169,11 @@ describe('toDisplayJob', () => {
     // A turn that failed is not the same as a turn that was never classified:
     // the rail says so from the thread's job row rather than from whichever
     // events that turn happens to carry.
-    const current = {
-      ...JOB,
-      id: 'ajob_2',
-      thread_id: 'thread_1',
-      turn_no: 2,
-      state: 'succeeded' as const,
-    };
+    const current = { ...SECOND_TURN, state: 'succeeded' as const };
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [{ ...JOB, id: 'ajob_1', thread_id: 'thread_1', turn_no: 1, state }, current],
+        jobs: [{ ...FIRST_TURN, state }, current],
         messages: [],
       },
       threadEvents: [],

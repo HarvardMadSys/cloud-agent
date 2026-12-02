@@ -31,6 +31,7 @@ const YARN_LOCK = diff('yarn.lock', 4002);
 function job(diffFileDetails: AgentDiffFile[]) {
   return {
     id: 'job',
+    threadId: 'job',
     repo: 'owner/repository',
     baseSha: 'abcdef1',
     branch: 'agent/task',
@@ -162,7 +163,13 @@ describe('Git panel in Chinese', () => {
 
   /** A live workspace's panel, in English, with a language menu to change it while open. */
   function renderLive() {
-    const live = { id: 'job', repo: 'owner/repository', baseSha: 'abcdef1', branch: 'agent/task' };
+    const live = {
+      id: 'job',
+      threadId: 'job',
+      repo: 'owner/repository',
+      baseSha: 'abcdef1',
+      branch: 'agent/task',
+    };
     return render(
       <LocaleProvider>
         <LanguageMenu />

@@ -86,7 +86,7 @@ export function JobDetail({
 }) {
   const t = useT();
   const usage = useLedgerUsage(job);
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
@@ -213,9 +213,7 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(
-    threadJobs.filter((turn) => !turn.thread_id || turn.thread_id === threadId),
-  );
+  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
   let questionTurn = {
     id: job.id,
     attemptId: job.currentAttemptId,

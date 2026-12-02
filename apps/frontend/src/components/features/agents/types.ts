@@ -402,7 +402,7 @@ export interface AgentJob {
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;
   prUrl?: string;
-  threadId?: string;
+  threadId: string;
   parentJobId?: string;
   turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */

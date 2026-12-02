@@ -42,11 +42,16 @@
       }
     },
     {
+      "files": ["src/components/features/agents/job-detail/JobDetailHeader.tsx"],
+      "rules": {
+        "complexity": ["error", 16]
+      }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
-        "src/components/features/agents/job-detail/JobDetailHeader.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
         "src/app/(agents)/admin/conversations/page.tsx",
@@ -205,6 +210,12 @@
       }
     },
     {
+      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "rules": {
+        "complexity": ["error", 33]
+      }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/hosts/page.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
@@ -216,7 +227,7 @@
     {
       "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
       "rules": {
-        "complexity": ["error", 35]
+        "complexity": ["error", 34]
       }
     },
     {
@@ -241,12 +252,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
-      "rules": {
-        "complexity": ["error", 38]
-      }
-    },
-    {
       "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": {
         "complexity": ["error", 39]
@@ -262,11 +267,16 @@
       }
     },
     {
+      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "rules": {
+        "complexity": ["error", 42]
+      }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
-        "src/components/features/agents/job-detail/JobComposer.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
@@ -332,17 +342,17 @@
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 76]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": {
-        "complexity": ["error", 77]
+        "complexity": ["error", 75]
       }
     },
     {
       "files": ["src/components/features/agents/conversation/SideChat.tsx"],
+      "rules": {
+        "complexity": ["error", 75]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "complexity": ["error", 77]
       }
@@ -454,7 +464,7 @@
         "max-lines": [
           "error",
           {
-            "max": 874
+            "max": 872
           }
         ]
       }
@@ -520,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 959
+            "max": 955
           }
         ]
       }

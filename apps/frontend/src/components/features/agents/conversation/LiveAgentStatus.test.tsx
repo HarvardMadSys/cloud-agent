@@ -15,6 +15,7 @@ import { soleTurnConversationState } from '@/test/conversationState';
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'job',
+    threadId: 'job',
     turnNo: 1,
     title: 'A turn',
     state: 'running',

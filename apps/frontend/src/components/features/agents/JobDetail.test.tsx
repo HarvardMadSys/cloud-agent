@@ -236,6 +236,7 @@ const AGENT_CONFIG = agentConfig({
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
     turnNo: 1,
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
@@ -282,6 +283,8 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
     ...RUNNING_JOB,
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: 'ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
     current_attempt_id: null,
@@ -397,12 +400,7 @@ const HISTORY = [
 ];
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
-    const job = makeJob({
-      state: 'done',
-      turnNo: 1,
-      threadId: 'thread-questions',
-      currentAttemptId: 1,
-    });
+    const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
     const latest = jobRow({
       id: 'newer-live-job',
       thread_id: 'thread-questions',

@@ -12,11 +12,14 @@ export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
 /** A running first turn, the job the display adapter tests project. */
 export const RUNNING_JOB: AgentJobApi = {
   id: 'ajob_1',
+  thread_id: 'athr_1',
+  parent_job_id: null,
   repo: 'o/n',
   task_prompt: 'fix the flaky test\nmore detail',
   runtime: 'claude-code',
   model: 'glm-5.1',
   base_sha: 'abcdef1234567890',
+  output_branch: 'agent/athr_1',
   state: 'running',
   conversation_state: 'running',
   cancel_requested: false,

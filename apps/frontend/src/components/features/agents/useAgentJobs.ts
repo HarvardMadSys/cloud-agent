@@ -547,11 +547,7 @@ export function useAgentJob(
               title_source: latest.title_source,
             });
           });
-          if (
-            latest.thread_id &&
-            latest.title_source === 'generated' &&
-            !taskTitleNeedsGeneration(latest)
-          ) {
+          if (latest.title_source === 'generated' && !taskTitleNeedsGeneration(latest)) {
             // Completed conversations no longer drive sidebar polling. Publish
             // the recovered title so every navigation list refreshes as well.
             announceAgentSessionsChanged({

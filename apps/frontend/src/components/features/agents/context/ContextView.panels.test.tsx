@@ -344,7 +344,12 @@ function operationsPage(): FileOperationsPageApi {
   };
 }
 
-const JOB = { id: 'j2', state: 'succeeded', conversationState: 'idle' } as unknown as AgentJob;
+const JOB = {
+  id: 'j2',
+  threadId: 'j2',
+  state: 'succeeded',
+  conversationState: 'idle',
+} as unknown as AgentJob;
 
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(

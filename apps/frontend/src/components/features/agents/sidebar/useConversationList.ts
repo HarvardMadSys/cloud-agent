@@ -12,7 +12,7 @@ export interface SidebarConversation extends ConversationRow {
 }
 export function conversationRow(row: AgentConversationApi): SidebarConversation {
   return {
-    key: row.job.thread_id ?? row.job.id,
+    key: row.job.thread_id,
     job: { ...toDisplayJob(row.job), title: row.title },
     jobIds: [row.job.id],
     archived: row.archived,
