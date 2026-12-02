@@ -22,9 +22,9 @@ no default budget and no maximum; a goal is not a subscription that expires, and
 
 ``max_rounds`` survives for one reason only: an owner may still state a bound
 explicitly, and a goal that already carries one must not silently lose it. When
-it is set it is enforced, and it is *distinguishable* from the absence of one —
-:data:`UNLIMITED_ROUNDS` is ``None``, never a sentinel integer. ``rounds_used``
-is a statistic the owner reads, not a stop condition.
+it is set it is enforced, and it is *distinguishable* from the absence of one:
+no limit is ``None``, never a sentinel integer. ``rounds_used`` is a statistic
+the owner reads, not a stop condition.
 
 ``revision`` is the thread-level control version: it moves on every accepted
 goal write, including ``clear``, and never resets. ``goal_id`` is the *identity*
@@ -60,14 +60,6 @@ GOAL_REPORT_RUNTIMES = frozenset({"claude-code", "codex", "kilo", "opencode", "p
 #: told which format was wrong. Adding a name here is a claim that has to be
 #: earned against a real pinned version, and the design says so.
 REPORT_REPAIR_RUNTIMES: frozenset[str] = frozenset()
-#: What "no round limit" is spelled as, everywhere: the absence of a value.
-#:
-#: Deliberately not a large integer. A sentinel is indistinguishable from a real
-#: bound in the column, in an API response and in a bug report, and it forces
-#: every reader to know the magic number — after which "raise the cap" and
-#: "remove the cap" look like the same operation. ``None`` says what it means and
-#: cannot be confused with a number an owner chose.
-UNLIMITED_ROUNDS: None = None
 #: A turn whose report block is present but malformed gets one bounded chance to
 #: restate it. Only when the runtime can be pinned to tool-free execution, and
 #: only once: a second failure pauses.
@@ -83,11 +75,6 @@ GoalRoundKind = Literal["work", "repair"]
 #: report, on a turn that ended workably. The platform does not claim to have
 #: independently verified the objective, and the name says so.
 CompletionBasis = Literal["model_reported"]
-
-#: What triggers a scheduling obligation. ``owner`` covers create, edit and
-#: resume — anything an owner did that should make the goal advance. ``finish``
-#: is a turn reaching a terminal state.
-GoalWakeupTrigger = Literal["owner", "finish"]
 
 
 class GoalLimits(BaseModel):
@@ -138,7 +125,6 @@ __all__ = [
     "MAX_REASON_CHARS",
     "MAX_REPORT_REPAIRS",
     "REPORT_REPAIR_RUNTIMES",
-    "UNLIMITED_ROUNDS",
     "CompletionBasis",
     "GoalConflict",
     "GoalError",
@@ -146,5 +132,4 @@ __all__ = [
     "GoalRoundKind",
     "GoalState",
     "GoalView",
-    "GoalWakeupTrigger",
 ]

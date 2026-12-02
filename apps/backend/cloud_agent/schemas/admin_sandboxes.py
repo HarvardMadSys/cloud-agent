@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.domain.cursors import cursor_scope
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 
-SANDBOX_CURSOR_SCOPE = cursor_scope(["sandboxes", "running"])
 SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
 RESOURCE_STALE_SECONDS = 90.0
 SandboxState = Literal[

@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
-#: How many event streams one account may hold open on one process at once.
-ENV_MAX_STREAMS_PER_USER = "AGENT_MAX_STREAMS_PER_USER"
+#: How many event streams one account may hold open on one process at once,
+#: unless ``streams.max_per_user`` says otherwise.
 DEFAULT_MAX_STREAMS_PER_USER = 24
 
 #: Long enough for one of the account's streams to have closed, short enough

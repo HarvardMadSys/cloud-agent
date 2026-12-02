@@ -82,8 +82,9 @@ class _Audited(Protocol):
 # threadpool: a thread hop, holding one of anyio's 40 tokens, for each such
 # provider on every request that depends on it. Code that calls one instead of
 # depending on it uses the plain ``def`` beside it (``app_storage``,
-# ``app_owner_directory``, ``app_http_client``): called directly, an
-# ``async def`` provider returns a coroutine, not the value.
+# ``app_owner_directory``): called directly, an ``async def`` provider returns
+# a coroutine, not the value. The shared HTTP client has only the plain
+# ``def`` (``app_http_client``), since no route depends on it.
 
 
 def app_storage(request: Request) -> Storage | None:
@@ -145,18 +146,13 @@ async def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDire
 
 
 def app_http_client(request: Request) -> httpx.AsyncClient | None:
-    """What :func:`get_http_client` hands a route, for a caller outside ``Depends``."""
-    return getattr(request.app.state, "http", None)
-
-
-async def get_http_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency to obtain the process's shared outbound connection pool.
+    """The process's shared outbound connection pool.
 
     Lent to calls that would otherwise open a client of their own. ``None`` in
     a test application that has not set one: those callers then open a client
     for the call.
     """
-    return app_http_client(request)
+    return getattr(request.app.state, "http", None)
 
 
 async def get_work_signal(request: Request) -> WorkSignal | None:

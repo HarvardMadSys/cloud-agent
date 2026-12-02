@@ -20,7 +20,7 @@ transaction that read the row it judges, and the routes only translate.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -38,8 +38,6 @@ AdminAction = Literal[
     "delete",
     "resume",
 ]
-
-ADMIN_ACTIONS: tuple[str, ...] = get_args(AdminAction)
 
 #: The longest application purpose and review reason. The columns enforce it.
 MAX_PURPOSE_CHARS = 2000
@@ -289,7 +287,7 @@ def plan_admin_action(
 
     Args:
         record: The account as read under its row lock.
-        action: One of :data:`ADMIN_ACTIONS`.
+        action: One of :data:`AdminAction`.
         reason: The administrator's public reason; kept only for reject/revoke.
         actor_account_id: The acting administrator's own account, or ``None``
             for the deployment's infrastructure token.
@@ -364,7 +362,6 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
 
 __all__ = [
     "ACCESS_GRANTING_ACTIONS",
-    "ADMIN_ACTIONS",
     "MAX_PURPOSE_CHARS",
     "MAX_REASON_CHARS",
     "UNDONE_BY_ADMIN_LIST",

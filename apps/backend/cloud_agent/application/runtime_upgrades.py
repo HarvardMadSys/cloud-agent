@@ -39,9 +39,6 @@ from cloud_agent_shared.runtime_downloads import (
     is_exact_version,
 )
 
-#: The npm registry this page reads; set the same value on the hosts.
-ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
-
 #: The page's states. ``downloading`` covers fetching and checking alike:
 #: the admin waits either way, and the bar moves through both.
 STATE_DOWNLOADING = "downloading"

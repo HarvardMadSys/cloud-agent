@@ -24,13 +24,15 @@ from tests.support.observers import open_streams
 from cloud_agent.api import _stream_slots, changes, threads
 from cloud_agent.api._stream_slots import (
     DEFAULT_MAX_STREAMS_PER_USER,
-    ENV_MAX_STREAMS_PER_USER,
     STREAM_SLOTS,
     StreamSlots,
     max_streams_per_user,
 )
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+
+#: The variable ``streams.max_per_user`` is read from until settings are adopted.
+ENV_MAX_STREAMS_PER_USER = "AGENT_MAX_STREAMS_PER_USER"
 
 
 @pytest.fixture(autouse=True)
