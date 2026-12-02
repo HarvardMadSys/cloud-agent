@@ -24,7 +24,7 @@ import type { HarnessTab } from './trajectoryInspectorTabs';
 /** A value the runtime reported, or the fact that it reported none. */
 function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
   if (value === null) {
-    return <span className="text-gray-400 dark:text-gray-500">Not recorded</span>;
+    return <span className="text-muted">Not recorded</span>;
   }
   return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
 }
@@ -88,7 +88,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </DetailRows>
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           These are the names the CLI listed when it started. It does not report what each tool
           accepts, so no argument or schema is shown here.
         </p>
@@ -114,7 +114,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <Reported value={harness.permissionMode} />
         </DetailRow>
       </DetailRows>
-      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+      <p className="text-[11px] text-muted">
         The permission mode is the CLI&apos;s own statement of what it ran under. The platform asks
         for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.
       </p>

@@ -370,7 +370,7 @@ function Entries({
 
 const TONE: Record<string, string> = {
   alert: 'font-medium text-red-600 dark:text-red-400',
-  quiet: 'text-gray-400 dark:text-gray-500',
+  quiet: 'text-muted',
 };
 
 function AuditRow({

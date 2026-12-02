@@ -219,9 +219,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
     >
       <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">Time breakdown</h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-          Timing not recorded yet.
-        </p>
+        <p className="mt-1 text-[11px] text-muted">Timing not recorded yet.</p>
       ) : (
         <>
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
@@ -248,7 +246,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-[10px] leading-relaxed text-gray-400 dark:text-gray-500">
+          <p className="mt-2 text-[10px] leading-relaxed text-muted">
             Tool time counts overlapping calls once. Other work includes model work and overhead.
             {approximate ? ' ≈ uses message timing, including event-processing delay.' : ''}
             {complete < attempts.length ? ' ≥ marks a partial total; — means unavailable.' : ''}

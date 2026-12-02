@@ -50,7 +50,7 @@ export function Status({ value }: { value?: string }) {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs">
-      <dt className="text-gray-400 dark:text-gray-500">{label}</dt>
+      <dt className="text-muted">{label}</dt>
       <dd className="min-w-0 break-words text-gray-600 dark:text-gray-300">{children}</dd>
     </div>
   );
@@ -75,7 +75,7 @@ export function ToolActivityDetails({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-gray-700 dark:text-gray-200">{activity.title}</h3>
           {tasks.length ? (
-            <span className="text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+            <span className="text-[11px] tabular-nums text-muted">
               {completed} of {tasks.length} marked completed
             </span>
           ) : null}
@@ -94,7 +94,7 @@ export function ToolActivityDetails({
                   className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
                     task.status === 'completed'
                       ? 'border-emerald-300 text-emerald-600 dark:border-emerald-500/40 dark:text-emerald-400'
-                      : 'border-gray-300 text-gray-400 dark:border-gray-600 dark:text-gray-500'
+                      : 'border-gray-300 text-muted dark:border-gray-600'
                   }`}
                 >
                   {task.status === 'completed' ? '✓' : task.status === 'in_progress' ? '•' : ''}
@@ -102,7 +102,7 @@ export function ToolActivityDetails({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     {task.id ? (
-                      <span className="min-w-0 break-all font-mono text-[10px] text-gray-400 dark:text-gray-500">
+                      <span className="min-w-0 break-all font-mono text-[10px] text-muted">
                         #{task.id}
                       </span>
                     ) : null}
@@ -135,9 +135,7 @@ export function ToolActivityDetails({
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-gray-400 dark:text-gray-500">
-            Task details were not recorded in this call.
-          </p>
+          <p className="text-xs text-muted">Task details were not recorded in this call.</p>
         )}
       </section>
     );
@@ -169,9 +167,7 @@ export function ToolActivityDetails({
         {activity.description && activity.description !== activity.title ? (
           <>
             {' '}
-            <span className="min-w-0 font-normal text-gray-400 dark:text-gray-500">
-              {activity.title}
-            </span>
+            <span className="min-w-0 font-normal text-muted">{activity.title}</span>
           </>
         ) : null}
       </h3>
@@ -227,7 +223,7 @@ const LONG_REPLY_CHARACTERS = 600;
 const LONG_REPLY_LINES = 8;
 
 function ReplyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[11px] text-gray-400 dark:text-gray-500">{children}</p>;
+  return <p className="text-[11px] text-muted">{children}</p>;
 }
 
 /** What a delegating call returned to the main agent, read only from its recorded result. */

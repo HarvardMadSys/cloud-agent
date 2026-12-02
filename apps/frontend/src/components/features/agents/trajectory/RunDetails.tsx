@@ -309,7 +309,7 @@ export function RunDetails({
               {recordedCount(usage.runtime.cache_read_tokens)}
             </DetailRow>
           </DetailRows>
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="text-[11px] text-muted">
             The runtime counters are the harness&rsquo; own report and can differ from your
             provider&rsquo;s bill.
           </p>
@@ -346,7 +346,7 @@ export function RunDetails({
             </DetailSection>
           ))
         )}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           This export covers Turn {turnNo} only. The Session log button on the trajectory list
           exports the whole conversation.
         </p>
@@ -454,7 +454,7 @@ export function RunDetails({
         >
           Open current Git diff
         </button>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           The workspace diff is the current shared workspace, not this turn&rsquo;s changes.
         </p>
         {openUrl ? (
