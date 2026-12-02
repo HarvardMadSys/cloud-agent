@@ -16,7 +16,7 @@ beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 
-// The parts of the panels and the job the header reads; the rest is unused here.
+// The parts of the panels the header reads; the rest is unused here.
 const panels = {
   tab: 'chat',
   setTab: vi.fn(),
@@ -26,14 +26,25 @@ const panels = {
   workspaceShortcut: null,
 } as unknown as JobDetailPanels;
 
-const job = {
+/** A queued first turn, so the header offers Stop, with one changed file. */
+const job: AgentJob = {
   id: 'job-a',
   threadId: 'thread-a',
+  title: 'Fix the issue',
   repo: 'owner/repository',
   state: 'queued',
   archivedAt: null,
+  baseSha: 'abcdef1',
+  branch: 'agent/task',
+  runtime: 'claude-code',
+  model: 'qwen-test',
+  sandbox: 'container',
+  attempts: [],
+  turnNo: 1,
+  events: [],
   diffFiles: ['src/app.ts'],
-} as unknown as AgentJob;
+  gates: [],
+};
 
 function header() {
   return (

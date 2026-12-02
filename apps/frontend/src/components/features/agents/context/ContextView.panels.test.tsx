@@ -5,6 +5,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -22,7 +23,6 @@ import {
   type ThreadCommandsApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
-import type { AgentJob } from '../types';
 import { ContextView } from './ContextView';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -344,7 +344,10 @@ function operationsPage(): FileOperationsPageApi {
   };
 }
 
-const JOB = { id: 'j2', state: 'succeeded', conversationState: 'idle' } as unknown as AgentJob;
+/** The fields of the page's job that the view reads. */
+type ContextJob = ComponentProps<typeof ContextView>['job'];
+
+const JOB: ContextJob = { id: 'j2', state: 'done', conversationState: 'idle' };
 
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
@@ -423,16 +426,8 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     );
     vi.mocked(getAgentThreadContext).mockResolvedValue(running);
 
-    const runningJob = {
-      ...JOB,
-      state: 'running',
-      conversationState: 'running',
-    } as unknown as AgentJob;
-    const settledJob = {
-      ...JOB,
-      state: 'succeeded',
-      conversationState: 'idle',
-    } as unknown as AgentJob;
+    const runningJob: ContextJob = { ...JOB, state: 'running', conversationState: 'running' };
+    const settledJob: ContextJob = { ...JOB, state: 'done', conversationState: 'idle' };
     const { rerender } = render(
       <LocaleProvider>
         <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
