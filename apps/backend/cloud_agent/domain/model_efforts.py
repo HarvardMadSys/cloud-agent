@@ -218,7 +218,9 @@ class ListingRead:
 
     body: object = None
     failure: str = ""
-    #: The HTTP status it failed with, ``None`` when it was read or got no answer.
+    #: The HTTP status of the answer it failed on, ``None`` when it was read or got
+    #: no answer. A 200 it could not use (too large, or not a model list) fails
+    #: with 200.
     status: int | None = None
 
 
