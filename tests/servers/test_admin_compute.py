@@ -27,7 +27,6 @@ from cloud_agent.ports.external.compute_provider import (
     UNCHECKED_CLOUDLAB_HOST_KEY_REF,
     ProviderCapabilities,
 )
-from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute import compute_registry
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -340,19 +339,14 @@ async def compute_api(monkeypatch):
             )
         ]
     )
-    configuration = ComputeConfiguration(
-        observation_seconds=75,
-        profiles={
-            "kata": DeploymentProfile(
-                id="kata",
-                label="Kata",
-                source_bundle="/private/operator/bundle.tar",
-                source_sha256="a" * 64,
-                deployment_sha="b" * 40,
-                environment_ref="deployment:host-environment",
-            )
-        },
-    )
+    configuration = ComputeConfiguration(observation_seconds=75)
+    repo.profiles["kata"] = {
+        "id": "kata",
+        "label": "Kata",
+        "source_sha256": "a" * 64,
+        "configuration": {"deployment_sha": "b" * 40, "deploy_root": "/opt/cloud-agent"},
+        "revision": 1,
+    }
     cloudlab_inventory = SimpleNamespace(
         preferred_nodes=AsyncMock(
             return_value={
@@ -1273,7 +1267,7 @@ async def test_request_identity_recovers_one_operation_and_refuses_changed_input
     result = await client.get("/admin/agent/compute-operations?request_id=request-a", headers=ADMIN)
     assert result.json()["operations"][0]["id"] == original["id"]
     assert "parameters" not in result.text
-    assert "private/operator" not in result.text
+    assert "stored-profile:kata" not in result.text
     conflict = await client.post(
         "/admin/agent/servers", headers=ADMIN, json={**body, "name": "Changed"}
     )
@@ -1284,7 +1278,7 @@ async def test_request_identity_recovers_one_operation_and_refuses_changed_input
 
 @pytest.mark.asyncio
 async def test_automatic_server_setup_replay_keeps_original_profile(compute_api):
-    client, repo, app = compute_api
+    client, repo, _app = compute_api
     body = {
         "name": "Automatic setup",
         "request_id": "automatic-a",
@@ -1302,7 +1296,7 @@ async def test_automatic_server_setup_replay_keeps_original_profile(compute_api)
 
     # The persisted allocation owns the chosen setup, including if configuration
     # changes before the client recovers an ambiguous response.
-    app.state.compute_commands.configuration.profiles.clear()
+    repo.profiles.clear()
     replay = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
     assert replay.status_code == 202, replay.text
     assert replay.json()["operation"]["id"] == operation["id"]
@@ -1317,9 +1311,8 @@ async def test_automatic_server_setup_replay_keeps_original_profile(compute_api)
 
 @pytest.mark.asyncio
 async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_api):
-    client, repo, app = compute_api
-    commands = app.state.compute_commands
-    original_profile = commands.configuration.profiles["kata"]
+    client, repo, _app = compute_api
+    original_profile = dict(repo.profiles["kata"]["configuration"])
     body = {
         "name": "Storage configured",
         "request_id": "storage-a",
@@ -1337,13 +1330,13 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     assert repo.operations[operation["id"]]["parameters"]["sandbox_storage_path"] == (
         "/mnt/sandbox-data"
     )
-    assert commands.configuration.profiles["kata"] is original_profile
-    assert original_profile.sandbox_storage_path is None
+    assert repo.profiles["kata"]["configuration"] == original_profile
+    assert "sandbox_storage_path" not in original_profile
     inventory = await client.get("/admin/agent/servers", headers=ADMIN)
     assert inventory.status_code == 200
     assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/mnt/sandbox-data"
 
-    commands.configuration.profiles.clear()
+    repo.profiles.clear()
     replay = await client.post(
         "/admin/agent/servers",
         headers=ADMIN,
@@ -1397,18 +1390,17 @@ async def test_invalid_storage_path_is_rejected_before_any_operation(compute_api
 
 
 @pytest.mark.asyncio
-async def test_omitted_storage_path_preserves_legacy_profile_mount(compute_api):
-    client, repo, app = compute_api
-    profiles = app.state.compute_commands.configuration.profiles
-    profiles["kata"] = profiles["kata"].model_copy(update={"data_mount": "/legacy-data"})
+async def test_omitted_storage_path_preserves_the_profile_mount(compute_api):
+    client, repo, _app = compute_api
+    repo.profiles["kata"]["configuration"]["data_mount"] = "/profile-data"
     _, operation = await allocation(client)
     saved = repo.allocations[operation["allocation_id"]]["deployment_profile"]
     assert saved["sandbox_storage_path"] is None
-    assert saved["data_mount"] == "/legacy-data"
+    assert saved["data_mount"] == "/profile-data"
     assert repo.operations[operation["id"]]["parameters"]["sandbox_storage_path"] is None
     inventory = await client.get("/admin/agent/servers", headers=ADMIN)
     assert inventory.status_code == 200
-    assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/legacy-data"
+    assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/profile-data"
 
 
 @pytest.mark.asyncio
@@ -1479,19 +1471,17 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["pending", "ready", "failed", "unknown"])
 async def test_automatic_server_setup_skips_live_profile(compute_api, state):
-    client, repo, app = compute_api
+    client, repo, _app = compute_api
     body, existing = await allocation(client)
     repo.allocations[existing["allocation_id"]]["observed_state"] = state
-    profiles = app.state.compute_commands.configuration.profiles
-    profiles["second"] = profiles["kata"].model_copy(
-        update={"id": "second", "environment_ref": "deployment:second-host-environment"}
-    )
+    repo.profiles["second"] = {**repo.profiles["kata"], "id": "second"}
     del body["deployment_profile"]
     body["request_id"] = "automatic-second"
     response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     created = repo.allocations[response.json()["operation"]["allocation_id"]]
-    assert created["deployment_profile"] == profiles["second"].model_dump(mode="json")
+    expected = ComputeCommands._stored_profile(repo.profiles["second"])
+    assert created["deployment_profile"] == expected.model_dump(mode="json")
     assert len(repo.allocations) == 2
 
 
@@ -1512,10 +1502,10 @@ async def test_automatic_server_setup_reuses_only_confirmed_released_profile(com
 @pytest.mark.asyncio
 @pytest.mark.parametrize("configured", [True, False])
 async def test_automatic_server_setup_refuses_without_available_capacity(compute_api, configured):
-    client, repo, app = compute_api
+    client, repo, _app = compute_api
     body, _ = await allocation(client)
     if not configured:
-        app.state.compute_commands.configuration.profiles.clear()
+        repo.profiles.clear()
     del body["deployment_profile"]
     body["request_id"] = "automatic-unavailable"
     response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
@@ -1888,7 +1878,7 @@ async def test_catalog_exposes_no_deployment_secret_paths(compute_api):
     response = await client.get("/admin/agent/compute-providers", headers=ADMIN)
     assert response.status_code == 200
     assert response.json()["deployment_profiles"] == [{"id": "kata", "label": "Kata"}]
-    assert "private/operator" not in response.text
+    assert "stored-profile:kata" not in response.text
     assert "environment_ref" not in response.text
 
 

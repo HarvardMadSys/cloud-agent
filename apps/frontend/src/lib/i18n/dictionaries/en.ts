@@ -217,7 +217,6 @@ export const en = {
   'environment.editGlobals': 'Edit personal global variables',
   'environment.done': 'Done',
   'environment.workspaceTitle': 'Workspace environment',
-  'environment.legacy': 'Configured before environments',
   'environment.status.none': 'Nothing to prepare',
   'environment.status.pending': 'Not prepared yet',
   'environment.status.preparing': 'Preparing',

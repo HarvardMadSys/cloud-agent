@@ -37,7 +37,6 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "readiness-test-encryption-key-32-bytes")
     monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://readiness-test/agent")
     yield

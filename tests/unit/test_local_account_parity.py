@@ -60,7 +60,6 @@ _NOW = datetime(2026, 10, 29, tzinfo=UTC)
 @pytest.fixture(autouse=True)
 def _local_secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, _SECRET)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     config._derived.cache_clear()
 
 

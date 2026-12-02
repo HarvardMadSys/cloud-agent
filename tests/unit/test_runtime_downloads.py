@@ -542,6 +542,34 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
     assert not any("-candidate:" in ref for ref in docker.images)
 
 
+def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's."""
+    probe = Probe()
+    downloads = _downloads(probe, container_runtime="kata")
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    for step in (fetch, scripts):
+        assert step[step.index("--runtime") + 1] == "kata"
+        assert step[step.index("--memory") + 1] == "4g"
+        assert step[step.index("--memory-swap") + 1] == "4g"
+        assert step[step.index("--cpus") + 1] == "2"
+    (checked,) = probe.calls
+    assert checked["container_runtime"] == "kata"
+
+
+def test_a_host_on_docker_s_default_runtime_names_none(docker):
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    for step in docker.ran("create"):
+        assert "--runtime" not in step
+
+
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
     """``docker commit`` keeps a container's labels; the kept version drops this one.
 
@@ -801,7 +829,7 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
 
 
 def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
-    """An answer without targets comes from a control plane that does not send them."""
+    """A host that has not heard from the control plane yet keeps every version."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     stale = _held(docker, "2.1.200")
@@ -811,16 +839,6 @@ def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
 
     downloads.apply([_target()])
     downloads._clean_up()
-    downloads.apply(None)
-    clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
-    assert stale in docker.images
-    # It still holds what it was asked to; it only stops removing.
-    assert list(downloads._targets) == [("claude-code", "2.1.300")]
-
-    # Removing starts over: the time before is not counted.
-    downloads.apply([_target()])
-    downloads._clean_up()
     assert stale in docker.images
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
     downloads._clean_up()
@@ -828,7 +846,7 @@ def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
 
 
 def test_a_target_this_host_cannot_use_still_keeps_its_version(docker):
-    """A control plane from another release may send more, or another shape."""
+    """An answer may name more versions than this host holds, or a shape it cannot read."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     for version in ("2.1.200", "2.1.298", "2.1.299"):
@@ -854,10 +872,6 @@ def test_a_menu_too_long_to_report_keeps_every_version_an_answer_names(docker):
     downloads = _downloads()
     downloads.apply([_target(), {"runtime": "claude-code", "version": "2.1.298"}])
     assert downloads.targets() == {("claude-code", "2.1.300"), ("claude-code", "2.1.298")}
-
-    # An answer without targets leaves the ones this host holds.
-    downloads.apply(None)
-    assert downloads.targets() == {("claude-code", "2.1.300")}
 
 
 def test_a_version_docker_will_not_remove_stays_and_the_rest_go(docker):

@@ -4,9 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunnerHost, HostSettingDefinition } from '@/lib/api/admin';
+import type { HostSettingDefinition } from '@/lib/api/admin';
 
 import { GlobalSettingsCard, ServerSettingsPanel } from './HostSettings';
+import { runnerHost } from '@/test/runnerHost';
 
 afterEach(cleanup);
 
@@ -58,32 +59,10 @@ const terminalLifetime: HostSettingDefinition = {
   scope: 'sandbox_manager',
 };
 
-const host: AgentRunnerHost = {
-  host: 'runner-a',
-  active: false,
-  last_worker_id: null,
-  first_seen_at: '2026-09-11T12:00:00Z',
-  last_seen_at: '2026-09-11T12:00:00Z',
-  seconds_since_seen: 1,
-  status: 'online',
-  drain_fence_epoch: '0',
-  enrolled: true,
-  labels: {},
-  capabilities: [],
-  slots_total: 3,
-  slots_used: 0,
-  runner_version: null,
-  sandbox_manager_url: null,
-  last_heartbeat_at: null,
-  sandbox_runtime: null,
-  sandbox_image_digest: null,
-  runtime_versions: null,
-  runtime_versions_available: null,
-  capacity_epoch: null,
-  capacity: null,
+const host = runnerHost({
   settings_desired: { terminal_hard_ttl_s: 28800 },
   settings_applied: { terminal_hard_ttl_s: 28800 },
-};
+});
 
 describe('sandbox setting organization', () => {
   it('shows every related setting under topic headings, with tuning limits under Advanced', () => {

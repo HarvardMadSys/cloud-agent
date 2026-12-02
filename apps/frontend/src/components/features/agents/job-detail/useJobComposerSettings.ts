@@ -45,7 +45,7 @@ export function inheritedFrom(parentTurn: AgentJobApi | undefined, job: AgentJob
  */
 export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel) {
   const t = useT();
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // The model and effort the owner picked; `null` inherits the latest turn's.
   const [chosenModel, setChosenModel] = useState<ModelChoice | null>(null);

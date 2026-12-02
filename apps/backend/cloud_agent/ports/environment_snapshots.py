@@ -85,14 +85,14 @@ class EnvironmentSnapshotRepository(Protocol):
         """Expire, retire and abandon snapshots."""
         ...
 
-    async def deletions(self, limit: int = 20) -> builtins.list[dict[str, Any]]:
-        """Stored objects a host should delete, those waiting longest first."""
+    async def deletions(self, host: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
+        """Stored objects ``host`` should delete, those waiting longest first."""
         ...
 
     async def retired_images(self, snapshot_ids: Iterable[str]) -> builtins.list[dict[str, Any]]:
         """Which of the snapshot images a host holds it should drop."""
         ...
 
-    async def confirm_deleted(self, snapshot_id: str) -> bool:
-        """Record that a host deleted a snapshot's stored object."""
+    async def confirm_deleted(self, snapshot_id: str, host: str) -> bool:
+        """Record that ``host``, the one it was handed to, deleted a snapshot's object."""
         ...

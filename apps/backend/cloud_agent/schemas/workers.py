@@ -26,7 +26,7 @@ from cloud_agent_shared.plugins import (
     SandboxPlugin,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
-from cloud_agent_shared.sandbox_restore import CheckpointRestore, RestoreFormatVersion
+from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -161,11 +161,6 @@ class WorkerSandboxMember(BaseModel):
 
 class WorkerSandboxRestore(CheckpointRestore):
     """The checkpoint a claimed cold group is recreated from."""
-
-    # Claims have always required callers to state the version. Keep that
-    # published shape while the shared model also serves the manager's
-    # backwards-compatible default.
-    format_version: RestoreFormatVersion
 
 
 class WorkerThreadSandbox(BaseModel):

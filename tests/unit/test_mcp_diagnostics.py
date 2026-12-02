@@ -43,7 +43,7 @@ async def setup_diagnostic(monkeypatch, *, fail=False, authenticated=False):
     monkeypatch.setattr(
         built,
         "_connect",
-        AsyncMock(return_value=(transport, protocol.Handshake("2025-11-25"), None)),
+        AsyncMock(return_value=(transport, protocol.Handshake("2025-11-25"))),
     )
     entered, release = asyncio.Event(), asyncio.Event()
 

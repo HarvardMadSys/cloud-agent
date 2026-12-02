@@ -84,7 +84,7 @@ class AgentNotificationJob(BaseModel):
     title: str
     thread_revision: int
     repo: str | None
-    state: Literal["queued", "waiting", "running", "succeeded", "failed", "cancelled"]
+    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     current_attempt_id: int | None = None
     turn_no: int
     revision: int

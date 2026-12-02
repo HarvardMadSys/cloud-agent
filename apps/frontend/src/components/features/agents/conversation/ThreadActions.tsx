@@ -59,7 +59,7 @@ export function ThreadActions({
   useEffect(
     () =>
       onAgentSessionsChanged((change) => {
-        if (!change.threadIds.includes(job.threadId ?? job.id)) return;
+        if (!change.threadIds.includes(job.threadId)) return;
         if (change.pinnedAt !== undefined) setPinned(Boolean(change.pinnedAt));
       }),
     [job.threadId, job.id],
@@ -153,7 +153,7 @@ export function ThreadActions({
       const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
       saveFile(
         new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-        `session-log-${job.threadId ?? job.id}.ndjson`,
+        `session-log-${job.threadId}.ndjson`,
       );
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) close();

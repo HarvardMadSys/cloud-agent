@@ -156,6 +156,43 @@ async def test_the_conversation_s_repository_is_reached_with_the_owner_s_token()
     assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
 
 
+async def test_an_escaped_environment_name_does_not_reach_its_variables():
+    """GitHub reads ``prod%2Feu`` as one environment; the policy reads it decoded."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo/environments/prod%2Feu/variables",
+        auth=f"token {_placeholder()}",
+    )
+    assert response.status_code == 403
+    assert github.requests == []
+
+
+async def test_a_method_override_header_does_not_reach_github():
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        json={"title": "t", "head": "feature", "base": "dev"},
+        headers={
+            "X-HTTP-Method-Override": "DELETE",
+            "X-HTTP-Method": "DELETE",
+            "X-Method-Override": "DELETE",
+        },
+    )
+    assert response.status_code == 200
+    (sent,) = github.requests
+    assert sent.method == "POST"
+    assert not {"x-http-method-override", "x-http-method", "x-method-override"} & {
+        name.lower() for name in sent.headers
+    }
+
+
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
     """Every owner's requests share one client, which keeps nothing between them.
 

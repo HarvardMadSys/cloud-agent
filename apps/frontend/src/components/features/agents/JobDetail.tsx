@@ -37,7 +37,7 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, isBusyJob, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { hasLiveWork } from './goal/liveWork';
@@ -86,7 +86,7 @@ export function JobDetail({
 }) {
   const t = useT();
   const usage = useLedgerUsage(job);
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
@@ -213,9 +213,7 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(
-    threadJobs.filter((turn) => !turn.thread_id || turn.thread_id === threadId),
-  );
+  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
   let questionTurn = {
     id: job.id,
     attemptId: job.currentAttemptId,
@@ -567,10 +565,7 @@ export function JobDetail({
     },
   });
   const watchPrPrompt = watchPullRequestPrompt(job);
-  const conversationBusy =
-    job.conversationState !== undefined
-      ? isActiveConversationState(job.conversationState)
-      : Boolean(latestQuestionTurn && isBusyJob(latestQuestionTurn));
+  const conversationBusy = isActiveConversationState(job.conversationState);
   // An idle send resumes a paused queue oldest-first. This action must start
   // its own request, so wait until the queue is known to have no other work.
   const canWatchPr = Boolean(

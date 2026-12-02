@@ -16,14 +16,14 @@
 # Keep build inputs out of the runtime filesystem except for the explicit,
 # credential-free archive consumed by automatic Server setup. Its revision is
 # the same argument used by this image's OCI label below.
-FROM python:3.12-slim AS host-release
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS host-release
 ARG SOURCE_COMMIT=unknown
 COPY deploy/release/build_host_bundle.py /builder/build_host_bundle.py
 RUN --mount=type=bind,source=.,target=/source,ro \
     python /builder/build_host_bundle.py --root /source --source-commit "${SOURCE_COMMIT}" \
     --output /compute-host-release --allow-unknown
 
-FROM python:3.12-slim AS base
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # Build-time only for asyncpg/cryptography wheels that may need compiling on
 # architectures without one, plus git for the publish path's plumbing.

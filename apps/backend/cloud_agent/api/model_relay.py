@@ -436,10 +436,28 @@ def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
     return connection
 
 
+#: Body fields with which a routing gateway serves another model than the
+#: top-level ``model``: OpenRouter's ``models`` and ``route``, and LiteLLM
+#: proxy's per-request ``fallbacks``, ``context_window_fallbacks`` and
+#: ``content_policy_fallbacks`` (as their request-body documentation lists them
+#: in 2026-12). No agent CLI sends them. Checked only at the top level, which is
+#: the only place a gateway reads them; a gateway that adds another such field
+#: belongs here.
+_MODEL_ROUTING_FIELDS = frozenset(
+    {"models", "route", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks"}
+)
+
+
 def _admit_inference(admitted: _Admitted, model: str | None, document: Any) -> None:
-    """Check the request names a model the connection lists, or refuse."""
+    """Check the request names a model the connection lists, and only that one, or refuse."""
     if model is None:
         raise _Refused(400, "invalid_request", "The request body must be JSON naming a model.")
+    if _MODEL_ROUTING_FIELDS & set(document):
+        raise _Refused(
+            403,
+            "model_not_allowed",
+            "A request may name only its one model; model fallbacks and routes are not relayed.",
+        )
     if model not in admitted.connection["models"]:
         raise _Refused(
             403,

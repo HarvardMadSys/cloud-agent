@@ -41,7 +41,7 @@ Modules are layered so that each one can be tested by calling it:
 ``registry``
     Resolving a thread's bindings into the servers a job may reach.
 ``transports``
-    Streamable HTTP, the legacy SSE shape, and the era detection between them.
+    Streamable HTTP, and the era detection between its handshake and stateless revisions.
 ``host``
     The protocol host the relay drives: connect, discover, call, bound.
 

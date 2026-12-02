@@ -22,7 +22,7 @@
 #include "tool-mark.h"
 
 #define MAX_HOOK_PAYLOAD_BYTES (64U * 1024U)
-#define MAX_LEGACY_MARK_BYTES (1024U * 1024U)
+#define MAX_FILE_MARK_BYTES (1024U * 1024U)
 #define MAX_STDIN_WAIT_MS 25U
 #define DEFAULT_MARK_PATH "/agent-state/tool-marks.log"
 
@@ -334,9 +334,9 @@ static int write_all(int fd, const char *data, size_t length)
     return 0;
 }
 
-static void write_legacy_mark(const char *path, const char *phase,
-                              const char *tool_use_id,
-                              const struct timespec *wall)
+static void write_file_mark(const char *path, const char *phase,
+                            const char *tool_use_id,
+                            const struct timespec *wall)
 {
     char line[512];
     int length = snprintf(line, sizeof(line), "%" PRIu64 ".%09ld %s %s\n",
@@ -355,7 +355,7 @@ static void write_legacy_mark(const char *path, const char *phase,
         return;
     if (flock(fd, LOCK_EX | LOCK_NB) < 0 || fstat(fd, &status) < 0 ||
         !S_ISREG(status.st_mode) || status.st_size < 0 ||
-        (uint64_t)status.st_size + (uint64_t)length > MAX_LEGACY_MARK_BYTES) {
+        (uint64_t)status.st_size + (uint64_t)length > MAX_FILE_MARK_BYTES) {
         (void)close(fd);
         return;
     }
@@ -370,7 +370,7 @@ int main(int argc, char **argv)
     struct timespec monotonic = {0};
     struct timespec wall = {0};
     const char *phase;
-    const char *legacy_path;
+    const char *mark_path;
     bool observer_socket_present;
     size_t payload_size;
 
@@ -407,14 +407,14 @@ int main(int argc, char **argv)
     if (argc != 3)
         return 0;
     phase = argv[1];
-    legacy_path = argv[2];
+    mark_path = argv[2];
     if (strcmp(phase, "pre") == 0)
         mark.phase = FI_TOOL_MARK_PRE;
     else if (strcmp(phase, "post") == 0)
         mark.phase = FI_TOOL_MARK_POST;
     else
         return 0;
-    if (strcmp(legacy_path, DEFAULT_MARK_PATH) != 0)
+    if (strcmp(mark_path, DEFAULT_MARK_PATH) != 0)
         return 0;
     if (clock_gettime(CLOCK_MONOTONIC, &monotonic) < 0 ||
         clock_gettime(CLOCK_REALTIME, &wall) < 0)
@@ -425,11 +425,11 @@ int main(int argc, char **argv)
     if (payload_size > MAX_HOOK_PAYLOAD_BYTES ||
         !extract_tool_use_id(payload, payload_size, mark.tool_use_id))
         return 0;
-    /* Kata ignores the agent-writable compatibility file. If its trusted
+    /* Kata ignores the agent-writable mark file. If its trusted
      * observer socket exists but is backpressured, fail open immediately
      * instead of adding a filesystem write that cannot recover precision. */
     observer_socket_present = access(FI_TOOL_MARK_SOCKET, F_OK) == 0;
     if (!send_trusted_mark(&mark) && !observer_socket_present)
-        write_legacy_mark(legacy_path, phase, mark.tool_use_id, &wall);
+        write_file_mark(mark_path, phase, mark.tool_use_id, &wall);
     return 0;
 }

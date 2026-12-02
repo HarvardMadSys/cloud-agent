@@ -131,10 +131,10 @@ ABANDON_DETAIL_MAX_CHARS = 1000
 #: what takes a host out of the pool.
 HOST_VERSION_MENU_MAX_ITEMS = 64
 SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
-#: Stored in the legacy-named ``sampler_version`` field for a current retained
-#: member turn.  Sharing this value with the control-plane schema makes the
-#: no-container-attribution invariant a wire-level contract, not a convention
-#: that a buggy runner can accidentally violate.
+#: Stored in the ``sampler_version`` field for a retained member turn. Sharing
+#: this value with the control-plane schema makes the no-container-attribution
+#: invariant a wire-level contract, not a convention that a buggy runner can
+#: accidentally violate.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
 SHARED_SANDBOX_RUNTIME_PINS = {
     "claude-code": "2.1.220",

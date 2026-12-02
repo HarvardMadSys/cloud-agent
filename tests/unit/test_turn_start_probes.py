@@ -1,10 +1,10 @@
 """Probes a turn's start no longer repeats once their answer cannot change.
 
 A follow-up turn used to ask a running container two questions whose answers
-were already settled: whether the member-process reaper is installed (asked
-at every census and reap, as root, behind any install into that container),
-and, from the runner, whether a CLI that is live in it has a binary. Each is a
-``docker exec`` on the critical path, 100-300 ms under Kata.
+were already settled: whether the image's member-process reaper is in place
+(asked at every census and reap, as root), and, from the runner, whether a CLI
+that is live in it has a binary. Each is a ``docker exec`` on the critical
+path, 100-300 ms under Kata.
 """
 
 from __future__ import annotations
@@ -115,53 +115,30 @@ def test_forgetting_a_container_forgets_what_was_found_in_it(monkeypatch):
     assert not manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET)
 
 
-@pytest.fixture
-def reaper_source(tmp_path, monkeypatch):
-    source = tmp_path / "member-process-reaper"
-    source.write_text("#!/bin/sh\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_MEMBER_PROCESS_REAPER_SOURCE", str(source))
-    return source
-
-
-def test_an_installed_reaper_is_remembered(monkeypatch, reaper_source):
+def test_a_missing_reaper_is_refused_and_not_remembered(monkeypatch):
+    """The image ships the helper; a container without it is refused, not repaired."""
     manager, execs = _manager(monkeypatch, answers=[1, 0])
     spec = _spec()
     proven = _running("container-one")
     manager.exact._proven.record(spec, proven)
-    monkeypatch.setattr(manager.exact, "require", lambda _spec: proven)
-    monkeypatch.setattr(
-        manager.exact, "run", lambda argv, **_kwargs: SimpleNamespace(returncode=0, stderr="")
-    )
 
-    manager.ensure_member_process_reaper(spec)
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(execs) == 2, "one probe, one install, then nothing"
-
-
-def test_a_failed_install_is_not_remembered(monkeypatch, reaper_source):
-    manager, execs = _manager(monkeypatch, answers=[1, 1, 0, 0])
-    spec = _spec()
-    proven = _running("container-one")
-    manager.exact._proven.record(spec, proven)
-    monkeypatch.setattr(manager.exact, "require", lambda _spec: proven)
-    monkeypatch.setattr(
-        manager.exact, "run", lambda argv, **_kwargs: SimpleNamespace(returncode=0, stderr="")
-    )
-
-    with pytest.raises(SandboxError, match="activation failed"):
+    with pytest.raises(SandboxError, match="no root-owned member-process-reaper"):
         manager.ensure_member_process_reaper(spec)
+    assert not manager.exact._proven.holds_helper(proven, MEMBER_REAPER_TARGET)
+    manager.ensure_member_process_reaper(spec)
     manager.ensure_member_process_reaper(spec)
 
-    assert len(execs) == 4, "probe, install, cleanup; then probed again"
+    assert len(execs) == 2, "a refused probe is asked again; a found reaper is not"
 
 
-def test_a_known_reaper_does_not_wait_behind_an_install_into_its_container(monkeypatch):
+@pytest.mark.parametrize("known", [True, False])
+def test_the_reaper_check_does_not_wait_behind_an_install_into_its_container(monkeypatch, known):
     """Runtime and MCP installs hold the container's install lock for minutes."""
     manager, _execs = _manager(monkeypatch)
     spec = _spec()
     manager.exact._proven.record(spec, _running("container-one"))
-    manager.ensure_member_process_reaper(spec)
+    if known:
+        manager.ensure_member_process_reaper(spec)
 
     with install_lock(spec.container_name):
         census = threading.Thread(
@@ -169,7 +146,7 @@ def test_a_known_reaper_does_not_wait_behind_an_install_into_its_container(monke
         )
         census.start()
         census.join(5)
-        assert not census.is_alive(), "a settled answer waited for the install lock"
+        assert not census.is_alive(), "the reaper check waited for the install lock"
 
 
 _JOB = ClaimedJob(

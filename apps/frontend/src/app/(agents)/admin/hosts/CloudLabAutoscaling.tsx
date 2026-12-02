@@ -14,7 +14,6 @@ import {
   type ComputeConnection,
   type RenewalPolicy,
 } from '@/lib/api/compute';
-import { DEFAULT_MOVE_OUT_BEFORE_SECONDS } from '@/lib/computeDefaults';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { Select } from '@/components/ui/Select';
 
@@ -1066,10 +1065,7 @@ export default function CloudLabAutoscaling({
             />
             <NumericField
               label="Move sandboxes to other servers before expiry (minutes, 0 = never)"
-              value={
-                (policy.renewal_policy.move_out_before_seconds ?? DEFAULT_MOVE_OUT_BEFORE_SECONDS) /
-                60
-              }
+              value={policy.renewal_policy.move_out_before_seconds / 60}
               min={0}
               max={10080}
               step={1}

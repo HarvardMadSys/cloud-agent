@@ -36,7 +36,6 @@ _WRONG = "Wrong1Horse"
 async def http(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(ENV_TRUST_PROXY_HEADERS, "1")
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     from cloud_agent.app import create_app
 
     app = create_app()

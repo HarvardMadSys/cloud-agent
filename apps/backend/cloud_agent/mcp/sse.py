@@ -1,11 +1,8 @@
 r"""Server-sent events, parsed the way the transport specification requires.
 
-Two MCP transports use SSE and they frame it differently enough that one
-parser has to know both. The legacy 2024-11-05 transport keeps one long stream
-open for the server and posts requests to a second endpoint; Streamable HTTP
-answers a POST with either a JSON body or a short SSE stream, and may also hold
-a GET stream open. In both cases the client sees the same wire format, so the
-framing lives here and the difference stays in the transport.
+Streamable HTTP answers a POST with either a JSON body or a short SSE stream,
+and may also hold a GET stream open. Both streams carry the same wire format,
+so the framing lives here and what the messages mean stays in the transport.
 
 The rules that a naive ``split(b"\\n\\n")`` gets wrong:
 

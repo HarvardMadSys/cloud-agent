@@ -137,27 +137,23 @@ class HostIdentity:
     #: heartbeat: a cleared request must not linger as the old number.
     slots_desired: int | None = None
     capabilities: list[str] = field(default_factory=list)
-    #: The operation-profiling policy the control plane returned with the last
-    #: heartbeat, or ``None`` when it returned none. Read by the runner's own
-    #: policy sync, which is the only thing that writes the collector's store.
-    profiling_policy: dict[str, Any] | None = None
     #: The runtime settings an admin set for this host, as the last answered
     #: heartbeat carried them; a setting absent here is the host's own. Replaced
     #: whole on every answer, so a cleared value does not linger, and kept
     #: through a failed beat, so an outage does not revert anything.
     settings: dict[str, int] = field(default_factory=dict)
     #: Complete database-owned archive policy returned by the last answered
-    #: heartbeat. ``None`` means the control plane did not provide the contract,
-    #: which is distinct from an explicit policy whose ``enabled`` is false.
+    #: heartbeat; ``None`` until the first answer. A policy whose ``enabled`` is
+    #: false is still a policy.
     sandbox_archive_settings: dict[str, Any] | None = None
     #: The agent CLI versions the control plane wants this host to hold, as the
     #: last answered heartbeat carried them (``runtime_downloads`` targets).
-    #: ``None`` until an answer carries them, which leaves downloads as they
-    #: are rather than treating every target as withdrawn.
+    #: ``None`` until the first answer, which leaves downloads as they are
+    #: rather than treating every target as withdrawn.
     runtime_downloads: list[dict[str, Any]] | None = None
     #: The npm registry the control plane says this deployment downloads
-    #: agent versions from ("" for the public registry). ``None`` until an
-    #: answer carries it, so the host keeps its own value until then.
+    #: agent versions from ("" for the public registry). ``None`` until the
+    #: first answer, so the host keeps its own value until then.
     runtime_registry_url: str | None = None
     #: Where the next beat resumes listing retained groups when they do not all
     #: fit in one: after the sandbox id the last answered beat carried last.
@@ -378,15 +374,13 @@ def register(
     credential = str(answer.get("credential") or "")
     if not credential:
         raise EnrollmentError("registration returned no credential")
+    status = answer.get("status")
+    if not isinstance(status, str) or not status:
+        raise EnrollmentError("registration returned no status")
     identity = HostIdentity(
         host=str(answer.get("host") or host),
         credential=credential,
-        # A registration that answers without a status is a control plane
-        # older than this runner. `enrolling` is what it would have said —
-        # registration issues the credential, the first heartbeat is what
-        # promotes the host — so the fallback claims nothing until that
-        # heartbeat confirms it, rather than assuming its way into the pool.
-        status=str(answer.get("status") or "enrolling"),
+        status=status,
     )
     store_credential(credential)
     _warn_sandbox_manager_error(answer, identity.host)
@@ -532,19 +526,20 @@ def heartbeat(
     if stop_retained and on_retained_sandboxes_stop is not None:
         on_retained_sandboxes_stop([item for item in stop_retained if isinstance(item, dict)])
     raw_archive_settings = answer.get("sandbox_archive_settings")
-    if raw_archive_settings is None:
-        archive_settings: dict[str, Any] | None = None
-    elif not isinstance(raw_archive_settings, dict):
+    if not isinstance(raw_archive_settings, dict):
         raise EnrollmentError("heartbeat returned invalid sandbox archive settings")
-    else:
-        try:
-            archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
-        except SandboxArchivePolicyError as exc:
-            raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
-        archive_settings = archive_policy.as_sandbox_manager_dict()
-        updated_at = raw_archive_settings.get("updated_at")
-        if isinstance(updated_at, str):
-            archive_settings["updated_at"] = updated_at
+    try:
+        archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
+    except SandboxArchivePolicyError as exc:
+        raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
+    archive_settings = archive_policy.as_sandbox_manager_dict()
+    updated_at = raw_archive_settings.get("updated_at")
+    if isinstance(updated_at, str):
+        archive_settings["updated_at"] = updated_at
+    targets = answer.get("runtime_downloads")
+    registry = answer.get("runtime_registry_url")
+    if not isinstance(targets, list) or not isinstance(registry, str):
+        raise EnrollmentError("heartbeat returned no agent version targets or registry")
 
     identity.status = str(answer.get("status") or identity.status)
     interval = answer.get("heartbeat_interval_seconds")
@@ -557,22 +552,11 @@ def heartbeat(
         int(desired) if isinstance(desired, int) and not isinstance(desired, bool) else None
     )
     # Checked again here against the bounds this host was built with: what the
-    # host applies is never wider than what it knows. An answer without
-    # settings leaves every setting on the host's own .env.
+    # host applies is never wider than what it knows.
     identity.settings = admin_values(answer.get("settings"))
     identity.sandbox_archive_settings = archive_settings
-    # The profiling policy rides this same answer, and the caller applies it to
-    # its own process's policy store. Returning it rather than applying it here
-    # keeps this module about talking to the control plane: the store belongs to
-    # the collector, and the runner is the only thing that should write it.
-    policy = answer.get("profiling")
-    identity.profiling_policy = policy if isinstance(policy, dict) else None
-    targets = answer.get("runtime_downloads")
-    identity.runtime_downloads = (
-        [item for item in targets if isinstance(item, dict)] if isinstance(targets, list) else None
-    )
-    registry = answer.get("runtime_registry_url")
-    identity.runtime_registry_url = registry if isinstance(registry, str) else None
+    identity.runtime_downloads = [item for item in targets if isinstance(item, dict)]
+    identity.runtime_registry_url = registry
     return identity
 
 
@@ -701,11 +685,11 @@ class HostHeartbeat:
         ) = None,
         on_settings: Callable[[dict[str, int]], None] | None = None,
         sandbox_archive_settings_report: Callable[[], int | None] | None = None,
-        on_sandbox_archive_settings: Callable[[dict[str, Any] | None], None] | None = None,
+        on_sandbox_archive_settings: Callable[[dict[str, Any]], None] | None = None,
         runtime_downloads_report: Callable[[], list[dict[str, Any]]] | None = None,
-        on_runtime_downloads: Callable[[list[dict[str, Any]] | None], None] | None = None,
+        on_runtime_downloads: Callable[[list[dict[str, Any]]], None] | None = None,
         config_reports: Callable[[], dict[str, str]] | None = None,
-        on_runtime_registry: Callable[[str | None], object] | None = None,
+        on_runtime_registry: Callable[[str], object] | None = None,
         on_residencies_lost: Callable[[list[dict[str, Any]]], None] | None = None,
         on_retained_sandboxes_stop: Callable[[list[dict[str, Any]]], None] | None = None,
     ) -> None:
@@ -936,11 +920,11 @@ class HostHeartbeat:
 
     def _apply_sandbox_archive_settings(self) -> None:
         """Relay the answered DB policy without letting a failure stop heartbeats."""
-        if self._on_sandbox_archive_settings is None:
-            return
         settings = self._identity.sandbox_archive_settings
+        if self._on_sandbox_archive_settings is None or settings is None:
+            return
         try:
-            self._on_sandbox_archive_settings(None if settings is None else dict(settings))
+            self._on_sandbox_archive_settings(dict(settings))
         except Exception:
             logger.exception(
                 "agent_sandbox_archive_settings_apply_failed",
@@ -952,10 +936,11 @@ class HostHeartbeat:
 
     def _apply_runtime_registry(self) -> None:
         """Hand the answered registry on before the targets that will use it."""
-        if self._on_runtime_registry is None:
+        registry = self._identity.runtime_registry_url
+        if self._on_runtime_registry is None or registry is None:
             return
         try:
-            self._on_runtime_registry(self._identity.runtime_registry_url)
+            self._on_runtime_registry(registry)
         except Exception:
             logger.exception(
                 "agent_runtime_registry_apply_failed",
@@ -966,16 +951,12 @@ class HostHeartbeat:
             )
 
     def _apply_runtime_downloads(self) -> None:
-        """Hand the answered download targets on, without stopping the beats.
-
-        ``None`` is an answer without them: the downloader keeps what it holds
-        and removes nothing on that answer's word.
-        """
-        if self._on_runtime_downloads is None:
-            return
+        """Hand the answered download targets on, without stopping the beats."""
         targets = self._identity.runtime_downloads
+        if self._on_runtime_downloads is None or targets is None:
+            return
         try:
-            self._on_runtime_downloads(None if targets is None else list(targets))
+            self._on_runtime_downloads(list(targets))
         except Exception:
             logger.exception(
                 "agent_runtime_downloads_apply_failed",
