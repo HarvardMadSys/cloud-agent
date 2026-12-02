@@ -38,7 +38,7 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1849 }] }
+      "rules": { "max-lines": ["error", { "max": 1847 }] }
     },
     {
       "files": ["src/components/features/agents/conversation/ChatMessages.test.tsx"],

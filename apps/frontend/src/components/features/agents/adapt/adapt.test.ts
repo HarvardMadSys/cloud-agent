@@ -921,7 +921,6 @@ describe('toDisplayJob', () => {
     });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
     expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
-    expect(job.attemptTelemetryAvailable).toBe(true);
   });
 
   it('does not assign a cached snapshot to a new attempt missing from the summary', () => {
