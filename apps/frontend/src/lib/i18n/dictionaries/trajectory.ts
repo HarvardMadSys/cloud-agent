@@ -20,6 +20,25 @@ export const trajectoryEn = {
   'trajectory.noTiming': 'This run recorded no timing to project',
   'trajectory.track': 'Execution overview; scroll to zoom, drag to select',
   'trajectory.span': '{label} ({kind}, step {step})',
+  'trajectory.spanTitle': '{label} ({kind})',
+  // What kind of step a mark stands for.
+  'trajectory.kind.user': 'user',
+  'trajectory.kind.assistant': 'assistant',
+  'trajectory.kind.tool': 'tool',
+  'trajectory.kind.event': 'event',
+  // The names the trajectory gives a step itself. A tool's own name, an event
+  // type or a protocol method is shown as recorded instead.
+  'trajectory.label.user': 'User message',
+  'trajectory.label.assistant': 'Assistant message',
+  'trajectory.label.thinking': 'Thinking',
+  'trajectory.label.subagent': 'Subagent message',
+  'trajectory.label.emptyAssistant': 'Empty assistant record',
+  'trajectory.label.toolResult': 'Tool result',
+  'trajectory.label.runtimeRecords': 'Runtime records',
+  // Codex's shell command, which it records as `commandExecution`.
+  'trajectory.label.shell': 'Shell',
+  // A call whose record names no tool.
+  'trajectory.label.unnamedTool': 'tool',
   'trajectory.lane.input': 'Input',
   'trajectory.lane.model': 'Model',
   'trajectory.lane.tools': 'Tools',

@@ -28,7 +28,8 @@ import {
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { filterSteps, type TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryStep } from './trajectorySteps';
+import { filterSteps, stepKind, stepLabel } from './trajectoryStepText';
 import { preview, toSessionLog, type TrajectoryLane } from './trajectory';
 import { formatDuration } from '../conversation/TurnFooter';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
@@ -45,6 +46,7 @@ import {
   activeWindow,
   clampFraction,
   committedRange,
+  orderedRange,
   rangeFraction,
   sameZoom,
   shiftedWindow,
@@ -122,10 +124,6 @@ function escapeKey(key: string): string {
   return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
     ? CSS.escape(key)
     : key.replace(/["\\]/g, '\\$&');
-}
-
-function orderedRange(left: number, right: number): DomainRange {
-  return left <= right ? { start: left, end: right } : { start: right, end: left };
 }
 
 /**
@@ -579,7 +577,8 @@ function ExecutionOverview({
                   (span.end >= window_.start && span.start <= window_.end),
               )
               .map((span) => {
-                const { label, kind, stepNo } = span;
+                const label = stepLabel(t, span);
+                const kind = stepKind(t, span.kind);
                 const open = selectedKey === span.key;
                 const inRange =
                   activeRange === null ||
@@ -609,9 +608,9 @@ function ExecutionOverview({
                       mode !== 'steps' && span.end > span.start ? 'true' : undefined
                     }
                     data-edge-anchored={atWindowEnd ? 'true' : undefined}
-                    aria-label={t('trajectory.span', { label, kind, step: stepNo })}
+                    aria-label={t('trajectory.span', { label, kind, step: span.stepNo })}
                     aria-pressed={open}
-                    title={`${span.label} (${span.kind})${span.durationMs !== null ? ` · ${formatDuration(span.durationMs)}` : ''}`}
+                    title={`${t('trajectory.spanTitle', { label, kind })}${span.durationMs !== null ? ` · ${formatDuration(span.durationMs)}` : ''}`}
                     onClick={() => onSelect(span.key)}
                     className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-200 dark:focus-visible:ring-offset-gray-900 ${
                       span.isError
@@ -698,7 +697,7 @@ export function TrajectoryView({
   const [mode, setMode] = useState<TimelineMode>('steps');
   const [range, setRange] = useState<DomainRange | null>(null);
   const steps = useMemo(() => allSteps.filter((step) => !step.diagnostic), [allSteps]);
-  const visible = useMemo(() => filterSteps(steps, query), [steps, query]);
+  const visible = useMemo(() => filterSteps(steps, query, t), [steps, query, t]);
   const model = useMemo(() => deriveTimeline(steps, mode), [steps, mode]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
   const searchMatchKeys = useMemo(
@@ -935,10 +934,10 @@ export function TrajectoryView({
                 ) : null}
                 {step.kind === 'tool' || step.kind === 'event' ? (
                   <span
-                    title={step.toolName ?? step.label}
+                    title={step.toolName ?? stepLabel(t, step)}
                     className={`max-w-48 shrink-0 truncate font-medium ${labelTone}`}
                   >
-                    {step.label}
+                    {stepLabel(t, step)}
                   </span>
                 ) : null}
                 <span

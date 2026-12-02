@@ -22,6 +22,7 @@ import {
   recordedCount,
 } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
+import { stepLabel } from './trajectoryStepText';
 
 import type { AssistantTab } from './trajectoryInspectorTabs';
 
@@ -44,7 +45,7 @@ function ToolCallList({
             className="flex w-full items-baseline gap-2 rounded border border-gray-200 px-2 py-1 text-left transition-colors hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5"
           >
             <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
-              {tool.label}
+              {stepLabel(t, tool)}
             </span>
             <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">
               {tool.detail}

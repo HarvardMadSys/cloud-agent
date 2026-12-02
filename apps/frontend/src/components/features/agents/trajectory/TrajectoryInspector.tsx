@@ -38,7 +38,8 @@ import {
   type StepTab,
   type ToolTab,
 } from './trajectoryInspectorTabs';
-import { stepSearchText, type StoredEvent, type TrajectoryStep } from './trajectorySteps';
+import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
+import { stepLabel, stepSearchText } from './trajectoryStepText';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 
@@ -273,7 +274,7 @@ export function TrajectoryInspector({
     .map((key) => byKey.get(key))
     .filter((item): item is TrajectoryStep => Boolean(item));
   const kindLabel = t(`stepDetails.kind.${step.kind}`);
-  const hiddenByQuery = !stepSearchText(step).includes(query.trim().toLowerCase());
+  const hiddenByQuery = !stepSearchText(step, t).includes(query.trim().toLowerCase());
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -283,7 +284,7 @@ export function TrajectoryInspector({
             {t('stepDetails.heading', { kind: kindLabel, turn: step.turnNo, step: step.stepNo })}
           </p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-            {step.label}
+            {stepLabel(t, step)}
           </h2>
         </div>
         <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
@@ -314,7 +315,7 @@ export function TrajectoryInspector({
             className="text-crimson hover:underline dark:text-crimson-light"
           >
             {t('stepDetails.toolStep', {
-              tool: delegationParent.toolName ?? delegationParent.label,
+              tool: delegationParent.toolName ?? stepLabel(t, delegationParent),
               step: delegationParent.stepNo,
             })}
           </button>

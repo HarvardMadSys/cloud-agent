@@ -13,6 +13,7 @@ import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobCompos
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
+import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { APIError } from '@/lib/utils/errors';
@@ -498,15 +499,11 @@ export function JobDetail({
     [setSubagent, setTab],
   );
   // Every turn's subagents, for narrowing the trajectory to one of them.
-  const trajectorySubagents = useMemo(() => {
-    if (tab !== 'trajectory') return [];
-    return [...historyTurns, currentTurn].flatMap((turn) =>
-      turnActivityOverview(turn.events).subagents.map((agent) => ({
-        value: JSON.stringify([turn.jobId, agent.key]),
-        label: `Turn ${turn.displayNo} · ${agent.activity.description ?? agent.activity.title}`,
-      })),
-    );
-  }, [currentTurn, historyTurns, tab]);
+  const trajectorySubagents = useMemo(
+    () =>
+      tab === 'trajectory' ? trajectorySubagentOptions([...historyTurns, currentTurn], t) : [],
+    [currentTurn, historyTurns, t, tab],
+  );
   // The subagent being read narrows the trajectory to its own steps.
   const shownTrajectorySteps = useMemo(() => {
     if (!openSubagent || !openSubagentJobId) return trajectorySteps;
