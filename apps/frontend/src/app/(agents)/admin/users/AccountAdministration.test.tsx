@@ -399,6 +399,30 @@ describe('mail to accounts', () => {
     expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says a time later than the server can store instead of asking to schedule it', async () => {
+    // West of UTC, this is in the year 10000 there: it would be sent as
+    // `+010000-…Z`, which the server cannot read.
+    const when = await previewScheduled('9999-12-31T23:00');
+    // The picker offers nothing later than a day before the end of the year
+    // 9999, which is still in that year in UTC from any time zone.
+    expect(when).toHaveAttribute('max', '9999-12-30T00:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // Choosing another time answers it. A year past 9999, which a picker may
+    // take and `Date` cannot read, is refused too.
+    fireEvent.change(when, { target: { value: '10000-01-01T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // The latest time offered is confirmed as before.
+    fireEvent.change(when, { target: { value: '9999-12-30T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
   /** A request still on its way, and the function that answers it. */
   function onItsWay<T>() {
     let answer!: (value: T) => void;

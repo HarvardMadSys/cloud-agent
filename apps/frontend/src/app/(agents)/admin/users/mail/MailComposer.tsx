@@ -54,6 +54,20 @@ function hasPassed(scheduledAt: Date | null): boolean {
   return scheduledAt !== null && scheduledAt.getTime() < Date.now() - SCHEDULE_GRACE_MS;
 }
 
+/**
+ * The latest Send at, in this browser's time zone. The server reads a year of
+ * four digits, and a time past the year 9999 in UTC goes out in
+ * `toISOString`'s six-digit form (`+010000-…Z`). A day before the end of that
+ * year, this one is still within it in UTC from any time zone.
+ */
+const LATEST = '9999-12-30T00:00';
+
+/** Whether `scheduledAt` is later than `LATEST`, which the server may not be able to read. */
+function isTooLate(scheduledAt: Date | null): boolean {
+  // A year past 9999, which a picker may take, may not parse at all (NaN): refused too.
+  return scheduledAt !== null && !(scheduledAt.getTime() <= new Date(LATEST).getTime());
+}
+
 function Choices<T extends string>({
   legend,
   all,
@@ -296,6 +310,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const whenPast = t('adminAccounts.mail.whenPast');
+  const whenLate = t('adminAccounts.mail.whenLate');
   // Send at has passed: say so in place of a confirmation the server would refuse.
   const refusePast = () => {
     setConfirming(false);
@@ -338,15 +353,19 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         className="ui-input"
         type="datetime-local"
         min={localMinute(thisMinute())}
+        max={LATEST}
         value={when}
         // Held while a request is on its way: a time changed then would close
         // the confirmation, while the message goes ahead at the time it was sent.
         disabled={busy}
         onChange={(e) => {
           setWhen(e.target.value);
-          // A new time is confirmed afresh, and answers "That time has passed".
+          // A new time is confirmed afresh, and answers "That time has passed"
+          // or "later than the server can store".
           setConfirming(false);
-          setError((previous) => (previous === whenPast ? null : previous));
+          setError((previous) =>
+            previous === whenPast || previous === whenLate ? null : previous,
+          );
         }}
       />
       {error && <AccountNotice error>{error}</AccountNotice>}
@@ -371,10 +390,15 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
           })
         }
         onSend={() => {
-          // A time already past would go at the next pass, not when the confirmation says.
-          const past = hasPassed(scheduledAt);
-          setError(past ? whenPast : null);
-          setConfirming(!past);
+          // A time already past would go at the next pass, not when the
+          // confirmation says, and the server may not read one past LATEST.
+          const refusal = hasPassed(scheduledAt)
+            ? whenPast
+            : isTooLate(scheduledAt)
+              ? whenLate
+              : null;
+          setError(refusal);
+          setConfirming(refusal === null);
         }}
       />
       {shown && !current && <AccountNotice>{t('adminAccounts.mail.stale')}</AccountNotice>}

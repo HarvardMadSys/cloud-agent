@@ -12,7 +12,7 @@ receive it; see :mod:`cloud_agent.accounts.broadcast`.
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import MINYEAR, UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
@@ -27,6 +27,7 @@ from cloud_agent.api._local_auth import (
 from cloud_agent.api.deps import get_client_ip, verify_admin_access
 from cloud_agent.api.errors import typed_error
 from cloud_agent.schemas.accounts import (
+    SCHEDULED_TOO_LATE,
     BroadcastDetailResponse,
     BroadcastEntry,
     BroadcastPreviewRequest,
@@ -90,9 +91,13 @@ def _require_to_come(scheduled_at: datetime | None) -> None:
         # A time without an offset is this server's local time, as the store reads it.
         passed = scheduled_at.astimezone(UTC) < datetime.now(UTC) - SCHEDULE_GRACE
     except (OverflowError, ValueError):
-        # Too near an end of what a datetime holds to convert. The request
-        # refuses one at the far end (CreateBroadcastRequest), so this one is
-        # in the year 1: long past.
+        # Too near an end of what a datetime holds to convert. An offset is
+        # less than a day, so the time is in the year 1, long past, or in the
+        # year 9999. CreateBroadcastRequest refuses one at that far end before
+        # the route runs; a caller whose model lets one through is refused
+        # here, as later than the store can hold, not as past.
+        if scheduled_at.year != MINYEAR:
+            raise typed_error(422, "scheduled_too_late", SCHEDULED_TOO_LATE) from None
         passed = True
     if passed:
         raise typed_error(

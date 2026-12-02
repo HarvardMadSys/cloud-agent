@@ -403,6 +403,10 @@ class BroadcastPreviewResponse(BaseModel):
     delivery_problem: str | None = None
 
 
+#: Why a ``scheduled_at`` too late for the store, which converts each time to UTC, is refused.
+SCHEDULED_TOO_LATE = "Choose an earlier time: this one is later than the server can store."
+
+
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
@@ -422,9 +426,7 @@ class CreateBroadcastRequest(BroadcastPreviewRequest):
                 # A time without an offset is this server's local time, as the store reads it.
                 scheduled_at.astimezone(UTC)
             except (OverflowError, ValueError):
-                raise ValueError(
-                    "Choose an earlier time: this one is later than the server can store."
-                ) from None
+                raise ValueError(SCHEDULED_TOO_LATE) from None
         return scheduled_at
 
 

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.accounts import delivery
@@ -126,6 +126,35 @@ async def test_a_time_too_late_to_store_is_refused_before_the_store(mail, when) 
         ]
     }
     assert accounts.created == []
+
+
+PAST = {
+    "type": "scheduled_in_past",
+    "message": "Choose a time in the future, or leave Send at empty to send now.",
+}
+TOO_LATE = {
+    "type": "scheduled_too_late",
+    "message": "Choose an earlier time: this one is later than the server can store.",
+}
+
+
+@pytest.mark.parametrize(
+    ("when", "refusal"),
+    [
+        # Too early to convert to UTC: the year 1, long past.
+        (datetime(1, 1, 1, 0, 30, tzinfo=timezone(timedelta(hours=5))), PAST),
+        (datetime(1, 1, 1), PAST),
+        # Too late to convert: after the year 9999 in UTC, or local on its last day.
+        (datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5))), TOO_LATE),
+        (datetime(9999, 12, 31, 23, 59, 59), TOO_LATE),
+    ],
+)
+def test_the_route_refuses_a_time_it_cannot_convert_for_the_end_it_is_at(when, refusal) -> None:
+    """Behind a model without CreateBroadcastRequest's check too, a late time is not past."""
+    with pytest.raises(HTTPException) as refused:
+        admin_account_mail._require_to_come(when)
+    assert refused.value.status_code == 422
+    assert refused.value.detail == {"error": refusal}
 
 
 @pytest.mark.parametrize(
