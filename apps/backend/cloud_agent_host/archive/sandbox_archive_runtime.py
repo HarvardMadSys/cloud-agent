@@ -48,8 +48,12 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
 
-# Final states: uploaded, or ``skipped`` for a stop that never uploads.
-_COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
+# Final states that never upload. ``blocked`` is the spelling of ``skipped``
+# that brokers wrote before it. A final marker lives on the host's disk with
+# its stopped group, and no migration rewrites it, so it is read exactly like
+# ``skipped``: such a group finishes its lifecycle on its next stop or resume.
+_UNARCHIVED_FINAL_STATES = frozenset({"skipped", "blocked"})
+_COMPLETED_FINAL_STATES = frozenset({"uploaded"}) | _UNARCHIVED_FINAL_STATES
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",
