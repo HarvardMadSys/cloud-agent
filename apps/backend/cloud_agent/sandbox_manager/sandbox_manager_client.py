@@ -94,7 +94,7 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
         "resident_slot_capacity": row["resident_slot_capacity"],
         "memory_limit": row["memory_limit"],
         "cpu_limit": row["cpu_limit"],
-        "disk_limit_mib": row.get("disk_limit_mib", 0),
+        "disk_limit_mib": row["disk_limit_mib"],
         "stop_timeout_s": row["stop_timeout_seconds"],
         "members": members,
         "start_seq": row.get("start_seq"),
