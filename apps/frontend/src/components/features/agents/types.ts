@@ -357,8 +357,6 @@ export interface AgentJob {
   elapsedLabel?: string;
   sandbox: string;
   attempts: AgentAttempt[];
-  /** Server supports fetching a single attempt's resource detail. */
-  attemptTelemetryAvailable?: boolean;
   /** Display number for the server-authoritative current attempt, when it has emitted an event. */
   currentAttemptNo?: number;
   /** Durable attempt identity shared by list and detail projections. */
