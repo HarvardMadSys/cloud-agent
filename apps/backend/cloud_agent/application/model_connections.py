@@ -29,9 +29,8 @@ still stored as theirs. But neither it nor the secret is handed to the
 sandbox: the claim carries no key, the residency's credential is the same
 placeholder, and the relay adds both.
 
-See ``docs/agents/specs/2026-10-27-user-model-connections.zh-CN.md``,
-``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md`` and
-``docs/agents/specs/2026-11-29-sign-in-provider-secret.md``.
+See "Owner model connections", "Provided models" and "Models the provider
+keeps for this deployment" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

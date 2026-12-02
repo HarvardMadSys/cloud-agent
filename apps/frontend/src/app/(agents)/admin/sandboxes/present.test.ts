@@ -1,3 +1,4 @@
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox, AdminSandboxResourceUsage } from '@/lib/api/adminSandboxes';
@@ -13,6 +14,7 @@ import {
 
 function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: 'sandbox-one',
     state: 'running',
     origin_thread_id: 'thread-one',
@@ -90,7 +92,7 @@ describe('sandbox resource formatting', () => {
 });
 
 describe('sandbox resource freshness and fleet totals', () => {
-  it('does not count an older host without a resource sample as measured zero', () => {
+  it('does not count a sandbox without a resource sample as measured zero', () => {
     expect(sampleFreshness(sandbox(), 10_000, 20_000)).toEqual({
       ageSeconds: null,
       stale: true,

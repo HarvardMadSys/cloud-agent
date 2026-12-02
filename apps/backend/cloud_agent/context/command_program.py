@@ -105,8 +105,6 @@ _CONTROL = frozenset(
         "fi",
     }
 )
-#: Tokens that end a command segment.
-_SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&", "\n"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PROGRAM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]*$")
 #: A ``timeout`` duration: bare seconds or a GNU time spec.

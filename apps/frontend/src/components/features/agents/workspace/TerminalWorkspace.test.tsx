@@ -17,7 +17,10 @@ import {
   streamAgentTerminal,
   writeAgentTerminalInput,
   type AgentTerminalApi,
+  type AgentTerminalListApi,
 } from '@/lib/api/agents';
+
+import { TERMINAL_INPUT_LIMIT, terminalListing } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
 
@@ -137,6 +140,7 @@ describe('TerminalWorkspace', () => {
     vi.mocked(streamAgentTerminal)
       .mockReset()
       .mockImplementation(async (_job, _terminal, opts) => {
+        opts.onAttached({ seq: 0 });
         opts.onOutput({ seq: 1, data: 'aGk=' });
       });
   });
@@ -148,10 +152,9 @@ describe('TerminalWorkspace', () => {
   });
 
   it('uses the sandbox manager session limit when deciding whether another terminal can open', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue({
-      terminals: [terminal('term-1')],
-      max_sessions: 1,
-    });
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([terminal('term-1')], { max_sessions: 1 }),
+    );
     render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
@@ -160,11 +163,9 @@ describe('TerminalWorkspace', () => {
 
   it('passes the advertised input limit to the active terminal without recreating it', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue({
-      terminals: [first],
-      max_sessions: 4,
-      max_input_bytes: 1024,
-    });
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([first], { max_input_bytes: 1024 }),
+    );
     render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
@@ -177,8 +178,8 @@ describe('TerminalWorkspace', () => {
 
   it('resets the advertised session limit when switching workspaces', async () => {
     vi.mocked(listAgentTerminals)
-      .mockResolvedValueOnce({ terminals: [terminal('term-1')], max_sessions: 1 })
-      .mockResolvedValueOnce([terminal('term-2')]);
+      .mockResolvedValueOnce(terminalListing([terminal('term-1')], { max_sessions: 1 }))
+      .mockResolvedValueOnce(terminalListing([terminal('term-2')]));
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
@@ -192,7 +193,7 @@ describe('TerminalWorkspace', () => {
     const second = terminal('term-2', 'bash');
     const third = terminal('term-3');
     const fourth = terminal('term-4');
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal)
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(second)
@@ -248,11 +249,9 @@ describe('TerminalWorkspace', () => {
   });
 
   it('navigates terminal tabs with the keyboard without moving focus into a shell', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([
-      terminal('term-1'),
-      terminal('term-2', 'bash'),
-      terminal('term-3'),
-    ]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([terminal('term-1'), terminal('term-2', 'bash'), terminal('term-3')]),
+    );
     render(<TerminalWorkspace jobId="job-1" active />);
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
 
@@ -292,7 +291,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('keeps keyboard focus in its pane when selecting a shell visible in the other pane', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([terminal('term-1')]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([terminal('term-1')]));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-2', 'bash'));
     render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
@@ -320,10 +319,9 @@ describe('TerminalWorkspace', () => {
   });
 
   it('focuses the shell when selecting a terminal with the pointer', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([
-      terminal('term-1'),
-      terminal('term-2', 'bash'),
-    ]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([terminal('term-1'), terminal('term-2', 'bash')]),
+    );
     render(<TerminalWorkspace jobId="job-1" active />);
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
     const second = screen.getByRole('tab', { name: 'Terminal 2 · bash' });
@@ -335,7 +333,9 @@ describe('TerminalWorkspace', () => {
 
   it('removes the last terminal when cleanup finishes after delete reports an error', async () => {
     const only = terminal('term-only');
-    vi.mocked(listAgentTerminals).mockResolvedValueOnce([only]).mockResolvedValueOnce([]);
+    vi.mocked(listAgentTerminals)
+      .mockResolvedValueOnce(terminalListing([only]))
+      .mockResolvedValueOnce(terminalListing([]));
     vi.mocked(deleteAgentTerminal).mockRejectedValue(
       new Error('terminal cleanup could not be confirmed; retry kill'),
     );
@@ -353,7 +353,7 @@ describe('TerminalWorkspace', () => {
   it('shows its empty state in Chinese', async () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     try {
       render(
         <LocaleProvider>
@@ -373,10 +373,9 @@ describe('TerminalWorkspace', () => {
   it('names an open terminal and its controls in Chinese', async () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue({
-      terminals: [terminal('term-1')],
-      max_sessions: 1,
-    });
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([terminal('term-1')], { max_sessions: 1 }),
+    );
     try {
       render(
         <LocaleProvider>
@@ -423,7 +422,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('finishes its initial terminal load under React Strict Mode', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
 
     render(
       <StrictMode>
@@ -436,7 +435,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('waits for workspace readiness, then loads automatically', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
 
     const view = render(<TerminalWorkspace jobId="job-1" active ready={false} />);
 
@@ -447,7 +446,7 @@ describe('TerminalWorkspace', () => {
     view.rerender(<TerminalWorkspace jobId="job-1" active ready />);
 
     expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
-    expect(listAgentTerminals).toHaveBeenCalledWith('job-1', { includeLimits: true });
+    expect(listAgentTerminals).toHaveBeenCalledWith('job-1');
     expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
   });
 
@@ -456,7 +455,7 @@ describe('TerminalWorkspace', () => {
     const second = terminal('term-2', 'bash');
     const third = terminal('term-3');
     const fourth = terminal('term-4', 'bash');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first, second, third]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first, second, third]));
     vi.mocked(createAgentTerminal).mockResolvedValue(fourth);
     let split = false;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -490,7 +489,7 @@ describe('TerminalWorkspace', () => {
     const first = terminal('term-1');
     const second = terminal('term-2', 'bash');
     const third = terminal('term-3');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first, second, third]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first, second, third]));
     let paneWidth = 300;
     let resizeTabList: (() => void) | undefined;
 
@@ -531,7 +530,7 @@ describe('TerminalWorkspace', () => {
   it('swaps panes when selecting a terminal already visible in the other pane', async () => {
     const first = terminal('term-1');
     const second = terminal('term-2', 'bash');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     vi.mocked(createAgentTerminal).mockResolvedValue(second);
 
     render(<TerminalWorkspace jobId="job-1" active />);
@@ -561,7 +560,7 @@ describe('TerminalWorkspace', () => {
 
   it('writes streamed bytes, sends xterm input, fits and resizes, then cleans up', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     const streamSignal = { current: undefined as AbortSignal | undefined };
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
       streamSignal.current = opts.signal;
@@ -583,7 +582,12 @@ describe('TerminalWorkspace', () => {
 
     xterm.emitData('ls\r');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, 'ls\r'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-1',
+        first.id,
+        'ls\r',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
 
     view.unmount();
@@ -593,11 +597,11 @@ describe('TerminalWorkspace', () => {
 
   it('disables input when the terminal process is not running', async () => {
     const first = { ...terminal('term-1'), state: 'closed' as const };
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
 
     render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('region', { name: 'Terminal 1 pane' });
-    expect(listAgentTerminals).toHaveBeenCalledWith('job-1', { includeLimits: true });
+    expect(listAgentTerminals).toHaveBeenCalledWith('job-1');
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
     expect(xtermHarness.instances[0].options.disableStdin).toBe(true);
     xtermHarness.instances[0].emitData('pwd\r');
@@ -606,7 +610,7 @@ describe('TerminalWorkspace', () => {
 
   it('pauses an existing terminal during retry preparation and resumes it automatically', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
 
     const view = render(<TerminalWorkspace jobId="job-1" active ready />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
@@ -622,14 +626,19 @@ describe('TerminalWorkspace', () => {
     expect(xterm.options.disableStdin).toBe(false);
     xterm.emitData('resumed');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, 'resumed'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-1',
+        first.id,
+        'resumed',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
   });
 
   it('cleans up a terminal created after navigating to another job', async () => {
     const stale = terminal('term-stale');
     let resolveCreate!: (session: AgentTerminalApi) => void;
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal).mockImplementation(
       () =>
         new Promise<AgentTerminalApi>((resolve) => {
@@ -641,9 +650,7 @@ describe('TerminalWorkspace', () => {
     const view = render(<TerminalWorkspace jobId="job-a" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
     view.rerender(<TerminalWorkspace jobId="job-b" active />);
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('job-b', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('job-b'));
 
     resolveCreate(stale);
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-a', stale.id));
@@ -653,7 +660,7 @@ describe('TerminalWorkspace', () => {
   it('cleans up a terminal whose creation finishes after unmount', async () => {
     const stale = terminal('term-stale');
     let resolveCreate!: (session: AgentTerminalApi) => void;
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal).mockImplementation(
       () =>
         new Promise<AgentTerminalApi>((resolve) => {
@@ -674,7 +681,7 @@ describe('TerminalWorkspace', () => {
     const existing = terminal('term-existing');
     vi.mocked(listAgentTerminals)
       .mockRejectedValueOnce(new Error('Workspace is unavailable'))
-      .mockResolvedValueOnce([existing]);
+      .mockResolvedValueOnce(terminalListing([existing]));
 
     render(<TerminalWorkspace jobId="job-1" active />);
 
@@ -697,11 +704,11 @@ describe('TerminalWorkspace', () => {
     let failListing: (cause: Error) => void = () => undefined;
     vi.mocked(listAgentTerminals)
       .mockReturnValueOnce(
-        new Promise<AgentTerminalApi[]>((_resolve, reject) => {
+        new Promise<AgentTerminalListApi>((_resolve, reject) => {
           failListing = reject;
         }),
       )
-      .mockResolvedValueOnce([terminal('term-existing')]);
+      .mockResolvedValueOnce(terminalListing([terminal('term-existing')]));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
 
     render(<TerminalWorkspace jobId="job-1" active />);
@@ -724,7 +731,7 @@ describe('TerminalWorkspace', () => {
     const newTerminal = terminal('term-new');
     let resolveKill!: () => void;
     vi.mocked(listAgentTerminals).mockImplementation(async (jobId) =>
-      jobId === 'job-a' ? [oldTerminal] : [newTerminal],
+      terminalListing(jobId === 'job-a' ? [oldTerminal] : [newTerminal]),
     );
     vi.mocked(deleteAgentTerminal).mockImplementation(
       () =>
@@ -748,7 +755,7 @@ describe('TerminalWorkspace', () => {
 
   it('batches input while preserving byte order across an in-flight write', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     let releaseFirst!: () => void;
     vi.mocked(writeAgentTerminalInput)
       .mockImplementationOnce(
@@ -766,13 +773,25 @@ describe('TerminalWorkspace', () => {
     xtermHarness.instances[0].emitData('a');
     xtermHarness.instances[0].emitData('b');
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(1));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(1, 'job-1', first.id, 'ab');
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
+      1,
+      'job-1',
+      first.id,
+      'ab',
+      TERMINAL_INPUT_LIMIT,
+    );
 
     xtermHarness.instances[0].emitData('c');
     xtermHarness.instances[0].emitData('d');
     releaseFirst();
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(2));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(2, 'job-1', first.id, 'cd');
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
+      2,
+      'job-1',
+      first.id,
+      'cd',
+      TERMINAL_INPUT_LIMIT,
+    );
   });
 
   it('does not make the first click wait for the terminal listing', async () => {
@@ -780,9 +799,9 @@ describe('TerminalWorkspace', () => {
     // precondition for opening another one — and it is a full round trip. It
     // used to disable the button until it landed, so the first click waited on
     // an answer it did not need.
-    let settleListing: (items: AgentTerminalApi[]) => void = () => undefined;
+    let settleListing: (listing: AgentTerminalListApi) => void = () => undefined;
     vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise<AgentTerminalApi[]>((resolve) => {
+      new Promise<AgentTerminalListApi>((resolve) => {
         settleListing = resolve;
       }),
     );
@@ -798,7 +817,7 @@ describe('TerminalWorkspace', () => {
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
 
-    settleListing([]);
+    settleListing(terminalListing([]));
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
   });
 
@@ -806,9 +825,9 @@ describe('TerminalWorkspace', () => {
     // The listing was issued before that terminal existed, so its answer is
     // legitimately missing it. Replacing state with the answer would delete a
     // terminal the user is looking at.
-    let settleListing: (items: AgentTerminalApi[]) => void = () => undefined;
+    let settleListing: (listing: AgentTerminalListApi) => void = () => undefined;
     vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise<AgentTerminalApi[]>((resolve) => {
+      new Promise<AgentTerminalListApi>((resolve) => {
         settleListing = resolve;
       }),
     );
@@ -820,14 +839,14 @@ describe('TerminalWorkspace', () => {
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
 
-    settleListing([]);
+    settleListing(terminalListing([]));
 
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('application', { name: 'Terminal 1 terminal' })).toBeInTheDocument();
   });
 
   it('asks the sandbox manager for a size it measured rather than a fixed 24x80', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
@@ -848,7 +867,7 @@ describe('TerminalWorkspace', () => {
     // container to open a PTY in until the job reports `workspace_ready`, and
     // a create issued before then fails at the sandbox manager. A new conversation
     // starts in exactly this state.
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
 
     const view = render(<TerminalWorkspace jobId="job-1" active ready={false} />);
@@ -868,7 +887,7 @@ describe('TerminalWorkspace', () => {
   it('keeps its terminals open across turns of the same chat', async () => {
     // Every turn is its own job, but they share the chat's one workspace.
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     const view = render(<TerminalWorkspace jobId="job-1" workspaceKey="thread-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
@@ -881,7 +900,12 @@ describe('TerminalWorkspace', () => {
     // ...and the same screen carries on, addressed through the new turn.
     xtermHarness.instances[0].emitData('pwd\r');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-2', first.id, 'pwd\r'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-2',
+        first.id,
+        'pwd\r',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
     expect(xtermHarness.instances).toHaveLength(1);
     expect(streamAgentTerminal).toHaveBeenCalledTimes(1);
@@ -891,7 +915,7 @@ describe('TerminalWorkspace', () => {
   it('closes a terminal whose shell exits cleanly', async () => {
     const first = terminal('term-1');
     const second = terminal('term-2', 'bash');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first, second]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first, second]));
     vi.mocked(deleteAgentTerminal).mockResolvedValue();
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
       if (terminalId === first.id) opts.onExit({ seq: 1, exit_code: 0 });
@@ -907,7 +931,7 @@ describe('TerminalWorkspace', () => {
 
   it('keeps a failed shell readable but gives its slot back', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue({ terminals: [first], max_sessions: 1 });
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first], { max_sessions: 1 }));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-2', 'bash'));
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
       if (terminalId === first.id) opts.onExit({ seq: 3, exit_code: 2 });
@@ -931,7 +955,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('keeps an ended shell read-only when the workspace unlocks again', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([terminal('term-1')]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([terminal('term-1')]));
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
       opts.onExit({ seq: 1, exit_code: 1 });
     });
@@ -951,7 +975,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('does not take focus from the chat when the workspace unlocks', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([terminal('term-1')]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([terminal('term-1')]));
     const composer = document.createElement('textarea');
     document.body.appendChild(composer);
     try {
@@ -973,7 +997,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('does not open the first terminal over text being typed elsewhere', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([terminal('term-1')]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([terminal('term-1')]));
     const composer = document.createElement('textarea');
     document.body.appendChild(composer);
     composer.focus();
@@ -988,7 +1012,7 @@ describe('TerminalWorkspace', () => {
   });
 
   it('focuses a terminal the owner opens', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
 
     render(<TerminalWorkspace jobId="job-1" active />);
@@ -1002,10 +1026,10 @@ describe('TerminalWorkspace', () => {
 
   it("does not send xterm's answers to queries replayed from history", async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     let live: ((seq: number) => void) | undefined;
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached?.({ seq: 2 });
+      opts.onAttached({ seq: 2 });
       opts.onOutput({ seq: 1, data: btoa('\x1b[6n') });
       opts.onOutput({ seq: 2, data: btoa('$ ') });
       live = (seq) => opts.onOutput({ seq, data: btoa('\x1b[c') });
@@ -1022,7 +1046,12 @@ describe('TerminalWorkspace', () => {
     xterm.emitData('\x1b[24;1R');
     xterm.emitData('ls\r');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, 'ls\r'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-1',
+        first.id,
+        'ls\r',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
     const replayed = xtermHarness.heldWrites.splice(0);
     expect(replayed).toHaveLength(2);
@@ -1033,52 +1062,27 @@ describe('TerminalWorkspace', () => {
     live!(3);
     xterm.emitData('\x1b[?1;2c');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, '\x1b[?1;2c'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-1',
+        first.id,
+        '\x1b[?1;2c',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
     expect(writeAgentTerminalInput).toHaveBeenCalledTimes(2);
   });
 
-  it('takes the history boundary from the listing when the sandbox manager does not name it', async () => {
-    // A sandbox manager that predates the `attached` frame, with two events retained.
-    const first = { ...terminal('term-1'), last_seq: 2 };
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
-    let live: ((seq: number) => void) | undefined;
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onOutput({ seq: 1, data: btoa('\x1b[6n') });
-      opts.onOutput({ seq: 2, data: btoa('$ ') });
-      live = (seq) => opts.onOutput({ seq, data: btoa('\x1b[6n') });
-    });
-    xtermHarness.heldWrites = [];
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await waitFor(() => expect(live).toBeTypeOf('function'));
-    const xterm = xtermHarness.instances[0];
-
-    xterm.emitData('\x1b[24;1R');
-    const replayed = xtermHarness.heldWrites.splice(0);
-    expect(replayed).toHaveLength(2);
-    replayed.forEach((parsed) => parsed());
-    xtermHarness.heldWrites = null;
-
-    live!(3);
-    xterm.emitData('\x1b[5;1R');
-    await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, '\x1b[5;1R'),
-    );
-    expect(writeAgentTerminalInput).toHaveBeenCalledTimes(1);
-  });
-
   it('answers queries that arrived while the stream was reconnecting', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     let reconnect: (() => void) | undefined;
     vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached?.({ seq: 1 });
+      opts.onAttached({ seq: 1 });
       opts.onOutput({ seq: 1, data: btoa('$ ') });
       // After a dropped connection the sandbox manager announces its newest event
       // again; what was produced meanwhile is late, not history.
       reconnect = () => {
-        opts.onAttached?.({ seq: 3 });
+        opts.onAttached({ seq: 3 });
         opts.onOutput({ seq: 2, data: btoa('\x1b[6n') });
         opts.onOutput({ seq: 3, data: btoa('?') });
       };
@@ -1096,13 +1100,18 @@ describe('TerminalWorkspace', () => {
     // ...so the program still waiting on its cursor report receives it.
     xterm.emitData('\x1b[5;1R');
     await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, '\x1b[5;1R'),
+      expect(writeAgentTerminalInput).toHaveBeenCalledWith(
+        'job-1',
+        first.id,
+        '\x1b[5;1R',
+        TERMINAL_INPUT_LIMIT,
+      ),
     );
   });
 
   it('sends binary input, such as an old-style mouse report, as bytes', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
 
     render(<TerminalWorkspace jobId="job-1" active />);
     await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
@@ -1110,14 +1119,20 @@ describe('TerminalWorkspace', () => {
     xtermHarness.instances[0].emitBinary('\x1b[M \xa1\xbb');
 
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(2));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(1, 'job-1', first.id, 'a');
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
+      1,
+      'job-1',
+      first.id,
+      'a',
+      TERMINAL_INPUT_LIMIT,
+    );
     const bytes = vi.mocked(writeAgentTerminalInput).mock.calls[1][2] as Uint8Array;
     expect(Array.from(bytes)).toEqual([0x1b, 0x5b, 0x4d, 0x20, 0xa1, 0xbb]);
   });
 
   it('sends each new size once, inside the bounds the API accepts', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue([first]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
     let resizePane: (() => void) | undefined;
     vi.stubGlobal(
       'ResizeObserver',

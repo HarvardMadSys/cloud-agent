@@ -52,8 +52,7 @@ describe('streamAgentChanges', () => {
         'event: job\ndata: {"id":"ajob_1","revision":3,"state":"succeeded"}\n\n',
         'event: usage\ndata: {"id":"ajob_1"}\n\n',
         'event: queue\ndata: {"id":"athr_1"}\n\n',
-        // A kind this client does not know, such as an older server's
-        // publication progress, is not a hint.
+        // A kind this client does not know is not a hint.
         'event: publication\ndata: {"id":"athr_1"}\n\n',
         'event: usage\ndata: {"id":"ajob_2","usage":{"ledger":{"status":"available"}}}\n\n',
         'event: resync\ndata: {"live":false}\n\n',

@@ -7599,26 +7599,12 @@
         "description": "Interactive terminal sessions retained by one live workspace.",
         "properties": {
           "max_input_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Input Bytes"
+            "title": "Max Input Bytes",
+            "type": "integer"
           },
           "max_sessions": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Sessions"
+            "title": "Max Sessions",
+            "type": "integer"
           },
           "profiling": {
             "anyOf": [
@@ -7638,6 +7624,10 @@
             "type": "array"
           }
         },
+        "required": [
+          "max_sessions",
+          "max_input_bytes"
+        ],
         "title": "AgentTerminalSessionListResponse",
         "type": "object"
       },
@@ -8289,11 +8279,6 @@
             ],
             "title": "Current Job Id"
           },
-          "history_version": {
-            "default": 2,
-            "title": "History Version",
-            "type": "integer"
-          },
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/AgentJobResponse"
@@ -8318,34 +8303,6 @@
               }
             ],
             "title": "Next Cursor"
-          },
-          "pending_messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentPendingMessageResponse"
-            },
-            "title": "Pending Messages",
-            "type": "array"
-          },
-          "pending_messages_complete": {
-            "default": true,
-            "title": "Pending Messages Complete",
-            "type": "boolean"
-          },
-          "queue_paused_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stopped",
-                  "failed",
-                  "archived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Paused Reason"
           },
           "repo": {
             "anyOf": [
@@ -19207,7 +19164,7 @@
       },
       "OwnerResourceHistory": {
         "additionalProperties": false,
-        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` keeps its name for older clients; with a long range each entry is\na week or a month, which ``period.bucket`` names.",
+        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` has one entry per bucket of ``period``: a day, or with a long\nrange a week or a month, which ``period.bucket`` names.",
         "properties": {
           "day_timezone": {
             "const": "UTC",
@@ -25776,17 +25733,6 @@
             "title": "Day Timezone",
             "type": "string"
           },
-          "days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Days"
-          },
           "first_record_at": {
             "anyOf": [
               {
@@ -25800,21 +25746,14 @@
             "title": "First Record At"
           },
           "preset": {
-            "anyOf": [
-              {
-                "enum": [
-                  "today",
-                  "7d",
-                  "30d",
-                  "all"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "today",
+              "7d",
+              "30d",
+              "all"
             ],
-            "title": "Preset"
+            "title": "Preset",
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -25828,6 +25767,7 @@
           }
         },
         "required": [
+          "preset",
           "since",
           "until",
           "bucket"
@@ -40105,7 +40045,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread": {
       "get": {
-        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nVersion 2 retains the message/job arrays and chronological order. Wide\nmessages are explicit previews with a chunked detail endpoint. Queue\nsnapshots advertise completeness; the dedicated queue endpoint is unchanged.",
+        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nMessages and jobs come in chronological order. Wide messages are explicit\npreviews with a chunked detail endpoint. The waiting queue is its own read\n(``/threads/{id}/messages``).",
         "operationId": "get_agent_thread_v1_agent_jobs__job_id__thread_get",
         "parameters": [
           {
@@ -47983,27 +47923,7 @@
         "operationId": "read_owner_resources_v1_agent_usage_resources_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48022,26 +47942,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {
@@ -48095,27 +47997,7 @@
         "operationId": "read_owner_tokens_v1_agent_usage_tokens_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48134,26 +48016,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {

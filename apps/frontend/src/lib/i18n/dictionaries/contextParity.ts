@@ -126,7 +126,6 @@ export const contextParityEn = {
   'contextInsights.heatmap.cell':
     '{day}: {tokens} input tokens over {requests} requests, in {turns} turns across {conversations} conversations, {compactions} compactions',
   'contextInsights.heatmap.cellTokens': '{tokens} tokens',
-  'contextInsights.heatmap.cellTokensUnknown': 'Token total not collected',
   'contextInsights.heatmap.empty': '{day}: no turns',
   'contextInsights.heatmap.less': 'Fewer turns',
   'contextInsights.heatmap.more': 'More',
