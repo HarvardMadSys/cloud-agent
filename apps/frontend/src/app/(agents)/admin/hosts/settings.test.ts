@@ -74,6 +74,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     capabilities: [],
     slots_total: 3,
     slots_used: 0,
+    slots_desired: null,
     runner_version: null,
     sandbox_manager_url: null,
     last_heartbeat_at: null,
@@ -86,6 +87,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     settings_desired: {},
     settings_applied: { agent_timeout_s: 3600 },
     settings_local: { agent_timeout_s: 3600 },
+    untrusted_without_disk_quota: false,
     ...over,
   };
 }

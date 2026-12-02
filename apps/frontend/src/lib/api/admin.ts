@@ -90,14 +90,8 @@ export interface AgentHostCapacityInventory {
  *
  * A null `capacity` on a host means no usable observation has ever arrived,
  * which is not the same as an idle machine. Nothing here is ever defaulted to
- * zero on the way to the screen.
- *
- * The `storage_*` block is **optional**, and every field in it may be absent
- * as well as null: the UI ships independently of the collector, so a control
- * plane older than this page omits the keys entirely instead of sending nulls.
- * `undefined` therefore has to read as "not measured" everywhere — it is not
- * zero full, and rendering it as `0%` would report an empty disk on a machine
- * nobody has asked about the disk at all.
+ * zero on the way to the screen: a null `storage_*` figure is not measured, not
+ * an empty disk, and `storage_missing_reason` says why.
  */
 export interface AgentHostCapacity {
   schema_version: number;
@@ -210,10 +204,9 @@ export interface AgentRunnerHost {
    * Turns at once an operator asked this host to run, set from the Servers
    * page, or null when the host runs its own default. The host takes it up on
    * its next heartbeat and reports it back as `slots_total`; the scheduler
-   * admits against the lower of the two meanwhile. Absent from a control plane
-   * older than this field; the page reads it as null.
+   * admits against the lower of the two meanwhile.
    */
-  slots_desired?: number | null;
+  slots_desired: number | null;
   /**
    * Why this host is claiming nothing despite having room — it could not start
    * the process a turn runs in, repeatedly. Empty means nothing is wrong; null
@@ -251,28 +244,27 @@ export interface AgentRunnerHost {
   capacity: AgentHostCapacity | null;
   /**
    * Runtime settings set for this server on the admin page, by key. They win
-   * over the global values. Absent from a control plane older than settings.
+   * over the global values.
    */
-  settings_desired?: HostSettingValues;
+  settings_desired: HostSettingValues;
   /**
    * The runtime settings this host reported applying on its last heartbeat, or
    * null when it has not reported them yet.
    */
-  settings_applied?: HostSettingValues | null;
+  settings_applied: HostSettingValues | null;
   /**
    * What this host's own `.env` (or the built-in default) gives each setting
    * with no admin value. Clearing an admin value returns the host to this.
    */
-  settings_local?: HostSettingValues | null;
+  settings_local: HostSettingValues | null;
   /** Archive-policy revision this host's sandbox manager confirmed applying. */
   sandbox_archive_settings_applied_revision?: number | null;
   /**
    * True when this host can be given untrusted (Kata) work and reports no
    * container disk quota, so a new untrusted sandbox's writable layer is
-   * unbounded. A recommendation only; nothing is refused. Absent from a
-   * control plane older than the warning; the page reads it as false.
+   * unbounded. A recommendation only; nothing is refused.
    */
-  untrusted_without_disk_quota?: boolean;
+  untrusted_without_disk_quota: boolean;
 }
 
 /** Which unit a runtime setting's whole number counts. */

@@ -187,7 +187,7 @@ export function concurrencyFacts(
     'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
-  const requested = host.slots_desired ?? null;
+  const requested = host.slots_desired;
   const reported = host.slots_total;
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
@@ -361,8 +361,8 @@ function storageNumber(bytes: number, unitDivisor: number): string {
  * Used for the *available* figure, which is small when the disk is nearly full
  * and would otherwise be printed in the total's unit as `0 TiB`.
  */
-export function formatStorageSize(bytes: number | null | undefined): string | null {
-  if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return null;
+export function formatStorageSize(bytes: number | null): string | null {
+  if (bytes === null || !Number.isFinite(bytes)) return null;
   const [unit, divisor] = storageUnit(bytes);
   return `${storageNumber(bytes, divisor)} ${unit}`;
 }
@@ -377,11 +377,8 @@ export function formatStorageSize(bytes: number | null | undefined): string | nu
  * is not a coarser reading than 0.5 TiB — it is the same one in the unit the
  * total chose.
  */
-export function formatStoragePair(
-  used: number | null | undefined,
-  total: number | null | undefined,
-): string | null {
-  if (used === null || used === undefined || total === null || total === undefined) return null;
+export function formatStoragePair(used: number | null, total: number | null): string | null {
+  if (used === null || total === null) return null;
   if (!Number.isFinite(used) || !Number.isFinite(total)) return null;
   const [unit, divisor] = storageUnit(total);
   return `${storageNumber(used, divisor)} / ${storageNumber(total, divisor)} ${unit}`;

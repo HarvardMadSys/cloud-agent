@@ -96,7 +96,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-import { runnerPool } from '@/test/runnerPool';
+import { runnerHost, runnerPool } from '@/test/runnerPool';
 
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {
@@ -269,31 +269,19 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
 }
 
 function host(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
+  return runnerHost({
     host: 'host-a',
     active: true,
     last_worker_id: 'worker-1',
     first_seen_at: '2026-09-21T09:00:00Z',
     last_seen_at: '2026-09-21T10:00:00Z',
     seconds_since_seen: 2,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: [],
     slots_total: 2,
-    slots_used: 0,
     runner_version: '1.0.0',
-    sandbox_manager_url: null,
     last_heartbeat_at: '2026-09-21T10:00:00Z',
     sandbox_runtime: 'io.containerd.kata.v2',
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
-    capacity_epoch: null,
-    capacity: null,
     ...overrides,
-  };
+  });
 }
 
 beforeEach(() => {

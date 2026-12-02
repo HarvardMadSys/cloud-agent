@@ -72,6 +72,7 @@ const host: AgentRunnerHost = {
   capabilities: [],
   slots_total: 3,
   slots_used: 0,
+  slots_desired: null,
   runner_version: null,
   sandbox_manager_url: null,
   last_heartbeat_at: null,
@@ -83,6 +84,8 @@ const host: AgentRunnerHost = {
   capacity: null,
   settings_desired: { terminal_hard_ttl_s: 28800 },
   settings_applied: { terminal_hard_ttl_s: 28800 },
+  settings_local: null,
+  untrusted_without_disk_quota: false,
 };
 
 describe('sandbox setting organization', () => {

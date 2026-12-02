@@ -44,6 +44,7 @@ import {
   summarizeSandboxes,
   svgXFromClientX,
 } from './capacity';
+import { runnerHost } from '@/test/runnerPool';
 
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
@@ -124,31 +125,16 @@ function storageCapacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapaci
 }
 
 function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
-    host: 'runner-a',
-    active: false,
-    last_worker_id: null,
+  return runnerHost({
     first_seen_at: '2026-08-01T00:00:00Z',
     last_seen_at: '2026-09-11T12:34:31Z',
     seconds_since_seen: 12,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: [],
-    slots_total: 3,
     slots_used: 2,
-    runner_version: null,
-    sandbox_manager_url: null,
-    last_heartbeat_at: null,
     sandbox_runtime: 'io.containerd.kata.v2',
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
     capacity_epoch: 'epoch-1',
     capacity: capacity(),
     ...over,
-  };
+  });
 }
 
 const AT = (minute: number, second = 0): string =>
@@ -235,7 +221,7 @@ describe('number formatting', () => {
 
 describe('cells', () => {
   it('states the concurrency quota without inventing a ceiling', () => {
-    const plain = { status: 'online' as const };
+    const plain = { status: 'online' as const, slots_desired: null };
     expect(executionSlotsCell({ ...plain, slots_used: 2, slots_total: 3 })).toMatchObject({
       text: '2 / 3 in use',
       note: '1 free',
@@ -511,7 +497,6 @@ describe('storage cell', () => {
     // the tenth once, so 1.2499 TiB is `1.2` and not `1.3`.
     expect(formatStorageSize(1.2499 * TIB)).toBe('1.2 TiB');
     expect(formatStorageSize(null)).toBeNull();
-    expect(formatStorageSize(undefined)).toBeNull();
     expect(formatStorageSize(Number.NaN)).toBeNull();
   });
 
@@ -524,9 +509,9 @@ describe('storage cell', () => {
     // never printed on a scale its total is not on.
     expect(formatStoragePair(0.5 * TIB, TIB)).toBe('0.5 / 1 TiB');
     expect(formatStoragePair(512 * GIB, 2 * TIB)).toBe('0.5 / 2 TiB');
-    // Half an answer is not an answer, and neither is half a payload.
+    // Half an answer is not an answer, whichever half is missing.
     expect(formatStoragePair(null, TIB)).toBeNull();
-    expect(formatStoragePair(335 * GIB, undefined)).toBeNull();
+    expect(formatStoragePair(335 * GIB, null)).toBeNull();
   });
 
   it('explains the metric, the denominator and the filesystem it came from', () => {
