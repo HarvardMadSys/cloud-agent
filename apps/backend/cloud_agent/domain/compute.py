@@ -79,16 +79,18 @@ def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -
 def move_out_window_seconds(policy: dict[str, Any]) -> int:
     """How long before expiry this allocation's Host moves its groups out; 0 never.
 
+    ``policy`` is a whole renewal policy, as ``RenewalPolicy`` dumps it.
+
     A Host that rotates moves as a whole instead. With renewal, the window and
     the renewal lead before it are kept ten minutes shorter than the horizon an
     extension reaches, so a granted extension always ends the move rather than
     starting it again.
     """
-    if policy.get("rotation_enabled"):
+    if policy["rotation_enabled"]:
         return 0
-    window = int(policy.get("move_out_before_seconds", DEFAULT_MOVE_OUT_BEFORE_SECONDS))
-    if policy.get("enabled"):
-        horizon = int(policy.get("extend_to_horizon_seconds", 14400))
+    window = int(policy["move_out_before_seconds"])
+    if policy["enabled"]:
+        horizon = int(policy["extend_to_horizon_seconds"])
         window = min(window, max(0, horizon - 600 - MOVE_OUT_RENEWAL_LEAD_SECONDS))
     return max(0, window)
 

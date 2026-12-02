@@ -128,7 +128,6 @@ function inventory(over: Record<string, unknown> = {}) {
     stopped: 7,
     other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
     reason: null,
-    unscoped_legacy_containers: 0,
     duplicate_sandbox_id: false,
     ...over,
   };
@@ -333,13 +332,13 @@ describe('AdminHostsPage', () => {
   });
 
   it('renders the pool a host that joined by polling would produce', async () => {
-    // Every dynamic-pool field null/empty, which is exactly what a pre-Phase-G
-    // row looks like. This must render rather than 500 the page an operator
+    // Every dynamic-pool field null or empty, as a host that joined by polling
+    // reports them. This must render rather than 500 the page an operator
     // opens to fix that host.
     mocked.list.mockResolvedValue(
       pool([
         host({
-          host: 'legacy-box',
+          host: 'polling-box',
           enrolled: false,
           capabilities: [],
           slots_total: null,
@@ -349,7 +348,7 @@ describe('AdminHostsPage', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('legacy-box')).toBeInTheDocument();
+    expect(await screen.findByText('polling-box')).toBeInTheDocument();
     // No ceiling declared: the quota says so instead of inventing a free count.
     expect(screen.getByText('Limit not set')).toBeInTheDocument();
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
@@ -948,7 +947,7 @@ describe('capacity columns', () => {
           capacity: capacity({ sample_age_seconds: 12, freshness: 'fresh', cpu_percent: 5 }),
         }),
         host({
-          host: 'gpu-box-legacy',
+          host: 'gpu-box-previous',
           labels: { physical_host: 'gpu-box' },
           sandbox_runtime: 'runc',
           capacity: capacity({

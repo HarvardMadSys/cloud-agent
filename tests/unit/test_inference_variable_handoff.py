@@ -295,14 +295,11 @@ _OWNER_KEY = EnvironmentVariable(name="OPENAI_API_KEY", value=OWNER_OPENAI)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_kind", ["control-plane", "runner"])
-@pytest.mark.parametrize("snapshot_capable", [False, True])
-async def test_preparation_sends_snapshot_fields_only_to_a_manager_that_reads_them(
-    client_kind, snapshot_capable
-):
+async def test_preparation_sends_the_whole_binding(client_kind):
     bound = _bound(_OWNER_KEY).model_copy(
         update={"update_script": "npm run generate", "setup_fingerprint": "f" * 64}
     )
-    capabilities = ["environment-snapshot-v1"] if snapshot_capable else []
+    capabilities = ["environment-snapshot-v1"]
     requests = []
 
     def respond(request):
@@ -328,9 +325,5 @@ async def test_preparation_sends_snapshot_fields_only_to_a_manager_that_reads_th
     ]
     environment = json.loads(requests[-1].content)["environment"]
     assert environment["variables"][0]["value"] == OWNER_OPENAI
-    if snapshot_capable:
-        assert environment["update_script"] == "npm run generate"
-        assert environment["setup_fingerprint"] == "f" * 64
-    else:
-        assert "update_script" not in environment
-        assert "setup_fingerprint" not in environment
+    assert environment["update_script"] == "npm run generate"
+    assert environment["setup_fingerprint"] == "f" * 64

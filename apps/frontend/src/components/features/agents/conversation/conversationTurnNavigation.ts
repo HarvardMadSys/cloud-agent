@@ -478,7 +478,7 @@ export function conversationNavigationScope(job: AgentJob): ConversationNavigati
   return {
     // A follow-up keeps the thread id, and with it every other turn's DOM; the
     // reading position belongs to the conversation, not to the newest job.
-    conversationKey: job.threadId ?? job.id,
+    conversationKey: job.threadId,
     throughJobId: job.id,
   };
 }

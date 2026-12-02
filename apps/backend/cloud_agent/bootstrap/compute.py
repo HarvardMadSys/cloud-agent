@@ -33,7 +33,7 @@ def build_compute_runtime(
     """Compose adapters outside the Host and HTTP layers."""
     configuration = ComputeConfiguration.from_env().with_runtime_settings()
     secrets = ComputeSecretStore(repository)
-    resolver = ComputeSecretResolver(secrets, configuration)
+    resolver = ComputeSecretResolver(secrets)
     transport = OpenSshTransport(resolver)
     registry = build_registry(configuration, resolver=resolver, transport=transport, client=http)
     automatic_setup = AutomaticComputeSetup(

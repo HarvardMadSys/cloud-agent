@@ -64,7 +64,7 @@ export function useJobDetailPanels({
   threadJobs: AgentJobApi[];
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const workspaceScope = JSON.stringify([userId, job.threadId ?? job.id]);
+  const workspaceScope = JSON.stringify([userId, job.threadId]);
   const [tab, setTab] = useState<ConversationView>('chat');
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {

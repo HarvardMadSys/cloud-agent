@@ -11,7 +11,7 @@ import {
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { toDisplayState } from '../adapt/jobState';
 import { projectLabel, projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS, toConversationState } from './conversationState';
+import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveIcon, ArchiveProjectMenu } from './ArchiveControls';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
@@ -78,8 +78,7 @@ export function ArchiveProjectSection({
   const needsRefresh =
     !collapsed &&
     visible.some((session) => {
-      const state =
-        session.job.conversation_state ?? toConversationState(toDisplayState(session.job));
+      const state = session.job.conversation_state;
       return state === 'running' || state === 'queued' || !session.can_delete;
     });
   const formatter = useMemo(
@@ -216,8 +215,7 @@ export function ArchiveProjectSection({
         className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:divide-white/5 dark:border-white/10 dark:bg-gray-900"
       >
         {visible.map((session) => {
-          const displayState =
-            session.job.conversation_state ?? toConversationState(toDisplayState(session.job));
+          const displayState = session.job.conversation_state;
           const active = displayState === 'running' || displayState === 'queued';
           const date = session.archived_at ? new Date(session.archived_at) : null;
           const validDate = date !== null && !Number.isNaN(date.getTime());

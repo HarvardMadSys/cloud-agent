@@ -128,7 +128,7 @@ function WorkspacePanelsView({
   return (
     <>
       <WorkspaceTabBar
-        key={`${userId}:${job.threadId ?? job.id}`}
+        key={`${userId}:${job.threadId}`}
         selected={tab}
         chats={chats}
         diffCount={job.diffFiles.length}
@@ -146,7 +146,7 @@ function WorkspacePanelsView({
       >
         {tab === 'environment' && (
           <WorkspaceEnvironment
-            key={job.threadId ?? job.id}
+            key={job.threadId}
             jobId={job.id}
             repo={job.repo}
             onTerminal={() => onSelect('terminal')}

@@ -46,13 +46,12 @@ from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.protocol import ProtocolError
 from cloud_agent.mcp.transports import (
-    LegacySseTransport,
+    NOT_STREAMABLE_HTTP,
     RemoteTransportConfig,
     StreamableHttpTransport,
     TransportError,
     build_client,
     build_headers,
-    connect_legacy_sse,
     connect_streamable,
     guard_target,
 )
@@ -336,7 +335,7 @@ class TestEraDetection:
     def _with_discovery(self, handler: Any) -> httpx.AsyncClient:
         return _client(handler)
 
-    async def test_a_legacy_server_falls_back_to_the_handshake(self) -> None:
+    async def test_a_handshake_era_server_falls_back_to_the_handshake(self) -> None:
         """A plain "no such method" is a server describing itself.
 
         Over a success status this is the common shape -- a server that has
@@ -490,25 +489,34 @@ class TestEraDetection:
         await client.aclose()
 
 
-class TestLegacyMessageEndpoint:
-    """The announced POST endpoint is a second address, so it is checked."""
+class TestAnHttpSseOnlyServer:
+    """A server that offers only the 2024-11-05 HTTP+SSE transport is refused by name."""
 
-    async def test_an_announcement_on_another_origin_is_refused(self) -> None:
-        """Following it would spend the user's credential on a host they never
-        approved."""
-        client = _client(lambda request: httpx.Response(200, content=b""))
-        transport = LegacySseTransport(
-            _config(), client, message_url="https://elsewhere.example.com/messages"
-        )
+    @pytest.mark.parametrize(
+        ("status", "kind"), [(404, "unreachable"), (405, "protocol_incompatible")]
+    )
+    async def test_an_address_refusing_every_post_names_streamable_http(
+        self, status: int, kind: str
+    ) -> None:
+        """Its stream's address answers a POST with 405 or 404, and no stream is opened."""
+        methods: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            methods.append(request.method)
+            return httpx.Response(status, content=b"Method Not Allowed")
+
+        client = _client(handler)
         with pytest.raises(TransportError) as raised:
-            await transport.request("tools/list")
-        assert raised.value.kind == "blocked_target"
-        assert "elsewhere.example.com" in str(raised.value)
+            await connect_streamable(_config(), client=client)
+        assert str(raised.value) == NOT_STREAMABLE_HTTP.format(status=status)
+        assert "Streamable HTTP" in str(raised.value)
+        assert (raised.value.status, raised.value.kind) == (status, kind)
+        assert methods == ["POST", "POST"]
         await client.aclose()
 
 
 class TestHandshake:
-    """The legacy era's own negotiation."""
+    """The handshake era's own negotiation."""
 
     async def test_a_server_sharing_no_revision_is_refused(self) -> None:
         """Continuing would fail later in a way that reads like our bug."""
@@ -706,19 +714,6 @@ class TestTheCallDeadline:
         assert stream.closed
         await client.aclose()
 
-    async def test_a_legacy_post_that_never_completes_ends_at_the_request_timeout(self) -> None:
-        """The legacy wait had a limit; the POST in front of it had none."""
-        stream = _KeptAlive(filler=b"x")
-        client = _client(lambda request: httpx.Response(202, stream=stream))
-        transport = LegacySseTransport(
-            _config(request_timeout=0.2), client, message_url="https://127.0.0.1:9/messages"
-        )
-        with pytest.raises(TransportError) as raised:
-            await asyncio.wait_for(transport.request("tools/call"), timeout=5)
-        assert raised.value.kind == "unreachable"
-        assert transport._waiters == {}
-        await client.aclose()
-
 
 class TestAddressPinning:
     """The dial goes where the check went, not to a second resolver answer.
@@ -909,18 +904,6 @@ class TestAddressPinning:
         # What httpcore asks for, which is the encoded spelling.
         await backend.connect_tcp("xn--mnchen-3ya.test", 9)
         assert dialled == ["127.0.0.1"]
-
-    async def test_the_legacy_stream_is_checked_before_it_is_opened(self) -> None:
-        """The GET is the first socket this connection opens.
-
-        A check that runs on the requests *after* it would run after the dial,
-        which is why the legacy path has to validate the endpoint itself.
-        """
-        client = _client(lambda request: pytest.fail("a target no policy allowed was dialled"))
-        with pytest.raises(TransportError):
-            # The default policy refuses loopback; nothing may be sent.
-            await connect_legacy_sse(_config(policy=EgressPolicy()), client=client)
-        await client.aclose()
 
     async def test_a_read_timeout_arrives_as_a_transport_error(self) -> None:
         """A failure while reading is the class of event callers already handle.

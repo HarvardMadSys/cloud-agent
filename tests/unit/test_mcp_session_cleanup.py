@@ -35,80 +35,6 @@ async def test_streamable_session_releases_only_its_own_client(monkeypatch, owne
         await http.aclose()
 
 
-class EventStream(httpx.AsyncByteStream):
-    """A legacy server that holds its stream open until its owner closes it."""
-
-    def __init__(self, announcement):
-        self.announcement = announcement
-        self.started = asyncio.Event()
-        self.closed = False
-
-    async def __aiter__(self):
-        self.started.set()
-        if self.announcement:
-            yield f"event: endpoint\ndata: {self.announcement}\n\n".encode()
-        await asyncio.Event().wait()
-
-    async def aclose(self):
-        self.closed = True
-
-
-@pytest.mark.parametrize("owned", [True, False])
-@pytest.mark.parametrize("outcome", ["success", "off_origin", "cancel", "handshake_error"])
-async def test_legacy_connect_cleans_up_every_exit(monkeypatch, owned, outcome):
-    endpoint = "https://127.0.0.2:9/messages" if outcome == "off_origin" else "/messages"
-    stream = EventStream(None if outcome == "cancel" else endpoint)
-
-    def serve(request):
-        # The GET opens the stream; the message endpoint accepts what is posted
-        # to it, such as the notification that completes the handshake.
-        if request.method == "POST":
-            return httpx.Response(202)
-        return httpx.Response(200, stream=stream)
-
-    http = _client(serve)
-    monkeypatch.setattr(transports, "build_client", lambda config: http)
-    handshake = AsyncMock(return_value=protocol.Handshake("2025-11-25"))
-    if outcome == "handshake_error":
-        handshake.side_effect = protocol.ProtocolError("invalid handshake")
-    monkeypatch.setattr(transports, "initialize", handshake)
-    connecting = asyncio.create_task(
-        transports.connect_legacy_sse(_config(), client=None if owned else http)
-    )
-    await stream.started.wait()
-    try:
-        if outcome == "success":
-            transport, _, reader = await connecting
-            await session(transport).aclose()
-            assert reader.done()
-        elif outcome == "cancel":
-            connecting.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await connecting
-        else:
-            with pytest.raises((transports.TransportError, protocol.ProtocolError)):
-                await connecting
-        assert stream.closed
-        assert http.is_closed is owned
-    finally:
-        await http.aclose()
-
-
-@pytest.mark.parametrize("owned", [True, False])
-async def test_legacy_failed_get_preserves_borrowed_client(monkeypatch, owned):
-    def refused(request):
-        raise httpx.ConnectError("offline")
-
-    http = _client(refused)
-    monkeypatch.setattr(transports, "build_client", lambda config: http)
-    try:
-        with pytest.raises(transports.TransportError):
-            await transports.connect_legacy_sse(_config(), client=None if owned else http)
-        assert http.is_closed is owned
-    finally:
-        await http.aclose()
-
-
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_slow_termination_cannot_skip_local_cleanup(monkeypatch, cancel):
     monkeypatch.setattr(host, "SESSION_CLOSE_TIMEOUT_S", 0.02, raising=False)
@@ -137,7 +63,7 @@ async def _opened(monkeypatch, *members):
     built = host.McpHost()
 
     async def connect(connection, *, secret):
-        return Transport(), protocol.Handshake("2025-11-25"), None
+        return Transport(), protocol.Handshake("2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     sessions = [
@@ -168,7 +94,7 @@ async def test_shutdown_closes_a_connection_that_finishes_opening_late(monkeypat
     async def connect(connection, *, secret):
         started.set()
         await release.wait()
-        return transport, protocol.Handshake("2025-11-25"), None
+        return transport, protocol.Handshake("2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")

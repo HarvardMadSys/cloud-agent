@@ -56,7 +56,8 @@ class SettingsRoutes:
         shared-token channel the profiling policy uses: the sandbox manager holds no
         host credential and must not be given one. The whole set every time,
         so a cleared or unsupported value uses the shared built-in default.
-        Legacy environment values cannot override a reset from the admin page.
+        The sandbox manager's environment values cannot override a reset from
+        the admin page.
 
         Answers with what it now applies and what its own would be, which the
         runner reports to the control plane as this host's confirmation.

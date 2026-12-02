@@ -275,7 +275,11 @@ def _draft(
     declared_type = (_first_string(entry, "type", "transport") or "").lower()
 
     if url:
-        transport = Transport.HTTP_SSE if "sse" in declared_type else Transport.STREAMABLE_HTTP
+        if "sse" in declared_type:
+            raise ImportError_(
+                "the entry declares the HTTP+SSE transport of MCP 2024-11-05, which this "
+                "platform does not support; give the server's Streamable HTTP address instead"
+            )
         if declared_type in ("stdio", "command"):
             raise ImportError_("the entry declares stdio but gives a URL")
         headers, secrets, auth_kind, header_auth, header_warnings = _headers(
@@ -286,7 +290,7 @@ def _draft(
             warnings.append("the entry declares headers but none could be read")
         return ImportDraft(
             label=name,
-            transport=transport,
+            transport=Transport.STREAMABLE_HTTP,
             location="remote",
             url=url,
             headers=headers,

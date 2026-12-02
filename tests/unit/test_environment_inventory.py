@@ -40,6 +40,7 @@ from pathlib import Path
 import yaml
 
 from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
+from cloud_agent.deployment.key_files import RETIRED_SETTINGS_ROOT
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTROL_PLANE_COMPOSE = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
@@ -177,7 +178,7 @@ def test_control_plane_variables_are_wired_into_compose() -> None:
     read -= _COMPOSE_EXEMPT
     # Named only to refuse a stale deployment at startup: offering them on the
     # stack would invite exactly the configuration that is refused.
-    read -= set(RETIRED_GATEWAY_VARIABLES)
+    read -= {*RETIRED_GATEWAY_VARIABLES, RETIRED_SETTINGS_ROOT}
     unreachable = sorted(read - _compose_environment_keys())
     assert not unreachable, (
         "the control plane reads these, but they are not keys under "

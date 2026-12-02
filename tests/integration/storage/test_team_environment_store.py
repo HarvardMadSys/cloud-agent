@@ -308,7 +308,7 @@ async def test_a_members_installation_snapshot_serves_the_whole_team(store, pool
     snapshot_id = await store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=alice_binding, repo=REPO, base_sha="c" * 40
     )
-    run = await _claim(store, capable=True)
+    run = await _claim(store)
     assert await store.environment_snapshots.capture_target(run, "environment-host")
     assert await store.environment_snapshots.record_capture(
         run_id=run["id"],
@@ -376,7 +376,7 @@ async def test_a_team_snapshot_is_retired_by_the_teams_changes_alone(store, pool
     snapshot_id = await store.environment_snapshots.queue_prebuild(
         user_id="bob", binding_id=bob_binding, repo=REPO, base_sha="c" * 40
     )
-    run = await _claim(store, capable=True)
+    run = await _claim(store)
     assert await store.environment_snapshots.capture_target(run, "environment-host")
     assert await store.environment_snapshots.record_capture(
         run_id=run["id"],

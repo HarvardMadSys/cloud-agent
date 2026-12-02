@@ -292,7 +292,7 @@ require_env() {
       fi
     done
     if [[ ${#shared[@]} -gt 0 ]]; then
-      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; unset values and legacy shared defaults mix enrollment credentials across environments."
+      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; an unset value or the shared default mixes enrollment credentials across environments."
     fi
   fi
 
@@ -837,12 +837,8 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
 
 # ── Isolation ─────────────────────────────────────────────────────────
 #
-# Ported at H4 from the gateway's own runner script, which was deleted with the
-# rest of its agent tooling. The gateway had two runner scripts and only this
-# one migrated; the check lived in the other. Without this port the split would
-# have left **no runner script anywhere that verifies its own isolation
-# boundary** — while the sandbox image, the compose file and the docs all still
-# say Kata. `git log` in the source repository has the original.
+# This script verifies its own isolation boundary, which the sandbox image, the
+# compose file and the docs all say is Kata.
 #
 # The default backend is a claim about what every job gets. These two checks
 # cover the ways that claim is false while everything still looks fine.
@@ -1190,8 +1186,8 @@ cmd_activate() {
   log "done. 'deploy/host/sandbox_host.sh status' shows the live tail."
 }
 
-# Both halves, in order. What every caller before the split invoked, and what
-# `deploy/host/deploy.sh` still invokes when it is given no phase.
+# Both halves, in order: what `deploy/host/deploy.sh` invokes when it is given
+# no phase.
 cmd_up() {
   if [[ $# -gt 0 ]]; then
     die "'up' no longer takes a replica count: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"

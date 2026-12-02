@@ -133,8 +133,8 @@ def _reviewed_case(shim: ReviewedShim) -> str:
 #: ``npm_config_user_agent`` and ``npm_execpath`` says so. The shims' pnpm and
 #: Vite+ tests look for those managers' record of this very install, which an
 #: npm install never has, and their Bun path test cannot match under this
-#: prefix. Anything else -- an older image's install, an unknown machine, an
-#: unread shim, a missing binary -- execs ``codex`` exactly as before.
+#: prefix. Anything else -- an unknown machine, an unread shim, a missing
+#: binary -- execs ``codex`` exactly as before.
 #:
 #: Exec, not a child: the binary keeps the process the runner started as the
 #: member's session leader, so the PID file, the group signals that stop it

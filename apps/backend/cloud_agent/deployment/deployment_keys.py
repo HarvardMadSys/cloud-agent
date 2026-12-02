@@ -3,8 +3,7 @@
 The values every control-plane process needs before it can read a setting live
 as one file each in the ``agent-keys`` volume: the database connection, the
 bundled database's password, the account system's key and the settings root
-key (or the legacy ``AGENT_SESSION_SECRET`` root of an older deployment). The
-Compose ``keys`` service runs this module before anything else starts:
+key. The Compose ``keys`` service runs this module before anything else starts:
 
 * a value set in the environment (a deployment's ``.env`` or the deploying
   process) is stored, so an existing deployment can delete those lines after
@@ -47,11 +46,11 @@ from urllib.parse import quote, unquote, urlsplit
 from cloud_agent.deployment.key_files import (
     DATABASE_URL,
     KEYS_DIR,
-    LEGACY_SETTINGS_ROOT,
     LOCAL_SESSION_SECRET,
     SETTINGS_ROOT,
     given as _given,
     read as _read,
+    retired_settings_root,
 )
 
 if TYPE_CHECKING:
@@ -68,13 +67,11 @@ STORED = (
     POSTGRES_PASSWORD,
     LOCAL_SESSION_SECRET,
     SETTINGS_ROOT,
-    LEGACY_SETTINGS_ROOT,
 )
 #: Without these no control-plane process starts.
 REQUIRED = (DATABASE_URL, POSTGRES_PASSWORD, LOCAL_SESSION_SECRET)
-#: Never replaced from the environment. The legacy root is stored when set and
-#: never generated: a dedicated key generated beside it would replace that root.
-ROOTS = (SETTINGS_ROOT, LEGACY_SETTINGS_ROOT)
+#: Never replaced from the environment.
+ROOTS = (SETTINGS_ROOT,)
 
 #: ``postgres:16-alpine`` runs as uid and gid 70; the control-plane image as 10001.
 POSTGRES_UID = 70
@@ -261,7 +258,7 @@ def _generate(
         fresh[DATABASE_URL] = _bundled_url(environ, password)
     if not values.get(LOCAL_SESSION_SECRET):
         fresh[LOCAL_SESSION_SECRET] = _new_secret()
-    if not values.get(SETTINGS_ROOT) and not values.get(LEGACY_SETTINGS_ROOT):
+    if not values.get(SETTINGS_ROOT):
         fresh[SETTINGS_ROOT] = _new_secret()
     for name in STORED:
         if name in fresh:
@@ -277,11 +274,15 @@ def prepare(environ: Mapping[str, str], keys: Path, database: Path) -> Outcome:
         KeysRefused: A required key is missing where data may already depend
             on it, or the values given contradict each other.
     """
+    if moved := retired_settings_root(environ, keys):
+        # Checked before anything is stored or generated: a new settings root
+        # generated here would replace the one every saved secret needs.
+        raise KeysRefused(moved)
     outcome = Outcome()
     values = _collect(environ, keys, outcome)
     _complete_password(values, keys, outcome)
     missing = [name for name in REQUIRED if not values.get(name)]
-    no_root = not values.get(SETTINGS_ROOT) and not values.get(LEGACY_SETTINGS_ROOT)
+    no_root = not values.get(SETTINGS_ROOT)
     if not missing and not no_root:
         return outcome
     reason = not_new_reason(values.get(DATABASE_URL, ""), database)

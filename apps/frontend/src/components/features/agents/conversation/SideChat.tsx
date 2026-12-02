@@ -61,7 +61,7 @@ function SideChatBoundary(props: SideChatProps) {
   // or switching accounts cannot reuse its draft, stream, or pending request.
   return (
     <SideChatContent
-      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId ?? props.sourceJob.id}:${props.tab?.id ?? 'side-chat'}`}
+      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab?.id ?? 'side-chat'}`}
       {...props}
     />
   );
@@ -102,9 +102,7 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = userId
-    ? sideChatKeys(userId, sourceJob.threadId ?? sourceJob.id, tab?.id).draft
-    : '';
+  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab?.id).draft : '';
   const [draft, setDraft] = useState(() => {
     try {
       return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
@@ -252,7 +250,7 @@ function SideChatContent({
     if (!active || toolsOpen || !ready || !current || !userId) return;
     markConversationRead(
       {
-        key: current.threadId ?? current.id,
+        key: current.threadId,
         job: current,
         jobIds: [current.id],
         archived: Boolean(current.archivedAt),
@@ -417,7 +415,7 @@ function SideChatContent({
     >
       {current ? (
         <NativeQuestionPrompt
-          threadId={current.threadId ?? current.id}
+          threadId={current.threadId}
           jobId={current.id}
           attemptId={current.currentAttemptId}
           active={selected && current.state === 'running' && !unavailable}

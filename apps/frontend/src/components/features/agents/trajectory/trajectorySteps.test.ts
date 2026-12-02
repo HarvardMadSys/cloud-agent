@@ -327,7 +327,9 @@ describe('buildTrajectorySteps', () => {
         payload: { id: 't1', name: 'Bash' },
       }),
     ];
-    const context = turnContextFromJobs([{ id: 'a', state: 'running', current_attempt_id: 4 }]);
+    const context = turnContextFromJobs([
+      { id: 'a', state: 'running', current_attempt_id: 4, turn_no: 1 },
+    ]);
 
     expect(buildTrajectorySteps(events, context)[0].status).toBe('waiting');
     expect(buildTrajectorySteps(events, idle)[0].status).toBe('not_recorded');
@@ -335,7 +337,7 @@ describe('buildTrajectorySteps', () => {
     expect(
       buildTrajectorySteps(
         events,
-        turnContextFromJobs([{ id: 'a', state: 'running', current_attempt_id: 9 }]),
+        turnContextFromJobs([{ id: 'a', state: 'running', current_attempt_id: 9, turn_no: 1 }]),
       )[0].status,
     ).toBe('not_recorded');
   });
@@ -354,11 +356,13 @@ describe('buildTrajectorySteps', () => {
 
     // Superseded and not yet replaced: the row names no current attempt, so
     // nothing is in flight and the call cannot still be answered.
-    const requeued = turnContextFromJobs([{ id: 'a', state: 'queued', current_attempt_id: null }]);
+    const requeued = turnContextFromJobs([
+      { id: 'a', state: 'queued', current_attempt_id: null, turn_no: 1 },
+    ]);
     expect(buildTrajectorySteps(events, requeued)[0].status).toBe('not_recorded');
 
     // A row that does not carry the field at all cannot rule the attempt out.
-    const notStated = turnContextFromJobs([{ id: 'a', state: 'running' }]);
+    const notStated = turnContextFromJobs([{ id: 'a', state: 'running', turn_no: 1 }]);
     expect(buildTrajectorySteps(events, notStated)[0].status).toBe('waiting');
   });
 

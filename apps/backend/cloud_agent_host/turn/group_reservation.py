@@ -191,8 +191,8 @@ def _group_limits(
     """The group's memory, CPU and disk limits: its own, or this turn's settings for a new one."""
     if existing:
         # Resource limits belong to the retained group. A settings edit must
-        # not change its reservation or a fork's shared container. Legacy
-        # groups have no disk quota, including when a new default is set.
+        # not change its reservation or a fork's shared container. A group
+        # without a disk quota keeps none, even when a new default is set.
         return (
             str(existing.get("memory_limit") or "4g"),
             str(existing.get("cpu_limit") or "2"),

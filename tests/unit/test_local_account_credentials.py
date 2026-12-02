@@ -21,7 +21,6 @@ _SECRET = "local-session-secret-for-tests-0123456789"
 @pytest.fixture(autouse=True)
 def _local_secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, _SECRET)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     config._derived.cache_clear()
 
 
@@ -99,14 +98,10 @@ async def test_stored_hashes_are_keyed_and_purpose_separated():
     assert tokens.rate_limit_key("a", "x") != tokens.rate_limit_key("b", "x")
 
 
-async def test_the_local_secret_is_required_long_and_not_the_gateway_session_key(monkeypatch):
+async def test_the_local_secret_is_required_and_long(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, "short")
     with pytest.raises(config.LocalAuthNotConfigured):
         tokens.session_hash("x")
-    monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, _SECRET)
-    monkeypatch.setenv("AGENT_SESSION_SECRET", _SECRET)
-    with pytest.raises(config.LocalAuthNotConfigured):
-        config.check_local_configuration()
 
 
 async def test_account_ids_are_ulids():

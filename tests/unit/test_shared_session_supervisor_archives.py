@@ -1301,7 +1301,7 @@ def test_kata_turn_observation_is_uid_scoped_and_closes_before_platform_cleanup(
     )
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.complete is True
+    assert telemetry.observation.complete is True
     assert telemetry.tool_marks == (
         ToolMark(10.0, "pre", "toolu_1"),
         ToolMark(10.1, "post", "toolu_1"),
@@ -1353,8 +1353,8 @@ def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
 
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.source == GUEST_OBSERVER_SOURCE
-    assert telemetry.complete is False
+    assert telemetry.observation.source == GUEST_OBSERVER_SOURCE
+    assert telemetry.observation.complete is False
 
 
 def test_lost_shared_residency_preserves_observation_until_turn_closes():
@@ -1393,7 +1393,7 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
 
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.complete is True
+    assert telemetry.observation.complete is True
     assert manager.events[-5:] == [
         ("member-window", "sample"),
         ("observe-finish", 11001),

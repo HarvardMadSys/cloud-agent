@@ -15,7 +15,7 @@ const fullViews = new Map<string, Promise<AgentGitWorkspaceApi>>();
 type GitTarget = Pick<AgentJob, 'id' | 'sandboxId' | 'threadId' | 'workspaceGitRevision'>;
 
 function workspaceScope(job: GitTarget): string {
-  return job.sandboxId ?? job.threadId ?? job.id;
+  return job.sandboxId ?? job.threadId;
 }
 
 function cacheKey(job: GitTarget, revision = job.workspaceGitRevision): string | null {

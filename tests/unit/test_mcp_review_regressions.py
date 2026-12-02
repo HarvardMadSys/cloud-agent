@@ -15,9 +15,9 @@ same shape: a check that existed, in the wrong place, or for one surface only.
   were written down but never compared, so a v1 approval authorized a v2 target;
 - ``set_mcp_credential`` wrote NULL over a refresh token it had just been given;
 - every adapter pointed its CLI at the per-connection relay rather than the
-  merged host, so a connection only the host can drive -- a legacy SSE server
-  above all -- was reached by a route that forwards the protocol instead of
-  speaking it.
+  merged host, so a connection only the host can drive -- a stateless-era
+  server above all -- was reached by a route that forwards the protocol instead
+  of speaking it.
 """
 
 from __future__ import annotations
@@ -101,9 +101,9 @@ class TestTheRuntimeRelayEntry:
     Every adapter published one entry per connection, at the relay's
     since-retired per-connection route. That route forwarded one connection's
     protocol untouched, so it could only serve a server that already speaks the
-    shape the CLI speaks: a legacy SSE server answers the CLI's POST with 405,
-    and one that replies to a call with ``InputRequiredResult`` is a protocol
-    error the CLI has no way to continue. The merged endpoint is where the platform speaks
+    shape the CLI speaks: a stateless-era server refuses the CLI's
+    ``initialize``, and one that replies to a call with ``InputRequiredResult``
+    is a protocol error the CLI has no way to continue. The merged endpoint is where the platform speaks
     the protocol itself, opening each session in whichever era its server turned
     out to speak, and it answers for every connection of the job.
     """
@@ -170,11 +170,11 @@ class TestTheRuntimeRelayEntry:
 class TestTheMergedHostDrivesWhatAPipeCannot:
     """Why the endpoint matters, not just that it changed.
 
-    The per-connection route posted the CLI's own body at the connection's URL.
-    A legacy SSE server has no such URL: its SSE address answers 405 to that
-    POST, and the address that would have accepted it is the message endpoint
-    the stream names after connecting. Only a client that reads the era first
-    can serve one, which is what the host does and what the route did not.
+    The per-connection route posted the CLI's own body at the connection's URL,
+    so it could serve only a server that speaks the CLI's own revision. The host
+    reads the era first -- a stateless server's discovery, or the handshake --
+    which is what the route did not. A connection stored on the 2024-11-05
+    HTTP+SSE transport is refused by name, never forwarded.
     """
 
     def _connection(self, transport: Any) -> Any:
@@ -185,11 +185,11 @@ class TestTheMergedHostDrivesWhatAPipeCannot:
             Transport,
         )
 
-        declared = Transport.HTTP_SSE if transport == "http-sse" else Transport.STREAMABLE_HTTP
+        declared = Transport(transport)
         return McpConnection(
             connection_id="7",
             user_id="u1",
-            label="Legacy",
+            label="Declared",
             config=ConnectionConfig(
                 transport=declared,
                 location=ExecutionLocation.REMOTE,
@@ -199,27 +199,38 @@ class TestTheMergedHostDrivesWhatAPipeCannot:
             ),
         )
 
-    @pytest.mark.parametrize(
-        ("transport", "expected"),
-        [("http-sse", "legacy"), ("streamable-http", "streamable")],
-    )
     @pytest.mark.asyncio
-    async def test_the_transport_the_connection_declares_is_the_one_opened(
-        self, transport: str, expected: str, monkeypatch: pytest.MonkeyPatch
+    async def test_a_streamable_connection_is_opened_over_streamable_http(
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from cloud_agent.mcp import host as host_module
 
         calls: list[str] = []
 
-        async def legacy(config: Any, **kwargs: Any) -> Any:
-            calls.append("legacy")
-            return ("transport", "handshake", None)
-
         async def streamable(config: Any, **kwargs: Any) -> Any:
-            calls.append("streamable")
+            calls.append(config.endpoint.url)
             return ("transport", "handshake")
 
-        monkeypatch.setattr(host_module, "connect_legacy_sse", legacy)
         monkeypatch.setattr(host_module, "connect_streamable", streamable)
-        await host_module.McpHost()._connect(self._connection(transport), secret="token")
-        assert calls == [expected]
+        opened = await host_module.McpHost()._connect(
+            self._connection("streamable-http"), secret="token"
+        )
+        assert opened == ("transport", "handshake")
+        assert calls == ["http://127.0.0.1:9/mcp"]
+
+    @pytest.mark.asyncio
+    async def test_an_http_sse_connection_is_refused_by_name_and_never_dialled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cloud_agent.mcp import host as host_module
+        from cloud_agent.mcp.models import HTTP_SSE_UNSUPPORTED
+
+        async def streamable(config: Any, **kwargs: Any) -> Any:
+            pytest.fail("an HTTP+SSE connection was dialled")
+
+        monkeypatch.setattr(host_module, "connect_streamable", streamable)
+        with pytest.raises(host_module.HostError) as raised:
+            await host_module.McpHost()._connect(self._connection("http-sse"), secret="token")
+        assert str(raised.value) == HTTP_SSE_UNSUPPORTED
+        assert "Streamable HTTP" in str(raised.value)
+        assert raised.value.kind == "protocol_incompatible"

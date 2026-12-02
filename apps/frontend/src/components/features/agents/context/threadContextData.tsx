@@ -49,7 +49,7 @@ type ContextJob = Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationStat
 
 /** The conversation a job belongs to, as this page keys it. */
 function threadContextKey(job: Pick<AgentJob, 'id' | 'threadId'>): string {
-  return job.threadId ?? job.id;
+  return job.threadId;
 }
 
 interface Loaded {

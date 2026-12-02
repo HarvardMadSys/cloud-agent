@@ -5,9 +5,9 @@
 ``docker exec`` inside one exact container: bounded captures, attached
 processes and member-to-member pipes, each environment value passed by name
 rather than in argv. It also owns what a member's processes leave behind: the
-PID/start-time receipts, the reaper that installs into older containers, the
-census and reap around each activation, the writer freeze around a capture,
-and the owner inference script each member's bash reads.
+PID/start-time receipts, the check for the image's reaper, the census and reap
+around each activation, the writer freeze around a capture, and the owner
+inference script each member's bash reads.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import secrets
 import subprocess
 import tempfile
 import threading
@@ -42,7 +41,6 @@ from cloud_agent_host.container.sandbox import (
 )
 from cloud_agent_host.container.stream_input import interactive_input
 from cloud_agent_host.member_setup import member_preparation
-from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_shared.environment import (
     DOCKER_CLIENT_ENV as _DOCKER_CLIENT_ENV,
     DOCKER_CLIENT_PREFIXES as _DOCKER_CLIENT_ENV_PREFIXES,
@@ -59,7 +57,6 @@ if TYPE_CHECKING:
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"
-MEMBER_REAPER_SOURCE = "/usr/local/libexec/member-process-reaper"
 _UNPRIVILEGED_EXEC = ("/usr/bin/setpriv", "--no-new-privs", "--")
 # A sandbox environment reaches ``docker exec`` by name (``--env KEY``), its
 # value through the Docker CLI's own environment, so a member's inference or
@@ -301,86 +298,34 @@ class MemberExecMixin(GuestRootExec):
         return path
 
     def ensure_member_process_reaper(self, spec: ChatSandboxSpec) -> None:
-        """Install the immutable helper into retained pre-upgrade containers.
+        """Check that the image's immutable, root-owned helper is in place.
 
-        Found or installed once per proven container (``ExactContainer.note_helper``),
-        then not probed again on each turn's census and reap.
+        Found once per proven container (``ExactContainer.note_helper``), then
+        not probed again on each turn's census and reap. A container without
+        it is refused rather than repaired: the sandbox image ships it.
         """
         proven = self.exact.proven_container(spec)
         if self.exact.holds_helper(proven, MEMBER_REAPER_TARGET):
             return
-        with install_lock(spec.container_name):
-            probe = self.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    'test "$(stat -c %u:%g:%a "$1" 2>/dev/null)" = 0:0:555',
-                    "sh",
-                    MEMBER_REAPER_TARGET,
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=0,
-                user_gid=0,
+        probe = self.exec_capture(
+            spec,
+            [
+                "/bin/sh",
+                "-c",
+                'test "$(stat -c %u:%g:%a "$1" 2>/dev/null)" = 0:0:555',
+                "sh",
+                MEMBER_REAPER_TARGET,
+            ],
+            workdir="/",
+            timeout_s=20,
+            user_uid=0,
+            user_gid=0,
+        )
+        if probe.returncode != 0:
+            raise SandboxError(
+                f"chat sandbox has no root-owned member-process-reaper at {MEMBER_REAPER_TARGET}"
             )
-            if probe.returncode == 0:
-                self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
-                return
-            current = self.exact.require(spec)
-            if not current.running:
-                raise SandboxError("chat sandbox must be started before helper installation")
-            source = os.environ.get("AGENT_MEMBER_PROCESS_REAPER_SOURCE", MEMBER_REAPER_SOURCE)
-            if not os.path.isfile(source):
-                raise SandboxError(
-                    "retained sandbox lacks member-process-reaper and the trusted "
-                    f"runner source {source!r} is unavailable"
-                )
-            temporary = f"{MEMBER_REAPER_TARGET}.install-{secrets.token_hex(8)}"
-            copied = self.exact.run(
-                [
-                    self.backend.docker_binary,
-                    "cp",
-                    source,
-                    f"{current.container_id}:{temporary}",
-                ],
-                timeout=30,
-            )
-            if copied.returncode != 0:
-                raise SandboxError(
-                    "member-process-reaper compatibility install failed: "
-                    + copied.stderr.strip()[:300]
-                )
-            installed = self.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    'chown 0:0 "$1" && chmod 0555 "$1" && mv -f "$1" "$2"',
-                    "sh",
-                    temporary,
-                    MEMBER_REAPER_TARGET,
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=0,
-                user_gid=0,
-            )
-            if installed.returncode != 0:
-                with contextlib.suppress(Exception):
-                    self.exec_capture(
-                        spec,
-                        ["/bin/rm", "-f", temporary],
-                        workdir="/",
-                        timeout_s=10,
-                        user_uid=0,
-                        user_gid=0,
-                    )
-                raise SandboxError(
-                    "member-process-reaper compatibility activation failed: "
-                    + installed.stderr.decode("utf-8", "replace")[:300]
-                )
-            self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
+        self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
 
     def ensure_codex_mcp_policy(self, spec: ChatSandboxSpec, base_url: str) -> None:
         """Allow only this deployment's relay before starting a Codex member."""
@@ -990,7 +935,6 @@ class _RetainedExecProcess(SandboxProcess):
 
 
 __all__ = [
-    "MEMBER_REAPER_SOURCE",
     "MEMBER_REAPER_TARGET",
     "MemberExecMixin",
     "member_inference_env_path",
