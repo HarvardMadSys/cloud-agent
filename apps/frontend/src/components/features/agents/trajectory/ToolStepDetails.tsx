@@ -58,9 +58,7 @@ function ResultState({ step }: { step: TrajectoryStep }) {
       <>
         <TextBlock text={text} what={t('stepDetails.result')} maxHeight="max-h-40" />
         {stripped ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
-            {t('stepDetails.ansiStripped')}
-          </p>
+          <p className="text-[11px] text-muted">{t('stepDetails.ansiStripped')}</p>
         ) : null}
       </>
     );
@@ -173,9 +171,7 @@ export function ToolStepDetails({
         ) : step.payloadPreview ? (
           <>
             <TextBlock text={step.payloadPreview} what={t('stepDetails.preview')} />
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">
-              {t('stepDetails.previewOnly')}
-            </p>
+            <p className="text-[11px] text-muted">{t('stepDetails.previewOnly')}</p>
           </>
         ) : (
           <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
@@ -212,7 +208,7 @@ export function ToolStepDetails({
           <>
             <ResultState step={step} />
             {resultEvents.length === 0 ? (
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              <p className="text-[11px] text-muted">
                 {t(
                   step.status === 'waiting'
                     ? 'stepDetails.attemptRunning'
@@ -235,9 +231,7 @@ export function ToolStepDetails({
           </DetailRow>
         </DetailRows>
         <EmptyNote>{t('stepDetails.noSchema')}</EmptyNote>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          {t('stepDetails.schemaNote')}
-        </p>
+        <p className="text-[11px] text-muted">{t('stepDetails.schemaNote')}</p>
       </TabPanel>
     );
   }
@@ -246,9 +240,7 @@ export function ToolStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
         {timingRows}
-        {timingNote ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">{timingNote}</p>
-        ) : null}
+        {timingNote ? <p className="text-[11px] text-muted">{timingNote}</p> : null}
       </TabPanel>
     );
   }
@@ -291,7 +283,7 @@ export function ToolStepDetails({
               {t('stepDetails.assistantMessage')}
             </button>
           ) : (
-            <span className="text-gray-400 dark:text-gray-500">{t('stepDetails.notRecorded')}</span>
+            <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
         </DetailRow>
         <DetailRow
@@ -379,7 +371,7 @@ export function ToolStepDetails({
       <DetailSection title={t('stepDetails.schema')} onOpen={() => onSelectTab('schema')}>
         <p className="text-[12px] text-gray-800 dark:text-gray-200">
           <span className="font-mono">{step.toolName ?? step.label}</span>
-          <span className="text-gray-400 dark:text-gray-500">
+          <span className="text-muted">
             {' · '}
             {t('stepDetails.noDescription')}
           </span>

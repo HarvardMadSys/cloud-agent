@@ -56,6 +56,24 @@ LEFT JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
 WHERE g.id = ANY($1::text[])
 """
 
+#: Every member of group ``$1``, locked in thread order before its group, with
+#: what the fenced reconcile decides on. Held to commit, the rows stay the
+#: group's whole membership as they are now: another writer changes a member
+#: only under its lock, a Fork adds one only under its source's, a reservation
+#: only creates a new group, and no member ever changes group. The reconcile's
+#: own writes change only members' process generations and resident states, so
+#: whether a member turn runs, and whether every member is lost, is what a read
+#: later in the transaction would find.
+LOCK_GROUP_MEMBERS_SQL = """
+SELECT thread_id, native_state, context_status, activation_generation,
+       process_generation, residency_generation, resident_state,
+       active_attempt_id IS NOT NULL AS turn_running
+FROM agent_thread_sandbox_memberships
+WHERE sandbox_id = $1
+ORDER BY thread_id
+FOR UPDATE
+"""
+
 #: The resident state a stopped group leaves its member in.
 _STOPPED_RESIDENT_STATE = """CASE
     WHEN native_state = 'lost' OR context_status = 'lost' THEN 'lost'
@@ -199,10 +217,19 @@ def _fence_refuses(observation: Mapping[str, Any], host: str, group: Mapping[str
     )
 
 
+def _member_lost(member: Mapping[str, Any]) -> bool:
+    """Whether membership ``member`` lost its native session or its context."""
+    return bool(member["native_state"] == "lost" or member["context_status"] == "lost")
+
+
 def _member_moves(member: Mapping[str, Any], reported: tuple[int, int, int, str]) -> bool:
-    """Whether a reported member would change membership ``member`` (:data:`_REPORTED_MEMBERS_SQL`)."""
-    if member["native_state"] == "lost" or member["context_status"] == "lost":
-        return False
+    """Whether a reported member would change membership ``member``.
+
+    Exactly when :data:`_REPORTED_MEMBERS_SQL` would write it. Every column
+    read is ``NOT NULL``, so comparing here is comparing there.
+    """
+    if _member_lost(member):
+        return bool(member["resident_state"] != "lost")
     activation, process, residency, resident_state = reported
     if process > member["process_generation"]:
         return True
@@ -244,13 +271,33 @@ def observation_changes_nothing(
     ):
         return False
     for member in members.values():
-        lost = member["native_state"] == "lost" or member["context_status"] == "lost"
-        if member["resident_state"] != ("lost" if lost else "stopped"):
+        if member["resident_state"] != ("lost" if _member_lost(member) else "stopped"):
             return False
-    return not any(
+    return not _members_move(members, observation.get("members") or [])
+
+
+def _members_move(
+    members: Mapping[str, Mapping[str, Any]], reported: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether what a host reports of its members would change any of ``members``.
+
+    ``members`` are a group's memberships by thread. A reported thread that is
+    not among them changes nothing, as in :data:`_REPORTED_MEMBERS_SQL`.
+    """
+    return any(
         thread_id in members and _member_moves(members[thread_id], values)
-        for thread_id, values in reported_members(observation.get("members") or []).items()
+        for thread_id, values in reported_members(reported).items()
     )
+
+
+def only_lost_members(members: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a group has members and every one of them is lost.
+
+    ``members`` are every membership of the group. A runner may have died after
+    each of them became lost while its sandbox manager still holds a lease;
+    such a group has nothing left to run and stops.
+    """
+    return bool(members) and all(_member_lost(member) for member in members)
 
 
 async def write_observed_container(
@@ -320,11 +367,21 @@ async def record_observed_measurements(
 
 
 async def write_reported_members(
-    conn: Any, sandbox_id: str, members: Sequence[Mapping[str, Any]]
+    conn: Any,
+    sandbox_id: str,
+    members: Sequence[Mapping[str, Any]],
+    locked: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Apply what the host reports of each member, in one statement, where it changes it."""
+    """Apply what the host reports of each member, in one statement, where it changes it.
+
+    ``locked`` is every membership of the group as this transaction locked it
+    (:data:`LOCK_GROUP_MEMBERS_SQL`), which nothing else can change before it
+    commits. A report that would change none of them sends nothing.
+    """
     reported = reported_members(members)
-    if not reported:
+    if not reported or not _members_move(
+        {member["thread_id"]: member for member in locked}, members
+    ):
         return
     activations, processes, residencies, states = zip(*reported.values(), strict=True)
     await conn.execute(

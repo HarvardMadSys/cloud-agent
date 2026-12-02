@@ -88,7 +88,7 @@ export function ActivityWindow({
               title={t(
                 maximize.maximized ? 'activityWindow.restoreTitle' : 'activityWindow.maximizeTitle',
               )}
-              className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/5 dark:hover:text-gray-200"
+              className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/5 dark:hover:text-gray-200"
             >
               <svg
                 aria-hidden="true"
@@ -114,7 +114,7 @@ export function ActivityWindow({
             type="button"
             onClick={onClose}
             aria-label={t('activityWindow.close')}
-            className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/5 dark:hover:text-gray-200"
+            className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
             <svg
               aria-hidden="true"
@@ -149,7 +149,7 @@ export function ActivityWindow({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 {t('activityWindow.subagents')}
               </h3>
-              <span className="text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+              <span className="text-[11px] tabular-nums text-muted">
                 {overview.subagents.length}
               </span>
             </div>
@@ -180,7 +180,7 @@ export function ActivityWindow({
                         onClick={() => onOpenSubagent(agent.key)}
                         aria-label={t('activityWindow.switch', { title })}
                         title={t('activityWindow.switchTitle')}
-                        className="absolute right-2 top-2 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200"
+                        className="absolute right-2 top-2 rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-200"
                       >
                         <svg
                           aria-hidden="true"
@@ -198,7 +198,7 @@ export function ActivityWindow({
                     {agent.reply ? (
                       <DelegationReplyDetails reply={agent.reply} />
                     ) : agent.activity.states.length === 0 ? (
-                      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                      <p className="text-[11px] text-muted">
                         {t('activityWindow.stateNotRecorded')}
                       </p>
                     ) : null}

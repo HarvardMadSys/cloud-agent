@@ -26,7 +26,7 @@ import type { HarnessTab } from './trajectoryInspectorTabs';
 function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
   const t = useT();
   if (value === null) {
-    return <span className="text-gray-400 dark:text-gray-500">{t('stepDetails.notRecorded')}</span>;
+    return <span className="text-muted">{t('stepDetails.notRecorded')}</span>;
   }
   return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
 }
@@ -95,7 +95,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </DetailRows>
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('stepDetails.toolsNote')}</p>
+        <p className="text-[11px] text-muted">{t('stepDetails.toolsNote')}</p>
       </TabPanel>
     );
   }
@@ -115,9 +115,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <Reported value={harness.permissionMode} />
         </DetailRow>
       </DetailRows>
-      <p className="text-[11px] text-gray-400 dark:text-gray-500">
-        {t('stepDetails.permissionNote')}
-      </p>
+      <p className="text-[11px] text-muted">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );
 }

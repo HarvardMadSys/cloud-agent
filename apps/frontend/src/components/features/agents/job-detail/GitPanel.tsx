@@ -16,7 +16,7 @@ import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 const MAX_DIFF_LINES = 4000;
 
 const DIFF_LINE_CLASS = {
-  hunk: 'bg-gray-50 dark:bg-gray-950 py-1 text-gray-400 dark:text-gray-500',
+  hunk: 'bg-gray-50 dark:bg-gray-950 py-1 text-muted',
   ctx: 'text-gray-600 dark:text-gray-400',
   add: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   del: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
@@ -55,7 +55,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         </code>
       </pre>
       {remaining > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[11px] text-gray-400 dark:text-gray-500">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[11px] text-muted">
           <p>
             {t('gitPanel.diffLimited', {
               shown: shown.length.toLocaleString(),
@@ -211,7 +211,7 @@ export function GitPanel({
           <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
             {isTemporaryWorkspace(job.repo) ? t('temporaryWorkspace.name') : job.repo}
           </p>
-          <p className="truncate font-mono text-xs text-gray-400 dark:text-gray-500">
+          <p className="truncate font-mono text-xs text-muted">
             {live?.available ? live.branch || 'detached HEAD' : job.branch}
           </p>
         </div>
@@ -266,7 +266,7 @@ export function GitPanel({
             className={`ui-tab min-h-9 px-2 py-2 text-xs font-medium capitalize ${
               view === item
                 ? 'border-gray-900 dark:border-gray-100 text-gray-900 dark:text-gray-50'
-                : 'border-transparent text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200'
+                : 'border-transparent text-muted hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
             {t(`gitPanel.view.${item}`)}
@@ -338,7 +338,7 @@ export function GitPanel({
             </div>
           </section>
         ) : view === 'diff' ? (
-          <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-gray-400 dark:text-gray-500">
+          <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
             {t('gitPanel.noChanges')}
           </div>
         ) : view === 'review' ? (
@@ -348,7 +348,7 @@ export function GitPanel({
                 <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
                   {changedFiles}
                 </p>
-                <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+                <p className="mt-1 text-xs text-muted">
                   {t('gitPanel.comparedWith', {
                     base: job.baseRef || job.baseSha || t('gitPanel.pinnedBase'),
                   })}
@@ -386,9 +386,7 @@ export function GitPanel({
                 <WatchPullRequestButton onWatchPr={onWatchPr} />
               </div>
             ) : (
-              <p className="text-xs text-gray-400 dark:text-gray-500">
-                {t('gitPanel.noPullRequest')}
-              </p>
+              <p className="text-xs text-muted">{t('gitPanel.noPullRequest')}</p>
             )}
           </section>
         ) : (
@@ -398,14 +396,12 @@ export function GitPanel({
                 {live.commits.map((commit) => (
                   <li key={commit.sha} className="px-4 py-3">
                     <div className="flex items-start gap-3">
-                      <span className="font-mono text-xs text-gray-400 dark:text-gray-500">
-                        {commit.short_sha}
-                      </span>
+                      <span className="font-mono text-xs text-muted">{commit.short_sha}</span>
                       <div className="min-w-0">
                         <p className="truncate text-sm text-gray-700 dark:text-gray-300">
                           {commit.subject}
                         </p>
-                        <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
+                        <p className="mt-1 text-[11px] text-muted">
                           {commit.author} · {commit.authored_at}
                         </p>
                       </div>
@@ -414,9 +410,7 @@ export function GitPanel({
                 ))}
               </ul>
             ) : (
-              <p className="px-5 py-12 text-center text-sm text-gray-400 dark:text-gray-500">
-                {t('gitPanel.noCommits')}
-              </p>
+              <p className="px-5 py-12 text-center text-sm text-muted">{t('gitPanel.noCommits')}</p>
             )}
           </section>
         )}

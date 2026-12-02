@@ -143,10 +143,7 @@ function LifecycleRow({
   // no tick, muted, and clearly a passthrough of what the runtime said.
   if (!milestone) {
     return (
-      <div
-        data-block-key={blockKey}
-        className="flex items-center gap-2.5 py-1 text-xs text-gray-400 dark:text-gray-500"
-      >
+      <div data-block-key={blockKey} className="flex items-center gap-2.5 py-1 text-xs text-muted">
         <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         <span className="font-mono">{label}</span>
       </div>
@@ -182,9 +179,7 @@ function LifecycleRow({
   return (
     <div data-block-key={blockKey} className="pb-2">
       {row}
-      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-gray-400 dark:text-gray-500">
-        {t(caption)}
-      </p>
+      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">{t(caption)}</p>
     </div>
   );
 }
@@ -462,7 +457,7 @@ function ToolActivityBody({
                     {event.output.join('\n') || 'No output text recorded.'}
                   </pre>
                 ) : (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                  <p className="text-xs text-muted">
                     {event.resultState && event.resultState !== 'waiting'
                       ? toolResultLabel(event, t)
                       : 'Waiting for the tool result…'}
@@ -989,7 +984,7 @@ function ReasoningMessage({
     <div
       data-block-key={blockKey}
       aria-label="Agent reasoning"
-      className="flex items-center gap-2.5 py-2 text-[13px] text-gray-400 dark:text-gray-500"
+      className="flex items-center gap-2.5 py-2 text-[13px] text-muted"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
       Agent is reasoning
@@ -1181,7 +1176,7 @@ export function HistoryTurn({
       </div>
       {results}
       {onOpenRun ? (
-        <div className="mb-4 mt-2 flex justify-end text-[11px] text-gray-400 dark:text-gray-500">
+        <div className="mb-4 mt-2 flex justify-end text-[11px] text-muted">
           <button
             type="button"
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}

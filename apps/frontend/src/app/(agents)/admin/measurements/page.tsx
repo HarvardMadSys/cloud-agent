@@ -627,7 +627,7 @@ function SamplesPanel({
               <span className="truncate">{chip.label}</span>
               <button
                 type="button"
-                className="rounded-full px-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200"
+                className="rounded-full px-1 text-muted hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
               >
@@ -773,7 +773,7 @@ function SampleRow({
           >
             <span
               aria-hidden
-              className={`text-[10px] text-gray-400 transition-transform dark:text-gray-500 ${open ? 'rotate-90' : ''}`}
+              className={`text-[10px] text-muted transition-transform ${open ? 'rotate-90' : ''}`}
             >
               ▶
             </span>
@@ -1017,7 +1017,7 @@ function nameClass(row: TimelineRow): string {
 }
 
 function barClass(row: TimelineRow): string {
-  if (row.kind === 'gap') return 'text-gray-400 dark:text-gray-500';
+  if (row.kind === 'gap') return 'text-muted';
   if (row.problem) return 'bg-red-500 dark:bg-red-400';
   return row.depth ? 'bg-sky-300 dark:bg-sky-600' : 'bg-sky-500 dark:bg-sky-400';
 }
@@ -1053,7 +1053,7 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
       >
         {row.name}
         {attached && row.source && (
-          <span className="text-gray-400 dark:text-gray-500"> · {producerLabel(row.source)}</span>
+          <span className="text-muted"> · {producerLabel(row.source)}</span>
         )}
         {row.problem && (
           <span className="ml-1.5 text-red-600 dark:text-red-400">{row.problem}</span>
@@ -1084,9 +1084,7 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
         {row.truncated ? '≥ ' : ''}
         {measured.display}
       </td>
-      <td className="py-1 pl-2 text-right tabular-nums text-gray-400 dark:text-gray-500">
-        {row.share ?? ''}
-      </td>
+      <td className="py-1 pl-2 text-right tabular-nums text-muted">{row.share ?? ''}</td>
     </tr>
   );
 }

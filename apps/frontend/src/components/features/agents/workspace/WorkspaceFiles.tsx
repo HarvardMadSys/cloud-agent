@@ -274,7 +274,7 @@ function TreeLevel({
   }
   if (!state?.entries) {
     return state?.loading ? (
-      <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
+      <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
         {t('common.loading')}
       </p>
     ) : null;
@@ -282,14 +282,14 @@ function TreeLevel({
   // The host leaves out entries past its limit and names that are not UTF-8,
   // and says so; without this a partial folder reads as the whole of it.
   const incomplete = state.truncated ? (
-    <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
+    <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
       {t('workspaceFiles.listingIncomplete')}
     </p>
   ) : null;
   if (state.entries.length === 0) {
     return (
       incomplete ?? (
-        <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
+        <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
           {t('workspaceFiles.empty')}
         </p>
       )
@@ -360,11 +360,7 @@ function ChangedList({
   }));
 
   if (rows.length === 0) {
-    return (
-      <p className="px-3 py-4 text-[11px] text-gray-400 dark:text-gray-500">
-        {t('workspaceFiles.noChanges')}
-      </p>
-    );
+    return <p className="px-3 py-4 text-[11px] text-muted">{t('workspaceFiles.noChanges')}</p>;
   }
 
   return (
@@ -458,7 +454,7 @@ function CodeView({ path, content }: { path: string; content: string }) {
         </div>
       ))}
       {lines.length > shown.length ? (
-        <p className="px-4 py-3 text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="px-4 py-3 text-[11px] text-muted">
           Preview limited to the first {MAX_PREVIEW_LINES.toLocaleString()} lines.
         </p>
       ) : null}
@@ -468,7 +464,7 @@ function CodeView({ path, content }: { path: string; content: string }) {
 
 function PaneMessage({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-full items-center justify-center px-6 py-16 text-center text-sm text-gray-400 dark:text-gray-500">
+    <div className="flex h-full items-center justify-center px-6 py-16 text-center text-sm text-muted">
       {children}
     </div>
   );
@@ -824,7 +820,7 @@ export function WorkspaceFiles({
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px] text-gray-400 dark:text-gray-500 ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px] text-muted ring-1 ring-gray-200 dark:ring-white/10">
             {sourceLabel}
           </span>
         ) : null}
@@ -924,9 +920,7 @@ export function WorkspaceFiles({
                   >
                     {t(key === 'files' ? 'jobPage.files' : 'jobPage.changes')}
                     {key === 'changes' && job.diffFiles.length ? (
-                      <span className="ml-1 text-[10px] text-gray-400 dark:text-gray-500">
-                        {job.diffFiles.length}
-                      </span>
+                      <span className="ml-1 text-[10px] text-muted">{job.diffFiles.length}</span>
                     ) : null}
                   </button>
                 ))}
@@ -1068,7 +1062,7 @@ export function WorkspaceFiles({
             <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
           ) : (
             <>
-              <div className="flex items-center gap-2 border-b border-gray-100 dark:border-white/5 px-4 py-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+              <div className="flex items-center gap-2 border-b border-gray-100 dark:border-white/5 px-4 py-1.5 text-[11px] text-muted">
                 <span>{formatFileSize(file.size)}</span>
                 {file.status ? (
                   <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>

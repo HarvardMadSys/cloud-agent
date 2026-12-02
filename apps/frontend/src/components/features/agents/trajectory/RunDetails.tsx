@@ -314,9 +314,7 @@ export function RunDetails({
               {recordedCount(usage.runtime.cache_read_tokens, t)}
             </DetailRow>
           </DetailRows>
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
-            {t('runDetails.usageNote')}
-          </p>
+          <p className="text-[11px] text-muted">{t('runDetails.usageNote')}</p>
         </DetailSection>
       </TabPanel>
     );
@@ -355,9 +353,7 @@ export function RunDetails({
             </DetailSection>
           ))
         )}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          {t('runDetails.exportNote', { number: turnNo })}
-        </p>
+        <p className="text-[11px] text-muted">{t('runDetails.exportNote', { number: turnNo })}</p>
       </TabPanel>
     );
   }
@@ -464,7 +460,7 @@ export function RunDetails({
         >
           {t('runDetails.openDiff')}
         </button>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('runDetails.diffNote')}</p>
+        <p className="text-[11px] text-muted">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}

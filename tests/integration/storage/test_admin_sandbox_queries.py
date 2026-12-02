@@ -12,6 +12,7 @@ from tests.integration.storage.test_agent_job_store import (
     _shared_claim_attestation,
 )
 from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.support.db import due_stop
 from tests.support.follow_ups import append_follow_up
 from tests.support.usage import END, START
 from tests.unit.test_sandbox_resource_protocol import sample
@@ -630,7 +631,7 @@ async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation
             )
             == "stopping"
         )
-        command = await store.sandbox.due_thread_sandbox_stop(**observed)
+        command = await due_stop(store.sandbox)(**observed)
         assert command is not None and command["reason"] == "orphaned_attempt"
         assert command["member_activation_generations"] == {origin["thread_id"]: 0}
     detail = await store.admin_sandboxes.detail("asbx_stop")

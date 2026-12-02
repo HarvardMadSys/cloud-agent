@@ -223,9 +223,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
         {t('trajectory.time.title')}
       </h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-          {t('trajectory.time.none')}
-        </p>
+        <p className="mt-1 text-[11px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
@@ -256,7 +254,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-[10px] leading-relaxed text-gray-400 dark:text-gray-500">
+          <p className="mt-2 text-[10px] leading-relaxed text-muted">
             {t('trajectory.time.note')}
             {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
             {complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}

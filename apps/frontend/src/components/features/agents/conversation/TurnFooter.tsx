@@ -232,7 +232,7 @@ function ConsumptionCell({
     <span title={t(partial ? 'turnFooter.accountedPartial' : 'turnFooter.accounted')}>
       {partial ? '≥' : ''}
       {accounted}
-      <span className="ml-0.5 text-gray-400 dark:text-gray-500">ᵖ</span>
+      <span className="ml-0.5 text-muted">ᵖ</span>
     </span>
   );
 }
@@ -418,7 +418,7 @@ function ToolTimingTable({
                       >
                         <span
                           aria-hidden="true"
-                          className="shrink-0 text-gray-400 transition-transform group-open:rotate-90 dark:text-gray-500"
+                          className="shrink-0 text-muted transition-transform group-open:rotate-90"
                         >
                           ›
                         </span>

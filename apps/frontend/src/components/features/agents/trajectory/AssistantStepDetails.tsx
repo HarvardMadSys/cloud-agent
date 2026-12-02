@@ -108,9 +108,7 @@ export function AssistantStepDetails({
             <ToolCallList tools={tools} onSelectStep={onSelectStep} />
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          {t('stepDetails.storedNote')}
-        </p>
+        <p className="text-[11px] text-muted">{t('stepDetails.storedNote')}</p>
       </TabPanel>
     );
   }
@@ -151,7 +149,7 @@ export function AssistantStepDetails({
             />
           ))}
         </div>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('stepDetails.rawNote')}</p>
+        <p className="text-[11px] text-muted">{t('stepDetails.rawNote')}</p>
       </TabPanel>
     );
   }
@@ -163,7 +161,7 @@ export function AssistantStepDetails({
           {step.nativeMessageId || step.nativeItemId ? (
             <span className="font-mono">{step.nativeMessageId ?? step.nativeItemId}</span>
           ) : (
-            <span className="text-gray-400 dark:text-gray-500">{t('stepDetails.notRecorded')}</span>
+            <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
         </DetailRow>
         <DetailRow
@@ -199,7 +197,7 @@ export function AssistantStepDetails({
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="text-[11px] text-muted">
             {t(
               thinkingBlocks === 1
                 ? 'stepDetails.thinkingBlocks.one'

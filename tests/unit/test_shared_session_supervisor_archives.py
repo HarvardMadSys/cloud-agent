@@ -1633,23 +1633,26 @@ def test_a_loss_during_its_turn_ends_the_activation_once_its_stream_closes_the_t
     assert supervisor.state.groups[_spec().sandbox_id].lifecycle.is_quiescent()
 
 
-def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_sweep():
+def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_guard_pass():
     """A stream to a runner that stopped reading never reaches its turn's end.
 
     Its frames wait on a socket the runner no longer drains, so the turn the
     loss interrupted stays open with its member lock and lease. Once the
-    stream has had ample time, the sweep closes that turn's boundary on its
-    behalf, which ends the activation; a stream that wakes later finds it gone.
+    stream has had ample time, the guard's pass closes that turn's boundary on
+    its behalf, which ends the activation; a stream that wakes later finds it
+    gone. The idle sweep then stops the group as any other.
     """
     now = [1000.0]
     manager, supervisor, hung, turn = _hung_turn_with_a_live_sibling(now)
     member = supervisor.state.members["athr_source"].members["athr_source"]
     supervisor.residency_lost("athr_source", generation=1)
 
+    supervisor.close_lost_turns()
     supervisor.sweep()
     assert supervisor.status("athr_source").busy is True
     now[0] += 60
 
+    supervisor.close_lost_turns()
     assert supervisor.sweep() == []
 
     ended = supervisor.status("athr_source")

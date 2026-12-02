@@ -226,7 +226,7 @@ export function JobTranscript({
         )}
 
         {runNote && job.state !== 'failed' ? (
-          <p className="mb-2 text-xs text-gray-400 dark:text-gray-500">{runNote}</p>
+          <p className="mb-2 text-xs text-muted">{runNote}</p>
         ) : null}
 
         {job.attempts.length > 1 ? (
@@ -244,9 +244,7 @@ export function JobTranscript({
                 ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`
                 : ''}
             </summary>
-            <p className="mt-2 text-gray-400 dark:text-gray-500">
-              {t('conversation.executionHistoryHint')}
-            </p>
+            <p className="mt-2 text-muted">{t('conversation.executionHistoryHint')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {job.attempts.map((attempt) => (
                 <button

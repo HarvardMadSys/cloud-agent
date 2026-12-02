@@ -449,9 +449,7 @@ export function TerminalWorkspace({
         </div>
       )}
       {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
-          {t('terminal.note')}
-        </p>
+        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">{t('terminal.note')}</p>
       ) : null}
     </section>
   );

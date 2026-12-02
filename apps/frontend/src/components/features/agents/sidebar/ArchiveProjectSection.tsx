@@ -190,7 +190,7 @@ export function ArchiveProjectSection({
           >
             <ArchiveIcon
               name="chevron"
-              className={`h-3 w-3 shrink-0 text-gray-400 transition-transform dark:text-gray-500 ${collapsed ? '' : 'rotate-90'}`}
+              className={`h-3 w-3 shrink-0 text-muted transition-transform ${collapsed ? '' : 'rotate-90'}`}
             />
             <ArchiveIcon
               name="folder"
@@ -268,7 +268,7 @@ export function ArchiveProjectSection({
                   }
                   disabled={disabled || loading || !session.can_delete}
                   onClick={() => onDelete(session)}
-                  className={`rounded-md p-2 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:text-gray-500 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
+                  className={`rounded-md p-2 text-muted hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
                 >
                   <ArchiveIcon name="delete" />
                 </button>

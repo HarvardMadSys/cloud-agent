@@ -15157,6 +15157,47 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatMember": {
+        "description": "What a host heartbeat carries of one listed member.\n\nThe fields the control plane reconciles a member's process and residency\nby, and nothing else: it reads no other member field from a beat, and a\nhost lists every member of every retained group on every beat. They are\ntyped and defaulted as the worker API's member's are\n(``WorkerSandboxMember``).",
+        "properties": {
+          "activation_generation": {
+            "default": 0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "process_generation": {
+            "default": 0,
+            "title": "Process Generation",
+            "type": "integer"
+          },
+          "residency_generation": {
+            "default": 0,
+            "title": "Residency Generation",
+            "type": "integer"
+          },
+          "resident_state": {
+            "default": "stopped",
+            "enum": [
+              "stopped",
+              "starting",
+              "live",
+              "restarting",
+              "lost"
+            ],
+            "title": "Resident State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id"
+        ],
+        "title": "HeartbeatMember",
+        "type": "object"
+      },
       "HostCapacityInventory": {
         "description": "Container entities one runner counted on its own Docker host.\n\nCounts are of **containers**, not of chat memberships: a Fork adds a member\nto a group that already holds one container, so counting memberships would\nreport a machine as busier every time somebody branched a conversation.",
         "properties": {
@@ -15608,7 +15649,7 @@
                 "type": "null"
               }
             ],
-            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion.",
+            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion. A host whose groups do not all fit in one beat, by count or within the host request body limit, lists the rest on the beats that follow.",
             "title": "Retained Sandboxes"
           },
           "runner_version": {
@@ -20789,7 +20830,7 @@
           },
           "members": {
             "items": {
-              "$ref": "#/components/schemas/WorkerSandboxMember"
+              "$ref": "#/components/schemas/HeartbeatMember"
             },
             "maxItems": 128,
             "title": "Members",
@@ -48162,7 +48203,7 @@
     },
     "/v1/agent/worker/claim": {
       "post": {
-        "description": "Claim the next queued job and mint this attempt's capability token.\n\nReturns ``null`` (HTTP 200) when the queue is empty, and equally when an\noperator has pinned agent jobs to a different host than the one this runner\nreports. The two are deliberately the same answer on the wire: a runner\nthat has been switched away from should idle exactly as it does when there\nis no work, not treat it as an error worth retrying differently. Which host\nis active is an admin question, answered on the admin surface.\n\n**Enrolled-host only.** ``claim_job`` takes the oldest queued job across all\ntenants, and the response carries that job's repo, prompt, and metadata\nplus a working capability token for it — so ordinary API-key auth here\nwould let any customer dequeue and read another customer's job, and drain\nthe queue besides.\n\nThe per-host credential opens registration/heartbeat/claim surfaces and\nnever enters the sandbox; only the returned per-attempt tokens go in.",
+        "description": "Claim the next queued job and mint this attempt's capability token.\n\nReturns ``null`` (HTTP 200) when the queue is empty, and equally when an\noperator has pinned agent jobs to a different host than the one this runner\nreports. The two are deliberately the same answer on the wire: a runner\nthat has been switched away from should idle exactly as it does when there\nis no work, not treat it as an error worth retrying differently. Which host\nis active is an admin question, answered on the admin surface.\n\n**Enrolled-host only.** ``claim_job`` takes the oldest queued job across all\ntenants, and the response carries that job's repo, prompt, and metadata\nplus a working capability token for it — so ordinary API-key auth here\nwould let any customer dequeue and read another customer's job, and drain\nthe queue besides.\n\nThe per-host credential opens registration/heartbeat/claim surfaces and\nnever enters the sandbox; only the returned per-attempt tokens go in.\n\nThe answer is reported to the work signal with the turn taken, if any: it\ncloses the change that announced that turn, and when a host woken for a\nturn any host may take finds nothing, the next waiting host is woken.",
         "operationId": "worker_claim_v1_agent_worker_claim_post",
         "parameters": [
           {
@@ -49879,7 +49920,7 @@
     },
     "/v1/agent/worker/wait": {
       "post": {
-        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job it may take is queued, requeued or ends, or after ``timeout_seconds``.\nThe answer is the token for its next wait, never a job: only a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.",
+        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job only it may take is queued, requeued or ends, when it is the host\nwoken for a job any host may take (``WorkSignal``), or after\n``timeout_seconds``. The answer is the token for its next wait, never a job:\nonly a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.",
         "operationId": "worker_wait_v1_agent_worker_wait_post",
         "parameters": [
           {

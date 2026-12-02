@@ -126,7 +126,7 @@ export function SubagentConversation({
 
       {activity.prompt ? (
         <div aria-label={t('subagent.instructions')}>
-          <p className="ml-auto w-fit max-w-[88%] text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="ml-auto w-fit max-w-[88%] text-[11px] text-muted">
             {t('subagent.fromMain')}
           </p>
           <UserMessage text={activity.prompt} />

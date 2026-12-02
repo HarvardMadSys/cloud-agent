@@ -77,7 +77,7 @@ const ACTOR_TONE: Record<TrajectoryStep['actor'], string> = {
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   failed: 'text-rose-600 dark:text-rose-400',
   waiting: 'text-amber-600 dark:text-amber-400',
-  not_recorded: 'text-gray-400 dark:text-gray-500',
+  not_recorded: 'text-muted',
 };
 
 /** One lane row: 20 pixels of rail and 6 of air, the pitch marks are placed on. */
@@ -518,9 +518,7 @@ function ExecutionOverview({
               <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
                 {t(`trajectory.lane.${lane.key}`)}
               </span>
-              <span className="ml-auto text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                {lane.count}
-              </span>
+              <span className="ml-auto text-[10px] tabular-nums text-muted">{lane.count}</span>
             </div>
           ))}
         </div>
@@ -790,7 +788,7 @@ export function TrajectoryView({
                 stroke="currentColor"
                 strokeWidth="1.25"
                 strokeLinecap="round"
-                className="h-3.5 w-3.5 text-gray-400 dark:text-gray-500"
+                className="h-3.5 w-3.5 text-muted"
               >
                 <path d="M2.5 2.5v11h11M5.5 5h3M9.5 8h3M5.5 11h2" />
               </svg>
@@ -889,7 +887,7 @@ export function TrajectoryView({
                   data-turn-job={step.jobId}
                   className="flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950"
                 >
-                  <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
                     {t('turnNavigation.turn', { turn: step.turnNo })}
                   </span>
                   {step.jobId ? (
@@ -957,7 +955,7 @@ export function TrajectoryView({
                 </span>
                 {step.kind === 'tool' && (step.result || step.outputPreview) ? (
                   <>
-                    <span aria-hidden="true" className="text-gray-400 dark:text-gray-500">
+                    <span aria-hidden="true" className="text-muted">
                       →
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
@@ -975,7 +973,7 @@ export function TrajectoryView({
                   </span>
                 ) : null}
                 {step.timing.durationMs !== null ? (
-                  <span className="shrink-0 tabular-nums text-gray-400 dark:text-gray-500">
+                  <span className="shrink-0 tabular-nums text-muted">
                     {formatDuration(step.timing.durationMs)}
                   </span>
                 ) : null}

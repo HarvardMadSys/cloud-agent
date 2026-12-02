@@ -53,6 +53,12 @@ const OTHER_SETTINGS_TABS = [
 /** The Models tab sits after Sandbox, among the tabs that are not application settings. */
 const MODELS_TAB_AFTER = 2;
 
+/** The tabs whose own settings this page saves. */
+type SaveTab = 'versions' | 'sandbox';
+
+const ALERT_CLASS =
+  'mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400';
+
 export default function AdminSettingsPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
@@ -137,7 +143,11 @@ function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A failed read of the Sandbox and Agent versions settings. Retry reads again.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Why the server refused the last save, shown on the tab it was made on until
+  // the next save. Reading again does not answer it.
+  const [refusal, setRefusal] = useState<{ tab: SaveTab; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
@@ -157,20 +167,28 @@ function SettingsView() {
     [selectUrlTab],
   );
 
-  const fail = useCallback((cause: unknown) => {
-    if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
-      revoked.current = true;
-      request.current?.abort();
-      sequence.current += 1;
-      setPool(null);
-      setArchiveSettings(null);
-      setNotice(null);
-      setError(null);
-      setDenied(true);
-    } else {
-      setError(getErrorMessage(cause));
-    }
+  /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
+  const revokedBy = useCallback((cause: unknown) => {
+    if (!(cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)))
+      return false;
+    revoked.current = true;
+    request.current?.abort();
+    sequence.current += 1;
+    setPool(null);
+    setArchiveSettings(null);
+    setNotice(null);
+    setLoadError(null);
+    setRefusal(null);
+    setDenied(true);
+    return true;
   }, []);
+
+  const fail = useCallback(
+    (cause: unknown) => {
+      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
+    },
+    [revokedBy],
+  );
 
   const applicationSettings = useApplicationSettings({
     onAccessDenied: fail,
@@ -248,7 +266,7 @@ function SettingsView() {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
-      setError(null);
+      setLoadError(null);
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       fail(cause);
@@ -297,6 +315,7 @@ function SettingsView() {
   }, [load]);
 
   const save = async <Result,>(
+    tab: SaveTab,
     action: () => Promise<Result>,
     apply: (next: Result) => void,
     message: string | null,
@@ -304,7 +323,7 @@ function SettingsView() {
     if (writing.current || revoked.current) return;
     writing.current = true;
     setBusy(true);
-    setError(null);
+    setRefusal(null);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
@@ -315,7 +334,8 @@ function SettingsView() {
       apply(next);
       setNotice(message);
     } catch (cause) {
-      if (mounted.current) fail(cause);
+      if (mounted.current && !revokedBy(cause))
+        setRefusal({ tab, message: getErrorMessage(cause) });
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -457,12 +477,9 @@ function SettingsView() {
               </button>
             ))}
           </div>
-          {showHostStatus && error && (
-            <div
-              role="alert"
-              className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-            >
-              <span>{error}</span>
+          {showHostStatus && loadError && (
+            <div role="alert" className={`${ALERT_CLASS} flex items-center justify-between gap-4`}>
+              <span>{loadError}</span>
               <button
                 type="button"
                 onClick={() => void load()}
@@ -472,6 +489,11 @@ function SettingsView() {
                 Retry
               </button>
             </div>
+          )}
+          {refusal?.tab === selectedTab && (
+            <p role="alert" className={`${ALERT_CLASS} break-words`}>
+              {refusal.message}
+            </p>
           )}
           {showHostStatus && notice && (
             <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
@@ -547,6 +569,7 @@ function SettingsView() {
                 busy={busy}
                 onChange={(runtime, version) =>
                   void save(
+                    'versions',
                     () => setAgentRuntimeVersion(runtime, version || null),
                     (next) => {
                       setPool(next);
@@ -566,6 +589,7 @@ function SettingsView() {
                 releases={releases}
                 onRollback={(runtime, version) =>
                   void save(
+                    'versions',
                     () => setAgentRuntimeVersion(runtime, version),
                     (next) => {
                       setPool(next);
@@ -600,7 +624,12 @@ function SettingsView() {
                   // No notice: each setting's own line says how far a saved
                   // value has reached, and keeps saying it as servers take it up.
                   onChange={(key, value) =>
-                    void save(() => setAgentHostSettings({ [key]: value }), setPool, null)
+                    void save(
+                      'sandbox',
+                      () => setAgentHostSettings({ [key]: value }),
+                      setPool,
+                      null,
+                    )
                   }
                 />
               ) : (
@@ -616,6 +645,7 @@ function SettingsView() {
                 busy={busy}
                 onSave={(update) =>
                   void save(
+                    'sandbox',
                     () => updateSandboxArchiveSettings(update),
                     (next) => {
                       setArchiveSettings(next);

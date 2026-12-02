@@ -21,6 +21,7 @@ from cloud_agent.storage._sql.compute_observation import (
 )
 from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
 
 
@@ -139,6 +140,7 @@ class AllocationsMixin(ComputeRepositoryBase):
         restore-capable host may claim them (``HOST_RETAINED_GROUP``).
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             active = await conn.fetchval(
                 "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
             )
