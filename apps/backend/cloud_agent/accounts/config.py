@@ -18,8 +18,7 @@ from cloud_agent.settings import setting_env
 
 #: Signs nothing and is shared with nothing: every session, email token and
 #: abuse-counter key is a keyed hash under a purpose-specific key derived from
-#: it. It must differ from ``AGENT_SESSION_SECRET``, the fallback root for
-#: encrypted settings, so neither key's material can stand in for the other's.
+#: it.
 ENV_LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
 
 #: The web app's public origin and base path. Mail links are built from this
@@ -134,11 +133,6 @@ def _local_secret() -> bytes:
         raise LocalAuthNotConfigured(
             f"{ENV_LOCAL_SESSION_SECRET} must be set to at least {MIN_SECRET_BYTES} bytes; "
             "generate one with `openssl rand -base64 32`"
-        )
-    gateway_secret = (setting_env("AGENT_SESSION_SECRET") or "").strip()
-    if gateway_secret and gateway_secret == secret:
-        raise LocalAuthNotConfigured(
-            f"{ENV_LOCAL_SESSION_SECRET} must differ from AGENT_SESSION_SECRET"
         )
     return secret.encode()
 

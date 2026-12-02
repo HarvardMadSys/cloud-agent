@@ -36,7 +36,7 @@ function StoredTurnView({
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
-  threadId?: string;
+  threadId: string;
 }) {
   const { turn } = props;
   return (

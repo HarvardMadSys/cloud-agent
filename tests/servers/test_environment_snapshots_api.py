@@ -166,15 +166,12 @@ _RUN = {
 }
 
 
-@pytest.mark.parametrize("capable", [False, True])
-async def test_a_claim_names_a_prebuilds_snapshot_only_to_a_capable_host(monkeypatch, capable):
-    # The claim query hands prebuilds only to capable hosts; others get tests.
-    run = {**_RUN, "purpose": "prebuild", "snapshot_id": "5" * 32} if capable else _RUN
+async def test_a_claim_names_a_prebuilds_snapshot(monkeypatch):
+    run = {**_RUN, "purpose": "prebuild", "snapshot_id": "5" * 32}
     snapshots = _snapshots(capture_target=AsyncMock(return_value=None))
-    if capable:
-        snapshots.capture_target.return_value = {"snapshot_id": "5" * 32, "owner": "o" * 64}
+    snapshots.capture_target.return_value = {"snapshot_id": "5" * 32, "owner": "o" * 64}
     store = _claimed(monkeypatch, run, snapshots)
-    capabilities = ["environment-snapshot-v1"] if capable else []
+    capabilities = ["environment-snapshot-v1"]
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
         body = (
             await http.post(
@@ -182,11 +179,9 @@ async def test_a_claim_names_a_prebuilds_snapshot_only_to_a_capable_host(monkeyp
                 json={"capabilities": capabilities, "attestation": {}},
             )
         ).json()
-    assert store.environments.claim_environment_run.await_args.kwargs == {
-        "snapshot_capable": capable
-    }
-    assert ("setup_fingerprint" in body["environment"]) is capable
-    assert (body["snapshot"] is not None) is capable
+    assert store.environments.claim_environment_run.await_args.kwargs == {}
+    assert "setup_fingerprint" in body["environment"]
+    assert body["snapshot"] is not None
 
 
 async def test_a_prebuild_whose_snapshot_was_deleted_is_ended_at_its_claim(monkeypatch):

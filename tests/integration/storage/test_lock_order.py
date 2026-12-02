@@ -782,7 +782,7 @@ async def test_deleting_snapshots_does_not_deadlock_with_a_build_receipt(
     newer = await snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha="f" * 40, requested=True
     )
-    build = await _claim_environment_run(store, capable=True)
+    build = await _claim_environment_run(store)
     assert build is not None and build["snapshot_id"] == newer
     assert await snapshots.capture_target(build, "environment-host")
     environment_id = (await store.environments.list_environments("alice"))[0]["id"]

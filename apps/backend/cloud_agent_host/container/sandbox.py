@@ -517,7 +517,7 @@ class ProcessBackend(SandboxBackend):
 
     It cannot advertise the shared-live capability and therefore cannot claim
     a runnable job. Keeping it makes deterministic protocol tests possible
-    without leaving an executable legacy deployment topology behind.
+    without leaving an executable unisolated deployment topology behind.
     """
 
     name = "process"

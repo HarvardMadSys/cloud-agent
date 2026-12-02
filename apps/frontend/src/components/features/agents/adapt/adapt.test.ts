@@ -7,13 +7,16 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
-import { getConversationState, toConversationState } from '../sidebar/conversationState';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, subagentDisplayEvents, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails, toDiffFiles } from './diff';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+
+/** A conversation's first two turns, as the control plane sends them. */
+const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
+const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
 
 describe('owner failure wording', () => {
   it.each([
@@ -144,7 +147,7 @@ function event(
 
 describe('toDisplayState', () => {
   it('separates published from merely finished', () => {
-    // Both are idle conversations; each turn keeps its own result.
+    // Both are idle conversations; each turn keeps whether it opened a pull request.
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: 'u' })).toBe('done');
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: null })).toBe(
       'needs_review',
@@ -166,20 +169,20 @@ describe('conversation display state', () => {
     const job = toDisplayJob({ ...JOB, state: 'cancelled', conversation_state: 'running' });
     expect(job.state).toBe('cancelled');
     expect(job.conversationState).toBe('running');
-    expect(getConversationState(job)).toBe('running');
   });
   it.each([
-    ['queued', null, 'queued'],
-    ['running', null, 'running'],
-    ['succeeded', null, 'idle'],
-    ['succeeded', 'https://github.com/o/n/pull/1', 'idle'],
-    ['failed', null, 'failed'],
-    ['cancelled', null, 'idle'],
-  ] as const)('displays %s with PR %s as %s', (state, published_pr_url, expected) => {
-    const job = toDisplayJob({ ...JOB, state, published_pr_url });
-    expect(toConversationState(job.state)).toBe(expected);
-    // Presentation never rewrites the individual turn's result or PR metadata.
+    ['queued', null],
+    ['running', null],
+    ['succeeded', null],
+    ['succeeded', 'https://github.com/o/n/pull/1'],
+    ['failed', null],
+    ['cancelled', null],
+  ] as const)('keeps a %s turn with PR %s as its own result', (state, published_pr_url) => {
+    const job = toDisplayJob({ ...JOB, state, published_pr_url, conversation_state: 'idle' });
+    // Presentation never rewrites the individual turn's result or PR metadata,
+    // and the conversation's activity is the one the control plane reported.
     expect(job.state).toBe(toDisplayState({ ...JOB, state, published_pr_url }));
+    expect(job.conversationState).toBe('idle');
   });
 });
 
@@ -640,8 +643,8 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the publisher will use', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/ajob_1');
+  it('states the branch the control plane names for the workspace', () => {
+    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
   });
 
   it("carries the conversation goal and this round's report", () => {
@@ -799,9 +802,9 @@ describe('toDisplayJob', () => {
     });
     expect(job.startedAt).toBe('2026-09-10T10:05:00Z');
     expect(job.finishedAt).toBe('2026-09-10T10:06:00Z');
-    const legacy = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
-    expect(legacy.startedAt).toBeUndefined();
-    expect(legacy.finishedAt).toBeUndefined();
+    const untimed = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
+    expect(untimed.startedAt).toBeUndefined();
+    expect(untimed.finishedAt).toBeUndefined();
   });
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
@@ -1048,7 +1051,7 @@ describe('toDisplayJob', () => {
       ),
     ).toEqual({ kind: 'user_message', text: 'also check the docs', sourceEventId: 9 });
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1076,7 +1079,7 @@ describe('toDisplayJob', () => {
 
   it('renders earlier thread messages without duplicating the current turn', () => {
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1120,20 +1123,11 @@ describe('toDisplayJob', () => {
   });
 
   it('reconstructs a previous turn with its tool activity in stream order', () => {
-    const current = { ...JOB, id: 'ajob_2', thread_id: 'thread_1', turn_no: 2 };
+    const current = SECOND_TURN;
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [
-          {
-            ...JOB,
-            id: 'ajob_1',
-            thread_id: 'thread_1',
-            turn_no: 1,
-            native_fork_available: true,
-          },
-          current,
-        ],
+        jobs: [{ ...FIRST_TURN, native_fork_available: true }, current],
         messages: [
           { id: 1, role: 'user', content: 'first question', job_id: 'ajob_1', created_at: null },
           { id: 2, role: 'assistant', content: 'first answer', job_id: 'ajob_1', created_at: null },
@@ -1175,23 +1169,17 @@ describe('toDisplayJob', () => {
     // A turn that failed is not the same as a turn that was never classified:
     // the rail says so from the thread's job row rather than from whichever
     // events that turn happens to carry.
-    const current = {
-      ...JOB,
-      id: 'ajob_2',
-      thread_id: 'thread_1',
-      turn_no: 2,
-      state: 'succeeded' as const,
-    };
+    const current = { ...SECOND_TURN, state: 'succeeded' as const };
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [{ ...JOB, id: 'ajob_1', thread_id: 'thread_1', turn_no: 1, state }, current],
+        jobs: [{ ...FIRST_TURN, state }, current],
         messages: [],
       },
       threadEvents: [],
     });
 
-    expect(toConversationState(job.state)).toBe('idle');
+    expect(job.state).toBe('needs_review');
     expect(job.historyTurns?.[0].state).toBe(expected);
   });
 
@@ -1586,6 +1574,7 @@ describe('lifecycle noise', () => {
     task_prompt: 'walk through this repo',
     base_sha: null,
     state: 'succeeded' as const,
+    conversation_state: 'idle' as const,
   };
 
   it('does not render an unknown phase as a completed milestone', () => {

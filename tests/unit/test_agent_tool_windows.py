@@ -306,7 +306,7 @@ def test_duplicate_marks_do_not_claim_an_ambiguous_exact_window():
     assert report.outcomes[0].status == "duplicate"
 
 
-def test_a_legacy_mark_outside_the_window_it_would_narrow_is_refused():
+def test_a_file_mark_outside_the_window_it_would_narrow_is_refused():
     """The agent-writable file carries a wall clock: a clock that stepped
     mid-turn must not move a call somewhere it never ran."""
     tracker = ToolWindowTracker()
@@ -331,7 +331,7 @@ def test_a_legacy_mark_outside_the_window_it_would_narrow_is_refused():
         (1e306, "misordered"),
     ],
 )
-def test_a_legacy_mark_no_window_can_be_measured_against_is_refused_not_raised(stamp, status):
+def test_a_file_mark_no_window_can_be_measured_against_is_refused_not_raised(stamp, status):
     """Its lag is too far out for a number, so the call stays message-timed."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
@@ -465,7 +465,7 @@ def test_an_unmarked_call_is_reported_as_such():
     )
 
 
-def test_guest_marks_outrank_legacy_marks_for_the_same_call():
+def test_guest_marks_outrank_file_marks_for_the_same_call():
     """Where the observer spoke, the agent-writable file is not consulted."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)

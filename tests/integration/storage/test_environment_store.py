@@ -471,36 +471,6 @@ async def test_action_idempotency_and_terminal_state_are_durable(store, monkeypa
     ]
 
 
-async def test_a_conversation_without_a_binding_shows_no_environment(pool, store):
-    """Every new conversation is bound; one without a binding has no environment to show."""
-    job = await store.conversation_commands.create_job(
-        user_id="alice",
-        repo="org/repo",
-        task_prompt="work",
-        runtime="claude-code",
-        model="test-model",
-        environment_selection={},
-    )
-    assert job["environment_binding_id"]
-    async with pool.acquire() as conn:
-        # The column is nullable: no binding, only the thread's own setup script.
-        await conn.execute(
-            "UPDATE agent_threads SET environment_binding_id = NULL, setup_script = 'make' "
-            "WHERE id = $1",
-            job["thread_id"],
-        )
-    view = await store.environments.workspace_environment_view("alice", job["thread_id"])
-    assert view == {
-        "binding_id": None,
-        "variables": [],
-        "setup_script": "make",
-        "start_script": "",
-        "actions": [],
-        "action_runs": [],
-        "steps": [],
-    }
-
-
 async def test_empty_selection_is_frozen_but_requires_no_environment_protocol(store, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     job = await store.conversation_commands.create_job(

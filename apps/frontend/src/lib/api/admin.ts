@@ -77,10 +77,8 @@ export interface AgentHostCapacityInventory {
   stopped: number | null;
   /** Fixed keys: created, paused, restarting, removing, dead. */
   other_states: Record<string, number | null> | null;
-  /** Bounded identifier, e.g. 'unscoped_legacy_containers' or 'docker_timeout'. */
+  /** Bounded identifier, e.g. 'unknown_state' or 'docker_timeout'. */
   reason: string | null;
-  /** Chat containers carrying no namespace label; counted in no total. */
-  unscoped_legacy_containers: number | null;
   /** One sandbox id was seen on more than one container. */
   duplicate_sandbox_id: boolean;
 }
@@ -212,7 +210,7 @@ export interface AgentRunnerHost {
    * the process a turn runs in, repeatedly. Empty means nothing is wrong; null
    * means this host does not report it.
    */
-  launch_error?: string | null;
+  launch_error: string | null;
   runner_version: string | null;
   sandbox_manager_url: string | null;
   last_heartbeat_at: string | null;
@@ -258,7 +256,7 @@ export interface AgentRunnerHost {
    */
   settings_local: HostSettingValues | null;
   /** Archive-policy revision this host's sandbox manager confirmed applying. */
-  sandbox_archive_settings_applied_revision?: number | null;
+  sandbox_archive_settings_applied_revision: number | null;
   /**
    * True when this host can be given untrusted (Kata) work and reports no
    * container disk quota, so a new untrusted sandbox's writable layer is

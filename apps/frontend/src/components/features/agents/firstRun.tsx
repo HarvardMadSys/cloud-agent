@@ -160,7 +160,7 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
         const only = conversations.length === 1 ? conversations[0].job : null;
         setHistory({
           count: Math.min(conversations.length, 2) as History['count'],
-          onlyThreadId: only ? (only.thread_id ?? only.id) : null,
+          onlyThreadId: only ? only.thread_id : null,
         });
       } catch {
         if (!cancelled) setHistory((current) => current ?? null);

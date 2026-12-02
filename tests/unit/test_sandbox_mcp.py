@@ -352,17 +352,6 @@ def test_a_failed_revoke_is_tried_again_at_the_next_launch():
     assert len(manager.calls) == 2
 
 
-def test_an_image_without_the_gateway_is_left_alone_once_found(caplog):
-    manager = _Manager(fail_at="admit", status=127)
-    with caplog.at_level(logging.WARNING):
-        assert not sandbox_mcp.admit_sandbox_mcp(
-            manager, _spec(), slot_id=0, credential="c", servers=(PLAYWRIGHT,)
-        )
-    assert "has no MCP gateway" in caplog.text
-    sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
-    assert len(manager.calls) == 1
-
-
 @pytest.mark.parametrize(
     ("manager", "logged"),
     [

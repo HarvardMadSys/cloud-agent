@@ -96,7 +96,8 @@ import {
 } from '@/lib/api/adminMeasurements';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-import { runnerHost, runnerPool } from '@/test/runnerPool';
+import { runnerPool } from '@/test/runnerPool';
+import { runnerHost } from '@/test/runnerHost';
 
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {

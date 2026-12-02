@@ -282,7 +282,8 @@ class HostSettingDefinition(BaseModel):
 
     key: str
     env: str = Field(
-        ..., description="The legacy host environment variable imported at enrollment."
+        ...,
+        description="The host environment variable a host's first complete heartbeat imports.",
     )
     label: str
     description: str

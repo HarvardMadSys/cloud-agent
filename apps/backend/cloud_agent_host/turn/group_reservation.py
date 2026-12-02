@@ -192,7 +192,8 @@ def _group_limits(
     if existing:
         # Resource limits belong to the retained group, which records all
         # three. A settings edit must not change its reservation or a fork's
-        # shared container: a group created without a disk quota keeps none.
+        # shared container. A group without a disk quota keeps none, even
+        # when a new default is set.
         return (
             str(existing["memory_limit"]),
             str(existing["cpu_limit"]),

@@ -328,7 +328,7 @@ export interface AgentJob {
   /** A cancelled live turn must no longer request an answer or approval. */
   cancelRequested?: boolean;
   /** Authoritative activity across all turns, including when viewing a historical job. */
-  conversationState?: ConversationState;
+  conversationState: ConversationState;
   /** Short badge text next to the title, e.g. gate hold or failure reason. */
   stateNote?: string;
   /**
@@ -396,14 +396,14 @@ export interface AgentJob {
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;
-  /** Wall time of the turn's newest attempt (legacy/default view). */
+  /** Wall time of the turn's newest attempt (the default view). */
   durationMs?: number;
-  /** Host-measured consumption for the newest attempt (legacy/default view). */
+  /** Host-measured consumption for the newest attempt (the default view). */
   resources?: TurnResources;
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;
   prUrl?: string;
-  threadId?: string;
+  threadId: string;
   parentJobId?: string;
   turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */

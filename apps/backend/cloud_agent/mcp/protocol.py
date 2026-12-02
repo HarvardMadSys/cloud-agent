@@ -8,8 +8,8 @@ the bytes is someone else's job, injected here as :class:`ProtocolTransport`.
 
 **Versions are negotiated, never assumed.** A server is asked what it supports
 and the newest revision this platform implements is chosen. Sending a modern
-header to a legacy server produces an answer that looks like a protocol error
-from the server's side, which is the least debuggable failure in the whole
+header to a handshake-era server produces an answer that looks like a protocol
+error from the server's side, which is the least debuggable failure in the whole
 feature; the profile table makes the differences explicit instead.
 
 **A catalogue is discovered, not trusted.** Tools, resources and prompts are
@@ -124,18 +124,8 @@ class ProtocolProfile:
         }
 
 
-#: The revisions this platform implements. The 2024-11-05 entry is the legacy
-#: HTTP+SSE shape: handshake, no session header, a separate server stream, and
-#: a JSON reply to a POST rather than a stream.
+#: The revisions this platform implements, all carried over Streamable HTTP.
 PROFILES: Mapping[str, ProtocolProfile] = {
-    "2024-11-05": ProtocolProfile(
-        version="2024-11-05",
-        handshake=True,
-        session_header=False,
-        server_stream=True,
-        streaming_reply=False,
-        capabilities_at_handshake=True,
-    ),
     "2025-06-18": ProtocolProfile(
         version="2025-06-18",
         handshake=True,
@@ -439,7 +429,7 @@ def negotiate_version(server_supported: Iterable[str]) -> str:
 
     Preference follows this platform's own order rather than the server's: a
     server that lists an older revision first is stating its own preference,
-    not ours, and honouring it would pick a legacy transport on purpose.
+    not ours, and honouring it would pick an older revision on purpose.
     """
     offered = {str(version) for version in server_supported if version}
     for candidate in (PREFERRED_PROTOCOL_VERSION, *SUPPORTED_PROTOCOL_VERSIONS):

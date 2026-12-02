@@ -20,8 +20,7 @@ export function preserveResolvedTaskTitle(
   if (
     current?.title &&
     current.title_source &&
-    (current.id === incoming.id ||
-      (current.thread_id && current.thread_id === incoming.thread_id)) &&
+    (current.id === incoming.id || current.thread_id === incoming.thread_id) &&
     !taskTitleNeedsGeneration(current) &&
     (taskTitleNeedsGeneration(incoming) ||
       (current.title_source === 'manual' && incoming.title_source !== 'manual'))

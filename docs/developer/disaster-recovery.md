@@ -45,8 +45,8 @@ privately:
   identity namespace, hosts, placement, jobs, attempts, connections and compute
   records; never just the conversation tables.
 - **The deployment keys, apart from the database.** The `agent-keys` volume
-  holds `AGENT_SETTINGS_ENCRYPTION_KEY` (or the original `AGENT_SESSION_SECRET`
-  root), the account key and the database connection. Export them only to the
+  holds `AGENT_SETTINGS_ENCRYPTION_KEY`, the account key and the database
+  connection. Export them only to the
   encrypted backup storage:
 
   ```bash

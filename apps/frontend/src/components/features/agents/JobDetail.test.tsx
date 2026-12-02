@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { soleTurnConversationState } from '@/test/conversationState';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
 import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
@@ -76,7 +77,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/questions', () => ({
   listThreadQuestions: vi
@@ -235,10 +236,12 @@ const AGENT_CONFIG = agentConfig({
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
     turnNo: 1,
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -277,27 +280,22 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 
 /** A later turn of the conversation, as the thread read returns it. */
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return jobRow({
+  return {
+    ...RUNNING_JOB,
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: 'ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
-    cancel_requested: false,
     current_attempt_id: null,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     turn_no: 2,
-    revision: 1,
-    thread_revision: 1,
     state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
-    runtime: 'claude-code',
     model: 'qwen-test',
     model_connection_id: TEST_CONNECTION,
     ...overrides,
-  });
+  };
 }
 
 function openWorkspace() {
@@ -402,12 +400,7 @@ const HISTORY = [
 ];
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
-    const job = makeJob({
-      state: 'done',
-      turnNo: 1,
-      threadId: 'thread-questions',
-      currentAttemptId: 1,
-    });
+    const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
     const latest = jobRow({
       id: 'newer-live-job',
       thread_id: 'thread-questions',
@@ -677,8 +670,8 @@ describe('JobDetail', () => {
     ['signed out', {}, undefined, undefined],
     ['queued', { state: 'queued' }, 'alice', undefined],
     ['running', { state: 'running' }, 'alice', undefined],
-    ['a later queued turn', {}, 'alice', 'queued'],
-    ['a later running turn', {}, 'alice', 'running'],
+    ['a later queued turn', { conversationState: 'queued' }, 'alice', 'queued'],
+    ['a later running turn', { conversationState: 'running' }, 'alice', 'running'],
   ] as const)(
     'disables PR watching when the conversation is %s',
     async (_reason, overrides, userId, latestState) => {

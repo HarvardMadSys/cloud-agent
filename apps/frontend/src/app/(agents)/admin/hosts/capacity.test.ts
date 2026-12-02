@@ -44,7 +44,7 @@ import {
   summarizeSandboxes,
   svgXFromClientX,
 } from './capacity';
-import { runnerHost } from '@/test/runnerPool';
+import { runnerHost } from '@/test/runnerHost';
 
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
@@ -57,7 +57,6 @@ function inventory(over: Partial<AgentHostCapacityInventory> = {}): AgentHostCap
     stopped: 7,
     other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
     reason: null,
-    unscoped_legacy_containers: 0,
     duplicate_sandbox_id: false,
     ...over,
   };
@@ -221,7 +220,7 @@ describe('number formatting', () => {
 
 describe('cells', () => {
   it('states the concurrency quota without inventing a ceiling', () => {
-    const plain = { status: 'online' as const, slots_desired: null };
+    const plain = { status: 'online' as const, slots_desired: null, launch_error: null };
     expect(executionSlotsCell({ ...plain, slots_used: 2, slots_total: 3 })).toMatchObject({
       text: '2 / 3 in use',
       note: '1 free',
@@ -241,7 +240,7 @@ describe('cells', () => {
   });
 
   it('counts against what is enforced, never against what was merely saved', () => {
-    const host = { status: 'online' as const };
+    const host = { status: 'online' as const, launch_error: null };
     // Saved below what the host reports: the lower number is the denominator
     // at once, before the host has even heard about it.
     expect(
@@ -271,6 +270,7 @@ describe('cells', () => {
       slots_used: 0,
       slots_total: 3,
       slots_desired: 6,
+      launch_error: null,
     });
     expect(offline.note).toBe('3 free · 6 not applied');
     expect(offline.title).toContain('offline');
@@ -753,22 +753,6 @@ describe('retained sandboxes', () => {
 
     expect(summary.text).toBe('≥10 observed · Partial');
     expect(summary.reasons).toEqual(['inventory_not_reported']);
-  });
-
-  it('carries the legacy-unscoped warning into the total', () => {
-    const summary = summarizeSandboxes([
-      host({
-        capacity: capacity({
-          inventory: inventory({
-            unscoped_legacy_containers: 2,
-            reason: 'unscoped_legacy_containers',
-          }),
-        }),
-      }),
-    ]);
-    expect(summary.partial).toBe(true);
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.reasons).toContain('unscoped_legacy_containers');
   });
 });
 

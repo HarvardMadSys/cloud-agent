@@ -533,7 +533,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Return a bounded reader for hook marks inside one retained container."""
         if self.backend.runtime == KATA_RUNTIME:
             # Kata accepts marks only through the guest-root observer socket.
-            # The agent-owned compatibility file is deliberately not an
+            # The agent-owned mark file is deliberately not an
             # attribution authority in an untrusted sandbox.
             return tool_windows.ToolMarkReader(None)
         path = f"{CHAT_STATE_DIR}/{tool_windows.TOOL_MARK_FILE}"

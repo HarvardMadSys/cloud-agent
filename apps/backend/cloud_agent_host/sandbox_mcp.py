@@ -51,11 +51,10 @@ logger = logging.getLogger(__name__)
 GATEWAY = "/usr/local/bin/cloud-agent-mcp"
 #: Each step writes a file or, at most, starts a listener.
 STEP_TIMEOUT_S = 30
-_NO_GATEWAY = frozenset({126, 127})
 ROOT_UID = 0
 
-#: (container, slot) pairs this host saw left with no admission, by its own
-#: revoke or by finding no gateway. Anything else is revoked before trusted.
+#: (container, slot) pairs this host saw left with no admission by its own
+#: revoke. Anything else is revoked before trusted.
 _known_clean: set[tuple[str, int]] = set()
 _known_clean_lock = threading.Lock()
 
@@ -101,7 +100,6 @@ class _StepFailed(Exception):
         super().__init__(
             f"{step} failed" + (f" (status {status})" if status else "") + f": {detail}"
         )
-        self.status = status
 
 
 def _step(
@@ -181,15 +179,6 @@ def admit_sandbox_mcp(
         secrets = runner_secrets(servers, environment or {})
         _step(manager, spec, "server runner", ["runner", "start", str(slot_id)], uid, secrets)
     except _StepFailed as exc:
-        if exc.status in _NO_GATEWAY:
-            # An image older than the gateway: nothing there to admit or revoke.
-            with _known_clean_lock:
-                _known_clean.add(key)
-            if servers:
-                logger.warning(
-                    "sandbox MCP servers for %s: its image has no MCP gateway", spec.container_name
-                )
-            return False
         logger.warning("sandbox MCP for %s slot %s: %s", spec.container_name, slot_id, exc)
         return False
     return True

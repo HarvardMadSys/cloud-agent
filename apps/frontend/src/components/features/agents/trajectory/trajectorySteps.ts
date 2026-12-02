@@ -198,7 +198,7 @@ export function turnContextFromJobs(
     state: string;
     current_attempt_id?: number | null;
     task_prompt?: string;
-    turn_no?: number;
+    turn_no: number;
     created_at?: string | null;
   }>,
 ): TurnContext {
@@ -209,7 +209,7 @@ export function turnContextFromJobs(
       return [
         {
           jobId: job.id,
-          turnNo: job.turn_no ?? 1,
+          turnNo: job.turn_no,
           text: job.task_prompt,
           at: job.created_at ?? null,
         },

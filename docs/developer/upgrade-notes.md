@@ -251,6 +251,124 @@ or accept that for the length of the deployment. The table's lock is waited
 for at most five seconds, as above. The downgrade puts the column back, every
 group `quiescent`, and records its changes again.
 
+### Rows only an earlier release wrote are settled
+
+`0138_settle_older_release_rows` settles what only an earlier release left:
+
+- a queued follow-up of a successful turn whose conversation never had a
+  sandbox fails, with the detail the periodic sweep gave it, and an active
+  goal of that conversation pauses;
+- an environment snapshot that a test run saved is retired, and its host
+  deletes the object;
+- a conversation from before environments gets an environment binding that
+  carries its setup script and is not required, so its turns run as they did:
+  the script runs when a workspace is made, and never again in one it already
+  ran in;
+- a renewal policy saved without a move-out window gets the default, two
+  hours.
+
+It also drops what neither this release nor the one before reads or writes:
+the user-run MCP connector tables (`agent_mcp_connectors`,
+`agent_mcp_connector_connections`) with `agent_mcp_connections.connector_id`,
+`agent_mcp_legacy_bindings` and `agent_jobs.published_commit_sha`. It waits at
+most five seconds for each of its locks on `agent_threads`, `agent_jobs` and
+`agent_mcp_connections`; on a timeout it changes nothing and can be applied
+again. The control plane being replaced keeps serving on it. The downgrade
+puts the dropped schema back, empty, and leaves the settled rows as they are.
+
+## MCP servers must speak Streamable HTTP
+
+The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP
+2024-11-05 is gone. A connection saved on it (`http-sse`) fails with an error
+that asks for the server's Streamable HTTP address, and a new one is refused,
+in an import too. An address that refuses POST with 404 or 405 is reported as
+not accepting Streamable HTTP. Before upgrading, delete each such connection
+and add it again with the server's Streamable HTTP address (often `/mcp`
+instead of `/sse`).
+
+## Compute profiles live only in Admin
+
+`AGENT_COMPUTE_CONFIG`, `AGENT_COMPUTE_DIRECTORY`, `docker-compose.compute.yml`
+and the `deployment:` secrets mounted with them are no longer read. Before
+upgrading, register each file-backed profile in **Admin → Servers** (advanced
+manual setup), and release any server set up from one: its stored setup names
+`deployment:` references and bundle paths that this control plane refuses, so
+it cannot be rolled forward. Then remove both variables and the private
+compute directory. The poll and observation cadences come from Admin settings.
+
+## The settings root is read only as `AGENT_SETTINGS_ENCRYPTION_KEY`
+
+`AGENT_SESSION_SECRET` is no longer read as the settings root key. If it was
+this deployment's root, because `AGENT_SETTINGS_ENCRYPTION_KEY` was never set,
+set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value before upgrading: the
+key is the value, not its name, so every saved setting stays readable. Then
+remove `AGENT_SESSION_SECRET` from `.env`, and its file from the `agent-keys`
+volume if it was stored there. Until then `deploy.sh`, the `keys` service and
+the control plane refuse to start, and say so.
+
+## Retained chats need a current image
+
+Hosts no longer migrate or repair a retained container that an earlier build
+laid out:
+
+- Codex, OpenCode and Kilo provider homes left in `/agent-state/<cli>-members`
+  are no longer moved, so a container that still has them starts those
+  members fresh.
+- A container whose image lacks `/usr/local/bin/member-process-reaper` is
+  refused, and `AGENT_MEMBER_PROCESS_REAPER_SOURCE` is gone: remove it from any
+  `.env`.
+- A container without the MCP gateway or the browser launcher logs a failure.
+- Agent versions downloaded under the former shared repository name
+  `<namespace>-agent-runtime` are no longer used or cleaned up. Remove them
+  with `docker image rm`; they carry this deployment's namespace label.
+- **Admin → Servers** and the capacity answer no longer count chat containers
+  without a namespace label; such a container is skipped like another
+  deployment's.
+
+A host also refuses a heartbeat answer without `runtime_downloads`,
+`runtime_registry_url` or `sandbox_archive_settings`, and a registration answer
+without `status`. The control plane of this release always sends them, so
+deploy hosts with their control plane, as always.
+
+## A local stack needs an exact deployment SHA
+
+`deploy/local/dev.sh` no longer turns an `AGENT_DEPLOYMENT_SHA` of the form
+`local-…` in `deploy/local/.env.local` into `unknown`: it stops and asks for
+`unknown` or an exact 40-character commit. Set it to `unknown`, or regenerate
+the file.
+
+## The usage collector's setting is gone
+
+**Usage idle check interval** (`ledger_idle_s`) under **Admin → Settings**
+paced the usage collector, which went with the Gateway's grants. Nothing has
+read it since; a value an administrator saved is ignored.
+
+## A sign-in from before browser sessions ends
+
+A session cookie is now read only as a browser session, which holds the
+browser's signed-in accounts. A cookie from before browser sessions (#1135),
+naming a single account's session, no longer signs anyone in: its holder signs
+in again, and nothing else of theirs changes. Such a cookie can still be live
+for up to **Session lifetime** (`accounts.session_ttl_days`, 30 days by
+default) after the sign-in that set it. The session rows stay until they
+expire, as every session's do.
+
+## Answers kept for older clients are gone
+
+The web app of this release reads none of these; a script that calls the API
+may:
+
+- `GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue
+  (`pending_messages`, `pending_messages_complete`, `queue_paused_reason`), nor
+  sends `history_version`. Read the queue from
+  `GET /v1/agent/threads/{thread_id}/messages`.
+- `GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take only
+  `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are no
+  longer read: a request with only them reads `7d`. The answer's `period`
+  always names its `preset` and no longer has `days`.
+- `GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when the
+  deployment's Terms files are in use; the files are in `terms_by_locale`.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock
@@ -319,6 +437,18 @@ those sizes for each service in your Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
 services log to json-file at the sizes above. A different driver replaces the
 rotation options.
+
+## The old web addresses are gone
+
+`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
+that had moved, and the web app no longer serves them. An MCP authorization
+now returns straight to `/settings/plugins`, and `GET /v1/agent/config`
+reports `/settings/integrations` as its `github_install_url`. A bookmark of an
+old address, or a link to one in mail sent before the pages moved, now gets
+the web app's 404 page: use **Settings** and **Admin → Users** instead. If a
+GitHub App's optional Setup URL points at `/integrations`, point it at
+`/settings/integrations`; its Callback URL, `/connected?provider=github`, does
+not change.
 
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 

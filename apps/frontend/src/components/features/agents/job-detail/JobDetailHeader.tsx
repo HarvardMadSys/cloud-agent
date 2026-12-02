@@ -89,7 +89,7 @@ export function JobDetailHeader({
             )}
           </div>
           <ThreadActions
-            key={job.threadId ?? job.id}
+            key={job.threadId}
             job={{ ...job, title }}
             canFork={canForkCurrent}
             forking={forking}

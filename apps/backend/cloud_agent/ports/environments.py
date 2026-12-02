@@ -179,10 +179,8 @@ class EnvironmentRunRepository(Protocol):
         host: str,
         credential_hash: str,
         attestation: dict[str, Any],
-        *,
-        snapshot_capable: bool = False,
     ) -> dict[str, Any] | None:
-        """Claim a queued test, or a prebuild for a snapshot-capable host."""
+        """Claim a queued test or prebuild."""
         ...
 
     async def update_environment_run(
