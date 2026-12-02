@@ -21,7 +21,9 @@ export const trajectoryEn = {
   'trajectory.track': 'Execution overview; scroll to zoom, drag to select',
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
-  // What kind of step a mark stands for.
+  // What kind of step a mark stands for, lowercase inside the span and
+  // spanTitle frames. `stepDetails.kind.*` is the capitalized word for the
+  // inspector's heading: merging the two would change English labels.
   'trajectory.kind.user': 'user',
   'trajectory.kind.assistant': 'assistant',
   'trajectory.kind.tool': 'tool',

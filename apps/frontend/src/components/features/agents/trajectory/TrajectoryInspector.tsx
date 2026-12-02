@@ -141,7 +141,7 @@ function EventStepDetails({
           <span className="font-mono">
             {step.kind === 'user'
               ? t('stepDetails.userInput')
-              : (step.sourceEvents[0]?.event_type ?? step.label)}
+              : (step.sourceEvents[0]?.event_type ?? stepLabel(t, step))}
           </span>
         </DetailRow>
         <DetailRow

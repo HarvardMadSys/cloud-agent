@@ -247,14 +247,12 @@ export function ToolStepDetails({
   }
 
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
-  const activity = parseToolActivity(
-    step.toolName ?? step.label,
-    step.payloadValue,
-    step.mcpServer,
-  );
+  // The parsers read the name the call recorded, never a word shown on the page.
+  const recordedName = step.toolName ?? 'tool';
+  const activity = parseToolActivity(recordedName, step.payloadValue, step.mcpServer);
   const resultPayload = resultEvents[0]?.payload ?? {};
   const reply = recordedDelegationReply({
-    tool: step.toolName ?? step.label,
+    tool: recordedName,
     input: step.payloadValue,
     mcpServer: step.mcpServer,
     resultState:
