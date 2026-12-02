@@ -251,38 +251,6 @@ or accept that for the length of the deployment. The table's lock is waited
 for at most five seconds, as above. The downgrade puts the column back, every
 group `quiescent`, and records its changes again.
 
-## The usage collector's setting is gone
-
-**Usage idle check interval** (`ledger_idle_s`) under **Admin → Settings**
-paced the usage collector, which went with the Gateway's grants. Nothing has
-read it since; a value an administrator saved is ignored.
-
-## A sign-in from before browser sessions ends
-
-A session cookie is now read only as a browser session, which holds the
-browser's signed-in accounts. A cookie from before browser sessions (#1135),
-naming a single account's session, no longer signs anyone in: its holder signs
-in again, and nothing else of theirs changes. Such a cookie can still be live
-for up to **Session lifetime** (`accounts.session_ttl_days`, 30 days by
-default) after the sign-in that set it. The session rows stay until they
-expire, as every session's do.
-
-## Answers kept for older clients are gone
-
-The web app of this release reads none of these; a script that calls the API
-may:
-
-- `GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue
-  (`pending_messages`, `pending_messages_complete`, `queue_paused_reason`), nor
-  sends `history_version`. Read the queue from
-  `GET /v1/agent/threads/{thread_id}/messages`.
-- `GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take only
-  `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are no
-  longer read: a request with only them reads `7d`. The answer's `period`
-  always names its `preset` and no longer has `days`.
-- `GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when the
-  deployment's Terms files are in use; the files are in `terms_by_locale`.
-
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock
@@ -351,18 +319,6 @@ those sizes for each service in your Compose override
 (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
 services log to json-file at the sizes above. A different driver replaces the
 rotation options.
-
-## The old web addresses are gone
-
-`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
-that had moved, and the web app no longer serves them. An MCP authorization
-now returns straight to `/settings/plugins`, and `GET /v1/agent/config`
-reports `/settings/integrations` as its `github_install_url`. A bookmark of an
-old address, or a link to one in mail sent before the pages moved, now gets
-the web app's 404 page: use **Settings** and **Admin → Users** instead. If a
-GitHub App's optional Setup URL points at `/integrations`, point it at
-`/settings/integrations`; its Callback URL, `/connected?provider=github`, does
-not change.
 
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 
