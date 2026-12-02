@@ -246,9 +246,9 @@ sandbox answers no longer carry `snapshot_state`, and the database browser no
 longer lists it. The control plane being replaced reads the column in its Admin
 sandbox views and in its database browser's `agent_sandboxes`, so until its
 replacement serves, those fail; apply the migration with the writers stopped,
-or accept that for the length of the deployment. The table's lock is waited for at most five seconds, as above. The
-downgrade puts the column back, every group `quiescent`, and records its
-changes again.
+or accept that for the length of the deployment. The table's lock is waited
+for at most five seconds, as above. The downgrade puts the column back, every
+group `quiescent`, and records its changes again.
 
 ## The usage collector's setting is gone
 
