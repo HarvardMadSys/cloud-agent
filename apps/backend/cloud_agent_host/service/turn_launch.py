@@ -90,7 +90,7 @@ def handed_worker_id(payload: Mapping[str, Any], fallback: str) -> str:
     """The lease owner name the host handed with this turn, else the command line's.
 
     The host hands one with every turn. The command line's serves a turn
-    delivered without one, by hand or by an older caller.
+    delivered by hand, without one.
     """
     value = payload.get(WORKER_ID_KEY)
     return value if isinstance(value, str) and value.strip() else fallback

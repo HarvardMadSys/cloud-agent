@@ -540,9 +540,9 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Persist the prepared pre-prompt workspace exactly once.
 
-        With ``defer_upload`` a sandbox manager that can returns once the bundle
-        is durable on its host (``upload: pending``) and uploads it after; an
-        older one ignores the field and stores it first.
+        With ``defer_upload`` the sandbox manager returns once the bundle is
+        durable on its host (``upload: pending``) and uploads it after, when it
+        has an upload worker; without one it stores the bundle first.
         """
         return self._shared_request(
             "POST",

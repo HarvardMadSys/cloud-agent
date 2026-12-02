@@ -543,8 +543,8 @@ class _SharedLiveAttempt:
             context_status=self.context_status,
         )
         # The sandbox manager proved the group bridge inside that call, the same check
-        # the turn's commands would repeat. A sandbox manager that does not say so leaves
-        # every command to check for itself, as before.
+        # the turn's commands would repeat. A lease that does not say so leaves every
+        # command to check for itself.
         self.retained = RetainedChatBackend(
             self.manager,
             self.spec,
@@ -1094,11 +1094,11 @@ class _SharedLiveAttempt:
         # The whole-turn member window travels with the same terminal
         # frame. It is posted here, before the terminal transition below,
         # because the report is fenced on this attempt's live lease -- the
-        # same reason the legacy rollup above is posted here. A frame
+        # same reason the resource rollup above is posted here. A frame
         # without the key is a turn nobody measured, and is left absent
         # rather than filled with zeros.
         with contextlib.suppress(Exception):
-            # The sandbox manager ships the legacy rollup and the turn summary
+            # The sandbox manager ships the resource rollup and the turn summary
             # inside one ``resources`` object; reading the frame's top
             # level found nothing and silently reported no turn at all.
             turn_resources = (

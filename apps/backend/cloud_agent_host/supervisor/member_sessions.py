@@ -89,31 +89,6 @@ class SharedTurnTelemetry:
     #: capability. None is "not measured here", never a zero.
     turn_resources: dict[str, Any] | None = None
 
-    @property
-    def complete(self) -> bool:
-        """Compatibility view for callers that previously received only it."""
-        return self.observation.complete
-
-    @property
-    def source(self) -> str | None:
-        """Observer identifier from the process result."""
-        return self.observation.source
-
-    @property
-    def lost_events(self) -> int:
-        """Lost event count from the process result."""
-        return self.observation.lost_events
-
-    @property
-    def truncated(self) -> bool:
-        """Whether the bounded process journal was truncated."""
-        return self.observation.truncated
-
-    @property
-    def processes(self) -> tuple[Any, ...]:
-        """Observed process rows before wire serialization."""
-        return self.observation.processes
-
 
 class SharedTurnBoundaryError(SandboxError):
     """A failed activation boundary that still carries its closed telemetry."""

@@ -48,11 +48,8 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
 
-# Final states that never upload. ``blocked`` is the pre-skip spelling written
-# by older brokers; it is read exactly like ``skipped`` so groups those brokers
-# quarantined finish their lifecycle and continue after an upgrade.
-_UNARCHIVED_FINAL_STATES = frozenset({"skipped", "blocked"})
-_COMPLETED_FINAL_STATES = frozenset({"uploaded"}) | _UNARCHIVED_FINAL_STATES
+# Final states: uploaded, or ``skipped`` for a stop that never uploads.
+_COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",

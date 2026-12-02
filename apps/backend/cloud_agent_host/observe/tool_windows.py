@@ -48,15 +48,15 @@ MAX_TOOL_USE_ID = 200
 MAX_TOOL_MARK_BYTES = 1024 * 1024
 
 
-#: Legacy non-Kata fallback for boundary marks, relative to the state mount.
-#: Kata sends the same bounded fields to the guest-root observer instead; the
-#: agent-writable fallback is never trusted there.
+#: The non-Kata file for boundary marks, relative to the state mount. Kata
+#: sends the same bounded fields to the guest-root observer instead; the
+#: agent-writable file is never trusted there.
 TOOL_MARK_FILE = "tool-marks.log"
 TOOL_MARK_SANDBOX_PATH = f"/agent-state/{TOOL_MARK_FILE}"
 
 #: The immutable image helper used by Claude's command hooks.  ``exec``-ing
 #: this binary gives the eBPF census one recognizable instrumentation process
-#: instead of the former shell + date + sed process tree.
+#: instead of a shell + date + sed process tree.
 TOOL_MARK_HELPER = "/usr/local/libexec/freeinference-tool-mark"
 
 #: What the hook is allowed to have extracted. Bounding the charset is what
@@ -103,7 +103,7 @@ class ToolMark:
     ``host_mono`` places the mark on the sandbox manager's monotonic axis, where the
     message-level windows live. ``guest_mono_ns`` is the guest's own reading
     and is present only for a mark the trusted guest observer journaled; a
-    legacy mark read back from the agent-writable file carries a converted
+    file mark read back from the agent-writable file carries a converted
     wall clock and no guest reading.
     """
 
@@ -291,10 +291,10 @@ class ToolWindowTracker:
         announcing it is still in the pipe. How far the bracket lagged is
         reported per call for diagnosis instead.
 
-        A legacy mark comes from the agent-writable file with a wall clock
-        converted onto the sampler's axis, and keeps the old rule: both marks
-        must land inside the message window that brackets the call, so a
-        clock that stepped mid-turn cannot move a call somewhere it never ran.
+        A file mark comes from the agent-writable file with a wall clock
+        converted onto the sampler's axis, so both marks must land inside the
+        message window that brackets the call: a clock that stepped mid-turn
+        cannot move a call somewhere it never ran.
 
         A window that never closed is left alone whichever marks it has. Its
         open row is the record of a turn that ended mid-call; the pair is
@@ -302,7 +302,7 @@ class ToolWindowTracker:
         """
         retained = {window.tool_use_id for window in self._windows if window is not None}
         guest: dict[str, list[ToolMark]] = {}
-        legacy: dict[str, list[ToolMark]] = {}
+        filed: dict[str, list[ToolMark]] = {}
         unknown = 0
         for mark in marks:
             if mark.phase not in {"pre", "post"}:
@@ -310,7 +310,7 @@ class ToolWindowTracker:
             if mark.tool_use_id not in retained:
                 unknown += 1
                 continue
-            bucket = guest if mark.from_guest else legacy
+            bucket = guest if mark.from_guest else filed
             bucket.setdefault(mark.tool_use_id, []).append(mark)
         outcomes: list[MarkOutcome] = []
         call_seq = 0
@@ -320,7 +320,7 @@ class ToolWindowTracker:
             call_seq += 1
             # The guest journal is the authority wherever it spoke; the file
             # is only read where there is no observer to speak.
-            candidates = guest.get(window.tool_use_id) or legacy.get(window.tool_use_id) or []
+            candidates = guest.get(window.tool_use_id) or filed.get(window.tool_use_id) or []
             outcome, adopted = _adopt(window, call_seq, candidates)
             outcomes.append(outcome)
             if adopted is not None:
@@ -345,7 +345,7 @@ class ToolWindowTracker:
 def _milliseconds(seconds: float) -> int | None:
     """``seconds`` in whole milliseconds, or ``None`` when that is no number.
 
-    A legacy mark's clock is whatever the agent-writable file says, and one
+    A file mark's clock is whatever the agent-writable file says, and one
     too far from the window has no lag a report can carry.
     """
     value = seconds * 1000
@@ -475,9 +475,8 @@ def hook_settings(mark_path: str) -> dict[str, Any]:
     Passive by contract. The shell ``exec`` replaces itself with one immutable
     image helper, which timestamps before reading stdin and always exits zero.
     In Kata that helper sends the mark to the guest-root observer; trusted
-    non-Kata development falls back to the bounded legacy state file. If an
-    older image lacks the helper the shell exits zero and the call simply stays
-    message-level.
+    non-Kata development falls back to the bounded mark file. Without the
+    helper the shell exits zero and the call simply stays message-level.
     """
     if mark_path != TOOL_MARK_SANDBOX_PATH:
         raise ValueError("tool mark path must use the fixed sandbox state location")
@@ -513,7 +512,7 @@ class ToolMarkReader:
     a resident session writes every turn's marks to the same file, and reading
     from the top would give turn two the boundaries of turn one.
 
-    Legacy marks carry a wall clock while samples carry a monotonic one. The
+    File marks carry a wall clock while samples carry a monotonic one. The
     offset between them is taken once, here, and the tracker refuses any mark
     that lands outside the window it is meant to narrow. Kata does not use
     this reader: its guest-root journal carries monotonic marks directly.
