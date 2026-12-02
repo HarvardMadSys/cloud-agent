@@ -520,6 +520,7 @@ function SideChatContent({
                       label={t('sideChat.effort')}
                       value={effort}
                       offer={effortChoice.offer}
+                      connectionId={model.connectionId}
                       dropped={effortChoice.dropped}
                       onChange={(value) => {
                         pickedEffort.current = true;
