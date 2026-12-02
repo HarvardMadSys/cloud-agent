@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -36,7 +36,9 @@ from cloud_agent_host.sandbox_incidents import (
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED, parse_incidents
 
-REPO = Path(__file__).resolve().parents[2]
+if TYPE_CHECKING:
+    from pathlib import Path
+
 CONTAINER = "c" * 64
 
 

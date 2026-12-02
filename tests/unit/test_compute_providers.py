@@ -373,16 +373,6 @@ def _provision(name: str | None = None) -> dict[str, object]:
     return config
 
 
-def _routes(responses: dict[tuple[str, str], httpx.Response]):
-    def respond(request):
-        key = (request.method, request.url.path)
-        if key not in responses:
-            raise AssertionError(key)
-        return responses[key]
-
-    return respond
-
-
 @pytest.mark.asyncio
 async def test_cloudlab_missing_profile_is_rejected_before_create():
     requests = []

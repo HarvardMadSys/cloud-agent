@@ -18,7 +18,6 @@ from tests.support.migrations import apply_migrations, downgrade_to
 pytestmark = pytest.mark.dbtest
 
 _BEFORE = "0118_operator_model_connections"
-_THIS = "0119_drop_account_provisioning"
 _TABLES = ("agent_account_provisioning", "agent_account_provisioning_activation")
 _WITHDRAWN = {
     "accounts.inference_provisioning_enabled": True,

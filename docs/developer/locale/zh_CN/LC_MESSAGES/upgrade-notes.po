@@ -917,13 +917,11 @@ msgstr "独立账号切换"
 #: ../developer/upgrade-notes.md:389
 msgid ""
 "Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, "
-"admission and inference are gone ([decision](../agents/specs/2026-10-30"
-"-independent-accounts-only.md)), and two things from that era are "
-"refused:"
+"admission and inference are gone ([accounts guide](local-accounts.md"
+"#enabling-it)), and two things from that era are refused:"
 msgstr ""
-"Cloud Agent 使用自己的账号。HybridInference Gateway "
-"的登录、准入和推理都已移除（[决定](../agents/specs/2026-10-30-independent-accounts-"
-"only.md)），那个时期留下的两样东西会被拒绝："
+"Cloud Agent 使用自己的账号。HybridInference Gateway 的登录、准入和推理都已移除（[账号指南](local-"
+"accounts.md#enabling-it)），那个时期留下的两样东西会被拒绝："
 
 #: ../developer/upgrade-notes.md:394
 msgid ""

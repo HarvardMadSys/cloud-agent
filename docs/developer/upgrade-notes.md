@@ -388,7 +388,7 @@ pgAdmin and `psql` show its old state, and the documented backup dumps it. The
 
 Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, admission
 and inference are gone
-([decision](../agents/specs/2026-10-30-independent-accounts-only.md)), and two
+([accounts guide](local-accounts.md#enabling-it)), and two
 things from that era are refused:
 
 - **A Gateway variable.** The control plane stops at startup, and
