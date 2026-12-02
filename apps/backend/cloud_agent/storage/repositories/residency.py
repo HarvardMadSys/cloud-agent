@@ -52,11 +52,10 @@ class PostgresResidencyRepository:
         enrolled. Attempt id, lease generation, current-job ownership,
         membership ownership, status, lease expiry and the host's enrollment
         are checked in the same transaction as rotation, so a delayed request
-        from a superseded attempt cannot revoke its successor's grant, and a
-        removed machine's saved worker token cannot mint fresh member grants.
-        The membership generation only ever increments, and every rotation
-        clears the grant so the caller revokes the predecessor's
-        (``previous_grant_id``) and mints anew.
+        from a superseded attempt cannot end its successor's residency, and a
+        removed machine's saved worker token cannot mint fresh member
+        credentials. The membership generation only ever increments, so every
+        credential bound to an earlier generation stops opening anything.
 
         ``runtime_id`` and ``runtime_version`` are accepted for the worker
         contract and not stored: the sandbox the membership belongs to is the
@@ -96,7 +95,7 @@ class PostgresResidencyRepository:
             # Attempt, then membership: the order every admission writer keeps.
             member = await conn.fetchrow(
                 """
-                SELECT m.residency_grant_id, g.host, g.runtime_id, g.runtime_version
+                SELECT g.host, g.runtime_id, g.runtime_version
                 FROM agent_thread_sandbox_memberships m
                 JOIN agent_sandboxes g ON g.id = m.sandbox_id
                 WHERE m.thread_id = $1 AND g.host = $2
@@ -136,13 +135,12 @@ class PostgresResidencyRepository:
         result["host"] = member["host"]
         result["runtime_id"] = member["runtime_id"]
         result["runtime_version"] = member["runtime_version"]
-        result["previous_grant_id"] = member["residency_grant_id"]
         result["establishing_job_id"] = earns["job_id"]
         result["establishing_attempt_id"] = attempt["id"]
         result["user_id"] = earns["user_id"]
         result["model"] = earns["model"]
         # What the establishing turn runs on, so the caller hands this
-        # residency the owner connection's key instead of minting a grant.
+        # residency the key of the connection it runs on.
         result["runtime"] = earns["runtime"]
         result["reasoning_effort"] = earns["reasoning_effort"]
         result["model_connection_id"] = earns["model_connection_id"]
@@ -154,13 +152,12 @@ class PostgresResidencyRepository:
         residencies: Sequence[tuple[str, int]],
         ttl_seconds: float,
         host: str | None = None,
-    ) -> dict[tuple[str, int], str]:
+    ) -> set[tuple[str, int]]:
         """Extend several residencies' leases at once.
 
-        Returns the grant id of every residency extended, by ``(thread_id,
-        generation)`` (``""`` for one without a grant); one missing from the
-        answer was not extended. Only the generation that holds a residency
-        extends it. ``host`` narrows the write to the machine the row names: a
+        Returns the ``(thread_id, generation)`` of every residency extended;
+        one missing from the answer was not extended. Only the generation that
+        holds a residency extends it. ``host`` narrows the write to the machine the row names: a
         beat is a holder's statement, and a guessed (thread, generation) from
         anywhere else must extend nothing. Expiry is equally final: a hot row
         waiting for the reaper cannot use a late beat to regain authority.
@@ -182,11 +179,11 @@ class PostgresResidencyRepository:
             dict.fromkeys((str(thread), int(generation)) for thread, generation in residencies)
         )
         if not beats:
-            return {}
+            return set()
         threads = [thread for thread, _ in beats]
         generations = [generation for _, generation in beats]
 
-        async def extend() -> dict[tuple[str, int], str]:
+        async def extend() -> set[tuple[str, int]]:
             async with self._pool.acquire() as conn, conn.transaction():
                 await conn.execute(
                     """
@@ -208,28 +205,25 @@ class PostgresResidencyRepository:
                     ttl_seconds,
                     host,
                 )
-            return {
-                (row["thread_id"], int(row["residency_generation"])): row["grant_id"]
-                for row in rows
-            }
+            return {(row["thread_id"], int(row["residency_generation"])) for row in rows}
 
         return await retry_deadlock_victim("heartbeat_residencies", extend)
 
     async def release_residency(
         self, *, thread_id: str, generation: int, host: str | None = None
-    ) -> str | None:
+    ) -> bool:
         """End a residency (teardown/eviction) — only its own generation.
 
-        Returns ``None`` when nothing was released, else the grant id to
-        revoke (``""`` when the residency ran without one).
+        Returns whether this call released it.
         """
         async with self._pool.acquire() as conn:
-            return await conn.fetchval(
+            released = await conn.fetchval(
                 RELEASE_RESIDENCY_MEMBERS_SQL,
                 thread_id,
                 generation,
                 host,
             )
+        return released is not None
 
     async def release_shared_residency_if_quiescent(
         self,
@@ -239,20 +233,20 @@ class PostgresResidencyRepository:
         process_generation: int,
         host: str,
         sandbox_id: str,
-    ) -> str | None:
+    ) -> bool:
         """Release a stopped shared member unless a durable transition owns it.
 
         A host observation is sampled before its heartbeat transaction. Native
         Fork can rotate and mint a new residency after that sample but before
         the heartbeat reaches this method. The group's durable operation fence,
         member attempt, and observed process generation therefore participate
-        in the same UPDATE that releases the grant. The membership must also
+        in the same UPDATE that releases the residency. The membership must also
         have accepted the stopped/lost observation; checking any of these in
         Python would recreate the revoke-after-mint race this method exists to
         prevent.
         """
         async with self._pool.acquire() as conn:
-            return await conn.fetchval(
+            released = await conn.fetchval(
                 RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL,
                 thread_id,
                 generation,
@@ -260,6 +254,7 @@ class PostgresResidencyRepository:
                 sandbox_id,
                 process_generation,
             )
+        return released is not None
 
     async def open_shared_residencies(
         self, *, residencies: Sequence[tuple[str, str, int]]

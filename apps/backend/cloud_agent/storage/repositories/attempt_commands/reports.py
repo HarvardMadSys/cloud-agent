@@ -367,13 +367,13 @@ class ReportsMixin(AttemptCommandsBase):
         same window — it is a different window claiming the same attempt, and
         accepting it would silently splice two measurements together.
 
-        This never touches the legacy aggregate columns or the tool-call and
+        This never touches the attempt's sampler totals or the tool-call and
         process child rows. Those describe what the container sampler and the
         process observer saw, which is independent evidence; this snapshot
         describes the member's own window. Neither replaces the other, so a
         turn may have either, both, or neither.
 
-        When this runs first it inserts a legacy-compatible base row — the
+        When this runs first it inserts the attempt's base resource row — the
         same "no container totals were attributed to this member" statement
         ``shared-member-v1`` already makes, never a fabricated measurement.
 
@@ -485,7 +485,7 @@ class ReportsMixin(AttemptCommandsBase):
         none of them is a transient failure worth retrying.
         """
         if stored_seq is None:
-            # The row exists for the legacy accounting only. The first
+            # The row holds only the sampler's accounting so far. The first
             # snapshot may take it over, and nothing can conflict with a
             # sequence that was never recorded.
             return "accept"

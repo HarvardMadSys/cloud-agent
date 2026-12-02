@@ -271,8 +271,8 @@ class OwnerResourceDay(OwnerResourceTotals):
 class OwnerResourceHistory(BaseModel):
     """The owner's container use per UTC bucket, summed over every container.
 
-    ``days`` keeps its name for older clients; with a long range each entry is
-    a week or a month, which ``period.bucket`` names.
+    ``days`` holds one entry per bucket; with a long range each entry is a
+    week or a month, which ``period.bucket`` names.
     """
 
     model_config = ConfigDict(extra="forbid")

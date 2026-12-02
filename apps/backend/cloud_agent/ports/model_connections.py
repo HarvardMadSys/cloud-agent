@@ -112,7 +112,7 @@ class ModelConnectionRepository(Protocol):
     ) -> list[dict[str, Any]]:
         """End every open residency started on an older revision, or on a dead connection.
 
-        Returns ``thread_id``, ``generation``, ``host`` and ``grant_id`` per
+        Returns ``thread_id``, ``generation`` and ``host`` per
         released residency, for the caller to close its process.
         """
         ...

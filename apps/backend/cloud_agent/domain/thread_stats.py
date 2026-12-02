@@ -435,9 +435,8 @@ def summarize_thread_rollups(
     for job_id, job_rollups in by_job.items():
         ordered = sorted(job_rollups, key=lambda item: item.attempt_id)
         for item in ordered:
-            # Keep the legacy reducer's per-execution addition order. Besides
-            # semantics, this preserves the exact IEEE-754 result stored and
-            # returned before rollups existed.
+            # Add in the per-execution order :func:`summarize_thread` uses over
+            # the events, so the float sums match its result exactly.
             tool_calls += item.tool_calls
             failed_tool_calls += item.failed_tool_calls
             wall_seconds += item.wall_seconds
@@ -521,9 +520,9 @@ def attempt_rollup_from_payload(
         job_id=job_id,
         tool_calls=_cache_int(payload, "tool_calls"),
         failed_tool_calls=_cache_int(payload, "failed_tool_calls"),
-        # The legacy reducer follows ledger sequence rather than wall-clock
-        # order. Old clock skew can therefore produce a negative span, and
-        # the cache must retain it rather than rescan that attempt forever.
+        # The reducer follows event sequence rather than wall-clock order, so
+        # clock skew can produce a negative span, and the cache must retain it
+        # rather than rescan that attempt forever.
         wall_seconds=_cache_float(payload, "wall_seconds", allow_negative=True),
         tool_seconds=_cache_float(payload, "tool_seconds"),
         first_output_at=first_output_at,

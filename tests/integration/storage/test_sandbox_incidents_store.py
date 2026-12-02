@@ -52,14 +52,14 @@ def _row(incident_id: str, kind: str, *, thread_id: str | None = None, notice=No
 
 async def _group(db, store):
     """A sandbox with one member whose turn is running."""
-    origin, attempt_id, _ = await _seed_attempt(db, store, job=await seed(db, store, SANDBOX))
+    origin, attempt_id = await _seed_attempt(db, store, job=await seed(db, store, SANDBOX))
     await member(db, SANDBOX, origin, 0, attempt=attempt_id)
     return origin, attempt_id
 
 
 async def _join(db, store, slot: int):
     """Another chat joins the sandbox with a running turn of its own."""
-    job, attempt_id, _ = await _seed_attempt(db, store, job=await _create_job(store))
+    job, attempt_id = await _seed_attempt(db, store, job=await _create_job(store))
     await member(db, SANDBOX, job, slot, attempt=attempt_id)
     return job, attempt_id
 
@@ -278,7 +278,7 @@ async def test_the_cursor_moves_when_the_prompt_goes_out_not_when_the_container_
     # The container started; the turn then failed before its prompt went out.
     assert await _untold(incidents, thread) == ["a"]
 
-    _, retry_id, _ = await _seed_attempt(db, store, job=origin, attempt_no=2)
+    _, retry_id = await _seed_attempt(db, store, job=origin, attempt_no=2)
     await _tell(db, incidents, thread, retry_id, lease_generation=2)
     assert await _untold(incidents, thread) == []
 

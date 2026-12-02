@@ -407,8 +407,9 @@ class PostgresPendingMessageRepository:
                     )
                 # Queue insertion shares the idle-only admission fence too:
                 # a sibling cannot insert waiting work after its empty-queue
-                # check but before the guarded turn commits. Legacy threads
-                # without a membership keep their ordinary enqueue behavior.
+                # check but before the guarded turn commits. A chat whose
+                # first turn has not reached a host has no membership yet,
+                # and no group to lock.
                 membership = await conn.fetchrow(
                     "SELECT sandbox_id FROM agent_thread_sandbox_memberships "
                     "WHERE thread_id = $1 FOR UPDATE",

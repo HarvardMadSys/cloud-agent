@@ -23,7 +23,11 @@ from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
 )
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    FORK_HELPER,
+    SHARED_SANDBOX_CAPABILITY,
+    SHARED_SANDBOX_HELPER_PINS,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -109,6 +113,7 @@ async def _reserve(store: Storage, job: dict, claim: dict, host: str) -> dict:
         runtime_version=claim.get("runtime_version"),
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=job["execution_profile"],
+        fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
     )
     assert sandbox is not None
     return sandbox

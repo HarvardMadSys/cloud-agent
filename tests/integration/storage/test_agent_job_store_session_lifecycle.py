@@ -71,7 +71,7 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
             generation=first,
             host="shared-runner",
         )
-        is None
+        is False
     )
     async with pool.acquire() as conn:
         member = await conn.fetchrow(
@@ -125,9 +125,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     )
     sibling = await _create_job(store, task_prompt="forked sibling")
     async with pool.acquire() as conn:
-        # The settled turn's publication finished, as it would before a
-        # sandbox can stop.
-        await conn.execute("UPDATE agent_sandbox_snapshots SET state = 'published'")
+        # The workspace is quiescent, as it is before a sandbox can stop.
         await conn.execute(
             "UPDATE agent_sandboxes SET snapshot_state = 'quiescent' WHERE id = $1",
             sandbox["sandbox_id"],
@@ -276,8 +274,8 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
         pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
     )
     assert child is not None and child["state"] == "queued"
-    # A terminal parent without the scoped continuity cleanup, as can exist
-    # in legacy data. Claiming does not depend on a second state update.
+    # A terminal parent whose scoped continuity cleanup did not run.
+    # Claiming does not depend on a second state update.
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'failed', current_attempt_id = NULL WHERE id = $1",
@@ -292,11 +290,11 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
-async def test_queued_cleanup_fails_tail_after_success_without_retained_context(
+async def test_a_follow_up_of_a_success_without_retained_context_is_never_claimed(
     pool,
     store: Storage,
 ):
-    """Legacy success cannot cause a queued follow-up to start a fresh sandbox."""
+    """A successful parent without a membership never sends its follow-ups to a fresh sandbox."""
     parent = await _create_job(store)
     child = await append_follow_up(
         pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
@@ -314,11 +312,6 @@ async def test_queued_cleanup_fails_tail_after_success_without_retained_context(
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == other["id"]
     assert await _claim(store, worker_id="w2", lease_ttl_seconds=60) is None
-    await store.attempt_commands.sweep_queued_follow_ups()
-    for pending in (child, grandchild):
-        saved = await store.conversation_queries.get_job(pending["id"])
-        assert saved["state"] == "failed"
-        assert "predates retained-session continuity" in saved["detail"]
 
 
 @pytest.mark.parametrize("lost_field", ["context_status", "native_state"])

@@ -1074,7 +1074,7 @@ async def worker_report_turn_resources(
 ) -> WorkerAckResponse:
     """Record one cumulative whole-turn member execution window.
 
-    A separate report from the legacy resource rollup, with its own semantics:
+    A separate report from the attempt's resource rollup, with its own semantics:
     it is cumulative rather than a closed window, so the same snapshot can
     arrive more than once while ``report_seq`` stays the only thing that
     orders it. ``stored`` and ``duplicate`` are both success — an acknowledged

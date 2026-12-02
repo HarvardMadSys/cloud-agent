@@ -94,8 +94,8 @@ async def store(db):
     return Storage(db)
 
 
-async def _beat(store, thread_id: str, generation: int, host: str = "runner-a") -> str | None:
-    """One residency's 60-second beat from ``host``: its grant id, or ``None`` if not extended."""
+async def _beat(store, thread_id: str, generation: int, host: str = "runner-a") -> bool:
+    """One residency's 60-second beat from ``host``: whether it was extended."""
     return await heartbeat_one(
         store.residency, thread_id=thread_id, generation=generation, ttl_seconds=60, host=host
     )
@@ -109,9 +109,7 @@ async def _resident_host(db, thread_id: str) -> dict | None:
             SELECT m.thread_id, m.sandbox_id, g.host, g.runtime_id, g.runtime_version,
                    m.residency_generation AS generation,
                    m.residency_status AS status,
-                   m.residency_lease_expires_at AS lease_expires_at,
-                   m.residency_grant_id AS grant_id,
-                   m.residency_binding_id AS ledger_binding_id
+                   m.residency_lease_expires_at AS lease_expires_at
             FROM agent_thread_sandbox_memberships m
             JOIN agent_sandboxes g ON g.id = m.sandbox_id
             WHERE m.thread_id = $1 AND m.residency_status = 'hot'
@@ -2425,14 +2423,14 @@ async def test_a_takeover_bumps_the_generation_and_the_old_one_is_dead(db, store
     live = await _resident_host(db, job["thread_id"])
     assert (live["host"], live["generation"]) == ("runner-a", 2)
     # The previous generation can neither re-promote nor end its successor.
-    assert await _beat(store, job["thread_id"], 1) is None
+    assert await _beat(store, job["thread_id"], 1) is False
     assert (
         await store.residency.release_residency(
             thread_id=job["thread_id"], generation=1, host="runner-a"
         )
-        is None
+        is False
     )
-    assert await _beat(store, job["thread_id"], 2) is not None
+    assert await _beat(store, job["thread_id"], 2) is True
 
 
 async def test_stale_attempt_cannot_rotate_the_current_residency(db, store, hosts):
@@ -2488,18 +2486,18 @@ async def test_residency_writes_are_scoped_to_the_holding_host(store, hosts):
     )
     generation = row["generation"]
 
-    assert await _beat(store, job["thread_id"], generation, host="runner-b") is None
+    assert await _beat(store, job["thread_id"], generation, host="runner-b") is False
     assert (
         await store.residency.release_residency(
             thread_id=job["thread_id"], generation=generation, host="runner-b"
         )
-        is None
+        is False
     )
     assert (
         await store.residency.release_residency(
             thread_id=job["thread_id"], generation=generation, host="runner-a"
         )
-        is not None
+        is True
     )
 
 
@@ -2518,7 +2516,7 @@ async def test_an_expired_residency_cannot_be_revived_by_a_late_heartbeat(db, st
     )
     await _expire_residency(db, thread_id=job["thread_id"])
 
-    assert await _beat(store, job["thread_id"], row["generation"]) is None
+    assert await _beat(store, job["thread_id"], row["generation"]) is False
     assert await _resident_host(db, job["thread_id"]) is None
     assert [item["thread_id"] for item in await store.residency.reap_expired_residencies()] == [
         job["thread_id"]
@@ -2606,7 +2604,7 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
     assert revived["generation"] == 2
 
 
-async def test_establish_returns_what_the_grant_mint_needs(store, hosts):
+async def test_establish_returns_what_the_credential_mint_needs(store, hosts):
     """Retained-session design §6: mint a thread-attributed grant from exactly
     what the earn-gate already proved — the establishing claim's user, model
     and attempt — so the row must carry all three."""
@@ -2626,7 +2624,6 @@ async def test_establish_returns_what_the_grant_mint_needs(store, hosts):
     assert row["model"] == "glm-5.1"
     assert row["establishing_job_id"] == job["id"]
     assert row["establishing_attempt_id"] == claim["attempt_id"]
-    assert row["previous_grant_id"] is None
 
 
 async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(db, store, hosts):
@@ -2648,8 +2645,8 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         ttl_seconds=60,
     )
 
-    assert await _beat(store, job["thread_id"], 1) == ""
-    assert await _beat(store, job["thread_id"], 1) == ""
+    assert await _beat(store, job["thread_id"], 1) is True
+    assert await _beat(store, job["thread_id"], 1) is True
     assert (await _resident_host(db, job["thread_id"]))["generation"] == 1
 
     async with db.acquire() as conn:
@@ -2661,7 +2658,7 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         )
 
     assert await _resident_host(db, job["thread_id"]) is None
-    assert await _beat(store, job["thread_id"], 1) is None
+    assert await _beat(store, job["thread_id"], 1) is False
     # The late beat did not push the lease forward, so the reaper still owns it.
     assert await _resident_host(db, job["thread_id"]) is None
     lapsed = await store.residency.reap_expired_residencies()
@@ -2680,12 +2677,12 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(d
         ttl_seconds=-1,
     )
     assert await _resident_host(db, expired_job["thread_id"]) is None
-    assert await _beat(store, expired_job["thread_id"], 1) is None
+    assert await _beat(store, expired_job["thread_id"], 1) is False
     assert (
         await store.residency.release_residency(
             thread_id=expired_job["thread_id"], generation=1, host="runner-a"
         )
-        == ""
+        is True
     )
     assert await store.residency.reap_expired_residencies() == []
 

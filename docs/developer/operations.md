@@ -1513,12 +1513,11 @@ to keep a process alive.
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier
-point also needs the host's current image to be the group's own, or else the
-group's recorded `claude-session-fork` helper
-(`agent_sandboxes.fork_helper_version`) to be the reviewed one and the host's
-image to still ship the CLI version the container runs. A group with an older or
-unknown helper needs the exact image.
-Sending a message into a running turn follows the same CLI-version rule.
+point also needs the group's recorded `claude-session-fork` helper
+(`agent_sandboxes.fork_helper_version`) to be the reviewed one, and the host to
+drive the CLI version the container runs: its current image is the group's own,
+or still ships that version. A group with an older or unknown helper is not
+forked. Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
 interface to chat state; nothing is mapped from the host. Every turn that has

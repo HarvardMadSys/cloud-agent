@@ -46,7 +46,7 @@ async def test_byte_cutoffs_advance_without_losing_messages(store, queries, db):
     assert cuts > 0
 
 
-async def test_wide_job_fields_and_queue_snapshots_are_explicitly_incomplete(store, queries, db):
+async def test_wide_job_fields_are_explicit_previews(store, queries, db):
     root = await history(store, db, 2)
     async with db.acquire() as conn:
         await conn.execute(
@@ -55,23 +55,7 @@ async def test_wide_job_fields_and_queue_snapshots_are_explicitly_incomplete(sto
             "x" * 100000,
             '{"large":"' + "x" * 20000 + '"}',
         )
-        await conn.execute(
-            "INSERT INTO agent_pending_messages(id,thread_id,user_id,state,prompt) VALUES('pending',$1,$2,'queued',$3)",
-            root["thread_id"],
-            root["user_id"],
-            "p" * 100000,
-        )
     page = thread_response(await queries.get_thread_for_job(job_id=root["id"], user_id="user-1"))
     assert all(job.thread_preview for job in page.jobs)
     assert all(len(job.task_prompt) == 4096 for job in page.jobs)
-    assert page.pending_messages_complete is False
-    assert page.pending_messages == []
     assert len(page.model_dump_json().encode()) <= THREAD_PAGE_BYTES
-    # No preview replaced the editable source of truth.
-    async with db.acquire() as conn:
-        assert (
-            await conn.fetchval(
-                "SELECT length(prompt) FROM agent_pending_messages WHERE id='pending'"
-            )
-            == 100000
-        )

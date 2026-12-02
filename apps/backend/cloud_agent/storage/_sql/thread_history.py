@@ -7,23 +7,17 @@ from typing import Any
 from cloud_agent.domain.thread_history import (
     THREAD_DETAIL_CHARS,
     THREAD_PAGE_MAX,
-    THREAD_PENDING_LIMIT,
     THREAD_PREVIEW_CHARS,
     parse_history_cursor,
 )
 from cloud_agent.storage._sql.jobs import JOB_SUMMARY_SELECT
-from cloud_agent.storage._sql.pending_messages import (
-    PENDING_MESSAGE_COLUMNS,
-    pending_attachments,
-    pending_message_row,
-)
 from cloud_agent.storage._sql.rows import job_row_to_dict, sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
 _PHASE = "CASE WHEN m.role = 'user' AND NOT m.mid_turn THEN 0 ELSE 1 END"
 _OWNER_THREAD = """
 SELECT t.id, t.repo, t.title, t.created_at, t.updated_at,
-       t.pinned_at, t.archived_at, t.queue_paused_reason,
+       t.pinned_at, t.archived_at,
        latest.id AS current_job_id, latest.turn_no AS current_turn_no, j.turn_no AS anchor_turn_no
 FROM agent_threads t
 JOIN agent_jobs j ON j.thread_id = t.id
@@ -99,25 +93,6 @@ def _entries_query(forward: bool) -> str:
     """
 
 
-async def _pending_snapshot(conn: Any, thread_id: str) -> tuple[list[dict[str, Any]], bool]:
-    """Keep small legacy queue snapshots; never return editable truncated prompts."""
-    columns = PENDING_MESSAGE_COLUMNS.replace(
-        "prompt,", f"left(prompt, {THREAD_PREVIEW_CHARS}) AS prompt,"
-    )
-    rows = await conn.fetch(
-        f"SELECT {columns}, length(prompt) AS prompt_length FROM agent_pending_messages "
-        "WHERE thread_id = $1 ORDER BY position LIMIT $2",
-        thread_id,
-        THREAD_PENDING_LIMIT + 1,
-    )
-    if len(rows) > THREAD_PENDING_LIMIT or any(
-        row["prompt_length"] > THREAD_PREVIEW_CHARS for row in rows
-    ):
-        return [], False
-    held = await pending_attachments(conn, [str(row["id"]) for row in rows])
-    return [pending_message_row(row, held.get(str(row["id"]))) for row in rows], True
-
-
 async def read_thread_page(
     conn: Any,
     *,
@@ -128,7 +103,7 @@ async def read_thread_page(
     limit: int,
     anchor: bool = False,
 ) -> dict[str, Any] | None:
-    """Read one repeatable snapshot, including the queue and latest turn identity."""
+    """Read one repeatable snapshot of a history page and the latest turn's identity."""
     if not 1 <= limit <= THREAD_PAGE_MAX or (cursor is not None and after is not None):
         raise ValueError("Invalid thread history page request")
     async with conn.transaction(isolation="repeatable_read", readonly=True):
@@ -160,7 +135,6 @@ async def read_thread_page(
                 row[field] = thread[field]
             if sandbox is not None:
                 row["thread_sandbox"] = sandbox_row_to_dict(sandbox)
-        pending, complete = await _pending_snapshot(conn, thread["id"])
     return {
         **dict(thread),
         "jobs": rows,
@@ -171,8 +145,6 @@ async def read_thread_page(
             )
             if row["phase"] >= 0
         ],
-        "pending_messages": pending,
-        "pending_messages_complete": complete,
         "_entries": [dict(row) for row in entries[:limit]],
         "_has_more": len(entries) > limit,
         "_forward": after is not None,

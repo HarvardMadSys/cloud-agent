@@ -2384,7 +2384,7 @@ async def test_the_0007_migration_maps_legacy_server_names_onto_bindings() -> No
                 _OTHER,
             )
 
-        apply_migrations(config)
+        apply_migrations(config, "0008_generic_mcp_connections")
 
         async with pool.acquire() as conn:
             mapped = await conn.fetch(

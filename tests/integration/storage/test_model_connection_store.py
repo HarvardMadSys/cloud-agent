@@ -406,7 +406,6 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
             "thread_id": job["thread_id"],
             "generation": sandbox["residency_generation"],
             "host": "shared-runner",
-            "grant_id": "",
         }
     ]
     assert (await _membership(pool, job["thread_id"]))["residency_status"] == "none"
