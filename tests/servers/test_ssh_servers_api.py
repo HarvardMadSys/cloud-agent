@@ -330,9 +330,53 @@ async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_sa
     assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.1",
+        "10.1",
+        "0177.0.0.1",
+        "0x7f.0.0.1",
+        "2130706433",
+        "0xa9fea9fe",
+        # 8.0.0.8: public, but not written as an address.
+        "8.8",
+        "127.0.1",
+        "0X7F.1",
+        "127.1.",
+    ],
+)
+async def test_an_ipv4_address_not_written_as_four_numbers_is_refused(app, address):
+    # Before, these saved as host names, and only the check refused them, once
+    # the resolver had read them as the IPv4 addresses they are.
+    async with client(app) as http:
+        server = await _create(http, name="lab")
+        created = await http.post(
+            PATH, json={"name": "gpu", "address": address, "username": "u"}, headers=headers()
+        )
+        changed = await http.patch(
+            f"{PATH}/{server['id']}",
+            json={"revision": server["revision"], "address": address},
+            headers=headers(),
+        )
+    for response in (created, changed):
+        assert response.status_code == 422, response.text
+        assert "Enter a host name or an IPv4 address" in response.text
+
+
 async def test_a_public_address_and_a_host_name_still_save(app):
     async with client(app) as http:
-        for name, address in (("gpu", "93.184.216.34"), ("lab", "lab.example.org")):
+        for name, address in (
+            ("gpu", "93.184.216.34"),
+            ("lab", "lab.example.org"),
+            ("dns", "8.8.8.8"),
+            # A number may begin a name; only its last label decides.
+            ("ntp", "0.pool.ntp.org"),
+            ("hex", "0x7f.example.org"),
+            ("web", "1e100.net"),
+            # Hex is a number only with its 0x.
+            ("box", "a9fea9fe"),
+        ):
             response = await http.post(
                 PATH, json={"name": name, "address": address, "username": "u"}, headers=headers()
             )

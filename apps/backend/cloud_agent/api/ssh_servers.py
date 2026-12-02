@@ -58,6 +58,11 @@ _HOSTNAME = re.compile(
     r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
 )
 _IPV4 = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
+#: A number as ``inet_aton`` reads one: decimal, octal (``0177``) or hex
+#: (``0x7f``). A name whose last label is one is no host name: no top-level
+#: domain is a number, and a resolver reads such a name as an IPv4 address
+#: wherever it can.
+_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
     "not_public": "Only public IPv4 servers can be reached from a sandbox.",
@@ -98,8 +103,11 @@ def _address(value: str) -> str:
     built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
     So one no sandbox can reach (private, loopback, link-local, protected here,
     or not an address at all, such as ``999.1.1.1`` or the octal ``010.0.0.5``)
-    is refused when it is saved rather than at that check. A host name is
-    resolved by that check instead, since what it points to can change.
+    is refused when it is saved rather than at that check. A literal is four
+    decimal numbers: a resolver also reads a name that ends in a number as
+    one (``127.1``, ``0x7f.0.0.1``, ``2130706433``), so such a name is refused
+    too. A host name is resolved by that check instead, since what it points
+    to can change.
     """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
@@ -113,7 +121,7 @@ def _address(value: str) -> str:
             return require_public_ipv4(canonical, extra_protected())
         except SshAccessError as exc:
             raise ValueError(str(exc)) from None
-    if not _HOSTNAME.fullmatch(address):
+    if not _HOSTNAME.fullmatch(address) or _NUMBER.fullmatch(address.rpartition(".")[2]):
         raise ValueError("Enter a host name or an IPv4 address")
     return address
 
