@@ -13,6 +13,7 @@ function fixture(turns = 3, eventsPerTurn = 3) {
     model: 'glm-5.1',
     base_sha: null,
     state: index === turns - 1 ? 'running' : 'succeeded',
+    conversation_state: 'running',
     cancel_requested: false,
     current_attempt_id: index + 1,
     attempt_telemetry: [],

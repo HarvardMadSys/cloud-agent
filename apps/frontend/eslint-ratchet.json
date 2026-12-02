@@ -62,7 +62,6 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
-        "src/components/features/agents/useAgentJobs.ts",
         "src/components/features/teams/TeamDetails.tsx",
         "src/lib/pluginConfiguration.ts"
       ],
@@ -230,19 +229,25 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/measurements/page.tsx",
-        "src/components/features/agents/trajectory/agentLiveStatus.ts"
-      ],
+      "files": ["src/components/features/agents/trajectory/agentLiveStatus.ts"],
+      "rules": {
+        "complexity": ["error", 36]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
       "rules": {
         "complexity": ["error", 37]
       }
     },
     {
-      "files": [
-        "src/components/features/agents/adapt/jobAdapter.ts",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
-      ],
+      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "rules": {
+        "complexity": ["error", 38]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": {
         "complexity": ["error", 39]
       }
@@ -325,6 +330,12 @@
       }
     },
     {
+      "files": ["src/components/features/agents/JobDetail.tsx"],
+      "rules": {
+        "complexity": ["error", 76]
+      }
+    },
+    {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "complexity": ["error", 77]
@@ -337,12 +348,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/JobDetail.tsx"],
-      "rules": {
-        "complexity": ["error", 78]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
       "rules": {
         "complexity": ["error", 79]
@@ -351,7 +356,7 @@
     {
       "files": ["src/components/features/agents/adapt/events.ts"],
       "rules": {
-        "complexity": ["error", 80]
+        "complexity": ["error", 79]
       }
     },
     {
@@ -449,7 +454,7 @@
         "max-lines": [
           "error",
           {
-            "max": 877
+            "max": 874
           }
         ]
       }
@@ -515,7 +520,7 @@
         "max-lines": [
           "error",
           {
-            "max": 967
+            "max": 959
           }
         ]
       }

@@ -10,6 +10,7 @@ import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 // A follow-up inherits its model *and* that model's source, and a switch
 // between two sources of the same model name is a switch. Gateway-only
@@ -86,6 +87,7 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
     title: 'Current task',
     prompt: 'Fix the issue',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -121,6 +123,7 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     revision: 1,
     thread_revision: 1,
     state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
     runtime: 'codex',
     model: 'shared',

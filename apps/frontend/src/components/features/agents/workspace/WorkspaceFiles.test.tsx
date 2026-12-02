@@ -24,6 +24,7 @@ const JOB: AgentJob = {
   turnNo: 1,
   title: 'Generate artifacts',
   state: 'done',
+  conversationState: 'idle',
   repo: 'owner/repo',
   baseSha: 'abcdef1',
   branch: 'agent/ajob_workspace',
