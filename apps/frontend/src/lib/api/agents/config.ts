@@ -94,11 +94,8 @@ export interface AgentConfigApi {
    * anything yet; setup is gated separately.
    */
   model_connection_required: boolean;
-  /**
-   * How many of the owner's disabled connections have a model they could run
-   * once enabled; absent from a control plane that predates it.
-   */
-  disabled_model_connections?: number;
+  /** How many of the owner's disabled connections have a model they could run once enabled. */
+  disabled_model_connections: number;
   /**
    * Whether this user has done what the deployment asks before choosing a
    * repository: connected GitHub where users can, or been given a repository by

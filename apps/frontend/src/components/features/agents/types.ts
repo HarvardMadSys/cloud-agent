@@ -17,7 +17,7 @@ export interface AgentAttempt {
   status: 'live' | 'superseded' | 'finished';
   /** Shown in the audit banner when a lease takeover superseded the attempt. */
   note?: string;
-  /** Metrics from this attempt only; absent on servers predating this contract. */
+  /** Metrics from this attempt only; absent when it recorded none. */
   telemetry?: {
     continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
     contextStatus?: 'new' | 'live' | 'restored' | 'lost';
