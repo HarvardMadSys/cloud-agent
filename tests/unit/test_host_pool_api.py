@@ -99,7 +99,7 @@ class FakeHostPoolStore(AllCapabilities):
         self.activation_attempts = 0
         #: ``(sandbox_id, thread_id, generation)`` residencies already released.
         self.closed_residencies: set[tuple[str, str, int]] = set()
-        self.release_answer: str | None = None
+        self.release_answer = False
         self.release_calls: list[tuple[str, int, str, int | None]] = []
         self.sandbox_observations: list[dict[str, Any]] = []
         self.checkpoints: list[dict[str, Any]] = []
@@ -560,17 +560,13 @@ class FakeHostPoolStore(AllCapabilities):
 
     async def heartbeat_residencies(
         self, *, residencies: list[tuple[str, int]], host: str, ttl_seconds: float
-    ) -> dict[tuple[str, int], str]:
+    ) -> set[tuple[str, int]]:
         self.beat_batches.append(list(residencies))
         if self.fail_beats:
             raise RuntimeError("database unavailable")
-        return {
-            beat: answer
-            for beat in residencies
-            if (answer := self.beat_answers.get(beat)) is not None
-        }
+        return {beat for beat in residencies if self.beat_answers.get(beat) is not None}
 
-    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
+    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> bool:
         self.release_calls.append((thread_id, generation, host, None))
         return self.release_answer
 
@@ -588,7 +584,7 @@ class FakeHostPoolStore(AllCapabilities):
         process_generation: int,
         host: str,
         sandbox_id: str,
-    ) -> str | None:
+    ) -> bool:
         self.release_calls.append((thread_id, generation, host, process_generation))
         return self.release_answer
 
