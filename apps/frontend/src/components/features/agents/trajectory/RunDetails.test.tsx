@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { RUNNING_JOB } from '@/test/agentJobs';
 import { LanguageMenu } from '@/test/locale';
 
 import { RunDetails } from './RunDetails';
@@ -54,18 +55,32 @@ function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThread
     job_id: 'ajob_0',
     turn_no: 2,
     ...over,
-  } as AgentThreadEventApi;
+  };
 }
 
-const HISTORY_JOB = {
+const HISTORY_JOB: AgentJobApi = {
   id: 'ajob_0',
+  thread_id: 'athr_1',
+  parent_job_id: 'previous-job',
   turn_no: 2,
   state: 'succeeded',
+  conversation_state: 'idle',
   repo: 'acme/widgets',
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
   reasoning_effort: 'high',
+  base_sha: 'abcdef1',
+  output_branch: 'agent/checkout',
+  cancel_requested: false,
+  current_attempt_id: 4,
+  published_pr_url: null,
+  detail: null,
+  revision: 1,
+  thread_revision: 1,
+  metadata: null,
+  created_at: null,
+  updated_at: null,
   started_at: '2026-08-19T09:00:00.000Z',
   finished_at: '2026-08-19T09:02:00.000Z',
   attempt_telemetry: [
@@ -77,14 +92,27 @@ const HISTORY_JOB = {
       duration_ms: 120000,
     },
   ],
-} as unknown as AgentJobApi;
+};
 
-const CURRENT_JOB = {
+/** The turn the page has loaded: a later, finished turn of the same task. */
+const CURRENT_JOB: AgentJob = {
   id: 'ajob_1',
+  threadId: 'athr_1',
+  title: 'Add checkout',
+  state: 'done',
+  conversationState: 'idle',
+  repo: 'acme/widgets',
+  baseSha: 'abcdef1',
+  branch: 'agent/checkout',
   runtime: 'claude-code',
   model: 'qwen-test',
+  sandbox: 'container',
+  attempts: [{ no: 1, status: 'finished' }],
   turnNo: 7,
-} as AgentJob;
+  events: [],
+  diffFiles: [],
+  gates: [],
+};
 
 function usage(): AgentJobUsageApi {
   return {
@@ -154,7 +182,6 @@ describe('RunDetails', () => {
         tab="overview"
         fallback={{
           ...CURRENT_JOB,
-          state: 'done',
           startedAt: '2026-08-19T09:00:00.000Z',
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
@@ -284,7 +311,7 @@ describe('RunDetails', () => {
 
   it('offers to restart a failed run in a new session, then navigates to it', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_new' } as AgentJobApi);
+    vi.mocked(createAgentJob).mockResolvedValue({ ...RUNNING_JOB, id: 'ajob_new' });
     renderPanel(
       <RunDetails
         jobId="ajob_0"
