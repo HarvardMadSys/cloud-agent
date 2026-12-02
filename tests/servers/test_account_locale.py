@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -17,9 +15,18 @@ from cloud_agent.api import auth_account
 from cloud_agent.schemas.accounts import LocaleRequest
 
 PATH = "/v1/auth/account/locale"
-#: Times with an offset whose conversion to UTC fails: past the year 9999 or
-#: before the year 1 there.
-OUT_OF_RANGE = ["9999-12-31T23:00:00-05:00", "0001-01-01T00:30:00+05:00"]
+#: Times with an offset whose conversion to UTC fails, past the year 9999 or
+#: before the year 1 there, and what each is refused with: which way to move.
+OUT_OF_RANGE = [
+    (
+        "9999-12-31T23:00:00-05:00",
+        "Value error, Choose an earlier time: this one is later than the server can store.",
+    ),
+    (
+        "0001-01-01T00:30:00+05:00",
+        "Value error, Choose a later time: this one is earlier than the server can store.",
+    ),
+]
 
 
 class _Accounts(SessionAccounts):
@@ -51,43 +58,25 @@ async def locale(monkeypatch):
         yield client, accounts
 
 
-@pytest.fixture
-def new_york():
-    """This server's local time is New York's, not UTC."""
-    before = os.environ.get("TZ")
-    os.environ["TZ"] = "America/New_York"
-    time.tzset()
-    yield
-    if before is None:
-        del os.environ["TZ"]
-    else:
-        os.environ["TZ"] = before
-    time.tzset()
-
-
-@pytest.mark.parametrize("chosen_at", OUT_OF_RANGE)
-def test_a_time_utc_cannot_hold_is_refused_as_the_field(chosen_at) -> None:
+@pytest.mark.parametrize(("chosen_at", "refusal"), OUT_OF_RANGE)
+def test_a_time_utc_cannot_hold_is_refused_as_the_field(chosen_at, refusal) -> None:
     with pytest.raises(ValidationError) as refused:
         LocaleRequest(locale="en", chosen_at=chosen_at)
     assert [(error["loc"], error["type"], error["msg"]) for error in refused.value.errors()] == [
-        (("chosen_at",), "value_error", "Value error, This time is out of range.")
+        (("chosen_at",), "value_error", refusal)
     ]
 
 
-@pytest.mark.parametrize("chosen_at", OUT_OF_RANGE)
-async def test_such_a_time_is_a_422_before_the_route_converts_it(locale, chosen_at) -> None:
+@pytest.mark.parametrize(("chosen_at", "refusal"), OUT_OF_RANGE)
+async def test_such_a_time_is_a_422_before_the_route_converts_it(
+    locale, chosen_at, refusal
+) -> None:
     """The route compares the choice in UTC: converting this one was a 500."""
     client, accounts = locale
     response = await client.put(PATH, json={"locale": "zh-CN", "chosen_at": chosen_at})
     assert response.status_code == 422
     assert response.json() == {
-        "detail": [
-            {
-                "loc": ["body", "chosen_at"],
-                "msg": "Value error, This time is out of range.",
-                "type": "value_error",
-            }
-        ]
+        "detail": [{"loc": ["body", "chosen_at"], "msg": refusal, "type": "value_error"}]
     }
     assert accounts.saved == []
 
