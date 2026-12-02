@@ -396,7 +396,7 @@ export function createFixture() {
         res,
         req.method === 'POST'
           ? state.terminals.at(-1)
-          : { terminals: state.terminals, max_sessions: 4 },
+          : { terminals: state.terminals, max_sessions: 4, max_input_bytes: 65536 },
       );
     } else if (/\/terminals\/[^/]+\/(input|resize)$/.test(api)) json(res, {});
     else if (/\/terminals\/[^/]+\/stream$/.test(api)) {

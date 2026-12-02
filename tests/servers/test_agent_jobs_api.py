@@ -4206,7 +4206,11 @@ class _TerminalSessionSandboxManager:
 
     async def list_terminals(self, workspace_id: str, *, profiling=None):
         self.calls.append(("list", workspace_id))
-        return {"terminals": [_terminal_session_descriptor()]}
+        return {
+            "terminals": [_terminal_session_descriptor()],
+            "max_sessions": 4,
+            "max_input_bytes": 65536,
+        }
 
     async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
         self.calls.append(("suspend_all", workspace_id, job_id))
@@ -4281,7 +4285,11 @@ async def test_interactive_terminal_routes_proxy_owner_session_lifecycle(
 
     assert created.status_code == 200
     assert created.json()["id"] == "term_1"
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()]}
+    assert listed.json() == {
+        "terminals": [_terminal_session_descriptor()],
+        "max_sessions": 4,
+        "max_input_bytes": 65536,
+    }
     assert wrote.status_code == 200
     assert resized.json()["rows"] == 40
     assert resized.json()["cols"] == 120
@@ -4506,7 +4514,11 @@ async def test_full_terminal_lifecycle_is_available_while_agent_runs(
     assert resize.json()["rows"] == 30
     assert resize.json()["cols"] == 100
     assert listed.status_code == 200
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()]}
+    assert listed.json() == {
+        "terminals": [_terminal_session_descriptor()],
+        "max_sessions": 4,
+        "max_input_bytes": 65536,
+    }
     assert killed_once.json()["state"] == "closed"
     assert killed_twice.json()["state"] == "closed"
     assert sandbox_manager.calls == [

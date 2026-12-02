@@ -273,7 +273,9 @@ class _SandboxManager:
         call.set_operation("terminal.open")
         with call.stage("list"):
             pass
-        return call.answer({"terminals": [dict(self._descriptor)]})
+        return call.answer(
+            {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
+        )
 
     async def stream_terminal(
         self,
