@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 08:13+0000\n"
+"POT-Creation-Date: 2026-12-02 13:06+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -449,8 +449,8 @@ msgstr ""
 "`agent_notify_usage_changed`。自从 Gateway "
 "的授权移除以来，没有任何代码写过这一列或这张账本表，所以这两个触发器都不可能触发；Usage 页面读取的是 agent "
 "上报的数据。这一列的内容会丢失。账本表，以及 `agent_thread_sandbox_memberships` 和 "
-"`agent_session_forks` 上的授权列，会保留到之后的某个迁移把它们删除：本版本不读取它们，只在签发 residency 时清空成员关系上的那两列，而被替换的版本在建立或续期 "
-"residency、准入轮次或准备 Fork "
+"`agent_session_forks` 上的授权列，会保留到之后的某个迁移把它们删除：本版本不读取它们，只在签发 residency "
+"时清空成员关系上的那两列，而被替换的版本在建立或续期 residency、准入轮次或准备 Fork "
 "时会写入它们。被替换的控制平面可以照常服务。每张表的锁最多等待五秒，所以遇到长时间的读取时，迁移会失败并回滚，不改动任何内容，之后可以再次应用。降级会恢复这一列、它的索引、函数和触发器。"
 
 #: ../developer/upgrade-notes.md:238
@@ -780,140 +780,10 @@ msgstr ""
 " json-file。换用其他驱动时，轮转选项会被整体替换。"
 
 #: ../developer/upgrade-notes.md:355
-msgid "The profiling switch is no longer read"
-msgstr "不再读取性能采集开关"
-
-#: ../developer/upgrade-notes.md:357
-msgid ""
-"`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch "
-"from before **Admin → Measurements**: with no "
-"`AGENT_OPERATION_PROFILING_MODE`, `true` put a process in environment "
-"mode. A process with no mode is now always under Admin control, and a "
-"static experiment needs `AGENT_OPERATION_PROFILING_MODE=environment` "
-"beside its `AGENT_OPERATION_PROFILING_RUN`, on the control plane, the "
-"runner and the sandbox manager alike. A deployment that still sets only "
-"the switch stops collecting its static run, and an administrator can "
-"start one from the page instead."
-msgstr ""
-"`AGENT_OPERATION_PROFILING_ENABLED` 已移除。它是 **Admin → Measurements** "
-"出现之前的静态开关：没有设置 `AGENT_OPERATION_PROFILING_MODE` 时，`true` "
-"会让进程进入环境变量模式。现在没有设置模式的进程一律由 Admin 控制，静态实验需要在控制平面、runner 和 sandbox manager"
-" 上同样设置 `AGENT_OPERATION_PROFILING_MODE=environment`，并配上它的 "
-"`AGENT_OPERATION_PROFILING_RUN`。仍然只设置这个开关的部署会停止采集它的静态运行，管理员可以改从页面上开始一次运行。"
-
-#: ../developer/upgrade-notes.md:367
-msgid "The former Sandbox Manager names are no longer read"
-msgstr "Sandbox Manager 的旧名称不再读取"
-
-#: ../developer/upgrade-notes.md:369
-msgid ""
-"Hosts, the control plane, the local stack and automatic setup read only "
-"the `AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no"
-" longer answers as `workspace-broker`. Before upgrading, rename any "
-"former name left in a deploy root's `.env`, in `deploy/local/.env.local`,"
-" or in the environment of a stored compute deployment profile:"
-msgstr ""
-"主机、控制平面、本地栈和自动设置都只读取 `AGENT_SANDBOX_MANAGER_*` 这组名称，`sandbox-manager` "
-"服务也不再以 `workspace-broker` 的名字应答。升级之前，把部署根目录的 "
-"`.env`、`deploy/local/.env.local` 和已保存的计算部署配置的环境里残留的旧名称改成新名称："
-
-#: ../developer/upgrade-notes.md
-msgid "Former name"
-msgstr "旧名称"
-
-#: ../developer/upgrade-notes.md
-msgid "Name"
-msgstr "名称"
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_WORKSPACE_BROKER_TOKEN`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_TOKEN`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_WORKSPACE_BROKER_URL`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_URL`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_WORKSPACE_BROKER_ADVERTISE_URL`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_ADVERTISE_URL`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_URL_ALLOWED_HOSTS`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_REVERSE_BIND`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_REVERSE_BIND`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_REVERSE_PORT`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_REVERSE_PORT`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_REVERSE_TARGET_HOST`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_REVERSE_TARGET_PORT`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_BROKER_STOP_GRACE`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md
-msgid "`AGENT_SANDBOX_MANAGER_STOP_GRACE`"
-msgstr ""
-
-#: ../developer/upgrade-notes.md:387
-msgid ""
-"A host that still uses one stops at the preflight of `sandbox_host.sh`, "
-"which names the variable it misses, and automatic setup refuses such a "
-"profile as missing its sandbox manager settings. A Sandbox manager host "
-"allowlist that names `workspace-broker` no longer admits `sandbox-"
-"manager`."
-msgstr ""
-"仍在使用旧名称的主机会在 `sandbox_host.sh` 的预检阶段停下，并指出缺少的变量；自动设置会以缺少 sandbox manager "
-"设置为由拒绝这样的配置。Sandbox manager 主机允许列表里写的如果是 `workspace-broker`，它不再放行 "
-"`sandbox-manager`。"
-
-#: ../developer/upgrade-notes.md:392
 msgid "The old web addresses are gone"
 msgstr "旧的网页地址已移除"
 
-#: ../developer/upgrade-notes.md:394
+#: ../developer/upgrade-notes.md:357
 msgid ""
 "`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to "
 "pages that had moved, and the web app no longer serves them. An MCP "
@@ -934,11 +804,11 @@ msgstr ""
 "`/integrations`，请把它改为 `/settings/integrations`；它的 Callback URL "
 "`/connected?provider=github` 不变。"
 
-#: ../developer/upgrade-notes.md:404
+#: ../developer/upgrade-notes.md:367
 msgid "The bundled database is the one `AGENT_POSTGRES_DB` names"
 msgstr "自带数据库就是 `AGENT_POSTGRES_DB` 指定的那个"
 
-#: ../developer/upgrade-notes.md:406
+#: ../developer/upgrade-notes.md:369
 msgid ""
 "The bundled `postgres` service's healthcheck, pgAdmin's bundled server "
 "and the documented backup, drain and undrain commands open the database "
@@ -956,7 +826,7 @@ msgstr ""
 "指向那里的新数据库，而没有设置 `AGENT_POSTGRES_DB`，那么上述这些仍然指向已归档的旧数据库：pgAdmin 和 `psql` "
 "显示的是旧状态，文档中的备份导出的也是它。两者不一致时，`keys` 服务每次启动都会发出警告。修复方法："
 
-#: ../developer/upgrade-notes.md:415
+#: ../developer/upgrade-notes.md:378
 msgid ""
 "Set `AGENT_POSTGRES_DB` in `.env` to the database `AGENT_DATABASE_URL` "
 "uses, and deploy. Postgres restarts with its healthcheck on that "
@@ -967,17 +837,17 @@ msgstr ""
 "使用的数据库，然后部署。Postgres "
 "重启后，健康检查指向该数据库。两个数据库都会保留，因为在已有数据库的数据目录中，`POSTGRES_DB` 不会创建任何东西。"
 
-#: ../developer/upgrade-notes.md:419
+#: ../developer/upgrade-notes.md:382
 msgid ""
 "In pgAdmin, edit the server it imported at its first setup and set its "
 "maintenance database to the same name."
 msgstr "在 pgAdmin 中编辑它首次设置时导入的服务器，把维护数据库设为同一个名称。"
 
-#: ../developer/upgrade-notes.md:421
+#: ../developer/upgrade-notes.md:384
 msgid "Take a new backup. Every dump taken before step 1 is of the archive."
 msgstr "重新做一次备份。第 1 步之前做的每一份转储，转储的都是归档数据库。"
 
-#: ../developer/upgrade-notes.md:422
+#: ../developer/upgrade-notes.md:385
 msgid ""
 "Optionally, rename the archive so nothing opens it by default, for "
 "example `ALTER DATABASE cloudagent RENAME TO cloudagent_archive`, run "
@@ -987,11 +857,11 @@ msgstr ""
 "也可以给归档数据库改名，让任何东西都不会默认打开它，例如在另一个数据库中、且没有会话连接归档库时运行 `ALTER DATABASE "
 "cloudagent RENAME TO cloudagent_archive`。把新名称与它的导出文件和密钥记录在一起。"
 
-#: ../developer/upgrade-notes.md:427
+#: ../developer/upgrade-notes.md:390
 msgid "Independent accounts cutover"
 msgstr "独立账号切换"
 
-#: ../developer/upgrade-notes.md:429
+#: ../developer/upgrade-notes.md:392
 msgid ""
 "Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, "
 "admission and inference are gone ([accounts guide](local-accounts.md"
@@ -1000,7 +870,7 @@ msgstr ""
 "Cloud Agent 使用自己的账号。HybridInference Gateway 的登录、准入和推理都已移除（[账号指南](local-"
 "accounts.md#enabling-it)），那个时期留下的两样东西会被拒绝："
 
-#: ../developer/upgrade-notes.md:434
+#: ../developer/upgrade-notes.md:397
 msgid ""
 "**A Gateway variable.** The control plane stops at startup, and `deploy"
 "/control-plane/deploy.sh` before it pulls anything, when the environment "
@@ -1014,7 +884,7 @@ msgstr ""
 "也会在拉取任何东西之前停止。删除这个变量即可。`AGENT_SESSION_REDIRECT_URI` 还兼作本 API 的公开地址：把 "
 "`AGENT_PUBLIC_API_URL` 设为它去掉 `/v1/session/callback` 之后的值。"
 
-#: ../developer/upgrade-notes.md:440
+#: ../developer/upgrade-notes.md:403
 msgid ""
 "**A Gateway-era database**, whose owners are Gateway user IDs that no "
 "account holds. It is not upgraded, converted or mapped. Keep it untouched"
@@ -1029,36 +899,36 @@ msgstr ""
 "指向一个新的空数据库，用户在那里重新注册、申请并添加模型连接。`deploy.sh` "
 "会在迁移前以只读方式检查数据库，遇到这样的数据库就停止；要自己检查某个数据库："
 
-#: ../developer/upgrade-notes.md:452
+#: ../developer/upgrade-notes.md:415
 msgid "It exits non-zero on a Gateway-era database and changes nothing."
 msgstr "遇到 Gateway 时代的数据库时，它以非零状态退出，并且不做任何改动。"
 
-#: ../developer/upgrade-notes.md:454
+#: ../developer/upgrade-notes.md:417
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:456
+#: ../developer/upgrade-notes.md:419
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:458
+#: ../developer/upgrade-notes.md:421
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:461
+#: ../developer/upgrade-notes.md:424
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:462
+#: ../developer/upgrade-notes.md:425
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:465
+#: ../developer/upgrade-notes.md:428
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

@@ -81,6 +81,7 @@ from cloud_agent_host.measurement_delivery import (
 from cloud_agent_host.service import measurement_sender
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -481,13 +482,13 @@ async def _running_chain(
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
     sink = tmp_path / STARTUP_SINK_NAME
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     if profiling:
         monkeypatch.setenv(
             operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT
         )
         monkeypatch.setenv(
-            operation_profiling.ENV_PROFILING_RUN,
+            ENV_PROFILING_RUN,
             json.dumps(
                 {
                     "run_id": RUN_ID,
@@ -503,7 +504,7 @@ async def _running_chain(
         )
     else:
         monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-        monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+        monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     forget_profiling()
     forget_measured_interactions()
     # This process remembers which measurements it delivered, and which

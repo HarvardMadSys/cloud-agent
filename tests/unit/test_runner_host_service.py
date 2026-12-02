@@ -50,6 +50,8 @@ from cloud_agent_host.service.host_runtime import (
 )
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import operation_profiling, shared_protocol
+from cloud_agent_shared.profiling import schema
+from cloud_agent_shared.profiling.measurement import to_record
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -1430,7 +1432,7 @@ def _run_descriptor(monkeypatch, **overrides: Any) -> dict[str, Any]:
 
     descriptor = {**_descriptor(), **overrides}
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
+    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(descriptor))
     forget_profiling()
     return descriptor
 
@@ -1491,7 +1493,7 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
     assert context["facts"]["job_id"] == "ajob_1"
     assert context["expires_at"] > 0
     assert context["inherited_spans"][0]["name"] == "claim"
-    assert context["admission_instances"][0]["instance"] == operation_profiling.PRODUCER_INSTANCE_ID
+    assert context["admission_instances"][0]["instance"] == schema.PRODUCER_INSTANCE_ID
     forget_profiling()
 
 
@@ -1538,9 +1540,9 @@ def test_profiling_off_hands_over_no_selection_and_writes_no_record(
 
     _identity, backend, _released = service
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "startup.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
     forget_profiling()
     caplog.set_level("INFO", logger=operation_profiling.__name__)
     monkeypatch.setattr(host_service, "claim_payload", _queue([_delivered_job()]))
@@ -1790,7 +1792,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     assert measurement.reserved is False, "the slot belongs to the host that claimed it"
     assert measurement.facts["job_id"] == "ajob_1"
     assert measurement.coverage_scope == "host_startup"
-    record = operation_profiling.to_record(measurement, outcome="dispatched")
+    record = to_record(measurement, outcome="dispatched")
     assert record["duration_us"] == 6_000_000, "the parent's start is still the total boundary"
     preflight_span = next(item for item in record["spans"] if item["name"] == "preflight")
     assert preflight_span["start_offset_us"] == 1_000_000
@@ -1987,11 +1989,8 @@ def _sink_with(monkeypatch: Any, tmp_path: Any, records: list[dict[str, Any]]) -
     sink = tmp_path / "records.jsonl"
     sink.write_text("".join(json.dumps(record) + "\n" for record in records))
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
-        json.dumps(_descriptor()),
-    )
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(_descriptor()))
     forget_profiling()
     return str(sink)
 
@@ -2115,7 +2114,7 @@ def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
     """Admin persistence is independent of the operator's baseline file."""
 
     _run_descriptor(monkeypatch)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_SINK, raising=False)
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
     )
@@ -2513,7 +2512,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
 
     _run_descriptor(monkeypatch)
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
     forget_profiling()
 
     sent: list[str] = []
@@ -2615,9 +2614,9 @@ def test_profiling_off_sends_nothing_at_all(monkeypatch, tmp_path):
     """The switch is the promise: off means no request, no sink, no record."""
 
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
     forget_profiling()
 
     measurement = operation_profiling.start_operation(

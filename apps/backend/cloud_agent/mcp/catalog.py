@@ -664,9 +664,6 @@ class McpCatalog:
                 for term in terms
             )
         ]
-        # Apply the current editorial order even to snapshots cached by an
-        # earlier release, before slicing so every page has a stable order.
-        matches.sort(key=_sort_key)
         synced_at = snapshot["synced_at"] if snapshot else None
         return {
             "entries": matches[offset : offset + limit],

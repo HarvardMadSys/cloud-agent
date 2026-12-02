@@ -41,6 +41,7 @@ from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.service.measurement_sender import deliver_measurement_record
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -143,9 +144,9 @@ async def chain(monkeypatch, tmp_path, expires_at):
     )
     sink = tmp_path / "records.jsonl"
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": RUN_ID,
@@ -394,7 +395,7 @@ async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkey
     pool, base_url, _sink = chain
     from cloud_agent_host.service import measurement_sender
 
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION,
         host="host-that-ran-it",

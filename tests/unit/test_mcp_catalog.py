@@ -110,21 +110,21 @@ def test_registry_metadata_cannot_amplify_one_url_across_unbounded_configuration
     assert excess_headers_entry["configurations"] == []
 
 
-def test_recommended_view_uses_exact_publishers_and_current_order_on_cached_data():
+def test_recommended_view_uses_exact_publishers():
     def entry(name, title="Docs", *, supported=True):
         remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
         return catalog_entry(record(name, title=title, remotes=remotes if supported else []))
 
     catalog = McpCatalog(AsyncMock(), AsyncMock())
-    # Deliberately in the old/alphabetical order, with a copycat display name
-    # and a known publisher whose current recipe cannot be generated.
+    # In the order a sync stores them, with a copycat display name and a known
+    # publisher whose current recipe cannot be generated.
     catalog.snapshot = {
         "entries": [
-            entry("com.example/github", "GitHub"),
-            entry("app.linear/linear", "Linear"),
-            entry("io.github.upstash/context7", "Context7"),
             entry("io.github.github/github-mcp-server", "GitHub"),
+            entry("io.github.upstash/context7", "Context7"),
+            entry("app.linear/linear", "Linear"),
             entry("com.notion/mcp", "Notion", supported=False),
+            entry("com.example/github", "GitHub"),
         ],
         "synced_at": datetime.now(UTC),
     }
@@ -260,6 +260,30 @@ async def test_paginated_latest_sync_filters_inactive_and_retains_later_pages():
         entries = await fetch_catalog(client)
     assert {entry["name"] for entry in entries} == {"com.example/docs", "com.example/second"}
     assert all(request.url.params["version"] == "latest" for request in requests)
+
+
+async def test_a_sync_stores_the_recommended_servers_in_editorial_order():
+    remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
+    servers = [
+        record("com.example/github", title="GitHub", remotes=remotes),
+        record("app.linear/linear", title="Linear", remotes=remotes),
+        record("io.github.upstash/context7", title="Context7", remotes=remotes),
+        record("io.github.github/github-mcp-server", title="GitHub", remotes=remotes),
+    ]
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"servers": servers, "metadata": {}})
+        )
+    ) as client:
+        entries = await fetch_catalog(client)
+
+    assert [entry["name"] for entry in entries] == [
+        "io.github.github/github-mcp-server",
+        "io.github.upstash/context7",
+        "app.linear/linear",
+        "com.example/github",
+    ]
 
 
 async def test_malformed_records_and_nested_shapes_do_not_hide_valid_entries():
