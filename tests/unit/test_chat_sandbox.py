@@ -10,7 +10,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -70,46 +69,6 @@ def _spec() -> ChatSandboxSpec:
         runtime_version="2.1.220",
         sandbox_image_digest="sha256:image-pinned",
     )
-
-
-def test_a_reaper_probe_never_waits_on_an_install_into_another_container(monkeypatch):
-    """A runtime copy into one chat must not hold up every other chat's turn."""
-    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
-    spec = _spec()
-    other = replace(spec, thread_id="athr_02", sandbox_id="asbx_02")
-    assert spec.container_name != other.container_name
-    installing = threading.Event()
-    finish = threading.Event()
-
-    def exec_capture(target, _argv, **_kwargs):
-        if target.container_name == spec.container_name and not installing.is_set():
-            installing.set()
-            finish.wait(5)
-        return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
-
-    def ensure_reaper(target):
-        thread = threading.Thread(
-            target=manager.ensure_member_process_reaper, args=(target,), daemon=True
-        )
-        thread.start()
-        return thread
-
-    held = ensure_reaper(spec)
-    try:
-        assert installing.wait(5), "the install never started"
-        elsewhere = ensure_reaper(other)
-        elsewhere.join(1)
-        assert not elsewhere.is_alive(), "a probe waited on another container's install"
-        same = ensure_reaper(spec)
-        same.join(0.2)
-        assert same.is_alive(), "two installs into one container interleaved"
-    finally:
-        finish.set()
-    held.join(5)
-    same.join(5)
-    assert not held.is_alive() and not same.is_alive()
 
 
 def test_archive_export_is_stopped_exact_id_and_metadata_excludes_secrets(monkeypatch, tmp_path):
@@ -1234,7 +1193,7 @@ def test_exec_names_member_credentials_without_putting_values_on_the_client_argv
         **_MEMBER_SECRETS,
         "PATH": "/sandbox/bin",
         "HOME": "/home/agent-member-0",
-        "XDG_CONFIG_HOME": "/agent-state/opencode-members/x/opencode/config",
+        "XDG_CONFIG_HOME": "/agent-state/opencode-homes/x/opencode/config",
         "https_proxy": "http://sandbox-proxy",
     }
 
@@ -1608,9 +1567,6 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
     assert script.count("-path /agent-state/claude ") == walks
     assert "normalize /agent-state/claude/projects" in script
     assert "/home/agent-member-" not in script
-    assert script.count("-path /agent-state/codex-members") == walks
-    assert script.count("-path /agent-state/opencode-members") == walks
-    assert script.count("-path /agent-state/kilo-members") == walks
     # The trusted collections hold other members' 0700 homes; a traversal
     # into them would fail on the first one it cannot open.
     for runtime_id in ("codex", "opencode", "kilo"):
@@ -1737,7 +1693,7 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
 
     assert [kwargs.get("user_uid") for _argv, kwargs in calls] == [None, 11001, 11003, None]
     assert calls[0][0] == calls[3][0], "the roots are cleared only once no member home is left"
-    assert "-members" in calls[1][0][2] and '-uid "$uid"' in calls[1][0][2]
+    assert '-uid "$uid"' in calls[1][0][2]
     assert "/agent-state/codex-homes" in calls[0][0][2] and "-homes" in calls[1][0][2]
 
 
@@ -1861,56 +1817,6 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
 
     with pytest.raises(SandboxError, match="malformed"):
         manager._parse_member_processes(b"41 nope\n")
-
-
-def test_pre_upgrade_container_receives_the_root_owned_process_reaper(monkeypatch, tmp_path):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    source = tmp_path / "member-process-reaper"
-    source.write_text("#!/usr/bin/env python3\n")
-    monkeypatch.setenv("AGENT_MEMBER_PROCESS_REAPER_SOURCE", str(source))
-    monkeypatch.setattr(
-        manager.exact,
-        "require",
-        lambda _spec: ChatSandboxInspection(
-            container_id="old-container-id",
-            name=spec.container_name,
-            status=ChatSandboxStatus.RUNNING,
-            running=True,
-            image="old-image",
-            labels=spec.docker_labels(),
-            mounts=(),
-            networks=("agent-net",),
-        ),
-    )
-    exec_calls: list[tuple[list[str], dict]] = []
-    docker_calls: list[list[str]] = []
-
-    def fake_exec(_spec, argv, **kwargs):
-        exec_calls.append((list(argv), kwargs))
-        return SimpleNamespace(
-            returncode=1 if len(exec_calls) == 1 else 0,
-            stdout=b"",
-            stderr=b"",
-        )
-
-    def fake_run(argv, **_kwargs):
-        docker_calls.append(list(argv))
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
-    monkeypatch.setattr(manager.exact, "run", fake_run)
-
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(docker_calls) == 1
-    assert docker_calls[0][:3] == ["docker", "cp", str(source)]
-    assert docker_calls[0][3].startswith(
-        "old-container-id:/usr/local/bin/member-process-reaper.install-"
-    )
-    assert "chown 0:0" in exec_calls[1][0][2]
-    assert "chmod 0555" in exec_calls[1][0][2]
-    assert exec_calls[1][1]["user_uid"] == 0
 
 
 def test_shared_writer_freeze_runs_as_each_owner_without_cap_kill(monkeypatch):

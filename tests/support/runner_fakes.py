@@ -29,5 +29,5 @@ class NoRuntimeDownloads:
     def registry_report(self) -> dict[str, str]:
         return {"runtime_registry_url": ""}
 
-    def set_registry(self, _registry: str | None) -> bool:
+    def set_registry(self, _registry: str) -> bool:
         return False

@@ -219,15 +219,6 @@ class HostCapacityInventory(BaseModel):
         pattern=r"^[a-z][a-z0-9_]*$",
         description="Bounded identifier explaining a partial or unavailable status.",
     )
-    unscoped_legacy_containers: int | None = Field(
-        None,
-        ge=0,
-        le=1_000_000,
-        description=(
-            "Chat containers carrying no namespace label. They cannot be "
-            "attributed to a deployment, so they are counted in no total."
-        ),
-    )
     duplicate_sandbox_id: bool = Field(
         False,
         description=(

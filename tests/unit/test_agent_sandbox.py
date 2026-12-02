@@ -544,6 +544,10 @@ def test_version_stamp_reads_runtime_digest_and_baked_versions(monkeypatch):
     assert [argv for argv in calls if argv[1:3] == ["image", "inspect"]] == [calls[0]]
 
 
+#: Where the ``default`` namespace keeps its downloaded versions.
+_DOWNLOADS = runtime_images.repository("default")
+
+
 def test_version_stamp_offers_downloaded_versions_after_the_images_own(monkeypatch):
     """A version an admin updated to is on the menu, never the default."""
 
@@ -553,9 +557,9 @@ def test_version_stamp_offers_downloaded_versions_after_the_images_own(monkeypat
             return SimpleNamespace(
                 returncode=0,
                 stdout=(
-                    "default-agent-runtime:claude-code_2.1.300_0123456789ab\n"
-                    "default-agent-runtime:claude-code_1.2.3_0123456789ab\n"
-                    "default-agent-runtime-candidate:codex_0.9.0_0123456789ab\n"
+                    f"{_DOWNLOADS}:claude-code_2.1.300_0123456789ab\n"
+                    f"{_DOWNLOADS}:claude-code_1.2.3_0123456789ab\n"
+                    f"{_DOWNLOADS}-candidate:codex_0.9.0_0123456789ab\n"
                 ),
                 stderr="",
             )
@@ -587,7 +591,7 @@ def _holding(monkeypatch, versions, *, in_use=(), menu_label=None):
     def fake_run(argv, **kwargs):
         calls.append(argv)
         if argv[1:3] == ["image", "ls"] and "--quiet" not in argv:
-            refs = (f"default-agent-runtime:claude-code_{v}_0123456789ab" for v in versions)
+            refs = (f"{_DOWNLOADS}:claude-code_{v}_0123456789ab" for v in versions)
             return SimpleNamespace(returncode=0, stdout="\n".join(refs), stderr="")
         if argv[1] == "ps":
             rows = (f"claude-code\t{version}" for version in in_use)

@@ -612,12 +612,6 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "internal",
-        "Image-internal override of the member process reaper's source path; the image "
-        "supplies the default.",
-        names=("AGENT_MEMBER_PROCESS_REAPER_SOURCE",),
-    ),
-    Family(
-        "internal",
         "Compose maps the operator's AGENT_*TUNNEL_* values onto the tunnel container's "
         "own names, and marks the model relay's tunnel as one that may wait idle "
         "(TUNNEL_OPTIONAL); a deploy script hands its child a held lock.",

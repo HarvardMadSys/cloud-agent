@@ -168,6 +168,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/capacity.ts",
         "src/components/features/agents/conversation/ChatMessages.tsx",
         "src/components/features/agents/job-detail/GitPanel.tsx"
       ],
@@ -211,7 +212,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
         "src/app/(agents)/admin/hosts/page.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
       ],
@@ -375,7 +375,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1501
+            "max": 1491
           }
         ]
       }

@@ -104,9 +104,7 @@ def _downloads(registry: str | None = None) -> RuntimeDownloads:
 
 def test_the_downloader_adopts_the_answered_registry_and_reports_it() -> None:
     downloads = _downloads("https://env.example.org")
-    assert downloads.registry_report() == {"runtime_registry_url": "https://env.example.org"}
-    # A control plane that does not send one leaves the environment's value.
-    assert downloads.set_registry(None) is False
+    # Until the first answer, the environment's value.
     assert downloads.registry_report() == {"runtime_registry_url": "https://env.example.org"}
     assert downloads.set_registry("https://npm.example.org/") is True
     assert downloads.registry_report() == {"runtime_registry_url": "https://npm.example.org"}

@@ -40,7 +40,7 @@ from cloud_agent_host.container.chat_sandbox_markers import (
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
-from cloud_agent_host.member_setup.member_homes import legacy_member_state_dir, member_state_dir
+from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
@@ -2630,7 +2630,8 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         home.mkdir()
         config = home / ".claude-members" / f"member-{slot}"
         # Exercise the actual preparation script twice, as a native resume
-        # after sandbox manager/container restart would do, against legacy state.
+        # after sandbox manager/container restart would do, beside a shared
+        # settings file a sibling planted.
         for _ in range(2):
             subprocess.run(
                 ["python3", "-I", "-c", calls[slot][0][3], str(config), str(projects)], check=True
@@ -2866,27 +2867,6 @@ def test_a_member_provider_home_is_private_to_its_member(tmp_path: Path, runtime
         assert (manager.local(home) / "config.toml").read_text() == "model = 'bootstrap'\n"
 
 
-def test_an_earlier_releases_home_moves_into_the_trusted_collection(tmp_path: Path):
-    _private_state_root(tmp_path)
-    manager = _LocalMemberShell(tmp_path)
-    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    launch = replace(_launch("athr_member", native_session_id=None, slot=1), runtime_id="opencode")
-    legacy = manager.local(legacy_member_state_dir(launch))
-    (legacy / "opencode/data").mkdir(parents=True)
-    (legacy / "opencode/data/opencode.db").write_text("native session")
-    (legacy / "opencode/data/opencode.db").chmod(0o660)
-    for directory in (legacy.parent, legacy, legacy / "opencode", legacy / "opencode/data"):
-        directory.chmod(0o2770)
-    (legacy / ".freeinference-member-state-v1").write_text("")
-
-    factory._prepare_member_state(_spec(), launch, member_state_dir(launch))
-
-    home = manager.local(member_state_dir(launch))
-    assert not legacy.exists()
-    assert (home / "opencode/data/opencode.db").read_text() == "native session"
-    _assert_private(home)
-
-
 def test_a_symlink_at_a_members_home_is_refused_not_adopted(tmp_path: Path):
     _private_state_root(tmp_path)
     manager = _LocalMemberShell(tmp_path)
@@ -3079,33 +3059,27 @@ def test_a_sibling_cannot_swap_a_members_home_before_its_cli_starts(_multi_uid_s
 
 
 @pytest.mark.parametrize("planted", ["sibling_directory", "sibling_file_inside"])
-def test_a_legacy_home_a_sibling_replaced_is_refused_after_the_move(_multi_uid_state, planted):
-    """The legacy collection is still swappable, so its entry is judged after the move."""
+def test_a_home_a_sibling_planted_is_refused_not_adopted(_multi_uid_state, planted):
+    """A sibling's tree at a member's home, or its file inside one, is never adopted."""
     base, _state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    legacy = manager.local(legacy_member_state_dir(victim))
-    sibling = MEMBER_UID_BASE
-    # An earlier release's member-created, group-writable collection.
-    made = _as_member(manager, sibling, 'umask 0007; mkdir -p -- "$1"', str(legacy.parent))
-    assert made.returncode == 0, made.stderr
+    home = manager.local(member_state_dir(victim))
     if planted == "sibling_directory":
+        # The sticky collection still lets a sibling take a name nobody holds.
+        manager.ensure_private_member_collections(_spec())
         script = 'umask 0; mkdir -- "$1"; printf evil > "$1/config.toml"'
-        result = _as_member(manager, sibling, script, str(legacy))
-    else:
-        result = _as_member(manager, MEMBER_UID_BASE + 1, 'umask 0007; mkdir -- "$1"', str(legacy))
+        result = _as_member(manager, MEMBER_UID_BASE, script, str(home))
         assert result.returncode == 0, result.stderr
-        script = 'umask 0; printf evil > "$1/config.toml"'
-        result = _as_member(manager, sibling, script, str(legacy))
-    assert result.returncode == 0, result.stderr
+    else:
+        _poison_home(manager, factory, victim)
 
     with pytest.raises(DriverError, match=r"not owned by this member|another UID"):
         factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
 
     # Codex review P1 on #568: the next start must not find the refused tree at
-    # the home's path, take it for an already migrated home, and adopt it.
-    home = manager.local(member_state_dir(victim))
+    # the home's path and adopt it.
     try:
         factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
     except DriverError:
@@ -3115,15 +3089,13 @@ def test_a_legacy_home_a_sibling_replaced_is_refused_after_the_move(_multi_uid_s
         assert not (home / "config.toml").exists(), "the sibling's config was adopted"
 
 
-def _poison_legacy_home(manager: _LocalMemberShell, factory, victim) -> None:
-    """An earlier release's group-writable home a sibling put its config into."""
-    legacy = manager.local(legacy_member_state_dir(victim))
-    sibling = MEMBER_UID_BASE
-    made = _as_member(manager, sibling, 'umask 0007; mkdir -p -- "$1"', str(legacy.parent))
+def _poison_home(manager: _LocalMemberShell, factory, victim) -> None:
+    """A member's home its own code opened to the group, with a sibling's config in it."""
+    factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
+    home = str(manager.local(member_state_dir(victim)))
+    made = _as_member(manager, victim_uid(victim), 'chmod 0777 -- "$1"', home)
     assert made.returncode == 0, made.stderr
-    made = _as_member(manager, victim_uid(victim), 'umask 0007; mkdir -- "$1"', str(legacy))
-    assert made.returncode == 0, made.stderr
-    made = _as_member(manager, sibling, 'umask 0; printf evil > "$1/config.toml"', str(legacy))
+    made = _as_member(manager, MEMBER_UID_BASE, 'umask 0; printf evil > "$1/config.toml"', home)
     assert made.returncode == 0, made.stderr
 
 
@@ -3151,17 +3123,17 @@ def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
 ):
     """Codex review P1 on #568: the set-aside name must not decide adoption.
 
-    A sibling may create entries in the sticky collection. It takes the name
-    the previous release used for the set-aside home, for a whole range of
-    PIDs, plus other obvious spellings; the poisoned home is still never
-    adopted, on this start or the next.
+    A sibling may create entries in the sticky collection. It takes a
+    PID-numbered set-aside name for a whole range of PIDs, plus other obvious
+    spellings; the poisoned home is still never adopted, on this start or the
+    next.
     """
     base, _state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
     manager.ensure_private_member_collections(_spec())
-    _poison_legacy_home(manager, factory, victim)
+    _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     squat = (
         'for name in "$@"; do mkdir -- "$name"; : > "$name/keep"; done; '
@@ -3194,7 +3166,7 @@ def test_a_poisoned_home_is_refused_on_every_start_when_it_cannot_be_set_aside(
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
     manager.ensure_private_member_collections(_spec())
-    _poison_legacy_home(manager, factory, victim)
+    _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     # Every name mktemp offers is one the sibling already holds.
     stubs = base / "stubs"

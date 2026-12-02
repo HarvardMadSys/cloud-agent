@@ -132,7 +132,7 @@
     "tests/unit/test_sandbox_manager_compat.py": 1,
     "tests/unit/test_sandbox_python_isolation.py": 2,
     "tests/unit/test_setup_kata_runtime.py": 6,
-    "tests/unit/test_shared_session_supervisor.py": 3,
+    "tests/unit/test_shared_session_supervisor.py": 2,
     "tests/unit/test_superseded_archive_lifecycle.py": 1
   },
   "historical-record": {

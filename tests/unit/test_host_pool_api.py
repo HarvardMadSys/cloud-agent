@@ -1150,8 +1150,8 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
 
     async_client, store = client
     credential = await _enroll(async_client, store)
-    downloaded = "\n".join(
-        f"default-agent-runtime:claude-code_2.1.{n}_0123456789ab" for n in range(70)
+    downloaded = "\n".join(  # the ``default`` namespace's repository
+        f"default-agent-runtime-37a8eec1ce19:claude-code_2.1.{n}_0123456789ab" for n in range(70)
     )
     inspected = json.dumps(
         {

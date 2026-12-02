@@ -14,10 +14,7 @@ import hashlib
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
-from cloud_agent_host.container.chat_sandbox_workspace import (
-    LEGACY_MEMBER_HOME_COLLECTIONS,
-    PRIVATE_MEMBER_HOME_COLLECTIONS,
-)
+from cloud_agent_host.container.chat_sandbox_workspace import PRIVATE_MEMBER_HOME_COLLECTIONS
 
 if TYPE_CHECKING:
     from cloud_agent_host.resident_transport import ResidentLaunch
@@ -30,9 +27,6 @@ if TYPE_CHECKING:
 # private home before the two processes resume independently.
 PRIVATE_MEMBER_STATE_ROOTS = dict(
     zip(("codex", "opencode", "kilo"), PRIVATE_MEMBER_HOME_COLLECTIONS, strict=True)
-)
-_LEGACY_MEMBER_STATE_ROOTS = dict(
-    zip(("codex", "opencode", "kilo"), LEGACY_MEMBER_HOME_COLLECTIONS, strict=True)
 )
 
 #: Exit status of a member script that found its collection untrusted. The
@@ -61,17 +55,6 @@ _PRIVATE_MEMBER_HOME_CHECK = (
     f"exit {UNTRUSTED_COLLECTION_EXIT}; fi; "
     "umask 0077; "
 )
-# An earlier release kept the home in a member-created, group-writable
-# collection, where a sibling could rename or replace it at any time. The
-# member moves whatever is at that path into the trusted collection once, and
-# only then judges it, where no sibling can swap it any more; a moved home is
-# also narrowed to the member alone. Expects ``$legacy`` as well.
-_PRIVATE_MEMBER_HOME_MIGRATE = (
-    "migrated=; "
-    'if test ! -e "$target" && test ! -L "$target" '
-    '&& { test -e "$legacy" || test -L "$legacy"; }; then '
-    'mv -T -- "$legacy" "$target"; migrated=1; fi; '
-)
 _PRIVATE_MEMBER_HOME_CLAIM = (
     'mkdir -p -- "$target"; '
     'if test -L "$target" || test ! -d "$target" '
@@ -79,12 +62,12 @@ _PRIVATE_MEMBER_HOME_CLAIM = (
     'echo "member provider home is not owned by this member" >&2; exit 1; fi; '
     'chmod u=rwx,go=,g-s -- "$target"; '
 )
-# Judged on every start, not only after a move: whether a home is adopted must
-# never depend on an earlier start having managed to set a bad one aside. Every
-# legitimate writer of a provider home runs as its member -- the CLI, plugin
-# installation, lock cleanup, and the fork copy's unpack -- so an entry owned
-# by any other UID was put there by someone else (through an earlier release's
-# group-writable home). Such a home is refused, and first renamed to an
+# Judged on every start: whether a home is adopted must never depend on an
+# earlier start having managed to set a bad one aside. Every legitimate writer
+# of a provider home runs as its member -- the CLI, plugin installation, lock
+# cleanup, and the fork copy's unpack -- so an entry owned by any other UID was
+# put there by someone else, for instance after code running as the member
+# opened its home to the group. Such a home is refused, and first renamed to an
 # unpredictable name so the next start can begin clean: a sibling can create
 # entries in the sticky collection, and a guessable name it had taken would
 # make the rename fail. If the rename still fails, the start is refused all the
@@ -99,18 +82,10 @@ _PRIVATE_MEMBER_HOME_VERIFY = (
     'attempt=$((attempt + 1)); test "$attempt" -lt 3 || break; done; '
     'echo "member provider home holds another UID files" >&2; exit 1; fi; '
 )
-_PRIVATE_MEMBER_HOME_NARROW_MIGRATED = (
-    'if test -n "$migrated"; then '
-    'find "$target" -xdev -mindepth 1 ! -type l -exec chmod go=,g-s -- {} +; fi; '
-)
 PRIVATE_MEMBER_HOME_PROLOGUE = (
-    _PRIVATE_MEMBER_HOME_CHECK
-    + _PRIVATE_MEMBER_HOME_MIGRATE
-    + _PRIVATE_MEMBER_HOME_CLAIM
-    + _PRIVATE_MEMBER_HOME_VERIFY
-    + _PRIVATE_MEMBER_HOME_NARROW_MIGRATED
+    _PRIVATE_MEMBER_HOME_CHECK + _PRIVATE_MEMBER_HOME_CLAIM + _PRIVATE_MEMBER_HOME_VERIFY
 )
-#: For a home that has no earlier location: a fork child's.
+#: For a home the step empties before it writes one: a fork child's.
 NEW_PRIVATE_MEMBER_HOME_PROLOGUE = _PRIVATE_MEMBER_HOME_CHECK + _PRIVATE_MEMBER_HOME_CLAIM
 
 
@@ -121,9 +96,3 @@ def member_state_dir(launch: ResidentLaunch) -> str:
         return CHAT_STATE_DIR
     member_key = hashlib.sha256(launch.thread_id.encode("utf-8")).hexdigest()
     return f"{root}/{member_key}"
-
-
-def legacy_member_state_dir(launch: ResidentLaunch) -> str:
-    """Where an earlier release kept this member's provider home."""
-    member_key = hashlib.sha256(launch.thread_id.encode("utf-8")).hexdigest()
-    return f"{_LEGACY_MEMBER_STATE_ROOTS[launch.runtime_id]}/{member_key}"

@@ -355,7 +355,12 @@ def test_a_groups_incidents_are_confirmed_only_by_the_beat_that_carried_them(mon
 
     def answer(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
         carried.extend(row["sandbox_id"] for row in body["retained_sandboxes"])
-        return {"status": "online", "incidents": INCIDENTS_ACCEPTED}
+        return {
+            "status": "online",
+            "incidents": INCIDENTS_ACCEPTED,
+            "runtime_downloads": [],
+            "runtime_registry_url": "",
+        }
 
     monkeypatch.setattr(enrollment, "_post", answer)
     enrollment.heartbeat(
