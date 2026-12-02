@@ -84,26 +84,50 @@ it('checks the current server upload limit before reading a skill document', asy
   const file = new File(['hello'], 'SKILL.md', { type: 'text/markdown' });
   const read = vi.fn().mockResolvedValue('hello');
   Object.defineProperty(file, 'text', { value: read });
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
   fireEvent.change(screen.getByLabelText(/^Skill file/), { target: { files: [file] } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('no larger than 4 B');
   expect(read).not.toHaveBeenCalled();
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
-it('says a binary file is not a SKILL.md before sending it', async () => {
+/** Choose a SKILL.md of exactly these bytes, and ask for its preview. */
+async function previewUpload(bytes: number[]) {
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
-  // A PNG's header read as text: NUL bytes among the rest.
-  const file = new File(['png'], 'SKILL.md');
-  Object.defineProperty(file, 'text', {
-    value: vi.fn().mockResolvedValue('\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR'),
-  });
+  const file = new File([new Uint8Array(bytes)], 'SKILL.md', { type: 'text/markdown' });
   fireEvent.change(await screen.findByLabelText(/^Skill file/), { target: { files: [file] } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
+}
+const utf8 = (text: string) => new TextEncoder().encode(text);
+it.each([
+  // A PNG's header: 0x89 is no UTF-8, and NUL bytes are among the rest.
+  ['a binary file', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48]],
+  // "café" in Windows-1252, which `file.text()` read as "caf\uFFFD" and sent.
+  ['a file in another encoding', [0x63, 0x61, 0x66, 0xe9]],
+  // UTF-8 allows NUL; the API's body check does not.
+  ['UTF-8 with NUL in it', [...utf8('---\nname: Review\n---\n'), 0]],
+])('says %s is not a SKILL.md before sending it', async (_kind, bytes) => {
+  await previewUpload(bytes);
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'SKILL.md must be UTF-8 text without NUL characters.',
   );
   expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
+it.each([
+  ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],
+  ['in Chinese', [], '---\nname: 代码审查\n---\n阅读差异。'],
+  ['with emoji', [], '---\nname: Review 🔍\n---\nRead the diff. ✅'],
+])('sends a UTF-8 SKILL.md %s as its text', async (_kind, mark, text) => {
+  vi.mocked(api.previewSkillImport).mockResolvedValue({
+    ...skill,
+    source: 'uploaded',
+    content_digest: null,
+  });
+  await previewUpload([...mark, ...utf8(text)]);
+  await screen.findByRole('dialog', { name: 'Review skill' });
+  // The byte order mark is dropped, as `file.text()` dropped it.
+  expect(api.previewSkillImport).toHaveBeenCalledWith({ content: text });
 });
 afterEach(() => {
   cleanup();
@@ -246,8 +270,6 @@ it('previews uploaded SKILL.md and saves the reviewed instructions only after co
   const markdown =
     '---\nname: Code review\ndescription: Review a pull request\n---\nRead the diff.';
   const file = new File([markdown], 'SKILL.md', { type: 'text/markdown' });
-  // jsdom File does not implement Blob.text on every supported Node version.
-  Object.defineProperty(file, 'text', { value: async () => markdown });
   vi.mocked(api.previewSkillImport).mockResolvedValue({
     ...skill,
     source: 'uploaded',
