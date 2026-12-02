@@ -243,7 +243,7 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       next: next.id,
       done: steps.filter((item) => item.done).length,
       total: steps.length,
-      enable: next.enable,
+      ...(next.enable && { enable: true as const }),
     };
   }, [newcomer, skipped, config]);
 

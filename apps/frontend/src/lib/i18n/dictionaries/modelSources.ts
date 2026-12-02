@@ -13,6 +13,7 @@ export const modelSourcesEn = {
   'modelSource.connectionOffDescription':
     'You have a connection that can run a model, but it is disabled. Enable it in your model connections; nothing needs to be set up again.',
   'modelSource.connectionOffAction': 'Open model connections',
+  // Not with the other gettingStarted.* keys in en.ts and zh-CN.ts: both are at their line caps.
   'gettingStarted.enableModel': 'Enable your model connection',
   'modelSource.disabledTitle': 'Model connections are unavailable',
   'modelSource.disabledDescription':
