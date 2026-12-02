@@ -562,8 +562,8 @@ history is best-effort and never holds up a deletion.
 **Remove stale entry** is available when the owning host has not reported for
 more than 90 seconds. It hides the entry from the default inventory without
 contacting the sandbox manager, so a retired host does not leave an entry that
-can never be cleared. The server refuses it while turns, workspace operations,
-snapshots or a deletion are active. It keeps every record and deletes nothing:
+can never be cleared. The server refuses it while turns, workspace operations or
+a deletion are active. It keeps every record and deletes nothing:
 no container or file is removed, no archive is made and no disk is freed, so
 restore the sandbox manager connection to finish archival and deletion. Undo it
 with **Include removed** and **Restore to inventory**; a matching host
@@ -585,7 +585,7 @@ and stay selected, and expired reviews and changed containers are refused.
 CPU is occupied cores between Docker samples, memory excludes inactive file
 cache, and network and block I/O show cumulative counters and rates, all for the
 whole shared container. The details also show process and terminal counts,
-session capacity, active operations, snapshot state and sandbox age (counted from
+session capacity, active operations and sandbox age (counted from
 group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
 original age. Readings older than 90 seconds are marked stale and left out of the

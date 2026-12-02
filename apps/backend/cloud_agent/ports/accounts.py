@@ -626,7 +626,7 @@ class OwnerWorkTermination(Protocol):
         """Cancel queued turns, ask running ones to stop and release residencies.
 
         Returns ``cancelled`` and ``stopping`` job counts and the
-        ``released_residencies`` whose grants and processes the caller closes.
+        ``released_residencies`` whose processes the caller closes.
         """
         ...
 

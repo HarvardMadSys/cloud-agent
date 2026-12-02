@@ -16,7 +16,7 @@
 #
 # so the runner selects one by prepending a directory to the sandbox's PATH and
 # nothing else has to change. All five CLIs resolve their binary through PATH —
-# `binary = "claude"` in runtimes.py, and the pi/opencode/kilo wrappers end in
+# `binary = "claude"` in runtimes/claude/adapter.py, and the pi/opencode/kilo wrappers end in
 # `os.execvp("pi", ...)` — so the adapters and the wrappers stay untouched by
 # version selection. That is the whole reason for this layout.
 #

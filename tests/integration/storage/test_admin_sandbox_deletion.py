@@ -187,18 +187,6 @@ async def test_delete_refuses_live_or_unsettled_group(db, store, change, result)
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-@pytest.mark.parametrize("left", ["pending", "snapshotting", "importing"])
-async def test_delete_ignores_snapshot_state_left_by_the_removed_publisher(db, store, left):
-    # The publisher that settled these states is gone; a group upgraded in
-    # one of them must not be refused deletion forever.
-    await seed(db, store, "asbx_left", state="stopped")
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state=$1 WHERE id='asbx_left'", left
-        )
-    assert await request_delete(store, "asbx_left") == "accepted"
-
-
 @pytest.mark.parametrize(
     "changed", [{"generation": 2}, {"container_id": "other"}, {"last_activity_at": START}]
 )
@@ -1496,7 +1484,7 @@ async def settled_group(db, store):
         to_state="succeeded",
     )
     async with db.acquire() as conn:
-        await conn.execute("UPDATE agent_sandboxes SET state='stopped', snapshot_state='quiescent'")
+        await conn.execute("UPDATE agent_sandboxes SET state='stopped'")
     return job, sandbox
 
 

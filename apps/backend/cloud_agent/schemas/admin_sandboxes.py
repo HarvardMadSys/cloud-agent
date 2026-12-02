@@ -139,7 +139,6 @@ class AdminSandbox(BaseModel):
     active_attempt_count: int = Field(ge=0)
     resident_slot_capacity: int = Field(8, ge=1)
     active_operation_count: int = Field(0, ge=0)
-    snapshot_state: str = "none"
     terminal_count: int | None = Field(None, ge=0)
     terminal_count_observed_at: datetime | None = None
     resource_usage: AdminSandboxResourceUsage | None = None

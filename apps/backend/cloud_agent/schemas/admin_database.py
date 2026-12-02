@@ -88,7 +88,6 @@ REVIEWED_TABLES: dict[str, tuple[str, ...]] = {
         "active_operation_count",
         "resident_slot_capacity",
         "workspace_epoch",
-        "snapshot_state",
         "created_at",
         "updated_at",
     ),

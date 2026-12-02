@@ -21,7 +21,7 @@ from cloud_agent_host import control_plane_client, sandbox_manager_client, sessi
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, get_runtime
+from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
@@ -307,37 +307,6 @@ def test_preparation_lease_rejection_does_not_attempt_terminal_write(monkeypatch
     control.close.assert_called_once()
 
 
-def test_historical_one_to_one_sandbox_fails_closed():
-    backend = ContainerBackend(image="img")
-    backend.version_stamp = _stamp  # type: ignore[method-assign]
-    finished: list[tuple[str, str | None]] = []
-    job = ClaimedJob(
-        **{
-            **_JOB.__dict__,
-            "thread_sandbox": {
-                "sandbox_id": "asbx_old",
-                "shared_live": False,
-                "runtime_id": "claude-code",
-                "execution_profile": "trusted-v1",
-            },
-        }
-    )
-
-    result = shared_live_attempt._run_shared_live_attempt(
-        runtime=ClaudeCodeRuntime(),
-        job=job,
-        control=SimpleNamespace(),
-        heart=SimpleNamespace(),
-        backend=backend,
-        host="host-a",
-        agent_timeout_s=30,
-        finish_attempt=lambda state, detail=None, **_kwargs: finished.append((state, detail)),
-    )
-
-    assert result == 2
-    assert finished == [("failed", "the control plane returned a non-shared sandbox mapping")]
-
-
 def _run_shared_boundary_case(
     monkeypatch,
     code,
@@ -460,7 +429,6 @@ def test_only_the_runner_creating_a_group_reports_its_fork_helper_version(monkey
             runtime_id="claude-code",
         )
         existing = {
-            "shared_live": True,
             "sandbox_id": spec.sandbox_id,
             "origin_thread_id": spec.thread_id,
             "generation": spec.generation,

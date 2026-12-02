@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any
 
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
@@ -142,13 +142,10 @@ class ChatSandboxSpec:
     cpu_limit: str = "2"
     disk_limit_mib: int = 0
     stop_timeout_s: int = 10
-    shared_live: Literal[True] = True
     resident_slot_capacity: int = 8
     labels: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.shared_live is not True:
-            raise ValueError("retained chat sandboxes are always shared-live groups")
         for name, value in (
             ("thread_id", self.thread_id),
             ("sandbox_id", self.sandbox_id),

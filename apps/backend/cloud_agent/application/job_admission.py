@@ -539,7 +539,6 @@ async def create_job_as(
             execution_profile=execution_profile,
             reasoning_effort=reasoning_effort,
             base_sha=base_sha,
-            setup_script=body.setup_script,
             environment_selection={
                 "environment_id": body.environment_id,
                 "environment_id_provided": "environment_id" in body.model_fields_set,

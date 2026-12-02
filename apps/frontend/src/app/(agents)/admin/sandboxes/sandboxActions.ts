@@ -143,9 +143,7 @@ export function sandboxActionState(
       ? 'Wait for all active turns to finish.'
       : sandbox.active_operation_count > 0
         ? 'Wait for active workspace operations to finish.'
-        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state)
-          ? 'Wait for the workspace snapshot to finish.'
-          : null
+        : null
     : null;
   const hostHeartbeat = Date.parse(sandbox?.host_last_heartbeat_at ?? '');
   const staleInventoryEntry =

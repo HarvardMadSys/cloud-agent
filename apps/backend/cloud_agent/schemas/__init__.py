@@ -253,7 +253,6 @@ from cloud_agent.schemas.integrations import (
 from cloud_agent.schemas.jobs import (
     BASE_REF_METADATA_KEY,
     ONCALL_METADATA_KEY,
-    PLATFORM_REASONING_EFFORTS,
     RESET_REASONING_EFFORT,
     AgentJobCancelResponse,
     AgentJobCreate,
@@ -436,7 +435,6 @@ __all__ = [
     "MAX_TRAJECTORY_TIMING_JOBS",
     "MAX_WORK_WAIT_SECONDS",
     "ONCALL_METADATA_KEY",
-    "PLATFORM_REASONING_EFFORTS",
     "REPO_PATTERN",
     "RESET_REASONING_EFFORT",
     "TURN_RESOURCE_SCOPE",

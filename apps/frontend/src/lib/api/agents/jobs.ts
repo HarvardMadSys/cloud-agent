@@ -100,7 +100,7 @@ export interface AgentJobApi {
    */
   resources?: AttemptResourcesApi | null;
   /** Lightweight retry summaries; resource detail is loaded only on selection. */
-  attempt_telemetry?: AgentAttemptSummaryApi[];
+  attempt_telemetry: AgentAttemptSummaryApi[];
   thread_id?: string | null;
   parent_job_id?: string | null;
   turn_no: number;

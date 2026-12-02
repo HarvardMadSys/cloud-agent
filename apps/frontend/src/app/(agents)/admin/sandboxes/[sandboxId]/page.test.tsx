@@ -81,7 +81,6 @@ function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
     member_count: 1,
     active_attempt_count: 0,
     active_operation_count: 0,
-    snapshot_state: 'none',
     created_at: '2026-10-10T09:00:00Z',
     last_activity_at: '2026-10-10T09:59:00Z',
     idle_deadline: null,
@@ -608,7 +607,6 @@ describe('admin sandbox trajectory', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-    [{ snapshot_state: 'snapshotting' }, 'Wait for the workspace snapshot to finish.'],
     [{ container_id: null }, 'The retained container identity is unavailable.'],
   ] as const)('blocks deletion for unsafe stopped state %j', async (overrides, reason) => {
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(

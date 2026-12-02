@@ -331,9 +331,9 @@ _PREPARE_REFUSALS: dict[str, tuple[str, str]] = {
         "historical_snapshot_unavailable",
         "Native Fork requires a successfully completed assistant turn.",
     ),
-    "not_shared_live": (
+    "no_sandbox_group": (
         "native_fork_unavailable",
-        "This chat does not use a shared-native sandbox.",
+        "This chat has no sandbox to fork.",
     ),
     "native_fork_unavailable": (
         "native_fork_unavailable",
@@ -401,16 +401,6 @@ def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
             "conflict",
             "native_context_unavailable",
             "This historical chat has no shared native-session sandbox.",
-        )
-    sandbox = job.get("thread_sandbox") or {}
-    if sandbox.get("shared_live") is not True:
-        raise Refused(
-            "conflict",
-            "native_fork_unavailable",
-            (
-                "This historical retained chat predates shared native-session "
-                "forks. Start a new chat to use same-workspace Fork."
-            ),
         )
 
 

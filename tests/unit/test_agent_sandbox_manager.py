@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 
 from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
-from cloud_agent.schemas import RetainedSandboxStop
+from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
@@ -266,7 +266,7 @@ class _SuspendableTerminalProcess(_TerminalProcess):
 
 class _WorkspaceBackend(RetainedChatBackend):
     def __init__(self) -> None:
-        self.spec = SimpleNamespace(thread_id="athr_source", shared_live=True)
+        self.spec = SimpleNamespace(thread_id="athr_source")
         self.manager = SimpleNamespace(
             require_network=lambda _spec: None,
             import_base_bundle=self._import_base_bundle,
@@ -947,7 +947,6 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
     assert "base-bundle-stream-v1" not in health.json()["capabilities"]
     rows = listed.json()["sandboxes"]
     assert len(rows) == 1
-    assert rows[0]["shared_live"] is True
     assert {member["thread_id"] for member in rows[0]["members"]} == {
         "athr_source",
         "athr_child",
@@ -3256,7 +3255,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     assert result["status"] == ("failed" if failed else "completed")
     resources = result["resources"]
     assert resources["sampler_version"] == "shared-member-v1"
-    assert resources["coverage"] == 0.0
+    assert not {"coverage", "sample_count", "cpu_usec"} & set(resources)
+    WorkerResourcesRequest.model_validate(resources)  # what the worker route accepts
     assert resources["process_observer"] == "kata-guest-ebpf-v1"
     assert resources["process_observation_complete"] is True
     assert resources["processes"][0]["pid"] == 412

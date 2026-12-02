@@ -285,7 +285,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
       "rules": {
-        "complexity": ["error", 53]
+        "complexity": ["error", 52]
       }
     },
     {
@@ -312,7 +312,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 67]
+        "complexity": ["error", 66]
       }
     },
     {
