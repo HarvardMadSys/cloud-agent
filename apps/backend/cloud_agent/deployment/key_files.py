@@ -65,13 +65,20 @@ def retired_settings_root(environ: Mapping[str, str], keys: Path = KEYS_DIR) -> 
 
     It must when the retired name is given, in the environment or the volume,
     and the settings root key is not: the settings were saved under that value.
+    Without the root key, a volume file it cannot read stops it too, because
+    the retired name may be what that file holds.
     """
     try:
+        if (given(environ, SETTINGS_ROOT) or read(keys, SETTINGS_ROOT)).strip():
+            return ""
         retired = given(environ, RETIRED_SETTINGS_ROOT) or read(keys, RETIRED_SETTINGS_ROOT)
-        root = given(environ, SETTINGS_ROOT) or read(keys, SETTINGS_ROOT)
-    except OSError:
-        return ""
-    return SETTINGS_ROOT_MOVED if retired.strip() and not root.strip() else ""
+    except OSError as exc:
+        return (
+            f"The agent-keys volume could not be read ({type(exc).__name__}), so this "
+            f"start cannot tell whether {RETIRED_SETTINGS_ROOT} still holds the settings "
+            f"root key. Let this service read the volume's files, or set {SETTINGS_ROOT}."
+        )
+    return SETTINGS_ROOT_MOVED if retired.strip() else ""
 
 
 class RetiredSettingsRoot(RuntimeError):

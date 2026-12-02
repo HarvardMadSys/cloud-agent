@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
+
+from pydantic import ValidationError
 
 from cloud_agent.domain.compute import move_out_window_seconds
 from cloud_agent.domain.sandbox_group import DeletionState
@@ -18,13 +21,27 @@ from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBa
 if TYPE_CHECKING:
     from datetime import datetime
 
+logger = logging.getLogger(__name__)
+
 
 def _in_move_out_window(member: dict[str, Any]) -> bool:
     """Whether a member's lease has entered the window in which its groups move out."""
     expires = member.get("expires_at")
     if expires is None or not member.get("expiration_known"):
         return False
-    policy = RenewalPolicy.model_validate(load_json(member.get("renewal_policy")) or {})
+    try:
+        policy = RenewalPolicy.model_validate(load_json(member.get("renewal_policy")) or {})
+    except ValidationError:
+        # The reconciler, which reads it the same way, moves nothing out under
+        # such a policy, and one member's must not fail the whole view.
+        logger.warning(
+            "agent_autoscaling_member_policy_invalid",
+            extra={
+                "event": "agent_autoscaling_member_policy_invalid",
+                "allocation_id": member.get("allocation_id"),
+            },
+        )
+        return False
     window = move_out_window_seconds(policy.model_dump())
     remaining = (expires - member["observed_now"]).total_seconds()
     return window > 0 and remaining <= window

@@ -555,6 +555,15 @@ def test_a_control_plane_start_refuses_the_retired_root_alone(tmp_path: Path) ->
     refuse_retired_settings_root({}, keys)
 
 
+def test_a_volume_it_cannot_read_stops_a_start_without_the_root_key(tmp_path: Path) -> None:
+    """The retired root may be what it cannot read, so that start does not go on."""
+    keys = tmp_path / "mounted keys"
+    (keys / _LEGACY).mkdir(parents=True)
+    with pytest.raises(RetiredSettingsRoot, match="could not be read"):
+        refuse_retired_settings_root({}, keys)
+    refuse_retired_settings_root({_ROOT: "the-root-key"}, keys)
+
+
 def test_a_process_without_the_volume_or_its_files_changes_nothing(tmp_path: Path) -> None:
     environment = {_URL: ""}
     assert fill_environment(environment, tmp_path / "absent") == []
