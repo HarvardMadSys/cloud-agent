@@ -129,6 +129,34 @@ serves, its idle hosts find such work when their waits time out, within five
 seconds; work for one host still wakes that host. The downgrade restores the
 0092 function.
 
+### Stored events wake their streams after the commit
+
+`0130_drop_event_notify_trigger` drops `agent_job_events_stored`, the trigger
+`0030_job_event_notify` added to notify `agent_job_events` of every stored
+event, and its function. Postgres commits one notifying transaction at a time,
+so every event upload of every running turn waited on that one lock. The
+control plane now wakes a job's event streams itself once an upload has
+committed, and its listening connection tells its other processes at most once
+every 25 ms; the usage push a model call sends left the upload's transaction
+the same way. A job's change of state still notifies through its trigger.
+Dropping the trigger takes `agent_job_events`'s exclusive lock for that step
+alone: it waits for the reads and uploads already running on the table, and
+those that arrive meanwhile wait behind it. It waits at most five seconds
+(`lock_timeout`); if a long read holds the table that long, the migration fails
+and changes nothing, and `alembic upgrade head` can run again once the read is
+done. No row is rewritten. The control plane being replaced keeps serving and
+still pushes usage, but it relied on the trigger to wake its open chats: until
+its replacement serves, they show a new event at their 15-second backstop read
+instead of at once. Nothing is lost. The downgrade puts the trigger and its
+function back as 0030 made them.
+
+To roll the control plane back past this change, run
+`alembic downgrade 0129_work_wake_targets` first, then deploy the older code.
+That code does not wake event streams itself, so on a schema without the
+trigger its open chats would show each new event only at their 15-second
+backstop read. This release serves on the downgraded schema too: the trigger
+only wakes its streams a second time.
+
 ### Thread statistics resume from a stored reduction
 
 `0131_thread_stats_resume_state` adds a nullable `state` column to

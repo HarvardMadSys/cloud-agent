@@ -440,8 +440,10 @@ async def test_a_batch_stores_its_rows_in_one_statement(store, pool):
     """However many events a batch holds, its rows are one statement.
 
     Counted with a query logger rather than timed: the fence, the insert, then
-    each event's own side effects in the batch's order, and one usage notice
-    last however many events carry usage.
+    each event's own side effects in the batch's order, and nothing that
+    notifies. The one usage notice a batch sends, however many of its events
+    carry usage, goes once the transaction has committed
+    (``test_job_event_notify.py``).
     One event takes the single insert. A connection reads the array types the
     batch insert takes the first time it sends it, so the count starts after.
     """
@@ -483,11 +485,11 @@ async def test_a_batch_stores_its_rows_in_one_statement(store, pool):
     assert one[2] != insert, "one event takes the single insert"
     assert mixed[:3] == [begin, fence_sql, insert] and mixed[-1] == commit
     side_effects = mixed[3:-1]
-    assert len(side_effects) == 4
+    assert len(side_effects) == 3
     assert "terminal_ready = TRUE" in side_effects[0]
     assert "UPDATE agent_threads" in side_effects[1]
     assert "INSERT INTO agent_thread_messages" in side_effects[2]
-    assert "agent_notify_owner" in side_effects[3]
+    assert not any("notify" in query.lower() for query in mixed), "no notify lock at its commit"
 
 
 async def test_a_number_a_batch_repeats_lands_once(store, pool):

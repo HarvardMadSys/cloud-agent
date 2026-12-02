@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.storage.repositories import attempt_commands
 
@@ -130,7 +131,7 @@ class _Pool:
 
 
 def _commands(connection: _RecordingConnection) -> attempt_commands.PostgresAttemptCommands:
-    return attempt_commands.PostgresAttemptCommands(_Pool(connection))  # type: ignore[arg-type]
+    return attempt_commands.PostgresAttemptCommands(_Pool(connection), RecordedWakes())  # type: ignore[arg-type]
 
 
 # ── the fence predicate itself ────────────────────────────────────────────

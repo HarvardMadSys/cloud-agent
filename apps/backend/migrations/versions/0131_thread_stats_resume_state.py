@@ -1,7 +1,7 @@
 """Store each thread-stats rollup's reduction state beside it.
 
 Revision ID: 0131_thread_stats_resume_state
-Revises: 0129_work_wake_targets
+Revises: 0130_drop_event_notify_trigger
 
 ``agent_attempt_thread_stats`` (0099) caches each attempt's rollup against the
 attempt's newest event sequence, and a read that found newer events reduced
@@ -26,7 +26,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0131_thread_stats_resume_state"
-down_revision = "0129_work_wake_targets"
+down_revision = "0130_drop_event_notify_trigger"
 branch_labels = None
 depends_on = None
 
