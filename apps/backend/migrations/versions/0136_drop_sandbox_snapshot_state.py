@@ -26,7 +26,7 @@ The downgrade puts the column back, every group ``quiescent``, with the 0046
 function and trigger.
 
 Revision ID: 0136_drop_sandbox_snapshot_state
-Revises: 0135_drop_residency_grants
+Revises: 0135_drop_attempt_grant
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0136_drop_sandbox_snapshot_state"
-down_revision = "0135_drop_residency_grants"
+down_revision = "0135_drop_attempt_grant"
 branch_labels = None
 depends_on = None
 

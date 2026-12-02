@@ -51,7 +51,14 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {}
+KNOWN_ORPHANS: dict[str, str] = {
+    "agent_attempt_ledger": (
+        "Copied the Gateway's per-attempt grants, which no residency has carried since the "
+        "Gateway went. Nothing in this release reads or writes it, but the control plane it "
+        "replaces still names it when it admits a turn, so a later revision drops it "
+        "(0135_drop_attempt_grant)."
+    ),
+}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -265,7 +272,6 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         "agent_mcp_transport_sessions",  # created and dropped by 0008
         "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
         "agent_snapshot_jobs",  # 0001 -> dropped by 0132
-        "agent_attempt_ledger",  # 0001 -> dropped by 0135
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (

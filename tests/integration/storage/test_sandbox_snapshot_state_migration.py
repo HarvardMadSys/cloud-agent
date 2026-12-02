@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0135_drop_residency_grants"
+_BEFORE = "0135_drop_attempt_grant"
 _THIS = "0136_drop_sandbox_snapshot_state"
 
 
