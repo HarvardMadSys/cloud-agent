@@ -183,10 +183,9 @@ class SandboxManagerClient:
         activation_owner: str | None = None,
         cancelled: Any = None,
     ) -> dict[str, Any]:
-        """Prepare the exact bound workspace, with the fields this sandbox manager reads."""
+        """Prepare the exact bound workspace once its sandbox manager answers."""
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
-        capabilities = [str(c) for c in health.json().get("capabilities", [])]
         stop = threading.Event()
 
         def monitor() -> None:
@@ -206,8 +205,7 @@ class SandboxManagerClient:
             response = self._client.post(
                 f"{self._base_url}/workspaces/{quote(thread_id, safe='')}/environment/prepare",
                 json={
-                    # Snapshot fields only for one that can start from a snapshot.
-                    "environment": environment_payload(environment, capabilities),
+                    "environment": environment_payload(environment),
                     "activation_owner": activation_owner,
                 },
                 timeout=1050,

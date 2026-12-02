@@ -6,16 +6,12 @@ import io
 import re
 import shlex
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv.parser import parse_stream
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS, Masked
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 MAX_VARIABLES = 100
 MAX_EFFECTIVE_VARIABLES = 150
@@ -313,19 +309,9 @@ def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     return rest, "".join(line + "\n" for line in lines)
 
 
-#: Binding fields a host older than :data:`ENVIRONMENT_SNAPSHOT_CAPABILITY`
-#: would refuse as unknown; they only matter to a host that builds or starts
-#: from snapshots.
-SNAPSHOT_BINDING_FIELDS = frozenset({"update_script", "setup_fingerprint"})
-
-
-def environment_payload(
-    environment: BoundEnvironment, capabilities: Iterable[str]
-) -> dict[str, Any]:
-    """The binding as JSON for one host, with snapshot fields only if it reads them."""
-    if ENVIRONMENT_SNAPSHOT_CAPABILITY in capabilities:
-        return environment.model_dump(mode="json")
-    return environment.model_dump(mode="json", exclude=set(SNAPSHOT_BINDING_FIELDS))
+def environment_payload(environment: BoundEnvironment) -> dict[str, Any]:
+    """The binding as JSON for a host."""
+    return environment.model_dump(mode="json")
 
 
 def validate_effective(variables: list[EnvironmentVariable]) -> None:

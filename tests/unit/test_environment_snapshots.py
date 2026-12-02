@@ -29,7 +29,6 @@ from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSess
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentVariable,
-    environment_payload,
 )
 from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
@@ -90,17 +89,6 @@ def test_a_snapshot_reference_names_only_its_owners_key_and_a_pullable_image():
 )
 def test_lockfiles_are_recognised_by_name_in_any_directory(path, manifest):
     assert is_lockfile(path) is manifest
-
-
-def test_a_host_that_cannot_start_from_a_snapshot_gets_the_binding_without_its_fields():
-    bound = BoundEnvironment(
-        binding_id="b", update_script="make gen", setup_fingerprint=FINGERPRINT
-    )
-    plain = environment_payload(bound, [])
-    assert "update_script" not in plain and "setup_fingerprint" not in plain
-    # The binding is whole without them.
-    BoundEnvironment.model_validate(plain)
-    assert environment_payload(bound, ["environment-snapshot-v1"])["update_script"] == "make gen"
 
 
 def test_the_setup_fingerprint_follows_only_what_installation_sees(monkeypatch):
