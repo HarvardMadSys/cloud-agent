@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 08:13+0000\n"
+"POT-Creation-Date: 2026-12-02 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -449,8 +449,8 @@ msgstr ""
 "`agent_notify_usage_changed`。自从 Gateway "
 "的授权移除以来，没有任何代码写过这一列或这张账本表，所以这两个触发器都不可能触发；Usage 页面读取的是 agent "
 "上报的数据。这一列的内容会丢失。账本表，以及 `agent_thread_sandbox_memberships` 和 "
-"`agent_session_forks` 上的授权列，会保留到之后的某个迁移把它们删除：本版本不读取它们，只在签发 residency 时清空成员关系上的那两列，而被替换的版本在建立或续期 "
-"residency、准入轮次或准备 Fork "
+"`agent_session_forks` 上的授权列，会保留到之后的某个迁移把它们删除：本版本不读取它们，只在签发 residency "
+"时清空成员关系上的那两列，而被替换的版本在建立或续期 residency、准入轮次或准备 Fork "
 "时会写入它们。被替换的控制平面可以照常服务。每张表的锁最多等待五秒，所以遇到长时间的读取时，迁移会失败并回滚，不改动任何内容，之后可以再次应用。降级会恢复这一列、它的索引、函数和触发器。"
 
 #: ../developer/upgrade-notes.md:238
@@ -484,10 +484,210 @@ msgstr ""
 " `quiescent`，并重新记录它的变化。"
 
 #: ../developer/upgrade-notes.md:254
+msgid "Rows only an earlier release wrote are settled"
+msgstr "只有旧版本写入的行会被收尾"
+
+#: ../developer/upgrade-notes.md:256
+msgid ""
+"`0137_settle_older_release_rows` settles what only an earlier release "
+"left:"
+msgstr "`0137_settle_older_release_rows` 处理只有旧版本留下的数据："
+
+#: ../developer/upgrade-notes.md:258
+msgid ""
+"a queued follow-up of a successful turn whose conversation never had a "
+"sandbox fails, with the detail the periodic sweep gave it, and an active "
+"goal of that conversation pauses;"
+msgstr "成功轮次之后排队的后续消息，如果所在对话从未有过沙箱，会失败，失败详情与定期清理给出的相同，该对话正在进行的目标也会暂停；"
+
+#: ../developer/upgrade-notes.md:261
+msgid ""
+"an environment snapshot that a test run saved is retired, and its host "
+"deletes the object;"
+msgstr "由测试运行保存的环境快照会退役，其对象由所在主机删除；"
+
+#: ../developer/upgrade-notes.md:263
+msgid ""
+"a conversation from before environments gets the environment binding "
+"every new conversation gets; one with a setup script runs it once more, "
+"through environment preparation, on its next turn;"
+msgstr "环境功能出现之前的对话会得到每个新对话都有的环境绑定；带有 setup 脚本的对话会在下一轮通过环境准备再运行一次该脚本；"
+
+#: ../developer/upgrade-notes.md:266
+msgid ""
+"a renewal policy saved without a move-out window gets the default, two "
+"hours."
+msgstr "保存时没有迁出时间窗口的续期策略会得到默认值，即两小时。"
+
+#: ../developer/upgrade-notes.md:269
+msgid ""
+"It also drops what neither this release nor the one before reads or "
+"writes: the user-run MCP connector tables (`agent_mcp_connectors`, "
+"`agent_mcp_connector_connections`) with "
+"`agent_mcp_connections.connector_id`, `agent_mcp_legacy_bindings` and "
+"`agent_jobs.published_commit_sha`. It waits at most five seconds for each"
+" of its locks on `agent_threads`, `agent_jobs` and "
+"`agent_mcp_connections`; on a timeout it changes nothing and can be "
+"applied again. The control plane being replaced keeps serving on it. The "
+"downgrade puts the dropped schema back, empty, and leaves the settled "
+"rows as they are."
+msgstr ""
+"它还会删除本版本和上一个版本都不读写的内容：用户运行的 MCP "
+"连接器表（`agent_mcp_connectors`、`agent_mcp_connector_connections`）及 "
+"`agent_mcp_connections.connector_id`、`agent_mcp_legacy_bindings`，以及 "
+"`agent_jobs.published_commit_sha`。它对 `agent_threads`、`agent_jobs` 和 "
+"`agent_mcp_connections` "
+"的每个锁最多等待五秒；超时则不做任何改动，可以再次应用。被替换的控制平面在它上面可以继续提供服务。降级会把删除的表结构恢复为空，已处理的行保持不变。"
+
+#: ../developer/upgrade-notes.md:278
+msgid "MCP servers must speak Streamable HTTP"
+msgstr "MCP 服务器必须支持 Streamable HTTP"
+
+#: ../developer/upgrade-notes.md:280
+msgid ""
+"The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP "
+"2024-11-05 is gone. A connection saved on it (`http-sse`) fails with an "
+"error that asks for the server's Streamable HTTP address, and a new one "
+"is refused, in an import too. An address that refuses POST with 404 or "
+"405 is reported as not accepting Streamable HTTP. Before upgrading, "
+"delete each such connection and add it again with the server's Streamable"
+" HTTP address (often `/mcp` instead of `/sse`)."
+msgstr ""
+"MCP 中继只使用 Streamable HTTP：MCP 2024-11-05 的 HTTP+SSE 传输已移除。按这种传输保存的连接"
+"（`http-sse`）会失败，错误信息会要求提供服务器的 Streamable HTTP 地址；新建这样的连接会被拒绝，导入时也一样。对 "
+"POST 返回 404 或 405 的地址会被报告为不接受 Streamable HTTP。升级之前，请删除每个这样的连接，再用服务器的 "
+"Streamable HTTP 地址（通常是 `/mcp` 而不是 `/sse`）重新添加。"
+
+#: ../developer/upgrade-notes.md:288
+msgid "Compute profiles live only in Admin"
+msgstr "计算部署配置只保存在 Admin 中"
+
+#: ../developer/upgrade-notes.md:290
+msgid ""
+"`AGENT_COMPUTE_CONFIG`, `AGENT_COMPUTE_DIRECTORY`, `docker-"
+"compose.compute.yml` and the `deployment:` secrets mounted with them are "
+"no longer read. Before upgrading, register each file-backed profile in "
+"**Admin → Servers** (advanced manual setup), and release any server set "
+"up from one: its stored setup names `deployment:` references and bundle "
+"paths that this control plane refuses, so it cannot be rolled forward. "
+"Then remove both variables and the private compute directory. The poll "
+"and observation cadences come from Admin settings."
+msgstr ""
+"`AGENT_COMPUTE_CONFIG`、`AGENT_COMPUTE_DIRECTORY`、`docker-"
+"compose.compute.yml`，以及随它们挂载的 `deployment:` secret，都不再被读取。升级之前，请在 **Admin"
+" → Servers**（高级手动设置）中注册每个基于文件的部署配置，并释放所有用这类配置安装的服务器：它们保存的安装信息引用了 "
+"`deployment:` "
+"和归档路径，本控制平面会拒绝这些引用，所以这些服务器无法向前滚动。然后删除这两个变量和私有的计算目录。轮询和观测的节奏取自 Admin 设置。"
+
+#: ../developer/upgrade-notes.md:298
+msgid "The settings root is read only as `AGENT_SETTINGS_ENCRYPTION_KEY`"
+msgstr "设置根密钥只从 `AGENT_SETTINGS_ENCRYPTION_KEY` 读取"
+
+#: ../developer/upgrade-notes.md:300
+msgid ""
+"`AGENT_SESSION_SECRET` is no longer read as the settings root key. If it "
+"was this deployment's root, because `AGENT_SETTINGS_ENCRYPTION_KEY` was "
+"never set, set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value before "
+"upgrading: the key is the value, not its name, so every saved setting "
+"stays readable. Then remove `AGENT_SESSION_SECRET` from `.env`, and its "
+"file from the `agent-keys` volume if it was stored there. Until then "
+"`deploy.sh`, the `keys` service and the control plane refuse to start, "
+"and say so."
+msgstr ""
+"`AGENT_SESSION_SECRET` 不再被当作设置根密钥读取。如果它曾是本部署的根密钥（因为从未设置过 "
+"`AGENT_SETTINGS_ENCRYPTION_KEY`），请在升级之前把 `AGENT_SETTINGS_ENCRYPTION_KEY` "
+"设为同一个值：密钥取决于值而不是名称，所以所有已保存的设置都仍然可读。然后从 `.env` 中删除 "
+"`AGENT_SESSION_SECRET`，如果它保存在 `agent-keys` "
+"卷中，也删除对应的文件。在此之前，`deploy.sh`、`keys` 服务和控制平面都会拒绝启动，并说明原因。"
+
+#: ../developer/upgrade-notes.md:308
+msgid "Retained chats need a current image"
+msgstr "保留对话需要当前的镜像"
+
+#: ../developer/upgrade-notes.md:310
+msgid ""
+"Hosts no longer migrate or repair a retained container that an earlier "
+"build laid out:"
+msgstr "对于旧构建布置的保留容器，主机不再迁移或修复："
+
+#: ../developer/upgrade-notes.md:313
+msgid ""
+"Codex, OpenCode and Kilo provider homes left in `/agent-"
+"state/<cli>-members` are no longer moved, so a container that still has "
+"them starts those members fresh."
+msgstr ""
+"留在 `/agent-state/<cli>-members` 中的 Codex、OpenCode 和 Kilo provider "
+"主目录不会再被移走，所以仍有这些目录的容器会让这些成员从头开始。"
+
+#: ../developer/upgrade-notes.md:316
+msgid ""
+"A container whose image lacks `/usr/local/bin/member-process-reaper` is "
+"refused, and `AGENT_MEMBER_PROCESS_REAPER_SOURCE` is gone: remove it from"
+" any `.env`."
+msgstr ""
+"镜像中没有 `/usr/local/bin/member-process-reaper` "
+"的容器会被拒绝，`AGENT_MEMBER_PROCESS_REAPER_SOURCE` 也已移除：请把它从所有 `.env` 中删除。"
+
+#: ../developer/upgrade-notes.md:319
+msgid ""
+"Fork needs the group's recorded, reviewed fork helper: a group created "
+"from an image without it can no longer be forked."
+msgstr "Fork 需要该组记录的、经过审查的 Fork 辅助程序：用不带它的镜像创建的组无法再被 Fork。"
+
+#: ../developer/upgrade-notes.md:321
+msgid ""
+"A final archive marker in the old `blocked` state is no longer read as "
+"`skipped`, and a container without the MCP gateway or the browser "
+"launcher logs a failure."
+msgstr "处于旧 `blocked` 状态的最终归档标记不再被当作 `skipped` 读取；缺少 MCP 网关或浏览器启动器的容器会记录一次失败。"
+
+#: ../developer/upgrade-notes.md:324
+msgid ""
+"Agent versions downloaded under the former shared repository name "
+"`<namespace>-agent-runtime` are no longer used or cleaned up. Remove them"
+" with `docker image rm`; they carry this deployment's namespace label."
+msgstr ""
+"以旧的共享仓库名 `<namespace>-agent-runtime` 下载的 agent 版本不再被使用或清理。请用 `docker "
+"image rm` 删除它们；它们带有本部署的命名空间标签。"
+
+#: ../developer/upgrade-notes.md:327
+msgid ""
+"**Admin → Servers** and the capacity answer no longer count chat "
+"containers without a namespace label; such a container is skipped like "
+"another deployment's."
+msgstr "**Admin → Servers** 和容量应答不再统计没有命名空间标签的对话容器；这样的容器会像其他部署的容器一样被跳过。"
+
+#: ../developer/upgrade-notes.md:331
+msgid ""
+"A host also refuses a heartbeat answer without `runtime_downloads`, "
+"`runtime_registry_url` or `sandbox_archive_settings`, and a registration "
+"answer without `status`. The control plane of this release always sends "
+"them, so deploy hosts with their control plane, as always."
+msgstr ""
+"主机还会拒绝不带 `runtime_downloads`、`runtime_registry_url` 或 "
+"`sandbox_archive_settings` 的心跳应答，以及不带 `status` "
+"的注册应答。本版本的控制平面总会发送它们，所以照常让主机与控制平面一起部署即可。"
+
+#: ../developer/upgrade-notes.md:336
+msgid "A local stack needs an exact deployment SHA"
+msgstr "本地栈需要确切的部署 SHA"
+
+#: ../developer/upgrade-notes.md:338
+msgid ""
+"`deploy/local/dev.sh` no longer turns an `AGENT_DEPLOYMENT_SHA` of the "
+"form `local-…` in `deploy/local/.env.local` into `unknown`: it stops and "
+"asks for `unknown` or an exact 40-character commit. Set it to `unknown`, "
+"or regenerate the file."
+msgstr ""
+"`deploy/local/.env.local` 中形如 `local-…` 的 "
+"`AGENT_DEPLOYMENT_SHA`，`deploy/local/dev.sh` 不再把它当作 `unknown`：它会停下来，要求填写 "
+"`unknown` 或确切的 40 字符提交。请把它设为 `unknown`，或者重新生成这个文件。"
+
+#: ../developer/upgrade-notes.md:343
 msgid "The usage collector's setting is gone"
 msgstr "用量收集器的设置已移除"
 
-#: ../developer/upgrade-notes.md:256
+#: ../developer/upgrade-notes.md:345
 msgid ""
 "**Usage idle check interval** (`ledger_idle_s`) under **Admin → "
 "Settings** paced the usage collector, which went with the Gateway's "
@@ -498,11 +698,11 @@ msgstr ""
 "interval**（`ledger_idle_s`）控制用量收集器的节奏，而收集器已随 Gateway "
 "的授权一起移除。此后没有任何代码读取它；管理员保存的值会被忽略。"
 
-#: ../developer/upgrade-notes.md:260
+#: ../developer/upgrade-notes.md:349
 msgid "A sign-in from before browser sessions ends"
 msgstr "浏览器会话之前的登录失效"
 
-#: ../developer/upgrade-notes.md:262
+#: ../developer/upgrade-notes.md:351
 msgid ""
 "A session cookie is now read only as a browser session, which holds the "
 "browser's signed-in accounts. A cookie from before browser sessions "
@@ -517,17 +717,17 @@ msgstr ""
 "**Session lifetime**（`accounts.session_ttl_days`，默认 30 "
 "天）。会话行和其他会话一样，保留到过期为止。"
 
-#: ../developer/upgrade-notes.md:270
+#: ../developer/upgrade-notes.md:359
 msgid "Answers kept for older clients are gone"
 msgstr "删除为旧客户端保留的应答"
 
-#: ../developer/upgrade-notes.md:272
+#: ../developer/upgrade-notes.md:361
 msgid ""
 "The web app of this release reads none of these; a script that calls the "
 "API may:"
 msgstr "这个版本的 Web 应用不读取下面任何一项；调用 API 的脚本可能会读取："
 
-#: ../developer/upgrade-notes.md:275
+#: ../developer/upgrade-notes.md:364
 #, python-brace-format
 msgid ""
 "`GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue "
@@ -539,7 +739,7 @@ msgstr ""
 "不再附带等待队列的副本（`pending_messages`、`pending_messages_complete`、`queue_paused_reason`），也不再返回"
 " `history_version`。队列请从 `GET /v1/agent/threads/{thread_id}/messages` 读取。"
 
-#: ../developer/upgrade-notes.md:279
+#: ../developer/upgrade-notes.md:368
 msgid ""
 "`GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take "
 "only `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are"
@@ -550,7 +750,7 @@ msgstr ""
 "`range`（`today`、`7d`、`30d` 或 `all`）。`days=N` 和 `all=true` "
 "不再被读取：只带这两个参数的请求按 `7d` 读取。应答的 `period` 总会给出 `preset`，并且不再有 `days`。"
 
-#: ../developer/upgrade-notes.md:283
+#: ../developer/upgrade-notes.md:372
 msgid ""
 "`GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when "
 "the deployment's Terms files are in use; the files are in "
@@ -559,11 +759,11 @@ msgstr ""
 "部署使用自己的 Terms 文件时，`GET /v1/auth/options` 的 `terms_text` 和 `terms_url` "
 "一样留空；这些文件在 `terms_by_locale` 中。"
 
-#: ../developer/upgrade-notes.md:286
+#: ../developer/upgrade-notes.md:375
 msgid "The bundled Postgres runs with production settings"
 msgstr "自带的 Postgres 改用生产配置"
 
-#: ../developer/upgrade-notes.md:288
+#: ../developer/upgrade-notes.md:377
 msgid ""
 "The control plane's `postgres` service no longer runs on PostgreSQL's "
 "stock settings. It sets these on its command line ([how to change "
@@ -688,7 +888,7 @@ msgstr ""
 msgid "`AGENT_POSTGRES_SHM_SIZE`"
 msgstr ""
 
-#: ../developer/upgrade-notes.md:302
+#: ../developer/upgrade-notes.md:391
 msgid ""
 "Durability is unchanged. The first deploy of this release recreates "
 "`postgres` once, in the `prepare-database` phase while the previous API "
@@ -704,11 +904,11 @@ msgstr ""
 "一分钟而不是十秒来停止，让它写完关闭时的检查点。崩溃之后，Postgres 要先重放上一个检查点以来写入的 "
 "WAL，才接受连接；检查点的间隔变成原来的三倍，这一步可能更久。"
 
-#: ../developer/upgrade-notes.md:311
+#: ../developer/upgrade-notes.md:400
 msgid "Before deploying:"
 msgstr "部署之前："
 
-#: ../developer/upgrade-notes.md:313
+#: ../developer/upgrade-notes.md:402
 msgid ""
 "Make sure the disk that holds the `agent-postgres` volume has room for 3 "
 "GB more WAL: under sustained writes the WAL directory can now grow to 4GB"
@@ -718,7 +918,7 @@ msgstr ""
 "确认存放 `agent-postgres` 卷的磁盘还能多放 3 GB 的 WAL：持续写入时，WAL 目录现在最多会增长到 4GB，而不是 "
 "1GB。磁盘较小时，把 `AGENT_POSTGRES_MAX_WAL_SIZE` 设低一些。"
 
-#: ../developer/upgrade-notes.md:316
+#: ../developer/upgrade-notes.md:405
 msgid ""
 "Check whether these settings were tuned on this server. Command-line "
 "settings override `postgresql.conf` and `ALTER SYSTEM`, so this release "
@@ -727,7 +927,7 @@ msgstr ""
 "检查这台服务器上是否调过这些参数。命令行上的设置优先于 `postgresql.conf` 和 `ALTER "
 "SYSTEM`，所以本版本会替换在这两处设置的任何值："
 
-#: ../developer/upgrade-notes.md:329
+#: ../developer/upgrade-notes.md:418
 msgid ""
 "`shared_buffers` at 128MB and `max_wal_size` at 1GB in `postgresql.conf` "
 "are what initdb wrote. Any other row is a value someone chose. Set "
@@ -740,11 +940,11 @@ msgstr ""
 "用各自的变量重新设置，`work_mem` 和 `random_page_cost` 用 `ALTER DATABASE` "
 "重新设置；`checkpoint_timeout` 和 `wal_compression` 则采用上表中的值。"
 
-#: ../developer/upgrade-notes.md:335
+#: ../developer/upgrade-notes.md:424
 msgid "Control-plane logs rotate, and the edge reuses its connections"
 msgstr "控制平面的日志会轮转，edge 复用连接"
 
-#: ../developer/upgrade-notes.md:337
+#: ../developer/upgrade-notes.md:426
 msgid ""
 "Every service in the control plane's Compose file now logs to Docker's "
 "json-file driver with rotation, at most five files of 100 MB each ([the "
@@ -763,7 +963,7 @@ msgstr ""
 "重启期间会有几秒不可用；在启用了相应 profile 的地方，`edge` 会以新配置启动：与控制平面和 Web 应用之间的连接保持打开，JSON"
 " 用 gzip 压缩，除事件流和工作区归档外的响应都会缓冲。"
 
-#: ../developer/upgrade-notes.md:347
+#: ../developer/upgrade-notes.md:436
 msgid ""
 "A service's `logging` takes precedence over the Docker daemon's defaults "
 "in `/etc/docker/daemon.json`. If the daemon sends container logs "
@@ -779,11 +979,11 @@ msgstr ""
 "覆盖文件（`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`）中为每个服务设置该驱动或这些大小。否则这些服务会按上面的大小写入"
 " json-file。换用其他驱动时，轮转选项会被整体替换。"
 
-#: ../developer/upgrade-notes.md:355
+#: ../developer/upgrade-notes.md:444
 msgid "The profiling switch is no longer read"
 msgstr "不再读取性能采集开关"
 
-#: ../developer/upgrade-notes.md:357
+#: ../developer/upgrade-notes.md:446
 msgid ""
 "`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch "
 "from before **Admin → Measurements**: with no "
@@ -801,11 +1001,11 @@ msgstr ""
 " 上同样设置 `AGENT_OPERATION_PROFILING_MODE=environment`，并配上它的 "
 "`AGENT_OPERATION_PROFILING_RUN`。仍然只设置这个开关的部署会停止采集它的静态运行，管理员可以改从页面上开始一次运行。"
 
-#: ../developer/upgrade-notes.md:367
+#: ../developer/upgrade-notes.md:456
 msgid "The former Sandbox Manager names are no longer read"
 msgstr "Sandbox Manager 的旧名称不再读取"
 
-#: ../developer/upgrade-notes.md:369
+#: ../developer/upgrade-notes.md:458
 msgid ""
 "Hosts, the control plane, the local stack and automatic setup read only "
 "the `AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no"
@@ -897,7 +1097,7 @@ msgstr ""
 msgid "`AGENT_SANDBOX_MANAGER_STOP_GRACE`"
 msgstr ""
 
-#: ../developer/upgrade-notes.md:387
+#: ../developer/upgrade-notes.md:476
 msgid ""
 "A host that still uses one stops at the preflight of `sandbox_host.sh`, "
 "which names the variable it misses, and automatic setup refuses such a "
@@ -909,11 +1109,11 @@ msgstr ""
 "设置为由拒绝这样的配置。Sandbox manager 主机允许列表里写的如果是 `workspace-broker`，它不再放行 "
 "`sandbox-manager`。"
 
-#: ../developer/upgrade-notes.md:392
+#: ../developer/upgrade-notes.md:481
 msgid "The old web addresses are gone"
 msgstr "旧的网页地址已移除"
 
-#: ../developer/upgrade-notes.md:394
+#: ../developer/upgrade-notes.md:483
 msgid ""
 "`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to "
 "pages that had moved, and the web app no longer serves them. An MCP "
@@ -934,11 +1134,11 @@ msgstr ""
 "`/integrations`，请把它改为 `/settings/integrations`；它的 Callback URL "
 "`/connected?provider=github` 不变。"
 
-#: ../developer/upgrade-notes.md:404
+#: ../developer/upgrade-notes.md:493
 msgid "The bundled database is the one `AGENT_POSTGRES_DB` names"
 msgstr "自带数据库就是 `AGENT_POSTGRES_DB` 指定的那个"
 
-#: ../developer/upgrade-notes.md:406
+#: ../developer/upgrade-notes.md:495
 msgid ""
 "The bundled `postgres` service's healthcheck, pgAdmin's bundled server "
 "and the documented backup, drain and undrain commands open the database "
@@ -956,7 +1156,7 @@ msgstr ""
 "指向那里的新数据库，而没有设置 `AGENT_POSTGRES_DB`，那么上述这些仍然指向已归档的旧数据库：pgAdmin 和 `psql` "
 "显示的是旧状态，文档中的备份导出的也是它。两者不一致时，`keys` 服务每次启动都会发出警告。修复方法："
 
-#: ../developer/upgrade-notes.md:415
+#: ../developer/upgrade-notes.md:504
 msgid ""
 "Set `AGENT_POSTGRES_DB` in `.env` to the database `AGENT_DATABASE_URL` "
 "uses, and deploy. Postgres restarts with its healthcheck on that "
@@ -967,17 +1167,17 @@ msgstr ""
 "使用的数据库，然后部署。Postgres "
 "重启后，健康检查指向该数据库。两个数据库都会保留，因为在已有数据库的数据目录中，`POSTGRES_DB` 不会创建任何东西。"
 
-#: ../developer/upgrade-notes.md:419
+#: ../developer/upgrade-notes.md:508
 msgid ""
 "In pgAdmin, edit the server it imported at its first setup and set its "
 "maintenance database to the same name."
 msgstr "在 pgAdmin 中编辑它首次设置时导入的服务器，把维护数据库设为同一个名称。"
 
-#: ../developer/upgrade-notes.md:421
+#: ../developer/upgrade-notes.md:510
 msgid "Take a new backup. Every dump taken before step 1 is of the archive."
 msgstr "重新做一次备份。第 1 步之前做的每一份转储，转储的都是归档数据库。"
 
-#: ../developer/upgrade-notes.md:422
+#: ../developer/upgrade-notes.md:511
 msgid ""
 "Optionally, rename the archive so nothing opens it by default, for "
 "example `ALTER DATABASE cloudagent RENAME TO cloudagent_archive`, run "
@@ -987,11 +1187,11 @@ msgstr ""
 "也可以给归档数据库改名，让任何东西都不会默认打开它，例如在另一个数据库中、且没有会话连接归档库时运行 `ALTER DATABASE "
 "cloudagent RENAME TO cloudagent_archive`。把新名称与它的导出文件和密钥记录在一起。"
 
-#: ../developer/upgrade-notes.md:427
+#: ../developer/upgrade-notes.md:516
 msgid "Independent accounts cutover"
 msgstr "独立账号切换"
 
-#: ../developer/upgrade-notes.md:429
+#: ../developer/upgrade-notes.md:518
 msgid ""
 "Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, "
 "admission and inference are gone ([accounts guide](local-accounts.md"
@@ -1000,7 +1200,7 @@ msgstr ""
 "Cloud Agent 使用自己的账号。HybridInference Gateway 的登录、准入和推理都已移除（[账号指南](local-"
 "accounts.md#enabling-it)），那个时期留下的两样东西会被拒绝："
 
-#: ../developer/upgrade-notes.md:434
+#: ../developer/upgrade-notes.md:523
 msgid ""
 "**A Gateway variable.** The control plane stops at startup, and `deploy"
 "/control-plane/deploy.sh` before it pulls anything, when the environment "
@@ -1014,7 +1214,7 @@ msgstr ""
 "也会在拉取任何东西之前停止。删除这个变量即可。`AGENT_SESSION_REDIRECT_URI` 还兼作本 API 的公开地址：把 "
 "`AGENT_PUBLIC_API_URL` 设为它去掉 `/v1/session/callback` 之后的值。"
 
-#: ../developer/upgrade-notes.md:440
+#: ../developer/upgrade-notes.md:529
 msgid ""
 "**A Gateway-era database**, whose owners are Gateway user IDs that no "
 "account holds. It is not upgraded, converted or mapped. Keep it untouched"
@@ -1029,36 +1229,36 @@ msgstr ""
 "指向一个新的空数据库，用户在那里重新注册、申请并添加模型连接。`deploy.sh` "
 "会在迁移前以只读方式检查数据库，遇到这样的数据库就停止；要自己检查某个数据库："
 
-#: ../developer/upgrade-notes.md:452
+#: ../developer/upgrade-notes.md:541
 msgid "It exits non-zero on a Gateway-era database and changes nothing."
 msgstr "遇到 Gateway 时代的数据库时，它以非零状态退出，并且不做任何改动。"
 
-#: ../developer/upgrade-notes.md:454
+#: ../developer/upgrade-notes.md:543
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:456
+#: ../developer/upgrade-notes.md:545
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:458
+#: ../developer/upgrade-notes.md:547
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:461
+#: ../developer/upgrade-notes.md:550
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:462
+#: ../developer/upgrade-notes.md:551
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:465
+#: ../developer/upgrade-notes.md:554
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 
