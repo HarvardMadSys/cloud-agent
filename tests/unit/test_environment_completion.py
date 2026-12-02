@@ -16,6 +16,7 @@ import fcntl
 import os
 import queue
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -776,8 +777,36 @@ def local(tmp_path):
     made.reap()
 
 
-def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local):
-    script = "(while :; do echo svc; sleep 0.02; done) & sleep 0.3; echo last-line"
+def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_path, monkeypatch):
+    taken = tmp_path / "taken"
+    poll = EnvironmentProcess.poll
+
+    def poll_and_mark(process):
+        code = poll(process)
+        if code is not None:
+            taken.touch()
+        return code
+
+    # Marks when the host has taken the script's end from its receipt.
+    monkeypatch.setattr(EnvironmentProcess, "poll", poll_and_mark)
+    stop, stopped, took = (
+        shlex.quote(str(path)) for path in (tmp_path / "stop", tmp_path / "stopped", taken)
+    )
+    # A service that prints every 20 ms while the script runs, is silent from
+    # just before the script's last line until the host has taken the receipt,
+    # then prints on. What arrives before the host takes the receipt is shown
+    # with the script's output, so a service printing through that wait would
+    # put lines after the last one, more the later a busy machine ran the
+    # guest wait (20 were seen under `make check`).
+    service = (
+        f"while [ ! -e {stop} ]; do echo svc; sleep 0.02; done; touch {stopped}; "
+        f"while [ ! -e {took} ]; do sleep 0.01; done; "
+        "while :; do echo svc; sleep 0.02; done"
+    )
+    script = (
+        f"({service}) & sleep 0.3; touch {stop}; "
+        f"while [ ! -e {stopped} ]; do sleep 0.01; done; echo last-line"
+    )
     output = []
 
     result = run_setup(
@@ -791,12 +820,17 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local):
     returned = time.time()
 
     assert result.exit_code == 0
+    # The host took the end through EnvironmentProcess.poll. If it ever took it
+    # some other way, the service would stay silent and the count of lines
+    # after the last one would pass without testing anything.
+    assert taken.exists()
     shown = "".join(output)
     # The service's lines written while the script ran are counted with it;
-    # what it writes after the end is drained, but what arrived before the
-    # receipt did.
+    # what it writes once the host has the receipt is drained. Reading on
+    # until the stream went quiet would show those too.
+    assert "svc\n" in shown.split("last-line\n", 1)[0]
     assert "last-line\n" in shown
-    assert shown.split("last-line\n", 1)[1].count("svc\n") <= 8
+    assert shown.split("last-line\n", 1)[1].count("svc\n") == 0
     assert returned - local.status.stat().st_mtime < 0.5
 
 
