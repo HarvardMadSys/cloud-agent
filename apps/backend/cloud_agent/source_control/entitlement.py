@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
@@ -45,6 +45,7 @@ from cloud_agent.source_control.github_user_token import forget_revoked_token, u
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.source_control.github_app import GitHubAppCredentials
 
 logger = get_logger(__name__)
 
@@ -93,7 +94,7 @@ def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
 
 
 async def _connected_repos(
-    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    user_id: str, *, store: SourceControlRepository, app_credentials: GitHubAppCredentials
 ) -> tuple[set[str], bool, bool]:
     """Return verified repositories, reconnection need and lookup completeness.
 
@@ -157,7 +158,11 @@ async def _connected_repos(
 
 
 async def _connected_repo(
-    repo: str, user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    repo: str,
+    user_id: str,
+    *,
+    store: SourceControlRepository,
+    app_credentials: GitHubAppCredentials,
 ) -> tuple[bool, bool, bool]:
     """Verify one target in constant upstream work.
 
@@ -219,7 +224,7 @@ async def repos_for_user(
     user_id: str,
     *,
     store: SourceControlRepository | None = None,
-    app_credentials: Any = None,
+    app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> list[str]:
     """Every repository this user may target, from both sources of entitlement.
@@ -258,7 +263,7 @@ async def require_entitled_repo(
     user_id: str,
     *,
     store: SourceControlRepository | None = None,
-    app_credentials: Any = None,
+    app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> None:
     """Verify access, distinguishing a definitive refusal from temporary unavailability."""

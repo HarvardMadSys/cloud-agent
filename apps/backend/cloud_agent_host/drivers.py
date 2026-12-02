@@ -545,8 +545,8 @@ class HarnessSession(Generic[_RuntimeT]):
         raise NotImplementedError
 
     def process_alive(self) -> bool:
-        """Whether the resident process still runs."""
-        raise NotImplementedError
+        """Whether a resident process this session owns still runs."""
+        return False
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""

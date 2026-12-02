@@ -260,7 +260,7 @@ class SandboxProcess(ABC):
     def request_prefixes(self) -> list[dict[str, Any]]:
         """Request-meter records read from stderr since the last call (``request_prefixes``).
 
-        None for a process whose stderr is not sieved, or without a meter.
+        Empty for a process whose stderr is not sieved, or without a meter.
         """
         records = self._prefix_records
         return records.take() if records is not None else []
