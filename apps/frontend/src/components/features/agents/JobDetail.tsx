@@ -154,8 +154,7 @@ export function JobDetail({
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
   const newestTurn = latestJob(threadJobs);
-  const parentTurn =
-    newestTurn && (newestTurn.turn_no ?? 1) > (job.turnNo ?? 1) ? newestTurn : undefined;
+  const parentTurn = newestTurn && newestTurn.turn_no > (job.turnNo ?? 1) ? newestTurn : undefined;
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -214,15 +213,13 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(
-    threadJobs.filter((turn) => !turn.thread_id || turn.thread_id === threadId),
-  );
+  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
   let questionTurn = {
     id: job.id,
     attemptId: job.currentAttemptId,
     active: job.state === 'running' && !contextLost,
   };
-  if (latestQuestionTurn && (latestQuestionTurn.turn_no ?? 1) > (job.turnNo ?? 1)) {
+  if (latestQuestionTurn && latestQuestionTurn.turn_no > (job.turnNo ?? 1)) {
     questionTurn = {
       id: latestQuestionTurn.id,
       attemptId: latestQuestionTurn.current_attempt_id,

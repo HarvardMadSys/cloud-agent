@@ -37,7 +37,7 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
       signIn: null,
     };
   }
-  if ((config.disabled_model_connections ?? 0) > 0) {
+  if (config.disabled_model_connections > 0) {
     // A connection of theirs could run once enabled: no new one is needed.
     return {
       title: 'modelSource.connectionOffTitle',

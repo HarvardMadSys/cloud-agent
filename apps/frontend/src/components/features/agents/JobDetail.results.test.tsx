@@ -88,7 +88,10 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   return {
     id,
     thread_id: 'results-thread',
+    parent_job_id: null,
     turn_no: turn,
+    revision: 0,
+    output_branch: 'agent/results-thread',
     repo: 'owner/repository',
     task_prompt: `Question for turn ${turn}`,
     title: 'Recorded result review',

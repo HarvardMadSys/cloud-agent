@@ -11,8 +11,9 @@
 //    next page is rendered.
 //
 // 2. The control plane's public appearance settings are fetched. `process.env`
-//    supplies only its deployment address, image metadata, and a legacy
-//    fallback when that address is absent. Importing `next/server` here means a client
+//    supplies only its deployment address, image metadata, and the branding
+//    to show when that address is absent (the browser tests run the app that
+//    way). Importing `next/server` here means a client
 //    component that imports this file fails the build instead of quietly
 //    shipping server configuration into the browser bundle.
 //

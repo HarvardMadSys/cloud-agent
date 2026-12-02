@@ -129,7 +129,7 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   // rendered again.
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
   return (job, options = {}) => {
-    const nextScope = options.thread?.thread_id ?? job.thread_id ?? job.id;
+    const nextScope = options.thread?.thread_id ?? job.thread_id;
     if (scope !== nextScope || options.threadEvents === undefined) {
       cached.clear();
       history = [];
@@ -248,9 +248,7 @@ function adaptJob(
     baseSha: (job.base_sha ?? '').slice(0, 7),
     // The conversation workspace's local branch, shared by every turn. A
     // temporary workspace has no repository, so it has no branch at all.
-    branch:
-      job.output_branch ??
-      (job.repo === null ? '' : `agent/${job.thread_id ?? options.thread?.thread_id ?? job.id}`),
+    branch: job.output_branch ?? '',
     runtime: job.runtime,
     model: job.model,
     ...(job.model_connection_id ? { modelConnectionId: job.model_connection_id } : {}),
@@ -292,7 +290,7 @@ function adaptJob(
     gates: [],
     prLabel: publishedPrUrl ? `draft PR ${publishedPrUrl.split('/').pop()}` : undefined,
     prUrl: publishedPrUrl ?? undefined,
-    threadId: job.thread_id ?? options.thread?.thread_id ?? undefined,
+    threadId: job.thread_id,
     parentJobId: job.parent_job_id ?? undefined,
     turnNo: job.turn_no,
     threadMessages: thread.threadMessages,

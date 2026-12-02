@@ -278,6 +278,10 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: null,
+    revision: 0,
+    output_branch: 'agent/ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
     cancel_requested: false,
@@ -298,9 +302,7 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   };
 }
 
-function openWorkspace() {
-  fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-}
+const openWorkspace = () => fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
 
 function addSideChat() {
   fireEvent.click(screen.getByRole('button', { name: 'New Side Chat' }));
@@ -1387,8 +1389,7 @@ describe('JobDetail', () => {
       patch: '',
       commits: [],
     });
-    // Absent by default: the stats bar is additive, and every case here
-    // predates it. The bar's own file covers what it renders when present.
+    // Absent by default; the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
     vi.mocked(createAgentTerminal).mockReset();

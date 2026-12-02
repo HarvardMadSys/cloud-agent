@@ -21,6 +21,7 @@ function job(id, prompt = id) {
     task_prompt: prompt,
     repo: 'fixture/repository',
     thread_id: `thread-${id}`,
+    parent_job_id: null,
     turn_no: 1,
     runtime: 'codex',
     model: 'fixture-model',

@@ -5268,21 +5268,14 @@
             "title": "Continuity Mode"
           },
           "conversation_state": {
-            "anyOf": [
-              {
-                "enum": [
-                  "queued",
-                  "running",
-                  "idle",
-                  "failed"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "queued",
+              "running",
+              "idle",
+              "failed"
             ],
-            "title": "Conversation State"
+            "title": "Conversation State",
+            "type": "string"
           },
           "created_at": {
             "anyOf": [
@@ -5640,7 +5633,6 @@
             ]
           },
           "revision": {
-            "default": 0,
             "title": "Revision",
             "type": "integer"
           },
@@ -5697,15 +5689,8 @@
             "title": "Telemetry Attempt Id"
           },
           "thread_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thread Id"
+            "title": "Thread Id",
+            "type": "string"
           },
           "thread_preview": {
             "default": false,
@@ -5740,7 +5725,6 @@
             "title": "Title Source"
           },
           "turn_no": {
-            "default": 1,
             "title": "Turn No",
             "type": "integer"
           },
@@ -5795,11 +5779,15 @@
         },
         "required": [
           "id",
+          "thread_id",
+          "turn_no",
           "repo",
           "task_prompt",
           "runtime",
           "model",
-          "state"
+          "state",
+          "conversation_state",
+          "revision"
         ],
         "title": "AgentJobResponse",
         "type": "object"

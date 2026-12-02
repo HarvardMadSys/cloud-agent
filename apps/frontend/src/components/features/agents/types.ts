@@ -401,9 +401,9 @@ export interface AgentJob {
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;
-  /** Wall time of the turn's newest attempt (legacy/default view). */
+  /** Wall time of the turn's newest attempt (the default view). */
   durationMs?: number;
-  /** Host-measured consumption for the newest attempt (legacy/default view). */
+  /** Host-measured consumption for the newest attempt (the default view). */
   resources?: TurnResources;
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;

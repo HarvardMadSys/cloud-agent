@@ -100,6 +100,7 @@ const getArchiveSettings = vi.mocked(getSandboxArchiveSettings);
 const updateArchiveSettings = vi.mocked(updateSandboxArchiveSettings);
 
 const archiveSettings: SandboxArchiveSettings = {
+  checkpoints_enabled: true,
   enabled: false,
   s3_uri: 's3://freeinference/cloud-agent/sandbox',
   region: 'us-east-1',
@@ -610,34 +611,6 @@ describe('application category tabs', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   });
 
-  it.each([
-    ['Sign-in', 'General', 'Sign-in authorization URL'],
-    ['Appearance', 'General', 'Application name'],
-  ])(
-    'resolves an existing %s category URL to %s after definitions load',
-    async (legacy, merged, label) => {
-      const pending = deferred<AgentAdminSettings>();
-      vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-      window.history.replaceState(
-        null,
-        '',
-        `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId(legacy))}`,
-      );
-      const query = window.location.search;
-      renderSettings();
-      expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-      await act(async () => pending.resolve(organizedApplicationSnapshot()));
-      expect(screen.getByRole('tab', { name: merged })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tabpanel', { name: merged })).toBeVisible();
-      expect(screen.getByLabelText(label)).toBeVisible();
-      expect(screen.queryByRole('tab', { name: legacy })).not.toBeInTheDocument();
-      expect(window.location.search).toBe(query);
-    },
-  );
-
   it('focuses a linked Source control field beside the other GitHub settings', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(organizedApplicationSnapshot());
     window.history.replaceState(
@@ -812,7 +785,7 @@ describe('application category tabs', () => {
   });
 
   it.each(['', '?tab=application', '?tab=unknown', '?tab=application-missing'])(
-    'opens the first API category for the default or legacy URL %s',
+    'opens the first API category for the default or an unknown URL %s',
     async (query) => {
       window.history.replaceState(null, '', `/admin/settings${query}`);
       renderSettings();
@@ -941,7 +914,7 @@ describe('application category tabs', () => {
     });
     submit(registration);
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Identity & access settings saved.'),
+      expect(screen.getByRole('status')).toHaveTextContent('Accounts settings saved.'),
     );
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(setAgentAdminSettings).toHaveBeenNthCalledWith(
@@ -1005,7 +978,7 @@ describe('application category tabs', () => {
     selectSettingsTab('Accounts');
     expect(screen.getByLabelText('Registration enabled')).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Review Identity & access changes', hidden: true }),
+      screen.getByRole('button', { name: 'Review Accounts changes', hidden: true }),
     ).toBeDisabled();
     // The action menu is closed and its trigger is the locked control.
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -1023,7 +996,7 @@ describe('application category tabs', () => {
     expect(screen.getByRole('combobox', { name: 'Registration enabled' })).toHaveTextContent(
       'Disabled',
     );
-    expect(screen.getByRole('button', { name: 'Review Identity & access changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Review Accounts changes' })).toBeEnabled();
   });
 
   it('removes every settings panel when the application API revokes access', async () => {

@@ -1,13 +1,12 @@
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 /**
- * Registry categories, and the names of tabs this page has since retired,
- * mapped to the tab that shows them now. Any other category is its own tab.
+ * Registry categories mapped to the tab that shows them. Any other category is
+ * its own tab.
  */
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
-  ['Identity & access', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],

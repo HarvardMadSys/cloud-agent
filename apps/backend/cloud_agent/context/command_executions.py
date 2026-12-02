@@ -508,7 +508,7 @@ def _final_status(execution: _Execution, job_state: str, attempt_status: str) ->
         return "failed"
     if execution.result_seen:
         return "completed"
-    if attempt_status == "running" or job_state in {"queued", "running", "publishing"}:
+    if attempt_status == "running" or job_state in {"queued", "running"}:
         return "running"
     # A launch acknowledgement with no final result proves nothing about the
     # process: a background run whose turn ended is unknown, not completed.

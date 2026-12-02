@@ -1,18 +1,7 @@
 export const ERROR_MESSAGES: Record<string, string> = {
-  // Authentication errors. Only codes this service's responses can still
-  // carry: the structured branch passes the control plane's `type` through,
-  // the legacy branch passes `error_code` through, and jsonOrThrow infers
-  // nothing from message wording.
-  ACCOUNT_SUSPENDED: 'Account has been suspended. Please contact support',
-  SESSION_NOT_FOUND: 'Session not found. Please login again',
-  SESSION_REVOKED: 'Session has been revoked',
-
-  // API Key errors
-  DUPLICATE_API_KEY: 'You already have an active API key',
-  API_KEY_NOT_FOUND: 'API key not found',
-
-  // Quota errors
-  QUOTA_EXCEEDED: 'Daily usage quota exceeded',
+  // Only codes this client assigns itself (httpStatusToErrorCode, safeFetch).
+  // A control-plane refusal carries its own `type` and message, shown as
+  // sent, and jsonOrThrow infers nothing from message wording.
 
   // Rate limiting
   RATE_LIMIT_EXCEEDED: 'Too many requests. Please try again later',
