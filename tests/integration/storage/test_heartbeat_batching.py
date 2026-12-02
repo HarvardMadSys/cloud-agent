@@ -90,7 +90,7 @@ async def _census(db, store) -> tuple[list[dict[str, Any]], list[tuple[str, int]
     await _member(db, "asbx_all_lost", gone, slot=1, native_state="lost")
     busy = await _group(db, store, "asbx_busy")
     turn = await _create_job(store)
-    _, attempt, _ = await _seed_attempt(db, store, job=turn)
+    _, attempt = await _seed_attempt(db, store, job=turn)
     await _member(db, "asbx_busy", turn, slot=1, active_attempt_id=attempt)
     forked = await _group(db, store, "asbx_forked", activation=3)
     sibling = await _create_job(store)
@@ -280,7 +280,7 @@ async def test_a_running_beat_still_writes_the_members_that_moved(db, store):
 async def test_a_running_members_turn_keeps_an_idle_beat_from_arming_the_deadline(db, store):
     job = await seed(db, store, "asbx_turning")
     await _set(db, "asbx_turning", "idle_deadline = NULL")
-    _, attempt, _ = await _seed_attempt(db, store, job=job)
+    _, attempt = await _seed_attempt(db, store, job=job)
     await _member(db, "asbx_turning", job, active_attempt_id=attempt, **_hot())
 
     await _reconcile_recorded(
