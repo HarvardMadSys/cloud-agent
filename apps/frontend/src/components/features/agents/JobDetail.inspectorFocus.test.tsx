@@ -154,9 +154,10 @@ async function openCallDetails() {
 describe('the step details in Chinese', () => {
   it('take focus when the reader picks another step in the list', async () => {
     const { inspector, close } = await openCallDetails();
-    const message = document.querySelector<HTMLButtonElement>(
-      'button[data-step-key^="assistant:"]',
-    )!;
+    // The message's row in the step list, found by what it says, so a miss names it.
+    const message = within(screen.getByRole('region', { name: '轨迹' })).getByRole('button', {
+      name: /Running the tests/,
+    });
     message.focus();
     fireEvent.click(message);
 
