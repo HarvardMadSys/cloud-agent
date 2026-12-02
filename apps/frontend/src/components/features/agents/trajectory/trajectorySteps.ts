@@ -15,6 +15,7 @@ import { isActiveJobState } from '../conversationJob';
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { preview, toTrajectory, type TrajectoryLane, type TrajectoryRow } from './trajectory';
 import { growAnswer } from './streamedAnswer';
+import { stepName, type StepLabel } from './trajectoryStepText';
 import {
   rawNotification,
   notificationHasError,
@@ -126,6 +127,8 @@ export interface TrajectoryStep {
   lane: TrajectoryLane;
   actor: TrajectoryRow['actor'];
   label: string;
+  /** Set when `label` is a name this projection gave, so a view can translate it. */
+  labelKey?: StepLabel;
   detail: string;
   at: string | null;
   isError: boolean;
@@ -496,7 +499,7 @@ export function buildTrajectorySteps(
       sourceEvents: event ? [event] : [],
       lane: 'input',
       actor: 'user',
-      label: 'User message',
+      ...stepName('user'),
       detail: preview(text),
       inputText: text,
       at,
@@ -528,7 +531,7 @@ export function buildTrajectorySteps(
       sourceEvents: [event],
       lane: 'model',
       actor: 'assistant',
-      label: block?.type === 'thinking' ? 'Thinking' : 'Assistant message',
+      ...stepName(block?.type === 'thinking' ? 'thinking' : 'assistant'),
       detail: block ? preview(block.text) : '',
       at: event.created_at ?? null,
       isError: false,
@@ -558,6 +561,7 @@ export function buildTrajectorySteps(
   const pushTool = (event: StoredEvent): TrajectoryStep => {
     const payload = asRecord(event.payload);
     const callId = asText(payload.id);
+    const toolName = asText(payload.name || payload.tool);
     const key = toolStepKey(event, callId);
     const hasInput = Object.prototype.hasOwnProperty.call(payload, 'input');
     const resultEvents = resultsByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
@@ -590,10 +594,11 @@ export function buildTrajectorySteps(
       sourceEvents: [event, ...outputs, ...resultEvents],
       lane: 'tools',
       actor: 'tool',
-      label:
-        payload.name === 'commandExecution'
-          ? 'Shell'
-          : asText(payload.name || payload.tool) || 'tool',
+      ...(payload.name === 'commandExecution'
+        ? stepName('shell')
+        : toolName
+          ? { label: toolName }
+          : stepName('unnamedTool')),
       detail: preview(hasInput ? payload.input : (payload.detail ?? payload.text)),
       at: event.created_at ?? null,
       isError:
@@ -605,7 +610,8 @@ export function buildTrajectorySteps(
         resultEvents.some((item) => isTruncatedPayload(asRecord(item.payload))),
       timing,
       callId,
-      toolName: asText(payload.name || payload.tool) || 'tool',
+      // Only a name the call recorded: a view names an unnamed call itself.
+      ...(toolName ? { toolName } : {}),
       ...(typeof payload.mcp_server === 'string' && payload.mcp_server
         ? { mcpServer: payload.mcp_server }
         : {}),
@@ -719,7 +725,7 @@ export function buildTrajectorySteps(
               : 'recorded';
           } else if (block.type === 'text') {
             current.status = 'completed';
-            current.label = 'Assistant message';
+            Object.assign(current, stepName('assistant'));
           } else if (typeof payload.native_item_id === 'string') {
             current.status = 'recorded';
           }
@@ -777,7 +783,7 @@ export function buildTrajectorySteps(
         sourceEvents: [event],
         lane: 'tools',
         actor: 'tool',
-        label: 'Tool result',
+        ...stepName('toolResult'),
         detail: preview(resultTextOf(payload)),
         at: event.created_at ?? null,
         isError: payload.is_error === true,
@@ -840,11 +846,9 @@ export function buildTrajectorySteps(
       sourceEvents: [event],
       lane: row.lane,
       actor: row.actor,
-      label: runtimeNotification
-        ? 'Runtime records'
-        : notification
-          ? asText(notification.method)
-          : row.label,
+      ...(runtimeNotification
+        ? stepName('runtimeRecords')
+        : { label: notification ? asText(notification.method) : row.label }),
       detail: runtimeNotification
         ? '1 runtime record'
         : notification
@@ -880,7 +884,7 @@ export function buildTrajectorySteps(
     if (!parent || parent === step || parent.ambiguity || step.ambiguity) continue;
     step.delegationParentKey = parent.key;
     (parent.delegatedKeys ??= []).push(step.key);
-    if (step.kind === 'assistant') step.label = 'Subagent message';
+    if (step.kind === 'assistant') Object.assign(step, stepName('subagent'));
   }
   // A queued turn may have an input but no stored event yet.
   steps.sort((left, right) => left.turnNo - right.turnNo);
@@ -915,7 +919,7 @@ export function buildTrajectorySteps(
       !step.toolKeys?.length
     ) {
       step.diagnostic = true;
-      step.label = 'Empty assistant record';
+      Object.assign(step, stepName('emptyAssistant'));
     }
     step.usage = usageOf(step.sourceEvents);
   }
@@ -976,20 +980,4 @@ function usageOf(events: StoredEvent[]): AssistantUsage {
     cacheReadTokens: latestCount(CACHE_READ_KEYS),
     cacheWriteTokens: latestCount(CACHE_WRITE_KEYS),
   };
-}
-
-/**
- * Filter steps by a free-text query.
- *
- * Matching the visible label and preview keeps the filter honest: a step the
- * query cannot be seen to match reads as a broken search.
- */
-export function filterSteps(steps: TrajectoryStep[], query: string): TrajectoryStep[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return steps;
-  return steps.filter((step) => stepSearchText(step).includes(needle));
-}
-
-export function stepSearchText(step: TrajectoryStep): string {
-  return `${step.label} ${step.detail} ${step.kind} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
 }

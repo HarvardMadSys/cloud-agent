@@ -33,6 +33,8 @@ export interface TimelineSpan extends DomainRange {
   turnNo: number;
   lane: TrajectoryLane;
   label: string;
+  /** Set when `label` is a name the projection gave the step, as on the step. */
+  labelKey?: TrajectoryStep['labelKey'];
   kind: StepKind;
   status: StepStatus;
   isError: boolean;
@@ -86,6 +88,7 @@ function spanOf(
     turnNo: step.turnNo,
     lane: step.lane,
     label: step.label,
+    labelKey: step.labelKey,
     kind: step.kind,
     status: step.status,
     isError: isError(step),

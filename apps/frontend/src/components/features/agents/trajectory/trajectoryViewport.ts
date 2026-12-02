@@ -147,6 +147,11 @@ export function sameZoom(
   return Math.abs(first - second) <= Math.max(first, second) * 1e-9;
 }
 
+/** The interval two domain values bound, whichever way a drag went. */
+export function orderedRange(left: number, right: number): DomainRange {
+  return left <= right ? { start: left, end: right } : { start: right, end: left };
+}
+
 /**
  * The selection a drag commits: ordered, widened to the narrowest window the
  * reader may zoom to, and clamped. A click that moved less than the drag
