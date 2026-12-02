@@ -137,6 +137,32 @@ async def test_a_stale_residency_generation_is_refused_at_record(store):
     assert await _record(store, job, claim, sandbox, residency)
 
 
+async def test_a_new_residency_generation_has_no_gateway_grant(db, store):
+    """A mint clears whatever grant an earlier generation left on the membership.
+
+    This release reads neither column, but the control plane it replaces still
+    does while both serve, until a later revision drops them.
+    """
+    job, claim, sandbox = await _reserve_shared_chat(store)
+    async with db.acquire() as conn:
+        assert (
+            await conn.execute(
+                "UPDATE agent_thread_sandbox_memberships SET residency_grant_id = 'gateway-grant',"
+                " residency_binding_id = 'gateway-binding' WHERE thread_id = $1",
+                job["thread_id"],
+            )
+            == "UPDATE 1"
+        )
+    await _residency(store, job, claim, sandbox)
+    async with db.acquire() as conn:
+        left = await conn.fetchrow(
+            "SELECT residency_grant_id, residency_binding_id"
+            " FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
+            job["thread_id"],
+        )
+    assert dict(left) == {"residency_grant_id": None, "residency_binding_id": None}
+
+
 async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(db, store):
     """Comparison data retains usage identities and output detection without transcript text."""
     job, first = await _seed_attempt(db, store)

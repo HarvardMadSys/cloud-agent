@@ -227,8 +227,9 @@ since the Gateway's grants were removed, so neither trigger could fire; the
 Usage pages read what agents report. The column's contents are lost. The
 ledger, and the grant columns of `agent_thread_sandbox_memberships` and
 `agent_session_forks`, stay until a later revision drops them: this release
-neither reads nor writes them, and the release being replaced writes them when
-it opens or renews a residency, admits a turn or prepares a Fork. The control
+reads none of them and only clears the membership's two when it mints a
+residency, and the release being replaced writes them when it opens or renews a
+residency, admits a turn or prepares a Fork. The control
 plane being replaced keeps serving. Each table's lock is waited for at most
 five seconds, so a long read makes the migration fail and roll back with
 nothing changed, and it can be applied again. The downgrade puts the column,

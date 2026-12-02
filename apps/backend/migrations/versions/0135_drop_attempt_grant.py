@@ -9,9 +9,10 @@ there), the grants a Fork's rotation replaced
 admitted attempt's grant so a worker could read its usage from the Gateway.
 The grants went with the Gateway (AGENTS.md §5). Every residency minted since
 sets the membership's two columns to NULL, and the ledger copies only a grant
-that is set, so nothing has been written to it. This release neither reads nor
-writes any of them; the Usage pages read what the agents report, and the
-control plane sends the owner's ``usage`` hint itself.
+that is set, so nothing has been written to it. This release reads none of
+them and writes only the NULLs a mint gives the membership's two; the Usage
+pages read what the agents report, and the control plane sends the owner's
+``usage`` hint itself.
 
 This drops what the control plane being replaced does not touch either:
 ``agent_attempts.grant_id`` with its index, and the ledger's two ``usage``
