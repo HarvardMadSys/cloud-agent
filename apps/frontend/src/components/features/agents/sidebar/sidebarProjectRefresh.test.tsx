@@ -2,11 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  listAgentConversations,
-  type AgentConversationApi,
-  type AgentJobApi,
-} from '@/lib/api/agents';
+import { listAgentConversations, type AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue, type ConversationReader } from './sidebarReadQueue';

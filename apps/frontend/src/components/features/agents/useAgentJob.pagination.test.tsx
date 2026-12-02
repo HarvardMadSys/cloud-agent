@@ -8,7 +8,6 @@ import {
   getAgentJobGitMetadata,
   getAgentJobThread,
   listAllAgentThreadEvents,
-  type AgentJobApi,
   type AgentThreadApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJobs';
