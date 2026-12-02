@@ -49,7 +49,6 @@ function snapshot(values: AgentAdminSettings['values'] = {}, revision = 1): Agen
     ],
     values: { title: 'Cloud Agent', runtime: 'claude-code', ...values },
     secret_configured: {},
-    bootstrap: [],
   };
 }
 
