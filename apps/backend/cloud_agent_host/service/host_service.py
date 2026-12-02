@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import random
 import sys
 import threading
 import time
@@ -104,14 +105,25 @@ FIRST_SETTINGS_WAIT_S = 30.0
 STARTUP_OPERATION = "attempt.startup"
 
 
+def _jittered(interval_s: float) -> float:
+    """A random half to all of ``interval_s``, never more.
+
+    Hosts released together, by a control plane that restarted or a listener
+    that reconnected, would otherwise claim together at every interval after.
+    """
+    return interval_s * random.uniform(0.5, 1.0)
+
+
 class _WorkWaiter:
     """Parks an idle host until the control plane says the queue changed.
 
     Each wait passes the token the previous one returned, which predates the
     claim that just found nothing; anything queued since has advanced it, so
-    nothing that claim missed waits out an interval. Waits no longer than the
+    work only this host can take answers the wait at once, and work any host
+    may take wakes this host or another for it. Waits no longer than the
     interval, so what the control plane cannot signal is found at the next
-    claim. Sleeps that same interval instead when a wait fails.
+    claim. Sleeps instead when a wait fails. Each wait and each such sleep
+    lasts a random half to all of the interval (:func:`_jittered`).
     """
 
     def __init__(
@@ -127,12 +139,13 @@ class _WorkWaiter:
         if self._interval_s <= 0:
             time.sleep(self._interval_s)
             return
+        interval_s = _jittered(self._interval_s)
         try:
             self._token = wait_for_work(
                 base_url=self._base_url,
                 host_credential=host_credential,
                 since=self._token,
-                timeout_s=self._interval_s,
+                timeout_s=interval_s,
                 client=self._client,
             )
         except Exception as exc:
@@ -141,7 +154,7 @@ class _WorkWaiter:
                 "agent_work_wait_failed",
                 extra={"event": "agent_work_wait_failed", "error": str(exc)[:300]},
             )
-            time.sleep(self._interval_s)
+            time.sleep(interval_s)
 
 
 #: How long the host-heartbeat thread waits on the sandbox manager: for the

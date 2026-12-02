@@ -1,10 +1,10 @@
-"""The deployment-wide runner policy, as a heartbeat answer reads it.
+"""The deployment-wide runner policy: its lock, and the row as a heartbeat reads it.
 
-Every host heartbeat share-locks ``agent_runner_policy`` before it writes its
-host row, and the answer it sends back is made of that same row: the settings
-set for every server, the archive policy, and what each host must hold of every
-agent update. The row is decoded here, for the heartbeat and for each reader
-that asks for one of these on its own.
+Every host heartbeat holds off policy changes (:func:`lock_runner_policy`)
+before it writes its host row, and the answer it sends back is made of that
+same row: the settings set for every server, the archive policy, and what each
+host must hold of every agent update. The row is decoded here, for the
+heartbeat and for each reader that asks for one of these on its own.
 """
 
 from __future__ import annotations
@@ -23,7 +23,10 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
-#: The policy columns a heartbeat reads, under the share lock its write takes.
+#: The advisory lock that stands for the policy row (:func:`lock_runner_policy`).
+POLICY_LOCK = 1884925204069813913
+
+#: The policy columns a heartbeat reads, under the shared policy lock its write takes.
 HEARTBEAT_POLICY_COLUMNS = (
     "host_settings, host_settings_import_excluded, runtime_versions, runtime_upgrades, "
     "sandbox_archive_settings, sandbox_archive_revision, sandbox_archive_updated_at"
@@ -32,6 +35,27 @@ HEARTBEAT_POLICY_COLUMNS = (
 #: What reading a stored value of the wrong shape raises: an array or a string
 #: where an object belongs, or an archive policy that does not parse.
 _UNDECODABLE = (AttributeError, TypeError, ValueError)
+
+
+async def lock_runner_policy(conn: Any, *, exclusive: bool = False) -> None:
+    """Lock the runner policy until the transaction ends: shared to act on it, exclusive to change it.
+
+    A claim, a heartbeat or a Fork reads the policy and then acts on it, so it
+    holds off any change until it commits, and a change waits for those in
+    flight. That was a ``FOR SHARE`` lock on the row, but a share lock taken
+    while another is held writes a new MultiXact to the row, and a fleet's
+    claims and heartbeats overlap all the time: enough MultiXacts to force an
+    anti-wraparound vacuum within days. An advisory lock writes nothing.
+
+    Take it in a statement of its own, before reading the row: under READ
+    COMMITTED each statement reads as of its own start, so a read in the same
+    statement could see the row from before a change it waited for. Not for a
+    REPEATABLE READ transaction, whose first statement fixes what it reads; such
+    a reader locks the row ``FOR SHARE``, and every writer locks the row as well
+    as taking this lock, so it is held off too.
+    """
+    function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    await conn.execute(f"SELECT {function}($1::bigint)", POLICY_LOCK)
 
 
 def download_of(record: Mapping[str, Any]) -> dict[str, str]:

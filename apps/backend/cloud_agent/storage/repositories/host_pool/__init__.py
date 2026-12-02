@@ -25,7 +25,11 @@ from cloud_agent.schemas.capacity_protocol import (
 )
 from cloud_agent.storage._sql.hosts import HOST_COLUMNS
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.runner_policy import HEARTBEAT_POLICY_COLUMNS, heartbeat_policy
+from cloud_agent.storage._sql.runner_policy import (
+    HEARTBEAT_POLICY_COLUMNS,
+    heartbeat_policy,
+    lock_runner_policy,
+)
 from cloud_agent.storage.host_settings_import import plan_settings_import
 from cloud_agent.storage.repositories.host_capacity import insert_capacity_history_point
 from cloud_agent.storage.repositories.host_pool._common import logger
@@ -152,7 +156,7 @@ class PostgresHostPoolRepository(
             The updated host row, or ``None`` when the host no longer exists
             or no longer holds ``credential_hash``. The row also carries
             ``runner_policy``, what the heartbeat answer needs of the policy
-            read that share-locks it (``heartbeat_policy``): the global
+            it read under the shared policy lock (``heartbeat_policy``): the global
             ``host_settings``, the ``sandbox_archive_settings``, the
             ``runtime_download_targets`` and ``runtime_upgrade_waiting``, each
             ``None`` when its stored value does not decode.
@@ -162,8 +166,9 @@ class PostgresHostPoolRepository(
             # host's own values are imported at most once and cannot
             # resurrect an explicitly reset setting. The same read carries
             # the policy the heartbeat answer is made of.
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
-                f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id FOR SHARE"
+                f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id"
             )
             global_settings = (load_json(policy["host_settings"]) or {}) if policy else {}
             global_exclusions = set(policy["host_settings_import_excluded"]) if policy else set()

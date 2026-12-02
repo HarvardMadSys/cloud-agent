@@ -1,4 +1,4 @@
-"""``0128_drop_orphan_tables`` against a real database.
+"""``0130_drop_orphan_tables`` against a real database.
 
 It drops the five tables nothing reads, and the two functions the snapshot
 tables' triggers called. The MCP catalogue the control plane reads stays. The
@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0127_drop_operator_allowances"
-_THIS = "0128_drop_orphan_tables"
+_BEFORE = "0129_work_wake_targets"
+_THIS = "0130_drop_orphan_tables"
 _TABLES = {
     "agent_user_model_preferences",
     "agent_pr_archive_checks",

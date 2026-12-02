@@ -119,10 +119,17 @@ second, or five seconds while an environment test holds one of its slots.
 ### Empty-queue waits and CI evidence
 
 After an empty claim, the host calls `/v1/agent/worker/wait`, which returns when
-Postgres reports queued, requeued or ended work, or after five seconds; the host
-then claims again. Changes the triggers cannot see, such as a moved placement
-pin or a finished Fork, are still found within five seconds. A wait that fails
-costs the host five seconds before it claims again.
+Postgres reports queued, requeued or ended work for the host, or after two and a
+half to five seconds, a length drawn at random for each wait; the host then
+claims again. Work only one host can take, such as a retained chat's next turn,
+or a new chat while new chats are pinned to one host, wakes that host. Work any
+host may take, such as a new chat, wakes one waiting host, the one whose wait
+ends soonest. If that host's claim finds nothing, the next waiting host is
+woken, until a claim takes the work or every waiting host has claimed since; a
+woken host that has not claimed within a second is passed over. Changes the
+triggers cannot see, such as a moved placement pin or a finished Fork, are still
+found within five seconds. A wait that fails costs the host the same two and a
+half to five seconds before it claims again.
 
 CI runs the candidate check on the real Kata host for reviewed `dev` commits
 before `CI Gate` permits a release, using uniquely tagged images and never the

@@ -364,6 +364,7 @@ async def worker_claim(
     store: _WorkerStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
+    signal: WorkSignal | None = Depends(get_work_signal),
 ) -> WorkerClaimResponse | None:
     """Claim the next queued job and mint this attempt's capability token.
 
@@ -382,6 +383,10 @@ async def worker_claim(
 
     The per-host credential opens registration/heartbeat/claim surfaces and
     never enters the sandbox; only the returned per-attempt tokens go in.
+
+    The answer is reported to the work signal with the turn taken, if any: it
+    closes the change that announced that turn, and when a host woken for a
+    turn any host may take finds nothing, the next waiting host is woken.
     """
     job_store = _require_store(store)
     from cloud_agent.settings import setting_env
@@ -400,6 +405,10 @@ async def worker_claim(
         claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
     )
+    if signal is not None:
+        signal.claim_answered(
+            claiming_host["host"], claimed=None if claim is None else str(claim["id"])
+        )
     if claim is None:
         return None
     try:
@@ -459,8 +468,10 @@ async def worker_wait(
 
     A host whose claim found nothing asks here instead of sleeping out its poll
     interval, and claims again when this answers: at once if its token is stale,
-    when a job it may take is queued, requeued or ends, or after ``timeout_seconds``.
-    The answer is the token for its next wait, never a job: only a claim takes one.
+    when a job only it may take is queued, requeued or ends, when it is the host
+    woken for a job any host may take (``WorkSignal``), or after
+    ``timeout_seconds``. The answer is the token for its next wait, never a job:
+    only a claim takes one.
 
     Enrolled hosts only, like the claim it precedes. 404 where nothing listens
     for work; a host takes that as a failed wait and claims again after its

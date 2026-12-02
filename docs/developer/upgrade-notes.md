@@ -115,9 +115,23 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
 
+### Work notifications name their turn, or the pinned host
+
+`0129_work_wake_targets` replaces 0092's `agent_notify_work_available`. A
+notification for work any host may take now names the turn (`:` and the job's
+id; for a turn that ended, the next queued turn of its conversation), so the
+control plane can tell which claim took it. While the new-chat placement pin
+names a host, a turn of a conversation with no group yet names that host
+instead, so only it is woken. No row changes and no table is locked: only the
+function changes. The control plane being replaced reads a payload that names
+a turn as a host name and wakes no host for it, so until its replacement
+serves, its idle hosts find such work when their waits time out, within five
+seconds; work for one host still wakes that host. The downgrade restores the
+0092 function.
+
 ### Five tables nothing reads are dropped
 
-`0128_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
+`0130_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
 model from the Gateway's catalog, which chooses nothing),
 `agent_pr_archive_checks` (archiving on merge, removed in #736),
 `agent_sandbox_snapshots` and `agent_snapshot_jobs` (the platform publisher's,
@@ -129,7 +143,7 @@ every table, trigger and function back, empty.
 
 ### The background workers' wake-ups are dropped
 
-`0129_drop_background_wakeups` drops the six triggers that notified
+`0131_drop_background_wakeups` drops the six triggers that notified
 `agent_background_work` when a job or attempt finished, a member's turn ended
 or a sandbox group's snapshot state moved, and their functions
 `agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
@@ -139,7 +153,7 @@ serving. The downgrade puts the triggers back.
 
 ### The runner lease's late import is finished
 
-`0130_drop_late_settings_import` drops `settings_late_imported` from
+`0132_drop_late_settings_import` drops `settings_late_imported` from
 `agent_runner_hosts`. It recorded which hosts had been offered the runner lease
 (`AGENT_LEASE_TTL`), which became a host setting after hosts had imported their
 own values once. Before dropping it, the migration settles each host never

@@ -24,16 +24,16 @@ this revision does not read or write them either.
 The downgrade puts every table, index, constraint, trigger and function back
 as the chain left them, empty.
 
-Revision ID: 0128_drop_orphan_tables
-Revises: 0127_drop_operator_allowances
+Revision ID: 0130_drop_orphan_tables
+Revises: 0129_work_wake_targets
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0128_drop_orphan_tables"
-down_revision = "0127_drop_operator_allowances"
+revision = "0130_drop_orphan_tables"
+down_revision = "0129_work_wake_targets"
 branch_labels = None
 depends_on = None
 

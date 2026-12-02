@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 03:10+0000\n"
+"POT-Creation-Date: 2026-12-01 04:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -253,17 +253,24 @@ msgstr "队列为空时的等待，以及 CI 的证据"
 #: ../developer/deployment-reliability.md:121
 msgid ""
 "After an empty claim, the host calls `/v1/agent/worker/wait`, which "
-"returns when Postgres reports queued, requeued or ended work, or after "
-"five seconds; the host then claims again. Changes the triggers cannot "
-"see, such as a moved placement pin or a finished Fork, are still found "
-"within five seconds. A wait that fails costs the host five seconds before"
-" it claims again."
+"returns when Postgres reports queued, requeued or ended work for the "
+"host, or after two and a half to five seconds, a length drawn at random "
+"for each wait; the host then claims again. Work only one host can take, "
+"such as a retained chat's next turn, or a new chat while new chats are "
+"pinned to one host, wakes that host. Work any host may take, such as a "
+"new chat, wakes one waiting host, the one whose wait ends soonest. If "
+"that host's claim finds nothing, the next waiting host is woken, until a "
+"claim takes the work or every waiting host has claimed since; a woken "
+"host that has not claimed within a second is passed over. Changes the "
+"triggers cannot see, such as a moved placement pin or a finished Fork, "
+"are still found within five seconds. A wait that fails costs the host the"
+" same two and a half to five seconds before it claims again."
 msgstr ""
 "认领为空后，主机调用 `/v1/agent/worker/wait`；它在 Postgres "
-"报告有新排队、重新排队或结束的工作时返回，最多等五秒，然后主机再次认领。触发器看不到的变化，比如放置固定位置的改变或 Fork "
-"完成，也会在五秒内被发现。等待失败时，主机先等五秒，再重新认领。"
+"报告有与该主机相关的排队、重新排队或结束的工作时返回，否则在两秒半到五秒后返回（每次等待的时长随机抽取），然后主机再次认领。只有一台主机能接的工作，比如保留聊天的下一个轮次，或者新聊天被固定到某台主机时的新聊天，只唤醒那台主机。任何主机都能接的工作，比如新聊天，只唤醒一台正在等待的主机：等待最先结束的那一台。如果它的认领什么也没找到，就唤醒下一台正在等待的主机，直到某次认领接走了这项工作，或者每台正在等待的主机在此之后都已认领过；被唤醒的主机若一秒内没有认领，就跳过它。触发器看不到的变化，比如放置固定位置的改变或"
+" Fork 完成，也会在五秒内被发现。等待失败时，主机同样先等两秒半到五秒，再重新认领。"
 
-#: ../developer/deployment-reliability.md:127
+#: ../developer/deployment-reliability.md:134
 msgid ""
 "CI runs the candidate check on the real Kata host for reviewed `dev` "
 "commits before `CI Gate` permits a release, using uniquely tagged images "
@@ -275,11 +282,11 @@ msgstr ""
 "主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务，拉取请求的代码也不会在那台机器上运行。本地 Docker 测试不能证明 Kata"
 " 主机上的检查已通过：请以那个 CI 任务的结果为准。"
 
-#: ../developer/deployment-reliability.md:133
+#: ../developer/deployment-reliability.md:140
 msgid "Detection after deployment"
 msgstr "部署之后的检测"
 
-#: ../developer/deployment-reliability.md:135
+#: ../developer/deployment-reliability.md:142
 msgid ""
 "The main API runs one queue monitor; the MCP listener runs none. After "
 "two consecutive observations a minute apart, it reports queue heads at "
@@ -334,7 +341,7 @@ msgstr ""
 msgid "A reported problem cleared."
 msgstr "之前报告的问题已经消失。"
 
-#: ../developer/deployment-reliability.md:146
+#: ../developer/deployment-reliability.md:153
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
 "slots with running work are normal backpressure. The monitor only "
@@ -345,7 +352,7 @@ msgstr ""
 "排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
 "API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
 
-#: ../developer/deployment-reliability.md:151
+#: ../developer/deployment-reliability.md:158
 msgid ""
 "Events are always logged. For notifications, set **Alert webhook URL** in"
 " Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
@@ -364,11 +371,11 @@ msgstr ""
 "计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。重定向会被拒绝；投递失败时记录日志但不包含 "
 "URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
 
-#: ../developer/deployment-reliability.md:161
+#: ../developer/deployment-reliability.md:168
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:163
+#: ../developer/deployment-reliability.md:170
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -378,7 +385,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:167
+#: ../developer/deployment-reliability.md:174
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -397,11 +404,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:178
+#: ../developer/deployment-reliability.md:185
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:180
+#: ../developer/deployment-reliability.md:187
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "
