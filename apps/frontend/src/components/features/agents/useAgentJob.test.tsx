@@ -654,7 +654,7 @@ describe('useAgentJob live turn rows', () => {
     } as AgentJobApi;
     const before = event(1, 'message', { text: 'Before reload' });
     const during = event(2, 'message', { text: 'During failed reload' });
-    const publishing = event(3, 'lifecycle', { phase: 'publishing' });
+    const retryStarted = event(3, 'lifecycle', { phase: 'started' }, 11);
     vi.mocked(getAgentJob).mockResolvedValue(job);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: 'live-thread',
@@ -679,7 +679,7 @@ describe('useAgentJob live turn rows', () => {
     await act(async () => rejectHistory(new Error('History unavailable')));
     expect(result.current.error).toBe('History unavailable');
     expect(result.current.job?.events.map((row) => row.sourceEventId)).toEqual([1, 2]);
-    act(() => stream.onEvent(publishing));
+    act(() => stream.onEvent(retryStarted));
     vi.mocked(listAllAgentThreadEvents).mockResolvedValueOnce([before]);
     act(() => result.current.reload());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -687,7 +687,7 @@ describe('useAgentJob live turn rows', () => {
     expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3]);
     expect(result.current.job?.events.map((row) => row.sourceEventId)).toEqual([1, 2, 3]);
     expect(result.current.job?.state).toBe('running');
-    expect(result.current.threadJobs[0].state).toBe('publishing');
+    expect(result.current.threadJobs[0].current_attempt_id).toBe(11);
     expect(streamAgentJob).toHaveBeenCalledOnce();
   });
 

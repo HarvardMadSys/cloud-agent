@@ -65,7 +65,6 @@ vi.mock('@/lib/api/adminMeasurements', () => ({
 import { getAdminRun, getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { listMeasurements } from '@/lib/api/adminMeasurements';
 import AdminRunPage from './[jobId]/page';
-import { RunState } from './shared';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {
@@ -309,14 +308,6 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
-
-describe('run state badge', () => {
-  it('renders a legacy publishing badge as running', () => {
-    render(<RunState state="publishing" />);
-    expect(screen.getByText('running')).toBeInTheDocument();
-    expect(screen.queryByText('publishing')).not.toBeInTheDocument();
-  });
-});
 
 describe('admin run observation', () => {
   it('shows the startup as one line that opens its breakdown', async () => {

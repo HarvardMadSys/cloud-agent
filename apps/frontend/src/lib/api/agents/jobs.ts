@@ -8,13 +8,7 @@ import { responseErrorType, submitOnce } from './idempotency';
 const API_BASE = config.apiBase;
 
 /** Server-side job states. The UI maps these onto its own display states. */
-export type AgentJobApiState =
-  | 'queued'
-  | 'running'
-  | 'publishing'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled';
+export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */
@@ -59,7 +53,7 @@ export interface AgentJobApi {
   output_branch?: string | null;
   state: AgentJobApiState;
   /** Current activity across the conversation, independent of the viewed turn. */
-  conversation_state?: 'queued' | 'running' | 'idle' | 'failed' | null;
+  conversation_state: 'queued' | 'running' | 'idle' | 'failed';
   cancel_requested: boolean;
   current_attempt_id: number | null;
   /** The pull request the agent opened during this turn, if any. */

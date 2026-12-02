@@ -8,7 +8,7 @@ export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined
   );
 }
 export function isActiveJobState(state: string | undefined): boolean {
-  return ['queued', 'running', 'publishing'].includes(state ?? '');
+  return state === 'queued' || state === 'running';
 }
 export function isActiveConversationState(state: string | null | undefined): boolean {
   return state === 'running' || state === 'queued';

@@ -12,6 +12,7 @@ import { projectLabel, projectTitle } from '../sidebar/conversations';
 import { OutcomeCard } from '../job-detail/RunOutcome';
 import { WorkspaceDownloadButton } from './TemporaryWorkspace';
 import type { AgentJob } from '../types';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
@@ -28,6 +29,7 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     title: 'Plot the survey results',
     prompt: 'Plot the survey results',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: TEMPORARY_WORKSPACE,
     baseSha: '77bbec2',
     branch: '',

@@ -238,7 +238,7 @@ function adaptJob(
     prompt: job.task_prompt,
     state: toDisplayState(job),
     cancelRequested: job.cancel_requested,
-    conversationState: job.conversation_state ?? undefined,
+    conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
     // A temporary workspace has no repository; it is keyed and grouped under
@@ -325,11 +325,7 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
     return {
       id,
       no: index + 1,
-      status: supersededIds.has(id)
-        ? 'superseded'
-        : job.state === 'running' || job.state === 'publishing'
-          ? 'live'
-          : 'finished',
+      status: supersededIds.has(id) ? 'superseded' : job.state === 'running' ? 'live' : 'finished',
       note: supersededIds.has(id)
         ? index < attemptIds.length - 1
           ? 'This run was interrupted. Another run started.'

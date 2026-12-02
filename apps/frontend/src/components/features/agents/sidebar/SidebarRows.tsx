@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useEffect, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { projectLabel, projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS, getConversationState } from './conversationState';
+import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -91,7 +91,7 @@ export function TaskRow({
   const t = useT();
   const { key, job, jobIds } = row;
   const isActive = key === activeKey;
-  const conversationState = getConversationState(job);
+  const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
   const stateLabel = t(CONVERSATION_STATE_KEYS[conversationState]);
   const review = useSessionReview(job);

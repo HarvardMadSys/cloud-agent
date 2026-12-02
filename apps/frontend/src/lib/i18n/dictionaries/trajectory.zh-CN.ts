@@ -184,7 +184,6 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
     '权限模式是 CLI 自己声明的运行方式。平台要求 bypassPermissions，因为边界是沙盒，而不是交互式确认。',
 
   'runDetails.summary': '第 {number} 轮摘要',
-  'runDetails.publishing': '正在发布',
   'runDetails.notRecorded': '未记录状态',
   'runDetails.elapsed': '耗时',
   'runDetails.failureMissing': '本轮在完成前停止，未记录失败详情。',

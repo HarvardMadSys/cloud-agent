@@ -37,7 +37,7 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, isBusyJob, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { hasLiveWork } from './goal/liveWork';
@@ -568,10 +568,7 @@ export function JobDetail({
     },
   });
   const watchPrPrompt = watchPullRequestPrompt(job);
-  const conversationBusy =
-    job.conversationState !== undefined
-      ? isActiveConversationState(job.conversationState)
-      : Boolean(latestQuestionTurn && isBusyJob(latestQuestionTurn));
+  const conversationBusy = isActiveConversationState(job.conversationState);
   // An idle send resumes a paused queue oldest-first. This action must start
   // its own request, so wait until the queue is known to have no other work.
   const canWatchPr = Boolean(

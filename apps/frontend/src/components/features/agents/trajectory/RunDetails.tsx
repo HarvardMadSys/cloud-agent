@@ -49,7 +49,6 @@ import type { RunTab } from './trajectoryInspectorTabs';
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
   running: 'turnNavigation.state.running',
-  publishing: 'runDetails.publishing',
   succeeded: 'turnNavigation.state.needsReview',
   failed: 'turnNavigation.state.failed',
   cancelled: 'turnNavigation.state.cancelled',

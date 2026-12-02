@@ -59,6 +59,7 @@ vi.mock('../useAgentJobs', () => ({
 
 import { AgentsSidebar } from './AgentsSidebar';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
@@ -68,6 +69,7 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     createdAt: new Date().toISOString(),
     title: 'Development environment setup',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'owner/repo',
     baseSha: 'abcdef1',
     branch: 'agent/thread-1',

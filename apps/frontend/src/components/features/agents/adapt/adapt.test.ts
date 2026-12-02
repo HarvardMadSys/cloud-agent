@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
-import { getConversationState, toConversationState } from '../sidebar/conversationState';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, subagentDisplayEvents, toDisplayEvent } from './events';
@@ -145,6 +144,7 @@ const JOB: AgentJobApi = {
   model: 'glm-5.1',
   base_sha: 'abcdef1234567890',
   state: 'running',
+  conversation_state: 'running',
   cancel_requested: false,
   current_attempt_id: 1,
   published_pr_url: null,
@@ -165,15 +165,11 @@ function event(
 
 describe('toDisplayState', () => {
   it('separates published from merely finished', () => {
-    // Both are idle conversations; per-turn results retain their legacy values.
+    // Both are idle conversations; each turn keeps whether it opened a pull request.
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: 'u' })).toBe('done');
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: null })).toBe(
       'needs_review',
     );
-  });
-
-  it('shows publishing as still running', () => {
-    expect(toDisplayState({ ...JOB, state: 'publishing' })).toBe('running');
   });
 
   it.each([
@@ -191,21 +187,20 @@ describe('conversation display state', () => {
     const job = toDisplayJob({ ...JOB, state: 'cancelled', conversation_state: 'running' });
     expect(job.state).toBe('cancelled');
     expect(job.conversationState).toBe('running');
-    expect(getConversationState(job)).toBe('running');
   });
   it.each([
-    ['queued', null, 'queued'],
-    ['running', null, 'running'],
-    ['publishing', null, 'running'],
-    ['succeeded', null, 'idle'],
-    ['succeeded', 'https://github.com/o/n/pull/1', 'idle'],
-    ['failed', null, 'failed'],
-    ['cancelled', null, 'idle'],
-  ] as const)('displays %s with PR %s as %s', (state, published_pr_url, expected) => {
-    const job = toDisplayJob({ ...JOB, state, published_pr_url });
-    expect(toConversationState(job.state)).toBe(expected);
-    // Presentation never rewrites the individual turn's result or PR metadata.
+    ['queued', null],
+    ['running', null],
+    ['succeeded', null],
+    ['succeeded', 'https://github.com/o/n/pull/1'],
+    ['failed', null],
+    ['cancelled', null],
+  ] as const)('keeps a %s turn with PR %s as its own result', (state, published_pr_url) => {
+    const job = toDisplayJob({ ...JOB, state, published_pr_url, conversation_state: 'idle' });
+    // Presentation never rewrites the individual turn's result or PR metadata,
+    // and the conversation's activity is the one the control plane reported.
     expect(job.state).toBe(toDisplayState({ ...JOB, state, published_pr_url }));
+    expect(job.conversationState).toBe('idle');
   });
 });
 
@@ -1228,7 +1223,7 @@ describe('toDisplayJob', () => {
       threadEvents: [],
     });
 
-    expect(toConversationState(job.state)).toBe('idle');
+    expect(job.state).toBe('needs_review');
     expect(job.historyTurns?.[0].state).toBe(expected);
   });
 
@@ -1625,6 +1620,7 @@ describe('lifecycle noise', () => {
     model: 'glm-5.1',
     base_sha: null,
     state: 'succeeded' as const,
+    conversation_state: 'idle' as const,
     cancel_requested: false,
     current_attempt_id: 1,
     published_pr_url: null,

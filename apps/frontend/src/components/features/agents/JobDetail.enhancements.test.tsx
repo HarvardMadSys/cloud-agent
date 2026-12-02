@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
+import { soleTurnConversationState } from '@/test/conversationState';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -79,6 +80,7 @@ function job(threadId = 'thread-first', overrides: Partial<AgentJob> = {}): Agen
     title: 'Current task',
     prompt: 'Fix the issue',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
