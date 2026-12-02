@@ -63,8 +63,6 @@ UnusableReason = Literal[
     "no_connection",
     "provided_unavailable",
     "provided_model_unavailable",
-    "allowance_none",
-    "allowance_exhausted",
 ]
 
 #: What the owner is told when a turn cannot run on its connection. Each names
@@ -114,17 +112,6 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
     "provided_model_unavailable": (
         "This deployment no longer provides that model for this agent. Choose another model."
-    ),
-    # No longer raised: provided models have no per-account allowance. Kept
-    # for a turn or waiting message an earlier release refused with them.
-    "allowance_none": (
-        "That model is not provided to your account on this deployment. Choose another "
-        "model, or ask the deployment administrator."
-    ),
-    "allowance_exhausted": (
-        "You have used today's budget for the models this deployment provides. It "
-        "starts over at 00:00 UTC. Choose a model from a connection of your own, or "
-        "continue then."
     ),
 }
 
