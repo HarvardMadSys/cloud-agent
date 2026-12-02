@@ -48244,7 +48244,7 @@
     },
     "/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted": {
       "post": {
-        "description": "Record that this host deleted a snapshot's stored object it was handed.",
+        "description": "Record that this host deleted a snapshot's stored object it was handed.\n\n409 when the deletion is not this host's to close: never handed to it,\nhanded on after its lease ended, or closed already.",
         "operationId": "snapshot_deleted_v1_agent_worker_environment_snapshots__snapshot_id__deleted_post",
         "parameters": [
           {
