@@ -148,9 +148,21 @@ def _unread(fact: dict[str, Any]) -> bool:
     return fact.get("status") == EFFORT_UNKNOWN and fact.get("reason") == REASON_LISTING_UNAVAILABLE
 
 
+@dataclass(frozen=True)
+class RefreshedEfforts:
+    """What a refresh writes, and whether it kept what a listing said at an earlier read."""
+
+    #: Every model's check entry, with what the refresh read.
+    checks: dict[str, dict[str, Any]]
+    #: A listing read before, at this key and Base URL, could not be read
+    #: now, so what it said then was kept for its APIs. Not for a listing
+    #: that could not be read then either.
+    kept_previous: bool = False
+
+
 def refreshed_efforts(
     checks: dict[str, dict[str, Any]], efforts: dict[str, dict[str, Any]]
-) -> dict[str, dict[str, Any]] | None:
+) -> RefreshedEfforts | None:
     """``checks`` with what a refresh read, or ``None`` when it could read no listing.
 
     The facts in ``checks`` were read from this same endpoint with this same
@@ -160,9 +172,13 @@ def refreshed_efforts(
     Erasing a declared level would make every turn at it, follow-ups, waiting
     messages, goal rounds and claims included, fail its level check until a
     later read. With neither listing read there is nothing to write.
+
+    A kept fact that its listing gave when it was read (not one saying it
+    could not be read) means that listing answered this key at this Base URL
+    before and does not now, which the owner is told (``kept_previous``).
     """
     merged: dict[str, dict[str, Any]] = {}
-    read = False
+    read = kept_previous = False
     for model, entry in checks.items():
         fresh = efforts.get(model)
         if fresh is None:
@@ -172,18 +188,22 @@ def refreshed_efforts(
         kept: dict[str, Any] = stored if isinstance(stored, dict) else {}
         facts: dict[str, Any] = {}
         for protocol, fact in fresh["efforts"].items():
-            unread = _unread(fact)
-            read = read or not unread
             previous = kept.get(protocol)
-            facts[protocol] = previous if unread and isinstance(previous, dict) else fact
+            if _unread(fact) and isinstance(previous, dict):
+                facts[protocol] = previous
+                kept_previous = kept_previous or not _unread(previous)
+            else:
+                facts[protocol] = fact
+                read = read or not _unread(fact)
         merged[model] = {**entry, **fresh, "efforts": facts}
-    return merged if read else None
+    return RefreshedEfforts(merged, kept_previous=kept_previous) if read else None
 
 
 __all__ = [
     "ANTHROPIC_LISTING_QUERY",
     "READ_TIMEOUT_S",
     "EffortRead",
+    "RefreshedEfforts",
     "read_effort_facts",
     "refreshed_efforts",
     "with_efforts",

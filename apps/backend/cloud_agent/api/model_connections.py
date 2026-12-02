@@ -293,6 +293,18 @@ class ModelConnectionView(BaseModel):
     updated_at: str
 
 
+class RefreshedConnectionView(ModelConnectionView):
+    """A connection as a refresh of its reasoning levels left it.
+
+    ``kept_previous_efforts`` is true when a model listing the provider
+    answered at an earlier read could not be read this time, so the levels it
+    declared then were kept for its APIs; false when every listing was read,
+    or when the one that failed could not be read before either.
+    """
+
+    kept_previous_efforts: bool = False
+
+
 class ModelConnectionList(BaseModel):
     """The owner's connections, and whether this deployment can store keys at all."""
 
@@ -753,12 +765,12 @@ def _nothing_read(read: EffortRead) -> HTTPException:
     )
 
 
-@router.post("/{connection_id}/refresh-efforts", response_model=ModelConnectionView)
+@router.post("/{connection_id}/refresh-efforts", response_model=RefreshedConnectionView)
 async def refresh_efforts(
     connection_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
-) -> ModelConnectionView:
+) -> RefreshedConnectionView:
     """Read again which reasoning levels the provider declares for this connection's models.
 
     For a connection saved before these were read, or after the provider
@@ -767,12 +779,13 @@ async def refresh_efforts(
     Only the effort facts of models verified at the connection's current state
     are written, and only while it is still that state (409 otherwise). A
     listing that cannot be read changes nothing it describes: its APIs keep
-    the facts last read. When neither listing can be read, nothing is written
-    and the check is spent: 422 ``model_connection_key_refused`` when both
-    refused the key (401/403), which a new key fixes and a retry does not, and
-    ``model_connection_listing_unavailable`` otherwise. Nothing else changes
-    and no running process is closed: a turn re-checks its level when it is
-    claimed.
+    the facts last read, and ``kept_previous_efforts`` says so when that
+    listing was read before. When neither listing can be read, nothing is
+    written and the check is spent: 422 ``model_connection_key_refused`` when
+    both refused the key (401/403), which a new key fixes and a retry does
+    not, and ``model_connection_listing_unavailable`` otherwise. Nothing else
+    changes and no running process is closed: a turn re-checks its level when
+    it is claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -797,17 +810,19 @@ async def refresh_efforts(
     read = await read_effort_facts(
         base_url=row["base_url"], api_key=_key(row), models=list(current)
     )
-    model_checks = refreshed_efforts(current, read.facts)
-    if model_checks is None:
+    refreshed = refreshed_efforts(current, read.facts)
+    if refreshed is None:
         raise _nothing_read(read)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,
         connection_id=row["id"],
         expected=row,
         changes={},
-        model_checks=model_checks,
+        model_checks=refreshed.checks,
     )
     if updated is None:
         await _live(store, user_id, row["id"])
         raise _changed()
-    return _view(updated)
+    return RefreshedConnectionView(
+        **_view(updated).model_dump(), kept_previous_efforts=refreshed.kept_previous
+    )

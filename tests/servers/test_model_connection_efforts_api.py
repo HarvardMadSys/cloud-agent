@@ -98,6 +98,8 @@ async def test_refreshing_reads_the_levels_of_a_saved_connection_and_changes_not
         refreshed = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
 
     assert refreshed.status_code == 200, refreshed.text
+    # Both listings were read: nothing was kept from an earlier read.
+    assert refreshed.json()["kept_previous_efforts"] is False
     # The saved key at the saved Base URL, for every verified model; one check.
     assert listings.calls == [
         {"base_url": before["base_url"], "api_key": _KEY, "models": before["models"]}
@@ -177,6 +179,27 @@ async def test_a_refresh_keeps_the_levels_of_a_listing_it_cannot_read(listings):
     assert efforts["anthropic_messages"] == _DECLARED["anthropic_messages"]
     shown = {m["model"]: m["efforts"] for m in refreshed.json()["model_status"]}
     assert shown["gpt-4.1"]["anthropic_messages"]["levels"] == ["high", "max"]
+    # The save read that listing and this refresh could not: the owner is told.
+    assert refreshed.json()["kept_previous_efforts"] is True
+
+
+async def test_a_refresh_does_not_report_a_listing_it_could_never_read(listings):
+    # OpenAI's own Base URL refuses the Anthropic-style request whatever the
+    # key: the save could not read that listing, and no refresh will.
+    high = {**_DECLARED["chat_completions"], "levels": ["high"]}
+    listings.answers["gpt-4.1"] = {
+        "chat_completions": high,
+        "responses": high,
+        "anthropic_messages": _UNREAD,
+    }
+    store = _Store()
+    view = await _create(store)
+
+    async with await _client(_settings_app(store)) as client:
+        refreshed = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["kept_previous_efforts"] is False
 
 
 async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listings):

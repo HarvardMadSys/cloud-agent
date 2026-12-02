@@ -9,6 +9,7 @@ import {
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
+  type RefreshedConnection,
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
@@ -46,7 +47,22 @@ function refreshFailure(cause: unknown): CardError {
 /** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
 export interface Refreshed {
   version: string;
-  message: 'connections.refreshEffortsChanged' | 'connections.refreshEffortsSame';
+  message:
+    | 'connections.refreshEffortsChanged'
+    | 'connections.refreshEffortsSame'
+    | 'connections.refreshEffortsKept';
+}
+
+/**
+ * What a refresh says it found. When a model list the provider answered
+ * before could not be read, its levels were kept: "updated" or "the same"
+ * would speak for a list that was not read.
+ */
+function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
+  if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
+  return sameEfforts(before, after)
+    ? 'connections.refreshEffortsSame'
+    : 'connections.refreshEffortsChanged';
 }
 
 export function ModelConnectionCard({
@@ -106,12 +122,7 @@ export function ModelConnectionCard({
       );
       if (!answer) return;
       onChange(answer);
-      onRefreshed({
-        version: answer.updated_at,
-        message: sameEfforts(connection, answer)
-          ? 'connections.refreshEffortsSame'
-          : 'connections.refreshEffortsChanged',
-      });
+      onRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
     } finally {
       setRefreshing(false);
     }

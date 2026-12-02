@@ -530,6 +530,14 @@ async def test_a_read_says_the_key_was_refused_only_when_both_listings_refused_i
     assert not answered.key_refused
 
 
+def _read_now(
+    checks: dict[str, dict[str, Any]], *, anthropic: ListingRead, openai: ListingRead
+) -> dict[str, dict[str, Any]]:
+    """What a refresh of ``checks``' models reads, from each listing's outcome."""
+    facts = effort_facts(list(checks), anthropic=anthropic, openai=openai)
+    return {model: {"efforts": facts[model], "efforts_checked_at": "now"} for model in facts}
+
+
 def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
     high = {"status": "supported", "levels": ["high"], "source": "x", "reason": ""}
     checks = {
@@ -537,23 +545,62 @@ def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
         "never-read": {"protocols": {}},
     }
 
-    def reads(anthropic: ListingRead, openai: ListingRead) -> dict[str, dict[str, Any]]:
-        facts = effort_facts(list(checks), anthropic=anthropic, openai=openai)
-        return {model: {"efforts": facts[model], "efforts_checked_at": "now"} for model in facts}
-
     # The OpenAI-style listing is read; the Anthropic one cannot be.
     refreshed = efforts_io.refreshed_efforts(
-        checks, reads(ListingRead(failure="unreachable"), ListingRead(body=_gateway("openai")))
+        checks,
+        _read_now(
+            checks,
+            anthropic=ListingRead(failure="unreachable"),
+            openai=ListingRead(body=_gateway("openai")),
+        ),
     )
     assert refreshed is not None
-    mapped = refreshed[MAPPED]["efforts"]
+    mapped = refreshed.checks[MAPPED]["efforts"]
     assert _status(mapped["chat_completions"]) == ("supported", ["low", "high", "max"], "")
     assert mapped["anthropic_messages"] == high
-    assert refreshed[MAPPED]["efforts_checked_at"] == "now"
+    assert refreshed.checks[MAPPED]["efforts_checked_at"] == "now"
+    # It was read before, at this key and Base URL, and is not now.
+    assert refreshed.kept_previous
     # Nothing was stored for it, so it takes what this read found.
-    never = refreshed["never-read"]["efforts"]["anthropic_messages"]
+    never = refreshed.checks["never-read"]["efforts"]["anthropic_messages"]
     assert _status(never) == ("unknown", [], "listing_unavailable")
 
     # Neither listing read: nothing to write.
-    unread = reads(ListingRead(failure="auth"), ListingRead(failure="auth"))
+    unread = _read_now(
+        checks, anthropic=ListingRead(failure="auth"), openai=ListingRead(failure="auth")
+    )
     assert efforts_io.refreshed_efforts(checks, unread) is None
+
+
+@pytest.mark.parametrize(
+    ("before", "kept_previous"),
+    [
+        # What the Anthropic listing declared, or its word that it does not
+        # list the model: either way it was read then.
+        ({"status": "supported", "levels": ["high"], "source": "x", "reason": ""}, True),
+        ({"status": "unknown", "levels": [], "source": "x", "reason": "not_listed"}, True),
+        # It could not be read then either, as at OpenAI's own Base URL, which
+        # refuses the Anthropic-style request whatever the key.
+        (
+            {"status": "unknown", "levels": [], "source": "x", "reason": "listing_unavailable"},
+            False,
+        ),
+        # Saved before levels were read: nothing to keep.
+        (None, False),
+    ],
+)
+def test_a_refresh_reports_a_kept_fact_only_from_a_listing_read_before(before, kept_previous):
+    efforts = {} if before is None else {"anthropic_messages": before}
+    checks = {MAPPED: {"protocols": {}, "efforts": efforts}}
+
+    refreshed = efforts_io.refreshed_efforts(
+        checks,
+        _read_now(
+            checks,
+            anthropic=ListingRead(failure="upstream_error"),
+            openai=ListingRead(body=_gateway("openai")),
+        ),
+    )
+
+    assert refreshed is not None
+    assert refreshed.kept_previous is kept_previous

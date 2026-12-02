@@ -71,6 +71,15 @@ export interface ModelConnection {
   updated_at: string;
 }
 
+/** A connection as a refresh of its reasoning levels left it. */
+export interface RefreshedConnection extends ModelConnection {
+  /**
+   * A model list the provider answered at an earlier read could not be read
+   * this time, so the levels it declared then were kept. Optional in the API.
+   */
+  kept_previous_efforts?: boolean;
+}
+
 export interface ModelConnectionInput {
   name: string;
   base_url: string;
@@ -214,11 +223,12 @@ export async function updateModelConnection(
 /**
  * Read again which reasoning levels the provider declares for this
  * connection's models: one hourly check, no inference, nothing else changes.
- * A listing that cannot be read keeps the levels last read from it; when
- * neither can be read, it is refused with `KEY_REFUSED` if both refused the
- * key, and with `LISTING_UNAVAILABLE` otherwise.
+ * A listing that cannot be read keeps the levels last read from it, and the
+ * answer says so (`kept_previous_efforts`) when that listing was read before;
+ * when neither can be read, it is refused with `KEY_REFUSED` if both refused
+ * the key, and with `LISTING_UNAVAILABLE` otherwise.
  */
-export async function refreshModelConnectionEfforts(id: string): Promise<ModelConnection> {
+export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/refresh-efforts'), { method: 'POST' }),
   );

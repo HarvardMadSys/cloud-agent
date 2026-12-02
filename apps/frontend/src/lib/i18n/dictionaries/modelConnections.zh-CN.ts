@@ -95,6 +95,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.refreshingEfforts': '正在刷新…',
   'connections.refreshEffortsChanged': '已根据服务商更新推理强度。',
   'connections.refreshEffortsSame': '已重新检查：服务商声明的推理强度没有变化。',
+  'connections.refreshEffortsKept':
+    '服务商的其中一份模型列表无法读取，已保留它之前声明的推理强度。',
   'connections.suggest.load': '从服务商获取模型',
   'connections.suggest.loadingShort': '获取中…',
   'connections.suggest.hint':
