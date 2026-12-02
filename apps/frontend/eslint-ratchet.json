@@ -62,7 +62,6 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
-        "src/components/features/agents/useAgentJobs.ts",
         "src/components/features/teams/TeamDetails.tsx",
         "src/lib/pluginConfiguration.ts"
       ],
@@ -343,15 +342,12 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx",
+        "src/components/features/agents/adapt/events.ts"
+      ],
       "rules": {
         "complexity": ["error", 79]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/adapt/events.ts"],
-      "rules": {
-        "complexity": ["error", 80]
       }
     },
     {
@@ -515,7 +511,7 @@
         "max-lines": [
           "error",
           {
-            "max": 967
+            "max": 959
           }
         ]
       }

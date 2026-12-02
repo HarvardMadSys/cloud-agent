@@ -144,15 +144,11 @@ function event(
 
 describe('toDisplayState', () => {
   it('separates published from merely finished', () => {
-    // Both are idle conversations; per-turn results retain their legacy values.
+    // Both are idle conversations; each turn keeps its own result.
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: 'u' })).toBe('done');
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: null })).toBe(
       'needs_review',
     );
-  });
-
-  it('shows publishing as still running', () => {
-    expect(toDisplayState({ ...JOB, state: 'publishing' })).toBe('running');
   });
 
   it.each([
@@ -175,7 +171,6 @@ describe('conversation display state', () => {
   it.each([
     ['queued', null, 'queued'],
     ['running', null, 'running'],
-    ['publishing', null, 'running'],
     ['succeeded', null, 'idle'],
     ['succeeded', 'https://github.com/o/n/pull/1', 'idle'],
     ['failed', null, 'failed'],

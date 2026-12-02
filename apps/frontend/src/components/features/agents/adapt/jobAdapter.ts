@@ -324,11 +324,7 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
     return {
       id,
       no: index + 1,
-      status: supersededIds.has(id)
-        ? 'superseded'
-        : job.state === 'running' || job.state === 'publishing'
-          ? 'live'
-          : 'finished',
+      status: supersededIds.has(id) ? 'superseded' : job.state === 'running' ? 'live' : 'finished',
       note: supersededIds.has(id)
         ? index < attemptIds.length - 1
           ? 'This run was interrupted. Another run started.'

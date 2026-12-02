@@ -14,8 +14,9 @@ import type { AgentGoal, AgentJob, AgentJobState, GoalTurn } from '../types';
  */
 export function toDisplayState(job: AgentJobApi): AgentJobState {
   if (job.state === 'queued') return 'queued';
-  if (job.state === 'running' || job.state === 'publishing') return 'running';
-  // Retain the legacy result values for historical turn consumers.
+  if (job.state === 'running') return 'running';
+  // A succeeded turn is done once it opened a pull request; until then its
+  // changes wait for the owner.
   if (job.state === 'succeeded') return job.published_pr_url ? 'done' : 'needs_review';
   if (job.state === 'failed') return 'failed';
   if (job.state === 'cancelled') return 'cancelled';

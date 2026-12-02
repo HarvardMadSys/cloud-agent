@@ -8,13 +8,7 @@ import { responseErrorType, submitOnce } from './idempotency';
 const API_BASE = config.apiBase;
 
 /** Server-side job states. The UI maps these onto its own display states. */
-export type AgentJobApiState =
-  | 'queued'
-  | 'running'
-  | 'publishing'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled';
+export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */

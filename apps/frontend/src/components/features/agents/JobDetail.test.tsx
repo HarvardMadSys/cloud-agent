@@ -679,7 +679,6 @@ describe('JobDetail', () => {
     ['running', { state: 'running' }, 'alice', undefined],
     ['a later queued turn', {}, 'alice', 'queued'],
     ['a later running turn', {}, 'alice', 'running'],
-    ['a later publishing turn', {}, 'alice', 'publishing'],
   ] as const)(
     'disables PR watching when the conversation is %s',
     async (_reason, overrides, userId, latestState) => {
@@ -765,7 +764,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
-  it.each([null, 'queued', 'running', 'publishing'])(
+  it.each([null, 'queued', 'running'])(
     'keeps PR watching disabled when the latest queue turn state is %s',
     async (latestJobState) => {
       vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
@@ -885,7 +884,7 @@ describe('JobDetail', () => {
     }
   });
 
-  it.each(['queued', 'running', 'publishing'] as const)(
+  it.each(['queued', 'running'] as const)(
     'polls a historical conversation while the latest queue turn is %s until it settles',
     async (initialState) => {
       vi.useFakeTimers();

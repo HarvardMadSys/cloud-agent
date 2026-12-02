@@ -212,7 +212,7 @@ describe('live agent status', () => {
     ).toBe('Waiting for LLM response');
   });
 
-  it.each(['queued', 'succeeded', 'publishing', 'failed', 'cancelled'] as const)(
+  it.each(['queued', 'succeeded', 'failed', 'cancelled'] as const)(
     'clears status for a %s job',
     (state) => {
       expect(liveNote({ ...job, state }, [event(1, 'tool_use', { id: 'a' })])).toBeUndefined();
