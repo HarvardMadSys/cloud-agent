@@ -638,11 +638,9 @@ describe('reasoning levels', () => {
     new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
 
   it("says plainly when the provider's model list could not be read", async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [{ ...connection, model_status: [declared, ready('another-model')] }],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
+    );
     vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
     renderSettings();
     fireEvent.click(
