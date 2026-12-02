@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
@@ -641,6 +642,47 @@ describe('reasoning levels', () => {
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       'Could not refresh the reasoning levels. Nothing was changed; try again later.',
     );
+  });
+
+  // The server refuses a refresh that could read neither listing (a 503, a
+  // timeout, a refused key), and keeps the levels it had.
+  const unreadable = () =>
+    new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
+
+  it("says plainly when the provider's model list could not be read", async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue({
+      configured: true,
+      enabled: true,
+      connections: [{ ...connection, model_status: [declared, ready('another-model')] }],
+    });
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    expect(await within(region()).findByRole('alert')).toHaveTextContent(
+      "Could not read the provider's model list. Nothing was changed; try again later.",
+    );
+    // Neither "updated" nor "the same": the provider said nothing.
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  describe('in Chinese', () => {
+    beforeAll(async () => {
+      await loadDictionary('zh-CN');
+    });
+
+    it("says that the provider's model list could not be read", async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
+      );
+    });
   });
 });
 

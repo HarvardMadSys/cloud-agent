@@ -16,8 +16,10 @@ At most those two requests per read, whatever the number of models, and no
 inference: a listing costs the provider nothing to answer. A save reads them
 beside its verification, within its own reservation and deadline; the
 owner's "refresh" reads them for a saved connection for one hourly check. A
-listing that fails leaves its APIs ``unknown``, never "unsupported", and never
-fails a save. How the answers are read is ``domain.model_efforts``.
+listing that fails reads as ``unknown``, never "unsupported", and never fails
+a save. A refresh reads the endpoint and key its facts came from, so a listing
+it cannot read keeps the facts last read from it (``refreshed_efforts``). How
+the answers are read is ``domain.model_efforts``.
 """
 
 from __future__ import annotations
@@ -33,7 +35,12 @@ from cloud_agent.application.model_connection_check import (
     bounded_get,
     guard_base_url,
 )
-from cloud_agent.domain.model_efforts import ListingRead, effort_facts
+from cloud_agent.domain.model_efforts import (
+    EFFORT_UNKNOWN,
+    REASON_LISTING_UNAVAILABLE,
+    ListingRead,
+    effort_facts,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
@@ -101,9 +108,47 @@ def with_efforts(
     return {model: {**entry, **efforts.get(model, {})} for model, entry in checks.items()}
 
 
+def _unread(fact: dict[str, Any]) -> bool:
+    """Whether ``fact`` says only that its listing could not be read."""
+    return fact.get("status") == EFFORT_UNKNOWN and fact.get("reason") == REASON_LISTING_UNAVAILABLE
+
+
+def refreshed_efforts(
+    checks: dict[str, dict[str, Any]], efforts: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]] | None:
+    """``checks`` with what a refresh read, or ``None`` when it could read no listing.
+
+    The facts in ``checks`` were read from this same endpoint with this same
+    key, so a listing the refresh cannot read (a timeout, a 503, a refused
+    key) says nothing new about them: each API it describes keeps the fact
+    stored for it, and one with none stored takes the new ``unknown``.
+    Erasing a declared level would make every turn at it, follow-ups, waiting
+    messages, goal rounds and claims included, fail its level check until a
+    later read. With neither listing read there is nothing to write.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    read = False
+    for model, entry in checks.items():
+        fresh = efforts.get(model)
+        if fresh is None:
+            merged[model] = entry
+            continue
+        stored = entry.get("efforts")
+        kept: dict[str, Any] = stored if isinstance(stored, dict) else {}
+        facts: dict[str, Any] = {}
+        for protocol, fact in fresh["efforts"].items():
+            unread = _unread(fact)
+            read = read or not unread
+            previous = kept.get(protocol)
+            facts[protocol] = previous if unread and isinstance(previous, dict) else fact
+        merged[model] = {**entry, **fresh, "efforts": facts}
+    return merged if read else None
+
+
 __all__ = [
     "ANTHROPIC_LISTING_QUERY",
     "READ_TIMEOUT_S",
     "read_effort_facts",
+    "refreshed_efforts",
     "with_efforts",
 ]

@@ -51,7 +51,7 @@ from cloud_agent.application.model_connection_check import (
     CheckStop,
     discover_models,
 )
-from cloud_agent.application.model_connection_efforts import read_effort_facts, with_efforts
+from cloud_agent.application.model_connection_efforts import read_effort_facts, refreshed_efforts
 from cloud_agent.application.model_connection_save import (
     CheckLimitReached,
     EditPlan,
@@ -748,10 +748,12 @@ async def refresh_efforts(
     changed what it declares. With the saved key at the saved Base URL: one of
     the owner's hourly checks, at most two listing requests, no inference.
     Only the effort facts of models verified at the connection's current state
-    are written, and only while it is still that state (409 otherwise); a
-    listing that fails leaves its APIs ``unknown``. Nothing else changes and
-    no running process is closed: a turn re-checks its level when it is
-    claimed.
+    are written, and only while it is still that state (409 otherwise). A
+    listing that cannot be read changes nothing it describes: its APIs keep
+    the facts last read; when neither listing can be read, nothing is written
+    (422 ``model_connection_listing_unavailable``, the check spent). Nothing
+    else changes and no running process is closed: a turn re-checks its level
+    when it is claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -776,12 +778,19 @@ async def refresh_efforts(
     efforts = await read_effort_facts(
         base_url=row["base_url"], api_key=_key(row), models=list(current)
     )
+    model_checks = refreshed_efforts(current, efforts)
+    if model_checks is None:
+        raise _refused(
+            422,
+            "model_connection_listing_unavailable",
+            "Could not read the provider's model list. Nothing was changed; try again later.",
+        )
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,
         connection_id=row["id"],
         expected=row,
         changes={},
-        model_checks=with_efforts(current, efforts),
+        model_checks=model_checks,
     )
     if updated is None:
         await _live(store, user_id, row["id"])

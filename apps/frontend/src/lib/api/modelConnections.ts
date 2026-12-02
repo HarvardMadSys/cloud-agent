@@ -111,6 +111,9 @@ export const MAX_MODELS = 16;
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
 
+/** A refresh that could read neither of the provider's model listings: nothing was written. */
+export const LISTING_UNAVAILABLE = 'model_connection_listing_unavailable';
+
 /** Each verified model's result, from a refused save; `null` for any other failure. */
 export function refusedModels(cause: unknown): ModelStatus[] | null {
   if (!(cause instanceof APIError) || cause.code !== VERIFICATION_FAILED) return null;
@@ -211,6 +214,8 @@ export async function updateModelConnection(
 /**
  * Read again which reasoning levels the provider declares for this
  * connection's models: one hourly check, no inference, nothing else changes.
+ * A listing that cannot be read keeps the levels last read from it; when
+ * neither can be read, it is refused with `LISTING_UNAVAILABLE`.
  */
 export async function refreshModelConnectionEfforts(id: string): Promise<ModelConnection> {
   return connectionJson(

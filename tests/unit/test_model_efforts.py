@@ -494,3 +494,32 @@ async def test_a_blocked_address_reads_nothing():
     )
     assert calls == []
     assert {f["reason"] for f in facts["m"]["efforts"].values()} == {"listing_unavailable"}
+
+
+def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
+    high = {"status": "supported", "levels": ["high"], "source": "x", "reason": ""}
+    checks = {
+        MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, high)},
+        "never-read": {"protocols": {}},
+    }
+
+    def reads(anthropic: ListingRead, openai: ListingRead) -> dict[str, dict[str, Any]]:
+        facts = effort_facts(list(checks), anthropic=anthropic, openai=openai)
+        return {model: {"efforts": facts[model], "efforts_checked_at": "now"} for model in facts}
+
+    # The OpenAI-style listing is read; the Anthropic one cannot be.
+    refreshed = efforts_io.refreshed_efforts(
+        checks, reads(ListingRead(failure="unreachable"), ListingRead(body=_gateway("openai")))
+    )
+    assert refreshed is not None
+    mapped = refreshed[MAPPED]["efforts"]
+    assert _status(mapped["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+    assert mapped["anthropic_messages"] == high
+    assert refreshed[MAPPED]["efforts_checked_at"] == "now"
+    # Nothing was stored for it, so it takes what this read found.
+    never = refreshed["never-read"]["efforts"]["anthropic_messages"]
+    assert _status(never) == ("unknown", [], "listing_unavailable")
+
+    # Neither listing read: nothing to write.
+    unread = reads(ListingRead(failure="auth"), ListingRead(failure="auth"))
+    assert efforts_io.refreshed_efforts(checks, unread) is None

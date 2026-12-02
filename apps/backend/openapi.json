@@ -43756,7 +43756,7 @@
     },
     "/v1/agent/model-connections/{connection_id}/refresh-efforts": {
       "post": {
-        "description": "Read again which reasoning levels the provider declares for this connection's models.\n\nFor a connection saved before these were read, or after the provider\nchanged what it declares. With the saved key at the saved Base URL: one of\nthe owner's hourly checks, at most two listing requests, no inference.\nOnly the effort facts of models verified at the connection's current state\nare written, and only while it is still that state (409 otherwise); a\nlisting that fails leaves its APIs ``unknown``. Nothing else changes and\nno running process is closed: a turn re-checks its level when it is\nclaimed.",
+        "description": "Read again which reasoning levels the provider declares for this connection's models.\n\nFor a connection saved before these were read, or after the provider\nchanged what it declares. With the saved key at the saved Base URL: one of\nthe owner's hourly checks, at most two listing requests, no inference.\nOnly the effort facts of models verified at the connection's current state\nare written, and only while it is still that state (409 otherwise). A\nlisting that cannot be read changes nothing it describes: its APIs keep\nthe facts last read; when neither listing can be read, nothing is written\n(422 ``model_connection_listing_unavailable``, the check spent). Nothing\nelse changes and no running process is closed: a turn re-checks its level\nwhen it is claimed.",
         "operationId": "refresh_efforts_v1_agent_model_connections__connection_id__refresh_efforts_post",
         "parameters": [
           {

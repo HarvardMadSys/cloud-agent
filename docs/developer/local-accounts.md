@@ -468,9 +468,11 @@ and never fails the save. **Refresh reasoning levels** on a connection in
 **Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
 reads them again for its verified models with the saved key, spending one of
 the owner's hourly checks. It writes only the levels, answers 409 if the
-connection changed meanwhile, and closes no process. A provided connection has
-no refresh: a model's levels are read when it is verified, that is, when the
-connection is created or gets a new key or Base URL, and when **Read models
+connection changed meanwhile, and closes no process. A listing it cannot read
+keeps the levels last read from it; when it can read neither, it writes nothing
+and answers 422 `model_connection_listing_unavailable`. A provided connection
+has no refresh: a model's levels are read when it is verified, that is, when
+the connection is created or gets a new key or Base URL, and when **Read models
 again** adds the model.
 
 `GET /v1/agent/config` gives the composer, per model and agent, the levels it

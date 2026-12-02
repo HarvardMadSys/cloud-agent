@@ -148,6 +148,60 @@ async def test_a_refresh_overtaken_by_an_edit_writes_nothing(listings):
     assert kept["efforts"]["chat_completions"]["status"] == "unknown"
 
 
+#: What a read stores for an API whose listing could not be read.
+_UNREAD = {"status": "unknown", "levels": [], "source": "", "reason": "listing_unavailable"}
+
+
+async def test_a_refresh_keeps_the_levels_of_a_listing_it_cannot_read(listings):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    # The OpenAI-style listing now declares ``high`` only; the Anthropic one
+    # cannot be read at all.
+    high = {**_DECLARED["chat_completions"], "levels": ["high"]}
+    listings.answers["gpt-4.1"] = {
+        "chat_completions": high,
+        "responses": high,
+        "anthropic_messages": _UNREAD,
+    }
+
+    async with await _client(_settings_app(store)) as client:
+        refreshed = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refreshed.status_code == 200, refreshed.text
+    efforts = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]["efforts"]
+    assert efforts["chat_completions"] == efforts["responses"] == high
+    # Not read, so not changed: what the save read stays, and Claude Code's
+    # turns at ``max`` still pass their level check.
+    assert efforts["anthropic_messages"] == _DECLARED["anthropic_messages"]
+    shown = {m["model"]: m["efforts"] for m in refreshed.json()["model_status"]}
+    assert shown["gpt-4.1"]["anthropic_messages"]["levels"] == ["high", "max"]
+
+
+async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listings):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    listings.calls.clear()
+    # A 503, a timeout or a refused key: neither listing can be read now.
+    listings.answers.clear()
+
+    async with await _client(_settings_app(store)) as client:
+        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == "model_connection_listing_unavailable"
+    assert "Nothing was changed" in error["message"]
+    # The declared levels stay, and so does everything else.
+    assert store.model_connections.rows[view["id"]] == before
+    # The listings were asked, for the check the refresh spends.
+    assert len(listings.calls) == 1
+    assert store.model_connections.checks.count("owner-1") == 3
+    assert _KEY not in refused.text
+
+
 async def test_a_task_runs_at_a_declared_level_and_stores_it():
     store = _TurnStorage()
     row = _declared_row()

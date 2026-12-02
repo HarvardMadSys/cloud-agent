@@ -4,10 +4,12 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   deleteModelConnection,
+  LISTING_UNAVAILABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
 } from '@/lib/api/modelConnections';
+import { APIError } from '@/lib/utils/errors';
 
 import { ModelStatusList } from './ModelStatusList';
 import type { Operate } from './connectionOps';
@@ -19,6 +21,22 @@ function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
   const levels = (connection: ModelConnection) =>
     JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts ?? null]));
   return levels(before) === levels(after);
+}
+
+type CardError =
+  | 'connections.error'
+  | 'connections.refreshEffortsFailed'
+  | 'connections.refreshEffortsUnreadable';
+
+/**
+ * What a failed refresh says. When the provider's model list could not be
+ * read (its server failed, timed out or refused the key), the server keeps
+ * the levels it had: neither "updated" nor "the same" would be true.
+ */
+function refreshFailure(cause: unknown): CardError {
+  return cause instanceof APIError && cause.code === LISTING_UNAVAILABLE
+    ? 'connections.refreshEffortsUnreadable'
+    : 'connections.refreshEffortsFailed';
 }
 
 /** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
@@ -49,9 +67,7 @@ export function ModelConnectionCard({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'' | 'connections.error' | 'connections.refreshEffortsFailed'>(
-    '',
-  );
+  const [error, setError] = useState<CardError | ''>('');
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
   // A refresh changes nothing visible when the provider declares the same
   // levels, so its answer is said, and so is the wait for it. The answer is
@@ -62,7 +78,7 @@ export function ModelConnectionCard({
 
   async function run(
     action: () => Promise<void>,
-    failure: 'connections.error' | 'connections.refreshEffortsFailed' = 'connections.error',
+    failure: (cause: unknown) => CardError = () => 'connections.error',
   ) {
     if (busy) return;
     setBusy(true);
@@ -70,8 +86,8 @@ export function ModelConnectionCard({
     onRefreshed(null);
     try {
       await action();
-    } catch {
-      setError(failure);
+    } catch (cause) {
+      setError(failure(cause));
     } finally {
       setBusy(false);
     }
@@ -151,7 +167,7 @@ export function ModelConnectionCard({
             className={buttonClass}
             disabled={busy || !available}
             title={t('connections.refreshEffortsHint')}
-            onClick={() => void run(refreshEfforts, 'connections.refreshEffortsFailed')}
+            onClick={() => void run(refreshEfforts, refreshFailure)}
           >
             {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
           </button>

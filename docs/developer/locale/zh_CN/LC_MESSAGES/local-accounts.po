@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 03:10+0000\n"
+"POT-Creation-Date: 2026-12-02 05:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -1234,7 +1234,9 @@ msgid ""
 "Asked to stop by the first pass; it stops at its host's next event upload"
 " (while the turn reports output) or heartbeat (every 30 s), or when its "
 "120 s attempt lease lapses if the host is silent"
-msgstr "首轮清理请求停止；在主机下次上传事件（轮次有输出时）或下次心跳（每 30 秒一次）时停止；若主机无响应，则在 120 秒的 attempt 租约到期时停止"
+msgstr ""
+"首轮清理请求停止；在主机下次上传事件（轮次有输出时）或下次心跳（每 30 秒一次）时停止；若主机无响应，则在 120 秒的 attempt "
+"租约到期时停止"
 
 #: ../developer/local-accounts.md
 msgid "Resident member processes"
@@ -1358,19 +1360,22 @@ msgid ""
 "connections/{id}/refresh-efforts`) reads them again for its verified "
 "models with the saved key, spending one of the owner's hourly checks. It "
 "writes only the levels, answers 409 if the connection changed meanwhile, "
-"and closes no process. A provided connection has no refresh: a model's "
-"levels are read when it is verified, that is, when the connection is "
-"created or gets a new key or Base URL, and when **Read models again** "
-"adds the model."
+"and closes no process. A listing it cannot read keeps the levels last "
+"read from it; when it can read neither, it writes nothing and answers 422"
+" `model_connection_listing_unavailable`. A provided connection has no "
+"refresh: a model's levels are read when it is verified, that is, when the"
+" connection is created or gets a new key or Base URL, and when **Read "
+"models again** adds the model."
 msgstr ""
 "保存时，会为要验证的模型读取这两份列表：使用该连接的密钥，遵循与验证相同的地址规则，在保存的时限内完成，且不占用检查次数。某份列表读取失败时，它对应的"
 " API 保持未知状态，但绝不会导致保存失败。在 **Settings → Models** 中对某个连接点 **Refresh "
 "reasoning levels**（`POST /v1/agent/model-connections/{id}/refresh-"
 "efforts`），会用已保存的密钥为它已验证的模型重新读取列表，并占用所有者每小时检查次数中的一次。刷新只写入级别；如果连接在此期间被改动，返回"
-" 409；它不会关闭任何进程。部署提供的连接没有刷新操作：模型的级别在模型验证时读取，也就是连接创建、换了新密钥或新 Base URL 时，以及 "
+" 409；它不会关闭任何进程。刷新时读取失败的列表，其 API 保留上次读到的级别；两份列表都读取失败时，刷新不写入任何内容，并返回 422 "
+"`model_connection_listing_unavailable`。部署提供的连接没有刷新操作：模型的级别在模型验证时读取，也就是连接创建、换了新密钥或新 Base URL 时，以及 "
 "**Read models again** 加入该模型时。"
 
-#: ../developer/local-accounts.md:476
+#: ../developer/local-accounts.md:478
 msgid ""
 "`GET /v1/agent/config` gives the composer, per model and agent, the "
 "levels it offers besides Auto (`model_efforts`, with a status and "
@@ -1397,7 +1402,7 @@ msgstr ""
 "`offered_efforts`。后续消息像继承模型一样继承上一轮的级别，并按它将要运行的级别检查；`\"auto\"` "
 "会清除继承来的级别。控制平面从不重命名级别，不会把它就近换成别的级别，也不会丢弃它。"
 
-#: ../developer/local-accounts.md:489
+#: ../developer/local-accounts.md:491
 msgid ""
 "Auto adds nothing to the launch, and each CLI then sends its own default:"
 " none, except Claude Code, which sends `output_config.effort: high`. A "
@@ -1423,7 +1428,7 @@ msgstr ""
 "`reasoning_effort` 发送。它从不转发 CLI 自己的字段，所以选 Auto "
 "时服务商收不到任何级别。级别是成员进程启动标识的一部分，所以换了级别的轮次会启动新的成员进程。"
 
-#: ../developer/local-accounts.md:501
+#: ../developer/local-accounts.md:503
 msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
@@ -1436,11 +1441,11 @@ msgstr ""
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 
-#: ../developer/local-accounts.md:505
+#: ../developer/local-accounts.md:507
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:507
+#: ../developer/local-accounts.md:509
 msgid ""
 "The account tables are `agent_local_*`: `0108_local_accounts` creates "
 "them, and `0109_local_account_parity` splits sign-in identities from "
@@ -1452,7 +1457,7 @@ msgstr ""
 "创建，`0109_local_account_parity` 把登录标识和密码拆开，并添加其余的表。账号 ID 是一个永不改变的 "
 "ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
-#: ../developer/local-accounts.md:513
+#: ../developer/local-accounts.md:515
 msgid ""
 "The rules, credentials, mail and parity features have unit tests "
 "(`tests/unit/test_local_account_*.py`, "
@@ -1470,11 +1475,11 @@ msgstr ""
 "Postgres 运行（`make test-db-local`）；其中的模型测试使用假的服务商并禁止其他外部调用，所以不算真实服务商或 Kata"
 " 验收。Web 应用的 `Account*.test.tsx` 文件用模拟的 API 响应覆盖这些页面。"
 
-#: ../developer/local-accounts.md:523
+#: ../developer/local-accounts.md:525
 msgid "Reused code"
 msgstr "复用代码"
 
-#: ../developer/local-accounts.md:525
+#: ../developer/local-accounts.md:527
 msgid ""
 "The password hashing and policy, the sign-up, sign-in, verification and "
 "recovery behavior, the mail templates and the abuse limits are adapted "
@@ -1492,7 +1497,7 @@ msgstr ""
 " Harvard SEAS，与本仓库的许可证和版权方相同）。每个改编的模块都注明了来源文件。没有任何代码导入 `serving.*`，也不共享 "
 "HybridInference 的数据库、会话、密钥或令牌。"
 
-#: ../developer/local-accounts.md:534
+#: ../developer/local-accounts.md:536
 msgid ""
 "Where Cloud Agent differs: a pending account can sign in; signing up with"
 " a registered address changes nothing; a used link is refused; abuse "
