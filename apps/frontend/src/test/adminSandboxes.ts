@@ -12,5 +12,4 @@ export const SANDBOX_DEFAULTS = {
   disk_limit_mib: 0,
   resident_slot_capacity: 8,
   active_operation_count: 0,
-  snapshot_state: 'none',
 } satisfies Partial<AdminSandbox>;

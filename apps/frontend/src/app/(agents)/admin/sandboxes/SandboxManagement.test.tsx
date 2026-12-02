@@ -136,9 +136,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations'],
-    [{ snapshot_state: 'pending' }, 'Wait for the workspace snapshot'],
-    [{ snapshot_state: 'snapshotting' }, 'Wait for the workspace snapshot'],
-    [{ snapshot_state: 'importing' }, 'Wait for the workspace snapshot'],
     [{ terminal_count: 1 }, 'Close all open terminals'],
     [{ terminal_count: null }, 'Terminal activity is unavailable. Refresh details'],
     [
@@ -188,7 +185,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-    [{ snapshot_state: 'pending' }, 'Wait for the workspace snapshot to finish.'],
   ] as const)(
     'keeps the current activity blocker visible ahead of sandbox manager errors: %j',
     async (overrides, message) => {
@@ -350,9 +346,6 @@ describe('sandbox member visibility and control', () => {
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
-    { state: 'stopped', snapshot_state: 'pending' },
-    { state: 'stopped', snapshot_state: 'snapshotting' },
-    { state: 'stopped', snapshot_state: 'importing' },
   ] as const)('refuses inventory removal for an unsafe reviewed state: %j', async (overrides) => {
     vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
     mount();
@@ -454,9 +447,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { active_attempt_count: 1 },
     { active_operation_count: 1 },
-    { snapshot_state: 'pending' },
-    { snapshot_state: 'snapshotting' },
-    { snapshot_state: 'importing' },
     { deletion_state: 'pending' },
     { deletion_state: 'archived' },
   ] as const)(
@@ -782,9 +772,6 @@ describe('archive before physical sandbox deletion', () => {
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
-    { state: 'stopped', snapshot_state: 'pending' },
-    { state: 'stopped', snapshot_state: 'snapshotting' },
-    { state: 'stopped', snapshot_state: 'importing' },
     { state: 'stopped', container_id: null },
     { state: 'stopped', deletion_state: 'pending' },
     { state: 'stopped', deletion_state: 'archived' },
