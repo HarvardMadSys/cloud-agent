@@ -115,6 +115,9 @@ function SideChatContent({
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
+  // A `sideChat.*` key, translated as it is shown, or the service's words, so
+  // a change of language says it again and no effect or callback that sets it
+  // needs `t`.
   const [actionError, setActionError] = useState<string | null>(null);
   const [toolsJobId, setToolsJobId] = useState<string | null>(null);
   const toolsOpen = toolsJobId !== null && toolsJobId === session?.jobId;
@@ -198,12 +201,12 @@ function SideChatContent({
     const latest = latestJob(threadJobs);
     if (latest && latest.id !== session.jobId) {
       try {
-        if (!advance(latest)) setActionError(t('sideChat.invalidChild'));
+        if (!advance(latest)) setActionError('sideChat.invalidChild');
       } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.openFailed'));
+        setActionError(cause instanceof Error ? cause.message : 'sideChat.openFailed');
       }
     }
-  }, [advance, ready, session, threadJobs, t]);
+  }, [advance, ready, session, threadJobs]);
 
   const turns = useMemo(() => {
     if (!belongsToSide || !job) return [];
@@ -272,7 +275,7 @@ function SideChatContent({
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready) {
-      setActionError(t('sideChat.preparing'));
+      setActionError('sideChat.preparing');
       return;
     }
     if (!current || attachments.uploading) return;
@@ -297,7 +300,7 @@ function SideChatContent({
 
   async function sendMessage(body: ThreadMessageRequest, clearDraft: boolean, requestId?: string) {
     if (!ready) {
-      setActionError(t('sideChat.preparing'));
+      setActionError('sideChat.preparing');
       return;
     }
     const threadId = current?.threadId ?? session?.threadId;
@@ -331,14 +334,14 @@ function SideChatContent({
       // to it; busy, it waits above the composer and nothing moves.
       if (result.job) {
         if (!advance(result.job)) {
-          setActionError(t('sideChat.sentRestoreFailed'));
+          setActionError('sideChat.sentRestoreFailed');
           reload();
         }
         scroll.followLatest();
       }
     } catch (cause) {
       if (mounted.current) {
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.sendFailed'));
+        setActionError(cause instanceof Error ? cause.message : 'sideChat.sendFailed');
       }
     } finally {
       submission.current = false;
@@ -358,10 +361,10 @@ function SideChatContent({
       stopRequested.current = false;
       if (mounted.current) {
         setStopping(false);
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.stopFailed'));
+        setActionError(cause instanceof Error ? cause.message : 'sideChat.stopFailed');
       }
     }
-  }, [current, running, reload, t]);
+  }, [current, running, reload]);
 
   useEffect(() => {
     if (!active) return;

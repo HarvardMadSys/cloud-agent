@@ -93,6 +93,12 @@ export function useSideChatSession(
   const [revision, setRevision] = useState(0);
   const sourceRef = useRef({ source, sourceJobs, tab });
   sourceRef.current = { source, sourceJobs, tab };
+  // The effect below needs `t` only to word the toast. Depending on it ran the
+  // whole opening again on a change of language: a second read, the side chat
+  // shown as preparing, an error on screen cleared and a wait for a busy turn
+  // started over. Read through a ref, the toast is in the language on screen.
+  const tRef = useRef(t);
+  tRef.current = t;
   const retry = useCallback(() => setRevision((n) => n + 1), []);
 
   useEffect(() => {
@@ -202,7 +208,7 @@ export function useSideChatSession(
             const validated = childSession(snapshot.source, saved, child);
             if (!validated) throw new Error('sideChat.invalidChild');
             announceAgentSessionsChanged({ threadIds: [child.thread_id!] });
-            if (canStart()) toast.success(t('sideChat.created'));
+            if (canStart()) toast.success(tRef.current('sideChat.created'));
             return startReview(validated);
           } catch (cause) {
             if (
@@ -277,7 +283,7 @@ export function useSideChatSession(
       window.removeEventListener('storage', storage);
       unsubscribe();
     };
-  }, [active, key, revision, t]);
+  }, [active, key, revision]);
 
   const advance = useCallback(
     (job: AgentJobApi): boolean => {
