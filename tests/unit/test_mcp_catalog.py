@@ -161,11 +161,12 @@ def test_remote_choices_and_secret_headers_round_trip_through_importer():
             ]
         )
     )
-    assert entry and len(entry["configurations"]) == 3
+    # The HTTP+SSE remote is not offered: the platform speaks Streamable HTTP only.
+    assert entry and len(entry["configurations"]) == 2
+    assert not any("/sse" in option["json"] for option in entry["configurations"])
     drafts = [parse_import(option["json"]).drafts[0] for option in entry["configurations"]]
     assert [str(draft.transport) for draft in drafts] == [
         "streamable-http",
-        "http-sse",
         "streamable-http",
     ]
     assert drafts[-1].header_auth.scheme == "Bearer"

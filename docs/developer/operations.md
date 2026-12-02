@@ -805,7 +805,11 @@ the connection's diagnostics mark them unsupported.
   its next call.
 - **One endpoint.** `/v1/agent/mcp` merges the job's connections into one
   catalogue, which all five adapters receive as one entry named `session`. It
-  answers requests only, and talks to legacy SSE servers itself.
+  answers requests only.
+- **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
+  server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
+  with an error that asks for its Streamable HTTP address, and a connection
+  saved on that transport fails the same way until it is added again.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
