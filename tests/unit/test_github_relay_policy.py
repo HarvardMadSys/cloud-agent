@@ -103,6 +103,51 @@ def test_a_repository_s_administration_and_secrets_are_refused(method, path):
     assert _api(method, path).outcome is Outcome.REFUSE
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A name GitHub receives as one escaped segment arrives decoded, as several.
+        "/repos/owner/repo/environments/prod/eu/variables",
+        "/repos/owner/repo/environments/prod/eu/secrets/TOKEN",
+        "/repos/owner/repo/branches/release/1.x/protection",
+        "/repos/owner/repo/branches/release/1.x/protection/required_status_checks",
+        "/repos/owner/repo/collaborators/a/b/permission",
+        # GitHub's router collapses an empty segment and may accept a format.
+        "/repos/owner/repo//hooks",
+        "/repos/owner/repo//actions/secrets",
+        "/repos/owner/repo/pulls//7",
+        "/repos/owner/repo/hooks.json",
+        "/repos/owner/repo/branches/dev/protection.json",
+        "/repos/owner/repo/HOOKS",
+        # Secrets and administration the first list did not name.
+        "/repos/owner/repo/actions/organization-secrets",
+        "/repos/owner/repo/actions/organization-variables",
+        "/repos/owner/repo/secret-scanning/alerts",
+        "/repos/owner/repo/secret-scanning/alerts/3/locations",
+        "/repos/owner/repo/environments",
+        "/repos/owner/repo/environments/prod/deployment-branch-policies",
+    ],
+)
+def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path):
+    assert _api("GET", path).outcome is Outcome.REFUSE
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/branches/feature/x",
+        "/repos/owner/repo/branches/feat/protection-docs",
+        "/repos/owner/repo/contents/package.json",
+        "/repos/owner/repo/contents/docs/hooks.md",
+        "/repos/owner/repo/deployments",
+        "/repos/owner/repo/actions/runs/5/jobs",
+        "/repos/owner/repo/",
+    ],
+)
+def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path):
+    assert _api("GET", path).outcome is Outcome.CREDENTIAL
+
+
 def test_graphql_is_refused_with_the_rest_alternative():
     decision = _api("POST", "/graphql")
     assert decision.outcome is Outcome.REFUSE

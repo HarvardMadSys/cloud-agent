@@ -101,6 +101,12 @@ _HOP_HEADERS = frozenset(
     }
 )
 
+#: Never forwarded to GitHub: each asks a server to treat the request as
+#: another method than the one the policy decided on.
+_METHOD_OVERRIDE_HEADERS = frozenset(
+    {"x-http-method-override", "x-http-method", "x-method-override"}
+)
+
 #: A push of a large repository can take minutes either way; a stalled
 #: connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
@@ -226,7 +232,9 @@ def _upstream_headers(request: Request, *, authorization: str | None) -> dict[st
     headers = {
         name: value
         for name, value in request.headers.items()
-        if name.lower() not in _HOP_HEADERS and name.lower() != "authorization"
+        if name.lower() not in _HOP_HEADERS
+        and name.lower() not in _METHOD_OVERRIDE_HEADERS
+        and name.lower() != "authorization"
     }
     if authorization is not None:
         headers["authorization"] = authorization

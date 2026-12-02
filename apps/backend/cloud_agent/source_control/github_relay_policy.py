@@ -108,12 +108,35 @@ _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
 
 #: Reads the owner's token may not make even in its own repository: they
 #: describe or reach the repository's administration and secrets.
+#:
+#: The decision reads the decoded path, so a name GitHub receives as one
+#: escaped segment (an environment ``prod%2Feu``, a branch ``release%2F1.x``)
+#: arrives here as several: a name in a denied path matches ``.+``, never
+#: ``[^/]+``. A denied word also matches with a format suffix (``hooks.json``),
+#: which GitHub's router may accept, and in any letter case.
+_DENIED_READS = (
+    r"hooks",
+    r"keys",
+    r"invitations",
+    r"collaborators/.+/permission",
+    r"actions/(organization-)?(secrets|variables)",
+    r"actions/(permissions|runners|oidc)",
+    r"secrets",
+    r"variables",
+    r"environments",
+    r"dependabot/secrets",
+    r"codespaces/secrets",
+    r"secret-scanning",
+    r"branches/.+/protection",
+    r"rulesets",
+    r"rules/branches",
+    r"autolinks",
+    r"pages/deployments",
+    r"deployments/.+/statuses",
+)
 _READ_DENYLIST = re.compile(
-    r"^/(hooks|keys|invitations|collaborators/[^/]+/permission|"
-    r"actions/(secrets|variables|permissions|runners|oidc)|"
-    r"(environments/[^/]+/)?(secrets|variables)|dependabot/secrets|codespaces/secrets|"
-    r"branches/[^/]+/protection|rulesets|rules/branches|autolinks|"
-    r"pages/deployments|deployments/[^/]+/statuses)(/|$)"
+    rf"^/({'|'.join(_DENIED_READS)})(\.[^/]*)?(/|$)",
+    re.IGNORECASE,
 )
 
 #: Non-repository endpoints answered with the owner's token: who am I, and how
@@ -173,6 +196,10 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
     if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
         return Decision(Outcome.ANONYMOUS)
     rest = match["rest"] or ""
+    if "//" in rest:
+        # GitHub's router collapses an empty segment, so ``//hooks`` would reach
+        # ``/hooks`` there while matching nothing denied here.
+        return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
     if method in {"GET", "HEAD"}:
         if _READ_DENYLIST.match(rest):
             return Decision(
