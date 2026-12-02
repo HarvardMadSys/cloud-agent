@@ -25,22 +25,22 @@ TEST_LIMIT = 2000
 #: they can only move downward.
 TEST_BASELINE = {
     "tests/integration/servers/test_pending_message_queue.py": 2117,
-    "tests/integration/storage/test_agent_job_store.py": 5260,
+    "tests/integration/storage/test_agent_job_store.py": 5256,
     "tests/integration/storage/test_compute_resources.py": 3860,
     "tests/integration/storage/test_goal_store.py": 2132,
-    "tests/integration/storage/test_host_pool_store.py": 3138,
+    "tests/integration/storage/test_host_pool_store.py": 3136,
     "tests/integration/storage/test_mcp_connection_store.py": 2989,
     "tests/servers/test_admin_compute.py": 2026,
-    "tests/servers/test_agent_jobs_api.py": 5923,
-    "tests/unit/test_agent_runner.py": 2309,
+    "tests/servers/test_agent_jobs_api.py": 5882,
+    "tests/unit/test_agent_runner.py": 2277,
     "tests/unit/test_agent_sandbox_manager.py": 3437,
-    "tests/unit/test_chat_sandbox.py": 3109,
+    "tests/unit/test_chat_sandbox.py": 3100,
     "tests/unit/test_deploy_config.py": 2010,
-    "tests/unit/test_host_pool_api.py": 3304,
+    "tests/unit/test_host_pool_api.py": 3269,
     "tests/unit/test_mcp_connections_api.py": 2849,
     "tests/unit/test_retained_deploy.py": 2056,
-    "tests/unit/test_runner_host_service.py": 2645,
-    "tests/unit/test_shared_session_supervisor.py": 5146,
+    "tests/unit/test_runner_host_service.py": 2644,
+    "tests/unit/test_shared_session_supervisor.py": 5145,
 }
 
 

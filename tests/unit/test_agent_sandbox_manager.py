@@ -3255,8 +3255,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     assert result["status"] == ("failed" if failed else "completed")
     resources = result["resources"]
     assert resources["sampler_version"] == "shared-member-v1"
-    # No container counter: the control plane stores them unavailable.
     assert not {"coverage", "sample_count", "cpu_usec"} & set(resources)
+    WorkerResourcesRequest.model_validate(resources)  # what the worker route accepts
     assert resources["process_observer"] == "kata-guest-ebpf-v1"
     assert resources["process_observation_complete"] is True
     assert resources["processes"][0]["pid"] == 412
@@ -3326,10 +3326,6 @@ def test_build_turn_resources_adopts_late_announced_guest_marks_and_logs_them(ca
     assert "thread=athr_late" in line
     assert "applied=1" in line
     assert "1:Read:applied:lag=+50/+99:msg=70ms:exact=21ms" in line
-    # The worker route refuses a field it does not know, and the runner drops
-    # a refused report without a word: the report must be one it accepts.
-    accepted = WorkerResourcesRequest.model_validate(resources)
-    assert accepted.tool_calls[0].process_cpu_usec == 1_200
 
 
 @pytest.mark.asyncio
