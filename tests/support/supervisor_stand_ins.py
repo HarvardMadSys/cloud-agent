@@ -23,6 +23,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import InputOutcome
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
+from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
@@ -290,6 +291,15 @@ class StandInManager:
             truncated=False,
         )
 
+    def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
+        """A runc container has no guest observer to start."""
+
+    def standing_proof(self, spec: ChatSandboxSpec) -> None:
+        """The stand-in, its own identity gate, keeps no network proof to stand on."""
+
+    def tool_mark_reader(self, spec: ChatSandboxSpec) -> None:
+        """The stand-in's members leave no hook marks to read."""
+
 
 class StandInTurn:
     def __init__(self) -> None:
@@ -336,6 +346,11 @@ class StandInTransport:
             )
             == launch
         )
+
+    def incompatible_fields(self, launch: ResidentLaunch) -> tuple[str, ...]:
+        # Name what differs the way ResidentTransport does.
+        held = ResidentTransport(launch=self.launch, session=SimpleNamespace())
+        return held.incompatible_fields(launch)
 
     def close(self) -> None:
         self.alive = False

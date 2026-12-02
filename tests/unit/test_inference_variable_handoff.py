@@ -248,7 +248,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
-        backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
+        backend=SimpleNamespace(gid=10001, base_env=lambda: {}, runtime=None),
         spawn=lambda spec, argv, **kwargs: object(),
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,

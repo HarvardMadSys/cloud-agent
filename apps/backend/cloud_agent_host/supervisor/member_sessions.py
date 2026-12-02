@@ -227,11 +227,10 @@ class MemberSessions:
             facts=facts,
             observer=recorder,
         )
-        warm_observer = getattr(self._manager, "warm_guest_observer", None)
-        if warm_observer is not None and facts.container_action in ("create", "start"):
+        if facts.container_action in ("create", "start"):
             # This activation booted the guest and proved it: its observer
             # starts now, beside the member's preparation, not in the prompt.
-            warm_observer(group.spec, inspection.container_id)
+            self._manager.warm_guest_observer(group.spec, inspection.container_id)
         with self._state.lock:
             current_group = self._state.members.get(thread_id)
             current_member = (
@@ -621,31 +620,24 @@ class MemberSessions:
         """Close the turn's guest process observation, or say why there is none."""
         observation = GuestObservation.unavailable("sandbox is not a Kata guest")
         if self._manager.backend.runtime == KATA_RUNTIME:
-            finish_observation = getattr(self._manager, "finish_guest_observation", None)
-            if finish_observation is None:
-                observation = GuestObservation.unavailable(
-                    "sandbox manager has no guest observer client",
-                    source=GUEST_OBSERVER_SOURCE,
-                )
-            else:
-                try:
-                    finished = finish_observation(group.spec, observer_cursor)
-                    if isinstance(finished, GuestObservation):
-                        observation = (
-                            finished
-                            if finished.source is not None
-                            else replace(finished, source=GUEST_OBSERVER_SOURCE)
-                        )
-                    else:
-                        observation = GuestObservation.unavailable(
-                            "sandbox manager returned invalid process telemetry",
-                            source=GUEST_OBSERVER_SOURCE,
-                        )
-                except Exception as exc:
+            try:
+                finished = self._manager.finish_guest_observation(group.spec, observer_cursor)
+                if isinstance(finished, GuestObservation):
+                    observation = (
+                        finished
+                        if finished.source is not None
+                        else replace(finished, source=GUEST_OBSERVER_SOURCE)
+                    )
+                else:
                     observation = GuestObservation.unavailable(
-                        str(exc),
+                        "sandbox manager returned invalid process telemetry",
                         source=GUEST_OBSERVER_SOURCE,
                     )
+            except Exception as exc:
+                observation = GuestObservation.unavailable(
+                    str(exc),
+                    source=GUEST_OBSERVER_SOURCE,
+                )
         return observation
 
     def _enforce_activation_boundary(

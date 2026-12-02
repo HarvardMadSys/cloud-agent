@@ -465,6 +465,10 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Whatever the harness wrote to stderr, once it has exited."""
         return self._process.stderr_text()
 
+    def request_prefixes(self) -> list[dict[str, Any]]:
+        """The member request meter's records this turn's process read since the last call."""
+        return self._process.request_prefixes()
+
     def cancel(self) -> None:
         """Stop this turn now."""
         raise NotImplementedError

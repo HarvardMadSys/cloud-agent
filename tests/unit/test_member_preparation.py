@@ -69,6 +69,7 @@ class _LocalExec:
         self.environment = environment
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.reaper_ensured = 0
+        self.backend = SimpleNamespace(runtime=None)
 
     def exec_capture(self, _spec, argv, **kwargs):
         self.calls.append((list(argv), kwargs))
@@ -294,13 +295,13 @@ def test_a_runner_that_ends_early_fails_the_step_it_was_in(tmp_path, capsys):
             return subprocess.CompletedProcess(argv, 137, reports, b"killed")
         return manager.exec_capture(_spec, argv, **kwargs)
 
-    hard = _preparation(SimpleNamespace(exec_capture=killed))
+    hard = _preparation(SimpleNamespace(exec_capture=killed, backend=manager.backend))
     _queue(hard, _step("true"), _step("true", failure="state"), _step("true"))
     with pytest.raises(SandboxError, match=r"^state: killed$"):
         hard.run()
 
     after = tmp_path / "after"
-    soft = _preparation(SimpleNamespace(exec_capture=killed))
+    soft = _preparation(SimpleNamespace(exec_capture=killed, backend=manager.backend))
     _queue(soft, _step("true"), _step("true", soft="hooks not merged"), _step(f"touch {after}"))
     soft.run()
     assert "hooks not merged: step failed: killed" in capsys.readouterr().err
@@ -372,7 +373,9 @@ def test_successful_runner_with_missing_reports_does_not_blame_next_step():
     def truncated(_spec, argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, b'{"status": 0, "stderr": ""}\n', b"")
 
-    preparation = _preparation(SimpleNamespace(exec_capture=truncated))
+    preparation = _preparation(
+        SimpleNamespace(exec_capture=truncated, backend=SimpleNamespace(runtime=None))
+    )
     _queue(preparation, _step("true"), _step("true", failure="stale cleanup"))
     with pytest.raises(
         SandboxError, match=r"incomplete report \(1 of 2 steps\); outcome is unknown"

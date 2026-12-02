@@ -182,7 +182,10 @@ class _Backend:
         self.manager = SimpleNamespace(
             inspect=lambda _: SimpleNamespace(
                 container_id="exact-container", running=True, started_at=self.boot
-            )
+            ),
+            # Makes the shared tool home, which this container always can.
+            exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            backend=SimpleNamespace(gid=10001),
         )
 
     def spawn(self, spec):

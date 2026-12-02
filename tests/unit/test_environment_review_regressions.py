@@ -605,7 +605,9 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
         manager=SimpleNamespace(
             inspect=lambda _name: SimpleNamespace(
                 container_id="container-1", running=True, started_at="boot"
-            )
+            ),
+            exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            backend=SimpleNamespace(gid=10001),
         ),
         spawn=lambda spec: script,
     )

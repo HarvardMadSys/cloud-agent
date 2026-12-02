@@ -255,7 +255,7 @@ class ExactContainer:
 
     def run(self, argv: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
         """Run one Docker CLI command against this deployment's engine."""
-        return run_docker(argv, timeout=timeout, engine=getattr(self.backend, "engine", None))
+        return run_docker(argv, timeout=timeout, engine=self.backend.engine)
 
     @staticmethod
     def run_bytes(
