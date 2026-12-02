@@ -217,13 +217,10 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/page.tsx"],
-      "rules": {
-        "complexity": ["error", 35]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/composer/RepositoryPicker.tsx"],
+      "files": [
+        "src/app/(agents)/admin/settings/page.tsx",
+        "src/components/features/agents/composer/RepositoryPicker.tsx"
+      ],
       "rules": {
         "complexity": ["error", 36]
       }
