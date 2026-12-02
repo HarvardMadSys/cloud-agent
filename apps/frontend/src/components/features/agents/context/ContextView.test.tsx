@@ -1046,4 +1046,16 @@ describe('ContextView through a change of language', () => {
     expect(alert).toHaveTextContent('无法加载这个会话的上下文。The context service is down.重试');
     expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
   });
+
+  it('says a failure with no words of its own once, in either language', async () => {
+    // Not an Error, so the view words the failure with its heading's sentence.
+    vi.mocked(getAgentThreadContext).mockRejectedValueOnce('offline');
+    showSwitchable();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Could not load this conversation’s context.Try again');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert').textContent).toBe('无法加载这个会话的上下文。重试');
+  });
 });

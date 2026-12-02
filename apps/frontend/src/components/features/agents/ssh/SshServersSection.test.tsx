@@ -258,6 +258,18 @@ describe('SshServersSection through a change of language', () => {
     expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
   });
 
+  it('says a failed read with no words of its own in its own sentence, in either language', async () => {
+    // Not an Error: getErrorMessage has only its generic English sentence for it.
+    vi.mocked(listSshServers).mockRejectedValue('offline');
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load SSH servers.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(listSshServers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载 SSH 服务器。');
+  });
+
   it('says a deletion notice already on screen again in the new language', async () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
     vi.mocked(deleteSshServer).mockResolvedValue(undefined);

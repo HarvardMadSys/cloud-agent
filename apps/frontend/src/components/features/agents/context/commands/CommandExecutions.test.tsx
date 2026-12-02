@@ -848,15 +848,16 @@ describe('CommandExecutions through a change of language', () => {
     mocked.mockRejectedValueOnce('offline');
     mocked.mockResolvedValue(page());
     renderSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Command executions could not be read.',
+    // Its own words are the heading's sentence, said once.
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Command executions could not be read.Try again',
     );
 
     await switchToChinese();
 
     expect(mocked).toHaveBeenCalledTimes(1);
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('命令执行读取失败。命令执行读取失败。重试');
+    expect(alert.textContent).toBe('命令执行读取失败。重试');
     expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
   });
 

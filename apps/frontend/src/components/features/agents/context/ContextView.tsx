@@ -159,10 +159,13 @@ function ContextState({
 }) {
   const { t } = useLocale();
   if (error) {
+    const heading = t('context.loadError');
+    // A failure with no words of its own says the heading's sentence: say it once.
+    const detail = say(t, error);
     return (
       <div role="alert" className="ui-card p-4 text-sm">
-        <p className="text-foreground">{t('context.loadError')}</p>
-        <p className="mt-1 text-xs text-muted">{say(t, error)}</p>
+        <p className="text-foreground">{heading}</p>
+        {detail === heading ? null : <p className="mt-1 text-xs text-muted">{detail}</p>}
         <button
           type="button"
           onClick={retry}

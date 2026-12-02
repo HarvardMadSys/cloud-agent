@@ -39,7 +39,7 @@ import { useAgentJob } from '../useAgentJobs';
 import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';
-import { useSideChatSession, type SideChatSource } from './useSideChatSession';
+import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
 interface SideChatProps {
@@ -203,7 +203,7 @@ function SideChatContent({
       try {
         if (!advance(latest)) setActionError('sideChat.invalidChild');
       } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : 'sideChat.openFailed');
+        setActionError(sideChatFailure(cause, 'sideChat.openFailed'));
       }
     }
   }, [advance, ready, session, threadJobs]);
@@ -341,7 +341,7 @@ function SideChatContent({
       }
     } catch (cause) {
       if (mounted.current) {
-        setActionError(cause instanceof Error ? cause.message : 'sideChat.sendFailed');
+        setActionError(sideChatFailure(cause, 'sideChat.sendFailed'));
       }
     } finally {
       submission.current = false;
@@ -361,7 +361,7 @@ function SideChatContent({
       stopRequested.current = false;
       if (mounted.current) {
         setStopping(false);
-        setActionError(cause instanceof Error ? cause.message : 'sideChat.stopFailed');
+        setActionError(sideChatFailure(cause, 'sideChat.stopFailed'));
       }
     }
   }, [current, running, reload]);

@@ -440,10 +440,13 @@ function CommandList({
 }) {
   const { t } = useLocale();
   if (!page && error) {
+    const heading = t('executions.loadError');
+    // A failure with no words of its own says the heading's sentence: say it once.
+    const detail = say(t, error);
     return (
       <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[11px]">
-        <p className="text-foreground">{t('executions.loadError')}</p>
-        <p className="mt-0.5 text-muted">{say(t, error)}</p>
+        <p className="text-foreground">{heading}</p>
+        {detail === heading ? null : <p className="mt-0.5 text-muted">{detail}</p>}
         <button
           type="button"
           onClick={onRetry}

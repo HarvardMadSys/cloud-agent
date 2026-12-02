@@ -17,7 +17,7 @@ import {
   type SshServerApi,
 } from '@/lib/api/sshServers';
 import { say, type Message } from '@/lib/i18n/translate';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { SshServerDialog } from './SshServerDialog';
 
@@ -170,8 +170,12 @@ export function SshServersSection() {
       return found.servers;
     } catch (cause) {
       if (request === latest.current) {
+        // With neither a known code nor words of its own, an error gets only
+        // getErrorMessage's generic English sentence: say the section's own.
         const said = getErrorMessage(cause);
-        setError(said ? { text: said } : { key: 'ssh.loadFailed' });
+        setError(
+          said === ERROR_MESSAGES.UNKNOWN_ERROR ? { key: 'ssh.loadFailed' } : { text: said },
+        );
       }
       return undefined;
     } finally {

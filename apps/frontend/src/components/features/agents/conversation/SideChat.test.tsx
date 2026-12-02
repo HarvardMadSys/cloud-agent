@@ -1103,4 +1103,28 @@ describe('Side Chat through a change of language', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('无法停止侧聊。');
   });
+
+  // An error with an empty message, as for an error body without one, used to
+  // store '' and show no alert at all.
+  it('says an opening that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new Error(''));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open side chat.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法打开侧聊。');
+  });
+
+  it('says a send that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('   '));
+    renderSwitchable();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send this message.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法发送这条消息。');
+  });
 });
