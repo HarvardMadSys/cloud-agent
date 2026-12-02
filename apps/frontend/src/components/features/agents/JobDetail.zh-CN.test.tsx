@@ -88,6 +88,7 @@ const JOB = {
   sandbox: 'container',
   attempts: [{ no: 1, status: 'done' }],
   currentAttemptNo: 1,
+  turnNo: 1,
   events: [],
   diffFiles: [],
   diffStat: { add: 0, del: 0 },
