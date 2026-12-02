@@ -11,7 +11,6 @@ from tests.unit.test_shared_session_supervisor import (
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
-    GuestObservation,
     SandboxError,
     SessionBusy,
     SessionLeaseLost,
@@ -34,7 +33,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE
+from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.supervisor.shared_session_supervisor import archive_failure_http_detail

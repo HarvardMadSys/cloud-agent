@@ -1,0 +1,361 @@
+"""Stand-ins for what the shared-session supervisor drives, keeping their state in memory.
+
+:class:`StandInManager` is the retained-chat manager: create, start, stop and
+inspect change an in-memory table, and the census, member window and guest
+observer calls record what they were asked in ``events``. It is a runc host's
+manager, so the steps that do nothing on one do nothing here. The transport
+stand-ins open resident sessions whose turns answer native questions the test
+queues, and settle as the test says.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.container.chat_sandbox import (
+    ChatSandboxInspection,
+    ChatSandboxSpec,
+    ChatSandboxStatus,
+)
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.drivers import InputOutcome
+from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
+from cloud_agent_shared import operation_profiling
+
+if TYPE_CHECKING:
+    from cloud_agent_host.resident_transport import ResidentLaunch
+
+
+class StandInManager:
+    def __init__(self) -> None:
+        self.backend = SimpleNamespace(
+            uid=10001,
+            gid=10001,
+            image="sha256:image",
+            runtime="runc",
+            docker_binary="docker",
+            sandbox_namespace="test",
+        )
+        self.items: dict[str, ChatSandboxInspection] = {}
+        self.events: list[object] = []
+        self.starts: list[str] = []
+        # Network proofs made without a start; each start makes its own.
+        self.network_proofs: list[str] = []
+        self.stop_count = 0
+        self.host_rule_failures = 0
+        self.host_rule_checks = 0
+        self.host_rule_running: list[list[ChatSandboxSpec]] = []
+        self.host_rule_renewals = 0
+        self.host_rule_renewal_failures = 0
+        self.pruned_specs: list[ChatSandboxSpec] = []
+        self.pruned_observed: list[ChatSandboxInspection] | None = None
+        self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
+        self.initial_archive_marker: bytes | None = None
+        self.exact = self  # The stand-in is its own identity gate.
+
+    @staticmethod
+    def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
+        return ChatSandboxInspection(
+            container_id="container-shared",
+            name=spec.container_name,
+            status=ChatSandboxStatus.RUNNING if running else ChatSandboxStatus.STOPPED,
+            running=running,
+            image=spec.sandbox_image_digest or "sha256:image",
+            labels=spec.docker_labels(),
+            mounts=(),
+            networks=("agent-net",),
+        )
+
+    def create(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        facts: Any = None,
+        observer: Any = None,
+    ) -> ChatSandboxInspection:
+        created = spec.container_name not in self.items
+        with operation_profiling.substage(observer, "container_create"):
+            inspection = self.items.setdefault(spec.container_name, self._inspection(spec))
+        if created and facts is not None:
+            facts.note("create")
+        return inspection
+
+    def require_existing(
+        self, spec: ChatSandboxSpec, *, container_id: str
+    ) -> ChatSandboxInspection:
+        current = self.items[spec.container_name]
+        assert current.container_id == container_id
+        return current
+
+    def inspect(self, container_name: str) -> ChatSandboxInspection | None:
+        return self.items.get(container_name)
+
+    def list(self) -> list[ChatSandboxInspection]:
+        return list(self.items.values())
+
+    def run(self, *_args, **_kwargs):
+        running = "\n".join(f"{x.name}\t" for x in self.items.values() if x.running)
+        return SimpleNamespace(returncode=0, stdout=running)
+
+    def ensure_downloaded_runtime(self, _spec: ChatSandboxSpec, runtime: str, version: str) -> None:
+        """The image already holds every version these tests launch."""
+        self.runtimes_ensured = [*getattr(self, "runtimes_ensured", []), (runtime, version)]
+
+    @property
+    def network(self) -> StandInManager:
+        return self
+
+    def network_for(self, _spec: ChatSandboxSpec) -> str:
+        return "agent-net"
+
+    def read_stopped_final_archive_marker_optional(
+        self,
+        _spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str,
+    ) -> bytes | None:
+        del expected_container_id
+        return None
+
+    def read_running_final_archive_marker(
+        self,
+        _spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str,
+    ) -> bytes | None:
+        del expected_container_id
+        return None
+
+    def read_initial_archive_marker(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str,
+    ) -> bytes | None:
+        assert self.items[spec.container_name].container_id == expected_container_id
+        return self.initial_archive_marker
+
+    def start(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        facts: Any = None,
+        observer: Any = None,
+        expected_container_id: str | None = None,
+        defer_network_release_on_fail_stop: bool = False,
+        before_stopped_start=None,
+    ) -> ChatSandboxInspection:
+        del defer_network_release_on_fail_stop
+        self.starts.append(spec.container_name)
+        current = self.items[spec.container_name]
+        if expected_container_id is not None:
+            assert current.container_id == expected_container_id
+        if not current.running:
+            if before_stopped_start is not None:
+                before_stopped_start(current)
+            with operation_profiling.substage(observer, "container_start"):
+                current = replace(
+                    current,
+                    running=True,
+                    status=ChatSandboxStatus.RUNNING,
+                )
+                self.items[spec.container_name] = current
+            if facts is not None:
+                facts.note("start")
+        elif facts is not None:
+            with operation_profiling.substage(observer, "service_hosts_sync"):
+                facts.note("reuse")
+        return current
+
+    def require_network(self, spec: ChatSandboxSpec, *, observer: Any = None) -> None:
+        del observer
+        self.network_proofs.append(spec.container_name)
+
+    def stop(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str | None = None,
+        release_networks: bool = True,
+    ) -> ChatSandboxInspection:
+        self.stop_count += 1
+        if expected_container_id is not None:
+            assert self.items[spec.container_name].container_id == expected_container_id
+        current = replace(
+            self.items[spec.container_name],
+            running=False,
+            status=ChatSandboxStatus.STOPPED,
+            networks=() if release_networks else self.items[spec.container_name].networks,
+        )
+        self.items[spec.container_name] = current
+        return current
+
+    def release_stopped_networks(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str,
+    ) -> ChatSandboxInspection:
+        current = self.items[spec.container_name]
+        assert current.container_id == expected_container_id
+        assert current.running is False
+        current = replace(current, networks=())
+        self.items[spec.container_name] = current
+        return current
+
+    def prune_orphan_networks(
+        self, specs: list[ChatSandboxSpec], observed: list[ChatSandboxInspection] | None = None
+    ) -> None:
+        self.pruned_specs = specs
+        self.pruned_observed = observed
+
+    def renew_host_rules(self) -> None:
+        self.host_rule_renewals += 1
+        if self.host_rule_renewal_failures:
+            self.host_rule_renewal_failures -= 1
+            raise SandboxError("nft failed: Error: Could not process rule")
+
+    def verify_host_rules(self, running: Any = ()) -> None:
+        self.host_rule_checks += 1
+        self.host_rule_running.append(list(running))
+        if self.host_rule_failures:
+            self.host_rule_failures -= 1
+            raise SandboxError("inet cloud_agent_x is missing chain 'from_group'")
+
+    def freeze_shared_writers(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        slot_ids: list[int],
+        token: str,
+        expected_container_id: str | None = None,
+    ) -> str:
+        if expected_container_id is not None:
+            assert self.items[spec.container_name].container_id == expected_container_id
+        self.events.append(("freeze", tuple(sorted(slot_ids))))
+        return f"/run/agent-activation/snapshot-{token}.pids"
+
+    def thaw_shared_writers(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        slot_ids: list[int],
+        manifest: str,
+        expected_container_id: str | None = None,
+    ) -> None:
+        if expected_container_id is not None:
+            assert self.items[spec.container_name].container_id == expected_container_id
+        self.events.append(("thaw", tuple(sorted(slot_ids)), manifest))
+
+    def capture_member_processes(self, spec: ChatSandboxSpec, **kwargs):
+        self.events.append(("census", kwargs["slot_id"]))
+        return self.process_baseline
+
+    def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
+        self.events.append(("reap-except", kwargs["slot_id"], kwargs["baseline"]))
+
+    def normalize_member_files(self, spec: ChatSandboxSpec, **kwargs) -> None:
+        self.events.append(("normalize", kwargs["slot_id"]))
+
+    def begin_guest_observation(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        user_uid: int,
+        measurement_id: str | None = None,
+    ) -> GuestObserverCursor:
+        self.events.append(("observe-begin", user_uid))
+        return GuestObserverCursor(
+            uid=user_uid,
+            available=True,
+            measurement_id=measurement_id,
+        )
+
+    def member_window_request(self, spec: ChatSandboxSpec, argv: list[str], *, timeout_s: float):
+        """Accept the fixed window verbs without a real guest helper."""
+        self.events.append(("member-window", argv[1]))
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
+
+    def finish_guest_observation(
+        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor | None
+    ) -> GuestObservation:
+        self.events.append(("observe-finish", None if cursor is None else cursor.uid))
+        return GuestObservation(
+            source="kata-guest-ebpf-v1",
+            complete=True,
+            lost_events=0,
+            truncated=False,
+        )
+
+
+class StandInTurn:
+    def __init__(self) -> None:
+        self.interrupted = False
+        self.questions: list[dict[str, Any]] = []
+        self.question_answers: list[tuple[str, dict[str, list[str]], bool]] = []
+
+    def interrupt(self) -> None:
+        self.interrupted = True
+
+    def pending_questions(self) -> list[dict[str, Any]]:
+        return self.questions
+
+    def answer_question(
+        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
+    ) -> InputOutcome:
+        if all(question["request_id"] != request_id for question in self.questions):
+            return InputOutcome(False, "refused")
+        self.question_answers.append((request_id, answers, reject))
+        self.questions = [
+            question for question in self.questions if question["request_id"] != request_id
+        ]
+        return InputOutcome(True)
+
+
+class StandInTransport:
+    retire_after_turn = False
+
+    def __init__(self, launch: ResidentLaunch) -> None:
+        self.launch = launch
+        self.native_session_id = launch.native_session_id or "native-child"
+        self.alive = True
+        self.turns: list[StandInTurn] = []
+
+    def compatible_with(self, launch: ResidentLaunch) -> bool:
+        # Mirror ResidentTransport: the renewable credential and its generation
+        # are not ordinary config equality. The supervisor must separately
+        # force a restart when the residency fence rotates.
+        return (
+            replace(
+                self.launch,
+                credential=launch.credential,
+                residency_generation=launch.residency_generation,
+            )
+            == launch
+        )
+
+    def close(self) -> None:
+        self.alive = False
+
+    def start_turn(self, **_kwargs) -> StandInTurn:
+        turn = StandInTurn()
+        self.turns.append(turn)
+        return turn
+
+
+class StandInTransportFactory:
+    def __init__(self) -> None:
+        self.opened: list[ResidentLaunch] = []
+        self.transports: list[StandInTransport] = []
+
+    def open(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> StandInTransport:
+        self.opened.append(launch)
+        transport = StandInTransport(launch)
+        self.transports.append(transport)
+        return transport
+
+    def fork_native(self, *_args, **_kwargs) -> str:
+        raise AssertionError("this test did not configure native fork behavior")
