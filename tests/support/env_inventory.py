@@ -151,7 +151,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Compute provider endpoints. The trusted deployment profiles stay in AGENT_COMPUTE_CONFIG.",
+        "Compute provider endpoints. Deployment profiles are registered in Admin.",
         names=("AGENT_CLOUDLAB_API_URL", "AGENT_COMPUTE_REGISTRATION_URL"),
     ),
     Family(
@@ -308,11 +308,8 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "deployment",
-        "Mounted files and their paths, and the trusted compute profiles that reference "
-        "deployment secrets; never accepted through the Admin API.",
+        "Mounted files and their paths; never accepted through the Admin API.",
         names=(
-            "AGENT_COMPUTE_CONFIG",
-            "AGENT_COMPUTE_DIRECTORY",
             "AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
             "AGENT_GITHUB_APP_PRIVATE_KEY_FILE",
         ),

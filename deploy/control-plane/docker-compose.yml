@@ -218,8 +218,6 @@ services:
       AGENT_WEB_DOCS_URL: ${AGENT_WEB_DOCS_URL:-}
       AGENT_WEB_CONTACT_URL: ${AGENT_WEB_CONTACT_URL:-}
       # Optional compute management runs only on this stable main listener.
-      # Mount the operator configuration using docker-compose.compute.yml.
-      AGENT_COMPUTE_CONFIG: ${AGENT_COMPUTE_CONFIG:-}
       AGENT_COMPUTE_SECRET_KEY: ${AGENT_COMPUTE_SECRET_KEY:-}
       AGENT_CLOUDLAB_API_URL: ${AGENT_CLOUDLAB_API_URL:-}
       # Imported once; blank derives it from AGENT_PUBLIC_API_URL.

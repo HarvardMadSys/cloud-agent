@@ -76,7 +76,7 @@ PROFILE = DeploymentProfile(
     source_bundle="/unused",
     source_sha256="a" * 64,
     deployment_sha="a" * 40,
-    environment_ref="deployment:env",
+    environment_ref="stored-profile:test:environment",
     data_mount="/mydata",
 )
 INTENT = BootstrapIntent(

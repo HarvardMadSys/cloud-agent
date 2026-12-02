@@ -229,9 +229,6 @@ compose() {
   local command=(docker compose -p "${COMPOSE_PROJECT}")
   [ ! -f .env ] || command+=(--env-file .env)
   command+=(-f "${COMPOSE_FILE}")
-  if [[ -n "${AGENT_COMPUTE_DIRECTORY:-$(from_env AGENT_COMPUTE_DIRECTORY)}" ]]; then
-    command+=(-f "$SCRIPT_DIR/docker-compose.compute.yml")
-  fi
   if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
     command+=(-f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}")
   fi

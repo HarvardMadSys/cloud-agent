@@ -16,7 +16,6 @@ import re
 import shlex
 import tarfile
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
@@ -924,16 +923,13 @@ class SshHostBootstrap:
         }
 
     async def _trusted_bundle(self, profile: DeploymentProfile) -> bytes:
-        """Read the profile's source bundle and verify its digest."""
-        # The compute worker shares the API's event loop. Reading, hashing and
-        # repacking a bundle of up to 64 MiB takes seconds, so it runs in a
-        # thread: requests and Host heartbeats are served meanwhile.
+        """Read the stored profile's source bundle and verify its digest."""
+        # The compute worker shares the API's event loop. Hashing and repacking
+        # a bundle of up to 64 MiB takes seconds, so it runs in a thread:
+        # requests and Host heartbeats are served meanwhile.
         try:
-            if profile.source_bundle.startswith("stored-profile:"):
-                source = await self._resolver.bundle(profile.source_bundle)
-            else:
-                source = await asyncio.to_thread(Path(profile.source_bundle).read_bytes)
-        except (OSError, ComputeSecretError):
+            source = await self._resolver.bundle(profile.source_bundle)
+        except ComputeSecretError:
             raise ProviderError(
                 "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
             ) from None
@@ -951,7 +947,7 @@ class SshHostBootstrap:
         enrollment_token: SecretStr | None,
     ) -> bytes:
         source = await self._trusted_bundle(profile)
-        approved = ("deployment:", "stored-profile:")
+        approved = "stored-profile:"
         if not profile.environment_ref.startswith(approved) or any(
             not ref.startswith(approved) for ref in profile.files.values()
         ):
