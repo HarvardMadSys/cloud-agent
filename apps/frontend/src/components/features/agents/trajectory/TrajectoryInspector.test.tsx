@@ -624,4 +624,84 @@ describe('TrajectoryInspector in Chinese', () => {
     expect(await screen.findByText('计时来源')).toBeInTheDocument();
     expect(screen.getByText('会话时间戳')).toBeInTheDocument();
   });
+
+  it('names an assistant step in Chinese, and its calls by the names they recorded', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const key = buildTrajectorySteps(ASSISTANT_WITH_TOOL)[0].key;
+    render(
+      <LocaleProvider>
+        <Harness
+          events={ASSISTANT_WITH_TOOL}
+          initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: '助手消息' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Bash/ }));
+    expect(await screen.findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '助手消息 ›' }));
+    expect(await screen.findByRole('heading', { name: '助手消息' })).toBeInTheDocument();
+  });
+
+  it('names a subagent’s steps and the way back to its call in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const events = [
+      event({
+        id: 1,
+        event_type: 'tool_use',
+        payload: { id: 'task_1', name: 'Agent', input: { description: 'Audit', prompt: 'Look.' } },
+      }),
+      event({ id: 2, payload: { text: 'Found dead code', parent_tool_use_id: 'task_1' } }),
+      event({
+        id: 3,
+        event_type: 'tool_result',
+        payload: { tool_use_id: 'task_1', content: 'Done' },
+      }),
+    ];
+    render(
+      <LocaleProvider>
+        <Harness
+          events={events}
+          initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
+        />
+      </LocaleProvider>,
+    );
+
+    const activity = (await screen.findByText('子 Agent 活动')).closest('section')!;
+    fireEvent.click(within(activity).getByText('子 Agent 消息'));
+    expect(await screen.findByRole('heading', { name: '子 Agent 消息' })).toBeInTheDocument();
+    // The call that delegated it is named by its tool, as recorded.
+    fireEvent.click(screen.getByRole('button', { name: 'Agent · 第 1 步' }));
+    expect(await screen.findByRole('heading', { name: 'Agent' })).toBeInTheDocument();
+  });
+
+  it('names a call the records left unnamed, and an unpaired result, in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const events = [
+      event({ id: 1, event_type: 'tool_use', payload: { id: 't1', input: { x: 1 } } }),
+      event({
+        id: 2,
+        event_type: 'tool_result',
+        payload: { tool_use_id: 'lost', content: 'stray' },
+      }),
+    ];
+    const [unnamed, unpaired] = buildTrajectorySteps(events);
+    const { unmount } = render(
+      <LocaleProvider>
+        <Harness events={events} initial={{ kind: 'step', stepKey: unnamed.key, tab: 'schema' }} />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: '工具' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(/^工具工具/);
+    unmount();
+
+    render(
+      <LocaleProvider>
+        <Harness events={events} initial={{ kind: 'step', stepKey: unpaired.key, tab: 'schema' }} />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: '工具结果' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(/^工具工具结果/);
+  });
 });

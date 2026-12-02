@@ -99,7 +99,8 @@ async def save_locale(body: LocaleRequest, request: Request) -> LocaleResponse:
     """
     owner = await _owner(request)
     now = datetime.now(UTC)
-    chosen = now if body.chosen_at is None else min(body.chosen_at.astimezone(UTC), now)
+    # LocaleRequest's type holds ``chosen_at`` in UTC already.
+    chosen = now if body.chosen_at is None else min(body.chosen_at, now)
     locale, chosen_at = await local_accounts(request).set_locale(
         account_id=owner.account.id, locale=body.locale, chosen_at=chosen
     )

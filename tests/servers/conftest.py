@@ -8,8 +8,16 @@ import pytest
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.application import model_connection_save as save
+from cloud_agent.application.model_connection_check import _status_category
 from cloud_agent.application.model_connection_efforts import EffortRead
 from cloud_agent_shared.model_connections import PROTOCOLS
+
+
+def _failure(failure: str | int) -> tuple[str, int | None]:
+    """A listing's failure category and status, as a read records them."""
+    if isinstance(failure, int):
+        return _status_category(failure) or "", failure
+    return failure, None
 
 
 class _Listings:
@@ -17,7 +25,8 @@ class _Listings:
 
     Unless a test says otherwise, the provider's listings declare nothing.
     ``failures`` is what the OpenAI-style and the Anthropic listing failed
-    with, empty for one that was read.
+    with: the HTTP status it answered, a category for a failure without one
+    (``unreachable``), or empty for one that was read.
     """
 
     def __init__(self) -> None:
@@ -36,7 +45,7 @@ class _Listings:
             "source": "",
             "reason": "listing_unavailable",
         }
-        openai, anthropic = self.failures
+        (openai, openai_status), (anthropic, anthropic_status) = map(_failure, self.failures)
         return EffortRead(
             facts={
                 model: {
@@ -47,6 +56,8 @@ class _Listings:
             },
             openai_failure=openai,
             anthropic_failure=anthropic,
+            openai_status=openai_status,
+            anthropic_status=anthropic_status,
         )
 
 

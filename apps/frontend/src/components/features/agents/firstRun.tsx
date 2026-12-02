@@ -69,7 +69,7 @@ export function firstRunSteps(config: AgentConfigApi): FirstRunItem[] {
   // disabled has one already, and is asked to enable it, as the composer asks.
   if (config.model_connections_enabled === true) {
     const done = !modelSetupRequired(config);
-    const enable = !done && (config.disabled_model_connections ?? 0) > 0;
+    const enable = !done && config.disabled_model_connections > 0;
     steps.push(enable ? { id: 'model', done, enable: true } : { id: 'model', done });
   }
   // Nobody can connect while the deployment's App is down or absent. The

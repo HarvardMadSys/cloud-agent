@@ -548,6 +548,7 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
         "host": "host-a",
         "memory_limit": "6g",
         "cpu_limit": "3.5",
+        "disk_limit_mib": 0,
     }
     job = replace(_JOB, execution_profile="untrusted-kata-v1", thread_sandbox=existing)
     existing["container_name"] = chat_sandbox.ChatSandboxSpec(
@@ -614,9 +615,14 @@ def test_a_claim_attests_the_disk_quota_a_new_group_would_get(
         {"disk_limit_mib": None},
         {"memory_limit": "4g"},
         {"cpu_limit": "2"},
+        {"resident_slot_capacity": 3},
+        {"resident_slot_capacity": None},
+        {"stop_timeout_seconds": 30},
+        {"stop_timeout_seconds": None},
     ],
 )
-def test_a_reservation_cannot_drop_or_change_the_requested_resource_limits(monkeypatch, change):
+def test_a_reservation_cannot_drop_or_change_the_requested_container(monkeypatch, change):
+    """The attempt builds its container from the answer, so it must confirm what was asked."""
     run = _run_new_chat(
         monkeypatch,
         {"sandbox_cpu_millicores": 750, "sandbox_memory_mib": 8192, "sandbox_disk_mib": 20480},
@@ -628,16 +634,16 @@ def test_a_reservation_cannot_drop_or_change_the_requested_resource_limits(monke
 
 
 @pytest.mark.parametrize("disk_limit_mib", [0, 20480])
-def test_a_response_omitting_disk_only_confirms_an_unbounded_disk(monkeypatch, disk_limit_mib):
+def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch, disk_limit_mib):
+    """The control plane answers every limit it reserved, an unbounded disk's zero included."""
     run = _run_new_chat(
         monkeypatch,
         {"sandbox_disk_mib": disk_limit_mib},
         reservation_omits_disk=True,
     )
 
-    assert run.result == (2 if disk_limit_mib else 0)
-    if disk_limit_mib:
-        assert "did not confirm" in run.failure
+    assert run.result == 2
+    assert "did not confirm" in run.failure
 
 
 def test_container_resources_bootstrap_from_the_hosts_environment(monkeypatch):
@@ -680,11 +686,11 @@ def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch
 
 
 @pytest.mark.parametrize("capacity", [16, None])
-@pytest.mark.parametrize("disk_limit_mib", [None, 0, 16384])
+@pytest.mark.parametrize("disk_limit_mib", [0, 16384])
 def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_with(
     monkeypatch, capacity, disk_limit_mib
 ):
-    """Settings changes preserve the retained group, including an unbounded legacy disk."""
+    """Settings changes preserve the retained group, an unbounded disk included."""
     settings = {
         "sandbox_cpu_millicores": 4000,
         "sandbox_memory_mib": 8192,
@@ -699,9 +705,8 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
         "host": "host-a",
         "memory_limit": "6g",
         "cpu_limit": "3.5",
+        "disk_limit_mib": disk_limit_mib,
     }
-    if disk_limit_mib is not None:
-        existing["disk_limit_mib"] = disk_limit_mib
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
     control = Mock()
@@ -734,7 +739,7 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
     assert reserved["resident_slot_capacity"] == 4
     assert reserved["memory_limit"] == "6g"
     assert reserved["cpu_limit"] == "3.5"
-    assert reserved["disk_limit_mib"] == (disk_limit_mib or 0)
+    assert reserved["disk_limit_mib"] == disk_limit_mib
 
 
 def test_a_turn_with_tools_reaches_them_through_this_hosts_own_mcp_relay(monkeypatch):

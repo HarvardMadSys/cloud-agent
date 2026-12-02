@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -8,12 +9,14 @@ import {
   getAgentFileActivity,
   getAgentFileOperations,
   type FileActivityApi,
+  type FileOperationStatus,
   getAgentThreadContext,
   getEventContent,
   getRequestComposition,
   getThreadContextCommands,
   getThreadContextDna,
   getThreadContextTiming,
+  type AgentJobApiState,
   type ContextPointApi,
   type RequestCompositionApi,
   type ThreadContextApi,
@@ -21,7 +24,7 @@ import {
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
-import type { AgentJob } from '../types';
+import type { AgentJobState } from '../types';
 import { ContextView } from './ContextView';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -190,12 +193,10 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
   };
 }
 
-const JOB = {
-  id: 'j2',
-  threadId: 'j2',
-  state: 'succeeded',
-  conversationState: 'idle',
-} as unknown as AgentJob;
+/** The fields of the page's job that the view reads. */
+type ContextJob = ComponentProps<typeof ContextView>['job'];
+
+const JOB: ContextJob = { id: 'j2', threadId: 'j2', state: 'done', conversationState: 'idle' };
 
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
@@ -854,7 +855,7 @@ describe('ContextView', () => {
 });
 
 describe("File Activity follows the Context view's settlement", () => {
-  function fileView(status: string): FileActivityApi {
+  function fileView(status: FileOperationStatus): FileActivityApi {
     return {
       thread_id: 't',
       generated_at: '2026-10-31T09:00:00Z',
@@ -925,7 +926,7 @@ describe("File Activity follows the Context view's settlement", () => {
     };
   }
 
-  function contextWithState(state: string) {
+  function contextWithState(state: AgentJobApiState) {
     const base = view();
     return {
       ...base,
@@ -935,13 +936,15 @@ describe("File Activity follows the Context view's settlement", () => {
     };
   }
 
-  it.each([
-    ['failed', 'not_recorded'],
-    ['cancelled', 'not_recorded'],
-    ['succeeded', 'succeeded'],
+  // The turn's stored state, the same turn's state on the page, and what its
+  // pending file action reads as once the turn settles.
+  it.each<[AgentJobApiState, AgentJobState, FileOperationStatus]>([
+    ['failed', 'failed', 'not_recorded'],
+    ['cancelled', 'cancelled', 'not_recorded'],
+    ['succeeded', 'done', 'succeeded'],
   ])(
     'notices a turn becoming %s with the same turns and requests',
-    async (state, expectedStatus) => {
+    async (state, jobState, expectedStatus) => {
       vi.mocked(getAgentThreadContext)
         .mockResolvedValueOnce(contextWithState('running'))
         .mockResolvedValue(contextWithState(state));
@@ -951,12 +954,8 @@ describe("File Activity follows the Context view's settlement", () => {
         .mockResolvedValue(fileView(expectedStatus));
       // The page mounts while the turn runs, then the same turn settles: the
       // job state is what changes, and the provider re-reads on it.
-      const runningJob = {
-        ...JOB,
-        state: 'running',
-        conversationState: 'running',
-      } as unknown as AgentJob;
-      const settledJob = { ...JOB, state, conversationState: 'idle' } as unknown as AgentJob;
+      const runningJob: ContextJob = { ...JOB, state: 'running', conversationState: 'running' };
+      const settledJob: ContextJob = { ...JOB, state: jobState, conversationState: 'idle' };
       const { rerender } = render(
         <LocaleProvider>
           <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />

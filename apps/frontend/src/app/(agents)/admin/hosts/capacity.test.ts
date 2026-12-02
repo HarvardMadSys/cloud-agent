@@ -497,7 +497,6 @@ describe('storage cell', () => {
     // the tenth once, so 1.2499 TiB is `1.2` and not `1.3`.
     expect(formatStorageSize(1.2499 * TIB)).toBe('1.2 TiB');
     expect(formatStorageSize(null)).toBeNull();
-    expect(formatStorageSize(undefined)).toBeNull();
     expect(formatStorageSize(Number.NaN)).toBeNull();
   });
 
@@ -510,9 +509,9 @@ describe('storage cell', () => {
     // never printed on a scale its total is not on.
     expect(formatStoragePair(0.5 * TIB, TIB)).toBe('0.5 / 1 TiB');
     expect(formatStoragePair(512 * GIB, 2 * TIB)).toBe('0.5 / 2 TiB');
-    // Half an answer is not an answer, and neither is half a payload.
+    // Half an answer is not an answer, whichever half is missing.
     expect(formatStoragePair(null, TIB)).toBeNull();
-    expect(formatStoragePair(335 * GIB, undefined)).toBeNull();
+    expect(formatStoragePair(335 * GIB, null)).toBeNull();
   });
 
   it('explains the metric, the denominator and the filesystem it came from', () => {

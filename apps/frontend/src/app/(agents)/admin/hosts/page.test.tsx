@@ -184,6 +184,7 @@ function host(over: Partial<Record<string, unknown>> = {}) {
     slots_total: 4,
     slots_used: 0,
     slots_desired: null,
+    settings_desired: {},
     launch_error: '',
     runner_version: '1.2.3',
     sandbox_manager_url: 'http://runner-a:8092',
@@ -889,8 +890,6 @@ describe('capacity columns', () => {
       pool([
         host({ host: 'unbounded', untrusted_without_disk_quota: true }),
         host({ host: 'bounded', untrusted_without_disk_quota: false }),
-        // A control plane older than the warning sends no field at all.
-        host({ host: 'older' }),
       ]),
     );
     renderPage();
@@ -899,10 +898,8 @@ describe('capacity columns', () => {
     const warning = within(unbounded).getByText('No container disk quota');
     expect(warning).toHaveAttribute('role', 'status');
     expect(warning.getAttribute('title')).toContain('Set Container disk above 0');
-    for (const name of ['bounded', 'older']) {
-      const row = screen.getByRole('rowheader', { name }).closest('tr')!;
-      expect(within(row).queryByText('No container disk quota')).not.toBeInTheDocument();
-    }
+    const bounded = screen.getByRole('rowheader', { name: 'bounded' }).closest('tr')!;
+    expect(within(bounded).queryByText('No container disk quota')).not.toBeInTheDocument();
   });
 
   it('names the reason a value is missing instead of printing zero', async () => {
@@ -1700,7 +1697,6 @@ describe('runtime settings', () => {
 
   function settingsHost(over: Partial<Record<string, unknown>> = {}) {
     return host({
-      settings_desired: {},
       settings_applied: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
       settings_local: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
       ...over,

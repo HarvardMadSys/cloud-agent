@@ -88,14 +88,8 @@ export interface AgentHostCapacityInventory {
  *
  * A null `capacity` on a host means no usable observation has ever arrived,
  * which is not the same as an idle machine. Nothing here is ever defaulted to
- * zero on the way to the screen.
- *
- * The `storage_*` block is **optional**, and every field in it may be absent
- * as well as null: the UI ships independently of the collector, so a control
- * plane older than this page omits the keys entirely instead of sending nulls.
- * `undefined` therefore has to read as "not measured" everywhere — it is not
- * zero full, and rendering it as `0%` would report an empty disk on a machine
- * nobody has asked about the disk at all.
+ * zero on the way to the screen: a null `storage_*` figure is not measured, not
+ * an empty disk, and `storage_missing_reason` says why.
  */
 export interface AgentHostCapacity {
   schema_version: number;

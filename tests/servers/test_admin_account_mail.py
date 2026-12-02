@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.accounts import delivery
@@ -77,8 +77,7 @@ def _at(when: str | timedelta | None) -> str | None:
         "2020-01-01T10:00:00Z",
         "2020-01-01T10:00:00",
         timedelta(minutes=-2),
-        # Too early to convert to UTC: before the year 1 there, or local on its first day.
-        "0001-01-01T00:30:00+05:00",
+        # The first instant a datetime holds: without an offset, read as UTC.
         "0001-01-01T00:00:00",
     ],
 )
@@ -101,60 +100,72 @@ async def test_a_time_already_past_is_refused_and_nothing_is_created(mail, when)
 
 
 @pytest.mark.parametrize(
-    "when",
+    ("when", "refusal"),
     [
-        # After the year 9999 in UTC, or local on its last day: neither converts to UTC.
-        "9999-12-31T23:00:00-05:00",
-        "9999-12-31T23:59:59",
+        # After the year 9999 in UTC.
+        (
+            "9999-12-31T23:00:00-05:00",
+            "Value error, Choose an earlier time: this one is later than the server can store.",
+        ),
+        # Before the year 1 in UTC: long past, but refused for the end it is at, not as past.
+        (
+            "0001-01-01T00:30:00+05:00",
+            "Value error, Choose a later time: this one is earlier than the server can store.",
+        ),
     ],
 )
-async def test_a_time_too_late_to_store_is_refused_before_the_store(mail, when) -> None:
-    """The store converts each time to UTC, which would fail on this one with a 500."""
+async def test_a_time_utc_cannot_hold_is_refused_before_the_route(mail, when, refusal) -> None:
+    """Converting this time to UTC fails, as the store's encoder would: refused before the route."""
     client, accounts = mail
     response = await client.post(
         "/v1/admin/account-mail", headers=ADMIN, json={**MESSAGE, "scheduled_at": when}
     )
     assert response.status_code == 422
     assert response.json() == {
-        "detail": [
-            {
-                "loc": ["body", "scheduled_at"],
-                "msg": "Value error, Choose an earlier time: "
-                "this one is later than the server can store.",
-                "type": "value_error",
-            }
-        ]
+        "detail": [{"loc": ["body", "scheduled_at"], "msg": refusal, "type": "value_error"}]
     }
     assert accounts.created == []
 
 
-PAST = {
-    "type": "scheduled_in_past",
-    "message": "Choose a time in the future, or leave Send at empty to send now.",
-}
-TOO_LATE = {
-    "type": "scheduled_too_late",
-    "message": "Choose an earlier time: this one is later than the server can store.",
-}
-
-
 @pytest.mark.parametrize(
-    ("when", "refusal"),
+    ("when", "stored"),
     [
-        # Too early to convert to UTC: the year 1, long past.
-        (datetime(1, 1, 1, 0, 30, tzinfo=timezone(timedelta(hours=5))), PAST),
-        (datetime(1, 1, 1), PAST),
-        # Too late to convert: after the year 9999 in UTC, or local on its last day.
-        (datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5))), TOO_LATE),
-        (datetime(9999, 12, 31, 23, 59, 59), TOO_LATE),
+        ("2999-01-01T12:00:00", datetime(2999, 1, 1, 12, tzinfo=UTC)),
+        # Read as New York's local time, this one was after the year 9999 in UTC.
+        ("9999-12-31T23:59:59", datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)),
     ],
 )
-def test_the_route_refuses_a_time_it_cannot_convert_for_the_end_it_is_at(when, refusal) -> None:
-    """Behind a model without CreateBroadcastRequest's check too, a late time is not past."""
-    with pytest.raises(HTTPException) as refused:
-        admin_account_mail._require_to_come(when)
-    assert refused.value.status_code == 422
-    assert refused.value.detail == {"error": refusal}
+async def test_a_time_without_an_offset_is_scheduled_for_that_time_in_utc(
+    new_york, mail, when, stored
+) -> None:
+    """An API client's time without an offset names one instant, whatever this server's zone."""
+    client, accounts = mail
+    response = await client.post(
+        "/v1/admin/account-mail", headers=ADMIN, json={**MESSAGE, "scheduled_at": when}
+    )
+    assert response.status_code == 201, response.text
+    assert [created["scheduled_at"] for created in accounts.created] == [stored]
+
+
+async def test_a_time_without_an_offset_has_passed_by_utc_not_by_this_servers_zone(
+    new_york, mail
+) -> None:
+    """Two hours ago in UTC has passed, though in New York's local time it is still to come."""
+    client, accounts = mail
+    when = (datetime.now(UTC) - timedelta(hours=2)).replace(tzinfo=None).isoformat()
+    response = await client.post(
+        "/v1/admin/account-mail", headers=ADMIN, json={**MESSAGE, "scheduled_at": when}
+    )
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": {
+            "error": {
+                "type": "scheduled_in_past",
+                "message": "Choose a time in the future, or leave Send at empty to send now.",
+            }
+        }
+    }
+    assert accounts.created == []
 
 
 @pytest.mark.parametrize(

@@ -25,7 +25,7 @@ interface SettingFact {
   state: SettingState;
 }
 
-function valueOf(values: HostSettingValues | null | undefined, key: string): number | null {
+function valueOf(values: HostSettingValues | null, key: string): number | null {
   const value = values?.[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

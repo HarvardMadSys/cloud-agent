@@ -20,6 +20,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -52,6 +53,25 @@ def _ci_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Restored rather than left as the test left it, so a test that changed it
     # cannot decide the modes the next module's fixtures create files with.
     os.umask(0o022)
+
+
+@pytest.fixture
+def new_york() -> Iterator[None]:
+    """This server's local time is New York's, not UTC.
+
+    ``TZ`` is set and restored by hand, each followed by ``time.tzset()``:
+    ``monkeypatch`` would restore it only after this fixture's teardown, too
+    late for the ``tzset()`` there, and the process would keep New York's zone.
+    """
+    before = os.environ.get("TZ")
+    os.environ["TZ"] = "America/New_York"
+    time.tzset()
+    yield
+    if before is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = before
+    time.tzset()
 
 
 def never_resolves(host: str | bytes | None) -> bool:
