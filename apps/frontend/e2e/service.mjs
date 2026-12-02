@@ -35,6 +35,7 @@ function job(id, prompt = id) {
     resident_state: 'live',
     cancel_requested: false,
     current_attempt_id: null,
+    attempt_telemetry: [],
     base_sha: 'a'.repeat(40),
     output_branch: null,
     published_pr_url: null,
@@ -367,7 +368,6 @@ export function createFixture() {
             created_at: timestamp,
           },
         ],
-        pending_messages: [],
       });
     } else if (/\/thread\/events$/.test(api)) json(res, { events: [], next_cursor: 0 });
     else if (/\/thread\/environment$/.test(api))

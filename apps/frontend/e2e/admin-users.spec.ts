@@ -59,7 +59,6 @@ async function asAdministrator(page: Page, listed: URL[]) {
         definitions: [],
         values: {},
         secret_configured: {},
-        bootstrap: [],
         setup: { required: false, groups: [], bootstrap_missing: [] },
       },
     }),

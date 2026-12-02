@@ -7,7 +7,7 @@ import asyncio
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool, store as store
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.unit.test_user_profile import data_url, picture
 
@@ -65,7 +65,7 @@ async def test_profiles_are_persistent_owner_scoped_and_revision_checked(store, 
 
 
 async def test_profile_migration_round_trip_preserves_unrelated_owner_data(store, pool):
-    config = _db_config()
+    config = db_config()
     try:
         # The owner's memory row of that time; 0071 later drops its table, so
         # the round trip stays between 0062 and 0063.

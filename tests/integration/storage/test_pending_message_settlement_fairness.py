@@ -53,6 +53,7 @@ async def _waiting_threads(store, pool, count: int) -> list[str]:
             task_prompt=f"pending queue {index}",
             runtime="claude-code",
             model="glm-5.1",
+            environment_selection={},
         )
         for index in range(count)
     ]

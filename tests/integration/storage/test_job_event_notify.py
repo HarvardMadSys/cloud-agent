@@ -30,9 +30,10 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.change_wakes import RecordedWakes
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.observers import held_notifications
 
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
@@ -66,7 +67,7 @@ class Heard:
 
 
 async def _listen(channel: str = CHANNEL) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()))
+    heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -80,7 +81,7 @@ async def _nothing_heard_since(heard: Heard, pool, channel: str = CHANNEL) -> bo
 
 
 def _dsn() -> str:
-    config = _db_config()
+    config = db_config()
     return (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
@@ -284,7 +285,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
         )
         assert here_jobs.heard == [job["id"], job_sentinel]
         assert here_owners.heard == [(job["user_id"], "usage", job["id"]), owner_sentinel]
-        assert outbox.held() == 0
+        assert held_notifications(outbox) == 0
     finally:
         for task in listeners:
             task.cancel()
@@ -335,7 +336,7 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool
 
 async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, pool):
     """``0130`` drops the event trigger and keeps the state one; ``0030`` made both."""
-    config = _db_config()
+    config = db_config()
 
     async def installed() -> set[str]:
         async with pool.acquire() as conn:

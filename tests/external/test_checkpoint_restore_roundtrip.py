@@ -117,7 +117,6 @@ def _spec(generation: int) -> ChatSandboxSpec:
         generation=generation,
         runtime_id="claude-code",
         sandbox_image_digest=BASE,
-        shared_live=True,
     )
 
 
@@ -272,7 +271,6 @@ def test_a_marker_of_another_group_still_refuses_the_restored_start(docker_ready
         generation=1,
         runtime_id="claude-code",
         sandbox_image_digest=BASE,
-        shared_live=True,
     )
     containers.append(other.container_name)
     _create(other, BASE)

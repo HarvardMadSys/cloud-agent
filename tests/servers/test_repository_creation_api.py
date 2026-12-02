@@ -87,6 +87,7 @@ class _App:
         self.response: dict[str, Any] | None = None
         self.before_creation: Any = None
         self.cache = {_OWNER: ["octocat/stale"], _OTHER: ["other/stale"]}
+        self.permissions: dict[tuple[str, int, str], bool] = {}
 
     async def create_personal_repository(self, token: str, **details: Any) -> dict[str, Any]:
         self.created.append({"token": token, **details})
@@ -108,6 +109,8 @@ class _App:
     def forget_user(self, user_id: str) -> None:
         self.forgotten.append(user_id)
         self.cache.pop(user_id, None)
+        for key in [key for key in self.permissions if key[0] == user_id]:
+            self.permissions.pop(key)
 
     def cached_user_repositories(
         self, user_id: str, installation_ids: tuple[int, ...]
@@ -119,16 +122,42 @@ class _App:
     ) -> None:
         self.cache[user_id] = repos
 
+    def cached_user_installation_repositories(
+        self, user_id: str, installation_id: int
+    ) -> list[str] | None:
+        return None
+
+    def remember_user_installation_repositories(
+        self, user_id: str, installation_id: int, repos: list[str]
+    ) -> None:
+        pass
+
+    def cached_user_repository_permission(
+        self, user_id: str, installation_id: int, repo: str
+    ) -> bool | None:
+        return self.permissions.get((user_id, installation_id, repo.casefold()))
+
+    def remember_user_repository_permission(
+        self, user_id: str, installation_id: int, repo: str, allowed: bool
+    ) -> None:
+        self.permissions[(user_id, installation_id, repo.casefold())] = allowed
+
     async def writable_repositories_for_user(self, token: str, installation_id: int) -> list[str]:
         self.listed.append((token, installation_id))
         return ["octocat/new-repo"] if self.accessible and installation_id == 11 else []
 
-    async def installation_id_for(self, repo: str) -> int:
+    async def user_can_push_repository(self, token: str, repo: str) -> bool:
+        return repo in await self.writable_repositories_for_user(
+            token, await self.installation_id_for(repo)
+        )
+
+    async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
         if self.installation_failure is not None:
             raise self.installation_failure
         if not self.covered:
             raise AppNotInstalled("The App has not been given this repository")
-        return 11
+        # Each user's own account has its own installation.
+        return 22 if repo.startswith("other/") else 11
 
 
 @pytest.fixture()
@@ -191,7 +220,8 @@ async def test_access_is_checked_fresh_against_existing_installation_entitlement
     assert credentials.created[0]["private"] is True
     assert credentials.created[0]["description"] == ""
     assert credentials.forgotten == [_OWNER]
-    assert credentials.cache[_OWNER] == ["octocat/new-repo"]
+    assert _OWNER not in credentials.cache
+    assert credentials.permissions == {(_OWNER, 11, "octocat/new-repo"): True}
     assert credentials.cache[_OTHER] == ["other/stale"]
 
 

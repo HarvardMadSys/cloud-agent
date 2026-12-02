@@ -61,6 +61,11 @@ const ROW =
 const INPUT =
   'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
 
+/** Whether `draft` is the picture the server refused at Save, `refused`. */
+function isRefused(draft: string | null, refused: string | null): boolean {
+  return refused !== null && draft === refused;
+}
+
 export function ProfileSettings() {
   const { state } = useAuth();
   const t = useT();
@@ -90,6 +95,12 @@ function ProfileEditor({ userId }: { userId: string }) {
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<'load' | 'save' | 'conflict' | null>(null);
   const [imageError, setImageError] = useState<'type' | 'size' | 'read' | null>(null);
+  // The picture the server refused at Save. Save waits while it is still the
+  // draft: another picture, or none, frees it; the same file picked again
+  // does not, and says why again. A file refused when it is picked never
+  // becomes the draft, so its error blocks nothing.
+  const [refusedImage, setRefusedImage] = useState<string | null>(null);
+  const imageRefused = isRefused(image, refusedImage);
   const [notice, setNotice] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const reader = useRef<FileReader | null>(null);
@@ -111,6 +122,7 @@ function ProfileEditor({ userId }: { userId: string }) {
     setLoading(true);
     setError(null);
     setImageError(null);
+    setRefusedImage(null);
     setNotice(false);
     void getUserProfile(controller.signal)
       .then((profile) => {
@@ -159,8 +171,11 @@ function ProfileEditor({ userId }: { userId: string }) {
       void checked.then((ok) => {
         // Another file, or leaving the page, took over meanwhile.
         if (reader.current !== next) return;
-        if (ok) setImage(url as string);
-        else setImageError('read');
+        if (ok) {
+          setImage(url as string);
+          // The picture the server refused, picked again: say so again.
+          if (url === refusedImage) setImageError('read');
+        } else setImageError('read');
         setReadingImage(false);
         reader.current = null;
       });
@@ -187,7 +202,7 @@ function ProfileEditor({ userId }: { userId: string }) {
       !dirty ||
       disabled ||
       readingImage ||
-      imageError ||
+      imageRefused ||
       error === 'conflict' ||
       savingRequest.current
     )
@@ -196,6 +211,8 @@ function ProfileEditor({ userId }: { userId: string }) {
     savingRequest.current = controller;
     setSaving(true);
     setError(null);
+    // What a refused pick said is about a file this save does not send.
+    setImageError(null);
     setNotice(false);
     try {
       const profile = await saveUserProfile(
@@ -218,9 +235,10 @@ function ProfileEditor({ userId }: { userId: string }) {
           cause instanceof APIError &&
           cause.statusCode === 422 &&
           image !== saved.image_data_url
-        )
+        ) {
           setImageError('read');
-        else setError('save');
+          setRefusedImage(image);
+        } else setError('save');
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -362,9 +380,7 @@ function ProfileEditor({ userId }: { userId: string }) {
         <button
           type="submit"
           className="ui-button ui-button-primary ui-focus-ring rounded-lg"
-          disabled={
-            disabled || !dirty || readingImage || Boolean(imageError) || error === 'conflict'
-          }
+          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
         >
           {saving ? t('settings.profile.saving') : t('settings.profile.save')}
         </button>

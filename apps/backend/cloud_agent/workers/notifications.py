@@ -110,10 +110,6 @@ class KeyedSignal:
             for woken in waiting:
                 woken.set()
 
-    def subscribers(self, key: str) -> int:
-        """How many wait on ``key``; for tests and diagnostics."""
-        return len(self._waiting.get(key, ()))
-
 
 async def listen(
     dsn: str, receivers: Sequence[Receiver], outbox: NotifyOutbox | None = None

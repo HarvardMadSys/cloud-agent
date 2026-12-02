@@ -334,7 +334,6 @@ class SharedSessionRoutes:
             # Descriptors count each member's PTYs; the heartbeat observes the
             # whole shared container, including terminals opened by a fork.
             origin["terminal_count"] = sum(row["terminal_count"] for row in members)
-            origin["shared_live"] = True
             origin["members"] = member_manifest(members)
             rows.append(origin)
         resource_collector = self._state.sandbox_resource_collector

@@ -138,11 +138,6 @@ class Incoming:
         return "id" in self.payload and ("result" in self.payload or "error" in self.payload)
 
     @property
-    def is_notification(self) -> bool:
-        """Whether this is a notification: a method with no id."""
-        return "id" not in self.payload and self.method is not None
-
-    @property
     def is_request(self) -> bool:
         """Whether this is a request from the peer that expects a reply."""
         return "id" in self.payload and self.method is not None

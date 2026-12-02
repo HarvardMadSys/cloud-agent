@@ -172,7 +172,7 @@ class TestRefusals:
             capability=_capability(),
         )
         assert decision.code == "needs_confirmation"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
         assert not decision.allowed and not decision.refused
 
 
@@ -206,7 +206,7 @@ class TestWhatIsVisible:
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search", "delete"]
         decision = _decide(connection, binding, capability=_capability("delete"))
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     async def test_a_binding_with_an_empty_selection_offers_nothing(self) -> None:
         """``selection_pending`` false and no rules means the owner chose nothing."""

@@ -6,12 +6,16 @@ flag or a version the route did not ask for.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import MAXYEAR, UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
+from cloud_agent.domain.accounts import (
+    MAX_PURPOSE_CHARS,
+    MAX_REASON_CHARS,
+    AdminAction,
+)
 
 #: Longer than any address RFC 5321 allows; the validator decides the rest.
 _EMAIL_MAX_CHARS = 320
@@ -58,7 +62,7 @@ class AuthOptionsResponse(BaseModel):
     terms_url: str = ""
     terms_text: str = ""
     #: The deployment's own Terms files by locale. When given, they replace
-    #: ``terms_url`` and the Admin text, and ``terms_text`` is the English one.
+    #: ``terms_url`` and the Admin text, which are then both empty.
     terms_by_locale: dict[str, str] = Field(default_factory=dict)
     #: True while the first administrator has not been created.
     setup_required: bool = False
@@ -308,17 +312,7 @@ class AdminAccountsResponse(BaseModel):
 class AccountActionRequest(_Request):
     """One administrator action, at the version the administrator read."""
 
-    action: Literal[
-        "approve",
-        "reject",
-        "revoke",
-        "suspend",
-        "restore",
-        "grant_admin",
-        "revoke_admin",
-        "delete",
-        "resume",
-    ]
+    action: AdminAction
     reason: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 
@@ -403,10 +397,31 @@ class BroadcastPreviewResponse(BaseModel):
     delivery_problem: str | None = None
 
 
+#: Why a ``scheduled_at`` too late for the store, which converts each time to UTC, is refused.
+SCHEDULED_TOO_LATE = "Choose an earlier time: this one is later than the server can store."
+
+
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
     scheduled_at: datetime | None = None
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _storable(cls, scheduled_at: datetime | None) -> datetime | None:
+        """Refuse a time too late for the store, which converts each time to UTC.
+
+        An offset is less than a day, so only a time on the last day of the
+        year 9999 can fail to convert at this end. One that fails at the other
+        end, in the year 1, is in the past and refused as such.
+        """
+        if scheduled_at is not None and scheduled_at.year == MAXYEAR:
+            try:
+                # A time without an offset is this server's local time, as the store reads it.
+                scheduled_at.astimezone(UTC)
+            except (OverflowError, ValueError):
+                raise ValueError(SCHEDULED_TOO_LATE) from None
+        return scheduled_at
 
 
 class BroadcastEntry(BaseModel):

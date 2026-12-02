@@ -30,6 +30,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.observers import running_reads, subscribers
 
 from cloud_agent.api import changes
 from cloud_agent.ports.change_wakes import OwnerChange
@@ -98,9 +99,9 @@ async def test_hello_comes_once_changes_are_collected_and_says_whether_pushes_fl
     signal = _listening()
     stream = await _open(Queries(), signal)
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": True})
-    assert signal.subscribers(OWNER) == 1
+    assert subscribers(signal, OWNER) == 1
     await stream.aclose()
-    assert signal.subscribers(OWNER) == 0
+    assert subscribers(signal, OWNER) == 0
 
     stream = await _open(Queries(), OwnerChangeSignal())
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": False})
@@ -255,7 +256,7 @@ async def test_the_owners_tabs_share_one_usage_read_per_notification(monkeypatch
     assert [_parse(await asyncio.wait_for(frame, AT_ONCE_S)) for frame in frames] == [
         ("usage", {"id": "ajob_1", "usage": usage})
     ] * 3
-    assert signal.reads.running() == 0
+    assert running_reads(signal.reads) == 0
     for tab in tabs:
         await tab.aclose()
 
@@ -359,7 +360,7 @@ async def test_another_owners_change_costs_this_stream_nothing():
     frame.cancel()
     with pytest.raises(asyncio.CancelledError):
         await frame
-    assert signal.subscribers(OWNER) == 0, "a closed tab leaves no subscription behind"
+    assert subscribers(signal, OWNER) == 0, "a closed tab leaves no subscription behind"
 
 
 @pytest.mark.parametrize("listening", [True, False])
@@ -404,7 +405,7 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
         return [rest async for rest in stream]
 
     assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
-    assert signal.subscribers(OWNER) == 0, "an ended stream leaves no subscription behind"
+    assert subscribers(signal, OWNER) == 0, "an ended stream leaves no subscription behind"
 
 
 async def test_where_nothing_pushes_the_tab_is_told_to_poll():

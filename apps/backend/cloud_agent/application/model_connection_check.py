@@ -66,6 +66,7 @@ from cloud_agent.application.model_connection_stream import (
     sse_events,
 )
 from cloud_agent.application.model_sign_in_secret import add_secret
+from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.net_policy import (
@@ -186,8 +187,8 @@ class CheckResult:
     def status(self) -> str:
         """``supported``, ``unsupported`` or ``failed``."""
         if self.category == "supported":
-            return "supported"
-        return "failed" if self.category in _FAILED else "unsupported"
+            return SUPPORTED
+        return FAILED if self.category in _FAILED else UNSUPPORTED
 
     def as_dict(self) -> dict[str, Any]:
         """The stored and answered form."""

@@ -78,8 +78,7 @@ export type UsageBucket = 'day' | 'week' | 'month';
 
 /** The interval a read covers, as the server resolved it. */
 export interface UsageRange {
-  preset: UsageRangePreset | null;
-  days: number | null;
+  preset: UsageRangePreset;
   since: string;
   until: string;
   day_timezone: 'UTC';
@@ -167,11 +166,8 @@ export interface ContextActivityDay {
   main_requests: number;
   compactions: number;
   peak_prompt_tokens: number | null;
-  /**
-   * The provider-reported input of every request that day, summed. Absent
-   * from a control plane that predates it: never read as zero.
-   */
-  prompt_tokens?: number;
+  /** The provider-reported input of every request that day, summed. */
+  prompt_tokens: number;
 }
 
 /** One project of the matching runs; `repo` null is the temporary workspaces. */

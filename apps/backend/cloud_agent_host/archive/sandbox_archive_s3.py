@@ -183,11 +183,6 @@ class SandboxArchiveS3Config:
         )
 
     @property
-    def uri(self) -> str:
-        """Return the policy's destination; it is never caller-selected."""
-        return self.policy.s3_uri
-
-    @property
     def bucket(self) -> str:
         """Return the policy's bucket; it is never caller-selected."""
         return self.policy.bucket

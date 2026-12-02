@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -88,7 +88,7 @@ async def _clean_up(pool: asyncpg.Pool) -> None:
 
 @pytest.mark.asyncio
 async def test_the_requirement_goes_and_everything_else_stays(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         await _store_as_before(pool)
@@ -103,7 +103,7 @@ async def test_the_requirement_goes_and_everything_else_stays(pool) -> None:
 
 @pytest.mark.asyncio
 async def test_a_downgrade_changes_nothing(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         await _store_as_before(pool)

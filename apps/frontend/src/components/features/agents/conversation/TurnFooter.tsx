@@ -184,7 +184,7 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
   const t = useT();
   if (value === null) {
     return (
-      <span title={t('turnFooter.notAvailable')} className="text-gray-400 dark:text-gray-600">
+      <span title={t('turnFooter.notAvailable')} className="text-muted">
         —
       </span>
     );

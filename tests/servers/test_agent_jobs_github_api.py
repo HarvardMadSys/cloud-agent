@@ -92,12 +92,38 @@ class _FakeGitHubApp:
             return list(self.pushable.get(installation_id, []))
         return list(self.repos.get(installation_id, []))
 
+    async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
+        from cloud_agent.source_control.github_app import AppNotInstalled
+
+        for installation_id, names in self.repos.items():
+            if any(name.casefold() == repo.casefold() for name in names):
+                return installation_id
+        raise AppNotInstalled(f"the App does not cover {repo}")
+
+    async def user_can_push_repository(self, user_token: str, repo: str) -> bool:
+        """GitHub's answer for one repository, asked as the user: the same as its listing."""
+        installation_id = await self.installation_id_for(repo)
+        names = await self.writable_repositories_for_user(user_token, installation_id)
+        return any(name.casefold() == repo.casefold() for name in names)
+
     # The fake answers fresh every time; the minute-long memory is the real
     # class's, and tested there.
     def cached_user_repositories(self, user_id, installation_ids):
         return None
 
     def remember_user_repositories(self, user_id, installation_ids, repositories):
+        pass
+
+    def cached_user_installation_repositories(self, user_id, installation_id):
+        return None
+
+    def remember_user_installation_repositories(self, user_id, installation_id, repositories):
+        pass
+
+    def cached_user_repository_permission(self, user_id, installation_id, repo):
+        return None
+
+    def remember_user_repository_permission(self, user_id, installation_id, repo, allowed):
         pass
 
     def forget_user(self, user_id):

@@ -402,12 +402,6 @@ class SandboxArchiveController:
         with self._condition:
             return bool(self._policy and self._policy.enabled)
 
-    @property
-    def applied_revision(self) -> int | None:
-        """The exact desired revision this sandbox manager accepted."""
-        with self._condition:
-            return None if self._policy is None else self._policy.revision
-
     def start(self) -> None:
         """Admit policy application and start an already-configured service."""
         service: _ArchiveService | None = None

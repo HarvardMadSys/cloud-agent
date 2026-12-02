@@ -158,7 +158,7 @@ async def verify_endpoint(
             )
     except TimeoutError:
         raise VerificationTimedOut from None
-    results = with_efforts(results, efforts)
+    results = with_efforts(results, efforts.facts)
     statuses = [verification_status(model, results[model]) for model in models]
     unusable = [not status["runtimes"] for status in statuses]
     if any(unusable) if every else all(unusable):

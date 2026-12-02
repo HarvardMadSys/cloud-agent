@@ -81,11 +81,6 @@ class AuthorizationDecision:
         return self.outcome == "allow"
 
     @property
-    def needs_confirmation(self) -> bool:
-        """Whether the call must be held for the owner."""
-        return self.outcome == "confirm"
-
-    @property
     def refused(self) -> bool:
         """Whether the call may not be dispatched at all."""
         return self.outcome == "deny"

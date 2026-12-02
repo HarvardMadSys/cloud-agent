@@ -19,7 +19,6 @@ from scripts.ci_image_matrix import image_matrix
 
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO / "deploy/host/docker-compose.sandbox.yml"
-SANDBOX_DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
 WORKFLOW_DIR = REPO / ".github/workflows"
 
 

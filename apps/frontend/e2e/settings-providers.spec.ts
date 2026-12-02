@@ -43,7 +43,6 @@ function settings(revision: number, values: Record<string, Value>) {
     })),
     values: Object.fromEntries(FIELDS.map(([key, , , value]) => [key, values[key] ?? value])),
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   };
 }

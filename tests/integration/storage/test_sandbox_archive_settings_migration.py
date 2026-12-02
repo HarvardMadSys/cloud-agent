@@ -6,7 +6,8 @@ import json
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -26,7 +27,7 @@ async def _columns(conn, table: str) -> set[str]:
 
 async def test_archive_policy_upgrade_defaults_disabled_and_downgrades_cleanly(store):
     await store.host_pool.register_host(host="runner-a", credential_hash=hash_secret("a"))
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:

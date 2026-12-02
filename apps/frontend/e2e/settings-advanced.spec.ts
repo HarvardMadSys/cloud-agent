@@ -39,7 +39,6 @@ test.beforeEach(async ({ page, request }) => {
         })),
         values: Object.fromEntries(FIELDS.map(([key, , , , value]) => [key, value])),
         secret_configured: {},
-        bootstrap: [],
         setup: { required: false, groups: [], bootstrap_missing: [] },
       },
     }),

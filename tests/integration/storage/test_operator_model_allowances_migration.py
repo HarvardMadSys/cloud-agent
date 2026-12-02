@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -72,7 +72,7 @@ async def _clean_up(pool: asyncpg.Pool) -> None:
 
 @pytest.mark.asyncio
 async def test_what_was_retired_goes_and_the_rest_stays(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         assert await _retired(pool) == (set(_TABLES), _COLUMNS, True)
@@ -152,7 +152,7 @@ async def test_what_was_retired_goes_and_the_rest_stays(pool) -> None:
 
 @pytest.mark.asyncio
 async def test_a_downgrade_puts_everything_back_empty_or_at_its_default(pool) -> None:
-    config = _db_config()
+    config = db_config()
     async with pool.acquire() as conn:
         await conn.execute(
             """

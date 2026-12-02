@@ -7,7 +7,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
@@ -51,7 +51,7 @@ async def test_disk_limit_upgrade_keeps_legacy_groups_unlimited_and_preserves_ev
     pool, store
 ):
     await _reserve_shared_chat(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, "0040_pr_merge_archive")
     try:
         async with pool.acquire() as conn:

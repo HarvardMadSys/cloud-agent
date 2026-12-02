@@ -21,7 +21,7 @@ Operators read the trail as "Reading a task's recorded events" in
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -47,7 +47,6 @@ AuditCategory = Literal[
     "sensitive_access",
     "access_control",
 ]
-AUDIT_CATEGORIES: tuple[str, ...] = get_args(AuditCategory)
 
 #: ``change`` altered the platform or someone else's account or data;
 #: ``access`` opened someone's data to the actor; ``self_service`` is an
@@ -57,7 +56,6 @@ AuditKind = Literal["change", "access", "self_service"]
 #: What the request did. ``requested`` was accepted and runs later; its final
 #: result is :data:`FinalOutcome`. ``refused`` and ``replayed`` changed nothing.
 Outcome = Literal["applied", "requested", "refused", "failed", "replayed"]
-OUTCOMES: tuple[str, ...] = get_args(Outcome)
 FinalOutcome = Literal["applied", "failed", "cancelled"]
 
 #: The target id of an action that acts on every account at once.
@@ -135,7 +133,7 @@ def _sandbox(name: str, *, correlated: bool = False) -> AuditAction:
 
 
 _DECLARED: tuple[AuditAction, ...] = (
-    # Administrators deciding about an account (domain.accounts.ADMIN_ACTIONS).
+    # Administrators deciding about an account (domain.accounts.AdminAction).
     *(
         _account(name)
         for name in (
@@ -370,8 +368,6 @@ def attribute(
 __all__ = [
     "ACTIONS",
     "ALL",
-    "AUDIT_CATEGORIES",
-    "OUTCOMES",
     "PEOPLE",
     "ActorType",
     "Attribution",

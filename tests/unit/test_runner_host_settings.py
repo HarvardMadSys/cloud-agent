@@ -541,7 +541,6 @@ def test_a_bounded_or_trusted_new_sandbox_is_not_warned_about(
 def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monkeypatch, caplog):
     """The quota is immutable; only a group about to be created can still get one."""
     existing = {
-        "shared_live": True,
         "runtime_id": "claude-code",
         "execution_profile": "untrusted-kata-v1",
         "resident_slot_capacity": 4,
@@ -558,7 +557,6 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
         runtime_id="claude-code",
         runtime_version=None,
         sandbox_image_digest=None,
-        shared_live=True,
         resident_slot_capacity=4,
     ).container_name
     backend = ContainerBackend(image="img")
@@ -694,7 +692,6 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
         **({} if capacity is None else {"shared_resident_capacity": capacity}),
     }
     existing = {
-        "shared_live": True,
         "runtime_id": "claude-code",
         "execution_profile": _JOB.execution_profile,
         "resident_slot_capacity": 4,
@@ -718,7 +715,6 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
         runtime_id="claude-code",
         runtime_version=None,
         sandbox_image_digest=None,
-        shared_live=True,
         resident_slot_capacity=4,
     ).container_name
 

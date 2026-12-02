@@ -17,7 +17,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.local_accounts import LOCAL_SECRET, close_pool, open_pool
+from tests.support.local_accounts import LOCAL_SECRET, pool as pool
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -51,15 +51,6 @@ class _Mailer:
         match = re.fullmatch(re.escape(_WEB + page) + r"#token=([A-Za-z0-9_-]{43})", mail.link)
         assert match, mail.link
         return match.group(1)
-
-
-@pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
 
 
 @pytest_asyncio.fixture

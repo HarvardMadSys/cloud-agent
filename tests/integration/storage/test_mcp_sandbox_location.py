@@ -19,7 +19,7 @@ from tests.integration.storage.test_credential_queries_store import (
     db as db,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -88,7 +88,7 @@ async def test_the_relay_identity_names_no_sandbox_binding(
 
 
 async def test_a_downgrade_refuses_to_orphan_a_sandbox_connection(store: Storage, db) -> None:
-    config = _db_config()
+    config = db_config()
     created = await _connection(store, "sandbox", "browser")
     try:
         with pytest.raises(Exception, match="sandbox MCP connections exist"):

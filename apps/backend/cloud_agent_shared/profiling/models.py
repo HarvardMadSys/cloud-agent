@@ -178,11 +178,6 @@ class ProfilingRun:
         return self.manifest.expires_at.isoformat() if self.manifest.expires_at else ""
 
     @property
-    def expires_at_utc(self) -> datetime | None:
-        """Return the configured absolute expiry."""
-        return self.manifest.expires_at
-
-    @property
     def max_operations(self) -> int:
         """Return the local admission budget."""
         return self.manifest.max_operations
@@ -379,46 +374,6 @@ class Measurement:
     def run_id(self) -> str:
         """Return the retained manifest's run id."""
         return self.run_manifest.run_id
-
-    @property
-    def run_operations(self) -> frozenset[str]:
-        """Compatibility view of the retained manifest's operations."""
-        return self.run_manifest.operations
-
-    @property
-    def run_target(self) -> Mapping[str, str]:
-        """Compatibility view of the retained immutable target."""
-        return self.run_manifest.target
-
-    @property
-    def run_max_operations(self) -> int:
-        """Compatibility view of the retained manifest budget."""
-        return self.run_manifest.max_operations
-
-    @property
-    def run_continuous(self) -> bool:
-        """Compatibility view of the retained continuous flag."""
-        return self.run_manifest.continuous
-
-    @property
-    def run_config_version(self) -> int:
-        """Compatibility view of the retained manifest version."""
-        return self.run_manifest.config_version
-
-    @property
-    def run_source(self) -> str:
-        """Compatibility view of the retained control source."""
-        return self.run_manifest.source
-
-    @property
-    def run_expires_at(self) -> datetime | None:
-        """Compatibility view of the retained configured expiry."""
-        return self.run_manifest.expires_at
-
-    @property
-    def run_admission_instances(self) -> tuple[AdmissionInstance, ...]:
-        """Compatibility view of the retained admission instances."""
-        return self.run_manifest.admission_instances
 
     def offset_us(self, mono_ns: int | None = None) -> int:
         """Return microseconds since this measurement started."""

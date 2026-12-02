@@ -175,12 +175,10 @@ export function useAgentNotifications(
         return;
       }
       const pushedRevision = unconfirmedChanges.get(job.id);
-      if (pushedRevision !== undefined && (job.revision ?? -1) < pushedRevision) return;
+      if (pushedRevision !== undefined && job.revision < pushedRevision) return;
       const previous = jobs.get(job.id);
-      if (job.revision !== undefined) {
-        if (job.revision < (revisions.get(job.id) ?? -1)) return;
-        revisions.set(job.id, job.revision);
-      }
+      if (job.revision < (revisions.get(job.id) ?? -1)) return;
+      revisions.set(job.id, job.revision);
       jobs.set(job.id, {
         ...job,
         // Conversation lists omit this telemetry even after a detail read.
@@ -191,17 +189,9 @@ export function useAgentNotifications(
             : null),
       });
       unconfirmedChanges.delete(job.id);
-      if (job.thread_id && job.title)
-        acceptTitle(
-          job.thread_id,
-          job.title,
-          'thread_revision' in job ? job.thread_revision : undefined,
-        );
+      if (job.thread_id && job.title) acceptTitle(job.thread_id, job.title, job.thread_revision);
       if (job.thread_id)
-        latestTurns.set(
-          job.thread_id,
-          Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no ?? 1),
-        );
+        latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
       if (TERMINAL_STATES.has(job.state)) acceptTerminal(job, previous);
     }
 
@@ -326,7 +316,7 @@ export function useAgentNotifications(
       revisions.clear();
       for (const job of retained) {
         jobs.set(job.id, job);
-        if (job.revision !== undefined) revisions.set(job.id, job.revision);
+        revisions.set(job.id, job.revision);
         unconfirmedChanges.set(job.id, job.revision);
       }
     }
@@ -426,10 +416,9 @@ export function useAgentNotifications(
     function latestForThread(threadId: string): WatchedJob | undefined {
       let latest: WatchedJob | undefined;
       for (const job of jobs.values()) {
-        if (job.thread_id === threadId && (!latest || (job.turn_no ?? 1) > (latest.turn_no ?? 1)))
-          latest = job;
+        if (job.thread_id === threadId && (!latest || job.turn_no > latest.turn_no)) latest = job;
       }
-      return latest && (latest.turn_no ?? 1) === latestTurns.get(threadId) ? latest : undefined;
+      return latest && latest.turn_no === latestTurns.get(threadId) ? latest : undefined;
     }
 
     async function refresh(): Promise<void> {

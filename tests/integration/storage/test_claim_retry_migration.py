@@ -8,7 +8,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 async def test_claim_retry_upgrade_preserves_existing_jobs_and_round_trips(store, pool):
     job = await _create_job(store)
-    config = _db_config()
+    config = db_config()
     columns = "id, thread_id, user_id, state, task_prompt, metadata, current_attempt_id"
     async with pool.acquire() as conn:
         original = dict(

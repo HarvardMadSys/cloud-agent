@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.observers import open_changes, parked_waits
 from tests.unit.test_host_pool_api import wait_client as wait_client
 
 from cloud_agent.api import worker
@@ -67,7 +68,7 @@ async def _park(async_client, signal, headers: dict, timeouts: dict[str, float])
         for host, timeout in timeouts.items()
     }
     async with asyncio.timeout(5):
-        while not all(signal.waiting(host) for host in timeouts):
+        while not all(parked_waits(signal, host) for host in timeouts):
             await asyncio.sleep(0.01)
     return parked
 
@@ -114,7 +115,7 @@ async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_clien
 
     await _claim(async_client, headers, "runner-a")
 
-    assert signal.outstanding() == 0
+    assert open_changes(signal) == 0
     await asyncio.sleep(0.05)
     assert not parked["runner-b"].done()
     parked["runner-b"].cancel()
@@ -146,4 +147,4 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
 
     response = await asyncio.wait_for(parked["runner-b"], 5)
     assert response.json() == {"token": signal.token_for("runner-b")}
-    assert signal.outstanding() == 1, "the restore is still open"
+    assert open_changes(signal) == 1, "the restore is still open"

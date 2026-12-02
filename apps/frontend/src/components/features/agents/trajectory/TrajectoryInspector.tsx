@@ -211,7 +211,7 @@ export function TrajectoryInspector({
 
   if (selection.kind === 'run') {
     const threadJob = jobs.find((item) => item.id === selection.jobId);
-    const turnNo = selection.turnNo || threadJob?.turn_no || currentJob.turnNo || 1;
+    const turnNo = selection.turnNo || threadJob?.turn_no || currentJob.turnNo;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
@@ -360,6 +360,9 @@ function CloseButton({
       ref={buttonRef}
       type="button"
       onClick={onClose}
+      // The page moves focus here when a step is picked, and finds it by this
+      // marker: the label is in the reader's language.
+      data-inspector-close=""
       aria-label={t('stepDetails.close')}
       title={t('stepDetails.closeTitle')}
       className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"

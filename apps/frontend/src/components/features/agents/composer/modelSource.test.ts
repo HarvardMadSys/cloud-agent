@@ -76,7 +76,7 @@ describe('model choices', () => {
     expect(offeredChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
   });
 
-  it('reads a legacy draft string as a model with no source, never as an encoded key', () => {
+  it('reads a stored model as a model with no source, never as an encoded key', () => {
     expect(storedChoice(`["${A}","gpt-5"]`, undefined)).toEqual({
       model: `["${A}","gpt-5"]`,
       connectionId: null,

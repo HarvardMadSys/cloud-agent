@@ -502,7 +502,7 @@ function SideChatContent({
                   if (!ready || unavailable || !userId || submission.current) return;
                   attachments.onPaste(event);
                 }}
-                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0 dark:text-gray-50 dark:placeholder:text-gray-500"
+                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
               />
               <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
                 {picker ? (
@@ -520,6 +520,7 @@ function SideChatContent({
                       label={t('sideChat.effort')}
                       value={effort}
                       offer={effortChoice.offer}
+                      connectionId={model.connectionId}
                       dropped={effortChoice.dropped}
                       onChange={(value) => {
                         pickedEffort.current = true;

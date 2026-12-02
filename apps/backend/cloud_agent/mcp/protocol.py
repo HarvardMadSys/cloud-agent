@@ -59,11 +59,9 @@ PROMPTS_GET = "prompts/get"
 #: Mandatory for a stateless-era server, and the only way to read its
 #: capabilities: there is no handshake to declare them in.
 SERVER_DISCOVER = "server/discover"
-CANCELLED = "notifications/cancelled"
-MESSAGE = "notifications/message"
 
-#: The client-side methods a server may call on us in the handshake era.
-SAMPLING_CREATE_MESSAGE = "sampling/createMessage"
+#: The one client-side method a server may ask of us that this platform
+#: answers, with no roots. Sampling and elicitation are refused.
 ROOTS_LIST = "roots/list"
 
 #: ``_meta`` keys the stateless era reserves. The version and the client's
@@ -798,12 +796,10 @@ def presenting(identity: Mapping[str, Any], presented: str) -> dict[str, Any]:
 
 
 __all__ = [
-    "CANCELLED",
     "INITIALIZE",
     "INITIALIZED",
     "MAX_PAGES",
     "MAX_PRESENTED_NAME",
-    "MESSAGE",
     "META_CLIENT_CAPABILITIES",
     "META_CLIENT_INFO",
     "META_PROTOCOL_VERSION",
@@ -820,7 +816,6 @@ __all__ = [
     "RESULT_TYPE_COMPLETE",
     "RESULT_TYPE_INPUT_REQUIRED",
     "ROOTS_LIST",
-    "SAMPLING_CREATE_MESSAGE",
     "SERVER_DISCOVER",
     "TOOLS_CALL",
     "TOOLS_LIST",

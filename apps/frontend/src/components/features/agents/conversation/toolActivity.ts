@@ -20,13 +20,13 @@ export interface ActivityAgentState {
 export type ToolActivity =
   | {
       kind: 'tasks';
-      title: string;
+      title: ToolActivityTitle;
       tasks: ActivityTask[];
       explanation?: string;
     }
   | {
       kind: 'delegation';
-      title: string;
+      title: ToolActivityTitle;
       description?: string;
       agentType?: string;
       model?: string;

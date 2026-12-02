@@ -523,8 +523,8 @@ def test_a_prebuild_whose_snapshot_is_gone_installs_nothing(monkeypatch, tmp_pat
 
 def test_a_finished_run_forgets_its_containers_preparation(monkeypatch, tmp_path):
     backend = _Backend()
-    backend.manager = SimpleNamespace(
-        inspect=lambda _: SimpleNamespace(container_id="container-1", running=True, started_at="1")
+    backend.manager.inspect = lambda _: SimpleNamespace(
+        container_id="container-1", running=True, started_at="1"
     )
     EnvironmentPreparation(tmp_path).prepare(backend, BoundEnvironment(binding_id="b"))
     assert list(tmp_path.iterdir())

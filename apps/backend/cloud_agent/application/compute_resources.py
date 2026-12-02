@@ -102,10 +102,7 @@ class ComputeCommands:
     async def deployment_profiles(self) -> dict[str, DeploymentProfile]:
         """Merge legacy operator files with profiles registered through Admin."""
         profiles = dict(self.configuration.profiles)
-        listing = getattr(self.repository, "list_deployment_profiles", None)
-        if listing is None:
-            return profiles
-        for row in await listing():
+        for row in await self.repository.list_deployment_profiles():
             if not row["configuration"].get("automatic_setup", {}).get("ready", True):
                 continue
             profile = self._stored_profile(row)
@@ -879,8 +876,7 @@ class ComputeCommands:
     async def _deployment_profile(self, requested: str | None) -> DeploymentProfile:
         """Choose configured setup capacity without sharing a live sandbox manager endpoint."""
         profiles = await self.deployment_profiles()
-        reserved_reader = getattr(self.repository, "list_reserved_deployment_profiles", None)
-        reserved = set(await reserved_reader()) if reserved_reader is not None else set()
+        reserved = set(await self.repository.list_reserved_deployment_profiles())
         if requested is not None:
             profile = profiles.get(requested)
             if profile is not None:

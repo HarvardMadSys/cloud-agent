@@ -128,6 +128,9 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'taskActions.pinFailed': '无法更新置顶状态',
   'taskActions.downloadLogFailed': '无法下载会话日志',
 
+  'workspaceTabs.views': '工作区视图',
+  'workspaceTabs.back': '返回对话',
+
   'workspaceFiles.region': '工作区文件',
   'workspaceFiles.unavailable': '不可用',
   'workspaceFiles.backToList': '返回文件列表',
@@ -158,6 +161,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'terminal.exited': '已退出',
   'terminal.tabs': '窗格 {number} 中的终端',
   'terminal.application': '{name}',
+  'terminal.pane': '{name} 窗格',
   'terminal.maxSessions': '最多可开 4 个终端会话',
   'terminal.split': '拆分终端',
   'terminal.splitLimit': '已经显示了两个终端窗格',

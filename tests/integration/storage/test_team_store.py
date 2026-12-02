@@ -15,7 +15,7 @@ from datetime import timedelta
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool, store as store
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.teams import (
@@ -478,7 +478,7 @@ async def test_audit_records_who_did_what_and_pages_backwards(store, pool):
 
 
 async def test_team_migration_round_trips(store, pool):
-    config = _db_config()
+    config = db_config()
     try:
         for _ in range(2):
             downgrade_to(config, "0078_environment_snapshots")

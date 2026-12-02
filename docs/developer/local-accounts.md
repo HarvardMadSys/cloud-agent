@@ -3,13 +3,7 @@
 Cloud Agent has one account system, its own. People sign up with an email
 address and password, or a phone number and code, verify it, sign in, and
 apply for Agent use through a waiting list that administrators review. There
-is no other sign-in and no mode to choose: HybridInference Gateway sign-in,
-admission and inference were removed
-([cutover](upgrade-notes.md#independent-accounts-cutover)).
-
-Designs:
-[independent accounts only](../agents/specs/2026-10-30-independent-accounts-only.md)
-and the [feature parity table](../agents/specs/2026-10-29-account-feature-parity.zh-CN.md).
+is no other sign-in and no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**
@@ -263,8 +257,7 @@ checked again in that transaction (`actor_not_admin`).
 - A session value is `cals1.` plus 256 random bits, and the database keeps
   only its HMAC, keyed from `AGENT_LOCAL_SESSION_SECRET`. A session lasts 30
   days by default (`accounts.session_ttl_days`), is never extended, and ends
-  at sign-out, a password change or reset, suspension or deletion. The retired
-  Gateway session cookie (`__Host-cloud_agent_session`) is never read.
+  at sign-out, a password change or reset, suspension or deletion.
 - Opening a session locks the account row before checking the password, so a
   concurrent reset or suspension always wins.
 - No recipient address or link is ever logged.
@@ -468,9 +461,15 @@ and never fails the save. **Refresh reasoning levels** on a connection in
 **Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
 reads them again for its verified models with the saved key, spending one of
 the owner's hourly checks. It writes only the levels, answers 409 if the
-connection changed meanwhile, and closes no process. A provided connection has
-no refresh: a model's levels are read when it is verified, that is, when the
-connection is created or gets a new key or Base URL, and when **Read models
+connection changed meanwhile, and closes no process. A listing it cannot read
+keeps the levels last read from it; when that listing was read before, the
+answer's `kept_previous_efforts` is true and the card says the levels were
+kept. When it can read neither, it writes nothing
+and answers 422: `model_connection_key_refused` when both listings refused the
+key, which saving a new key fixes and a retry does not, and
+`model_connection_listing_unavailable` otherwise. A provided connection
+has no refresh: a model's levels are read when it is verified, that is, when
+the connection is created or gets a new key or Base URL, and when **Read models
 again** adds the model.
 
 `GET /v1/agent/config` gives the composer, per model and agent, the levels it

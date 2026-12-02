@@ -57,13 +57,6 @@ const snapshot: AgentAdminSettings = {
   ],
   values: { control_signing_secret: null, 'future.setting': 73129 },
   secret_configured: { control_signing_secret: true },
-  bootstrap: [
-    {
-      key: 'AGENT_DATABASE_URL',
-      label: 'Database connection',
-      description: 'Supplied before the service starts.',
-    },
-  ],
 };
 
 const hostDefinition: HostSettingDefinition = {
@@ -157,10 +150,6 @@ describe('settings search', () => {
 
   it('routes host, agent version, archive, and CloudLab metadata to their controls', () => {
     const catalog = items();
-    // Deployment notes are not settings; they never become a search destination.
-    expect(searchSettingsItems(catalog, 'agent_database_url')).toEqual([]);
-    expect(searchSettingsItems(catalog, 'Database connection')).toEqual([]);
-    expect(catalog.some((item) => item.id.startsWith('bootstrap:'))).toBe(false);
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
       expect.objectContaining({ tab: 'sandbox', targetId: 'host-setting-terminal_max_sessions' }),
     ]);

@@ -63,9 +63,9 @@ async def test_list_is_cross_user_content_free_and_filters_do_not_duplicate_turn
         metadata={"auth": "PRIVATE-METADATA"},
     )
     second = await _create_job(store, user_id="owner-two", model="other-model")
-    _, a1, _ = await _seed_attempt(db, store, job=first, grant_id=None)
-    _, a2, _ = await _seed_attempt(db, store, job=first, attempt_no=2, grant_id=None)
-    _, b1, _ = await _seed_attempt(db, store, job=second, grant_id=None)
+    _, a1 = await _seed_attempt(db, store, job=first)
+    _, a2 = await _seed_attempt(db, store, job=first, attempt_no=2)
+    _, b1 = await _seed_attempt(db, store, job=second)
     await _safe_title(db, store, first, "Approved title " + "x" * 500)
     await _safe_title(db, store, second)
     async with db.acquire() as conn:
@@ -121,7 +121,7 @@ async def test_run_physical_hosts_group_runners_without_changing_ids_or_filters(
         "null-label": {"physical_host": None},
     }
     for number, (host, labels) in enumerate(hosts.items(), 1):
-        _, attempt, _ = await _seed_attempt(db, store, job=job, attempt_no=number, grant_id=None)
+        _, attempt = await _seed_attempt(db, store, job=job, attempt_no=number)
         async with db.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_runner_hosts (host, labels, first_seen_at, last_seen_at) "
@@ -259,7 +259,7 @@ async def test_run_cursor_keeps_tied_timestamps_and_the_original_filter_window(d
 
 
 async def test_usage_projection_never_fetches_nested_content(db, store):
-    job, attempt, _ = await _seed_attempt(db, store, grant_id=None)
+    job, attempt = await _seed_attempt(db, store)
     payload = {
         "id": "PRIVATE-ID" * 200,
         "name": "tool-" * 10_000,
@@ -289,7 +289,7 @@ async def test_usage_projection_never_fetches_nested_content(db, store):
 
 
 async def test_usage_projection_pairs_hashed_tools_without_fetching_their_content(db, store):
-    job, attempt, _ = await _seed_attempt(db, store, grant_id=None)
+    job, attempt = await _seed_attempt(db, store)
     identity = "PRIVATE-TOOL-IDENTITY"
     await _event(db, store, job, attempt, 1, "tool_use", {"id": identity, "input": "PRIVATE-INPUT"})
     await _event(
@@ -311,8 +311,8 @@ async def test_usage_projection_pairs_hashed_tools_without_fetching_their_conten
 
 
 async def test_numeric_projection_matches_owner_accounting_for_blocks_and_attempt_totals(db, store):
-    job, first, _ = await _seed_attempt(db, store, grant_id=None)
-    _, second, _ = await _seed_attempt(db, store, job=job, attempt_no=2, grant_id=None)
+    job, first = await _seed_attempt(db, store)
+    _, second = await _seed_attempt(db, store, job=job, attempt_no=2)
     shared = {
         "usage_id": "same-response",
         "usage": {
@@ -355,8 +355,8 @@ async def test_numeric_projection_matches_owner_accounting_for_blocks_and_attemp
 
 
 async def test_resources_preserve_measurement_scope_and_never_read_another_jobs_attempt(db, store):
-    job, attempt, _ = await _seed_attempt(db, store, grant_id=None)
-    other, other_attempt, _ = await _seed_attempt(db, store, grant_id=None)
+    job, attempt = await _seed_attempt(db, store)
+    other, other_attempt = await _seed_attempt(db, store)
     async with db.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_attempt_resources (job_id, attempt_id, sampler_version, coverage, process_observer, process_observation_complete) VALUES ($1, $2, 'shared-member-v1', 0, 'kata-guest', TRUE)",
