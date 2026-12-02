@@ -658,7 +658,7 @@ async def test_detail_rejects_missing_or_invalid_sandbox_manager_terminal_counts
     assert response.status_code == 200
     body = response.json()
     assert body["sandbox"]["terminal_count"] is None
-    assert "Update its sandbox manager" in body["terminal_activity_error"]
+    assert "no usable terminal count" in body["terminal_activity_error"]
     queries.detail.assert_awaited_once_with("asbx_other")
     commands.record_terminal_observation.assert_not_awaited()
 

@@ -7599,26 +7599,12 @@
         "description": "Interactive terminal sessions retained by one live workspace.",
         "properties": {
           "max_input_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Input Bytes"
+            "title": "Max Input Bytes",
+            "type": "integer"
           },
           "max_sessions": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Sessions"
+            "title": "Max Sessions",
+            "type": "integer"
           },
           "profiling": {
             "anyOf": [
@@ -7638,6 +7624,10 @@
             "type": "array"
           }
         },
+        "required": [
+          "max_sessions",
+          "max_input_bytes"
+        ],
         "title": "AgentTerminalSessionListResponse",
         "type": "object"
       },
@@ -25776,17 +25766,6 @@
             "title": "Day Timezone",
             "type": "string"
           },
-          "days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Days"
-          },
           "first_record_at": {
             "anyOf": [
               {
@@ -25800,21 +25779,14 @@
             "title": "First Record At"
           },
           "preset": {
-            "anyOf": [
-              {
-                "enum": [
-                  "today",
-                  "7d",
-                  "30d",
-                  "all"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "today",
+              "7d",
+              "30d",
+              "all"
             ],
-            "title": "Preset"
+            "title": "Preset",
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -25828,6 +25800,7 @@
           }
         },
         "required": [
+          "preset",
           "since",
           "until",
           "bucket"
@@ -47983,65 +47956,21 @@
         "operationId": "read_owner_resources_v1_agent_usage_resources_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
             "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "today",
-                    "7d",
-                    "30d",
-                    "all"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "default": "7d",
               "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
-              "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
+              "enum": [
+                "today",
+                "7d",
+                "30d",
+                "all"
               ],
-              "description": "Same as `range=all`.",
-              "title": "All"
+              "title": "Range",
+              "type": "string"
             }
           },
           {
@@ -48095,65 +48024,21 @@
         "operationId": "read_owner_tokens_v1_agent_usage_tokens_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
             "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "today",
-                    "7d",
-                    "30d",
-                    "all"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "default": "7d",
               "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
-              "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
+              "enum": [
+                "today",
+                "7d",
+                "30d",
+                "all"
               ],
-              "description": "Same as `range=all`.",
-              "title": "All"
+              "title": "Range",
+              "type": "string"
             }
           },
           {

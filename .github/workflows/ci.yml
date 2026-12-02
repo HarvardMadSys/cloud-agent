@@ -1790,7 +1790,7 @@ jobs:
           echo "--- rendered services ---"
           docker compose -f ${RUNNER_TEMP}/rendered.yml config --services
 
-      # The control plane accepts legacy runtime values for a one-time import.
+      # The control plane imports runtime values from the environment once.
       # Database/bootstrap requirements are still checked separately below.
       - name: Render the control-plane stack
         run: |
