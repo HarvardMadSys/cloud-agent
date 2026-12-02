@@ -43,7 +43,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.runtime_images import (
@@ -57,7 +57,6 @@ from cloud_agent_host.runtime_images import (
     discover_or_none,
     image_id,
     image_ref,
-    legacy_repository,
     repository,
     short_id,
 )
@@ -187,9 +186,8 @@ class RuntimeDownloads:
         #: (nonce, base) last attempted per target: a failure is not retried
         #: until the admin asks again or a new sandbox image arrives.
         self._attempted: dict[_Key, tuple[str, str]] = {}
-        #: Every version the latest answer named; ``None`` until an answer
-        #: carries the list, and after one without it. Nothing is removed
-        #: while it is ``None``.
+        #: Every version the latest answer named; ``None`` until the first
+        #: answer. Nothing is removed while it is ``None``.
         self._named: frozenset[_Key] | None = None
         #: Every version an answer named since a cleanup pass last looked,
         #: though a later answer may have dropped it again. A chat claimed on
@@ -205,16 +203,14 @@ class RuntimeDownloads:
 
     # ── heartbeat side ──────────────────────────────────────────────────
 
-    def set_registry(self, registry: str | None) -> bool:
+    def set_registry(self, registry: str) -> bool:
         """Adopt the control plane's registry for every download that starts later.
 
-        ``None`` is a control plane that does not manage the registry, so the
-        environment value this host started with stays. ``""`` is the public
-        registry. A download already running finishes from where it started.
-        Returns whether the registry changed.
+        Every heartbeat answer carries it; until the first one, the environment
+        value this host started with stays. ``""`` is the public registry. A
+        download already running finishes from where it started. Returns
+        whether the registry changed.
         """
-        if registry is None:
-            return False
         adopted = registry.strip().rstrip("/") or None
         with self._lock:
             changed = adopted != self._registry
@@ -226,18 +222,12 @@ class RuntimeDownloads:
         with self._lock:
             return {"runtime_registry_url": self._registry or ""}
 
-    def apply(self, targets: object) -> None:
+    def apply(self, targets: list[Any]) -> None:
         """Adopt the targets from one heartbeat answer.
 
-        ``None`` is an answer without them, from a control plane that does not
-        send them. The targets stay as they are, but nothing is removed until
-        an answer says again what to hold: any version may be what new chats
-        use there.
+        Until the first answer nothing is removed: any version may be what new
+        chats use there.
         """
-        if not isinstance(targets, list):
-            with self._lock:
-                self._named = None
-            return
         adopted: dict[_Key, DownloadTarget] = {}
         per_runtime: dict[str, int] = {}
         for raw in targets:
@@ -790,20 +780,16 @@ class RuntimeDownloads:
         )
         for container in listed.stdout.split():
             self._docker_run(["rm", "-f", container])
-        # Earlier releases' too, under the name every namespace that reads the
-        # same shares. Only this deployment's, by their label: another's may
-        # still be under its check.
-        for name in (repository(self._namespace), legacy_repository(self._namespace)):
-            candidates = self._docker_run(
-                [
-                    "image",
-                    "ls",
-                    f"{name}-candidate",
-                    "--filter",
-                    f"label={NAMESPACE_LABEL}={self._namespace}",
-                    "--format",
-                    "{{.Repository}}:{{.Tag}}",
-                ]
-            )
-            for ref in candidates.stdout.split():
-                self._docker_run(["rmi", ref])
+        candidates = self._docker_run(
+            [
+                "image",
+                "ls",
+                f"{repository(self._namespace)}-candidate",
+                "--filter",
+                f"label={NAMESPACE_LABEL}={self._namespace}",
+                "--format",
+                "{{.Repository}}:{{.Tag}}",
+            ]
+        )
+        for ref in candidates.stdout.split():
+            self._docker_run(["rmi", ref])

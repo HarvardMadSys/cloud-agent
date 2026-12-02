@@ -165,7 +165,10 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/ChatMessages.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/capacity.ts",
+        "src/components/features/agents/conversation/ChatMessages.tsx"
+      ],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -183,8 +186,7 @@
     {
       "files": [
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
-        "src/app/(agents)/admin/hosts/capacity.ts"
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
       ],
       "rules": {
         "complexity": ["error", 31]
@@ -383,7 +385,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1501
+            "max": 1491
           }
         ]
       }
