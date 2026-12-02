@@ -569,8 +569,16 @@ async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
         {"models": ["model-9"]},
         {"fallbacks": ["model-9"]},
         {"route": "fallback", "models": ["model-1", "model-9"]},
+        {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
+        {"content_policy_fallbacks": [{"model-1": ["model-9"]}]},
     ],
-    ids=["openrouter-models", "litellm-fallbacks", "openrouter-route"],
+    ids=[
+        "openrouter-models",
+        "litellm-fallbacks",
+        "openrouter-route",
+        "litellm-context-window-fallbacks",
+        "litellm-content-policy-fallbacks",
+    ],
 )
 async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
     """A gateway reads these fields and may serve a model the connection does not list."""

@@ -14,6 +14,12 @@ updates:
       - /deploy/sandbox
     schedule:
       interval: weekly
+    # Patch releases and digest refreshes only: a new Python, Node or Docker
+    # major or minor is a decision of its own (CI pins Node's major beside
+    # Dockerfile.web), and one in the group would hold every refresh behind it.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       base-images:
         patterns: ["*"]

@@ -482,6 +482,9 @@ class RuntimeDownloads:
                 "1024",
                 "--memory",
                 _INSTALL_MEMORY,
+                # No swap beyond it: the memory limit is the whole allowance.
+                "--memory-swap",
+                _INSTALL_MEMORY,
                 "--cpus",
                 _INSTALL_CPUS,
                 "--label",

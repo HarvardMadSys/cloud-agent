@@ -264,7 +264,9 @@ def test_the_probe_runs_under_the_runtime_it_is_given(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(runtime_probe.subprocess, "run", run)
     runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", "kata")
-    assert ("--runtime", "kata") in list(pairwise(calls[0]))
+    flags = list(pairwise(calls[0]))
+    assert ("--runtime", "kata") in flags
+    assert {("--memory", "4g"), ("--memory-swap", "4g"), ("--cpus", "2")} <= set(flags)
     runtime_probe._Container("docker", "agent-image:candidate", "probe=abc")
     assert "--runtime" not in calls[-1]
 

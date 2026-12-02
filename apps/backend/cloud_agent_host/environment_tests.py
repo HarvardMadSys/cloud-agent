@@ -448,7 +448,15 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
     retired = response.json().get("snapshots", [])
     if retired:
         for snapshot_id in supervisor.delete_environment_snapshots(retired):
-            client.post(f"/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted")
+            confirmed = client.post(
+                f"/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted"
+            )
+            if confirmed.status_code == 409:
+                # Handed on after this host's lease ended; its new host closes it.
+                logging.getLogger(__name__).info(
+                    "environment_snapshot_deletion_not_held",
+                    extra={"event": "environment_snapshot_deletion_not_held", "snapshot_id": snapshot_id},
+                )
     # Each host names the images it holds, so it clears all of its own however
     # many snapshots were retired since.
     try:

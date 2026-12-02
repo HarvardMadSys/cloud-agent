@@ -126,6 +126,14 @@ def test_a_repository_s_administration_and_secrets_are_refused(method, path):
         "/repos/owner/repo/secret-scanning/alerts/3/locations",
         "/repos/owner/repo/environments",
         "/repos/owner/repo/environments/prod/deployment-branch-policies",
+        # Unpublished vulnerability data.
+        "/repos/owner/repo/security-advisories",
+        "/repos/owner/repo/security-advisories/GHSA-xxxx-xxxx-xxxx",
+        "/repos/owner/repo/code-scanning/alerts",
+        "/repos/owner/repo/code-scanning/analyses/4",
+        "/repos/owner/repo/dependabot/alerts",
+        "/repos/owner/repo/dependabot/alerts/2",
+        "/repos/owner/repo/vulnerability-alerts",
     ],
 )
 def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path):

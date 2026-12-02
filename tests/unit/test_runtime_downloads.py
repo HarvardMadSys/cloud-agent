@@ -557,6 +557,7 @@ def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
     for step in (fetch, scripts):
         assert step[step.index("--runtime") + 1] == "kata"
         assert step[step.index("--memory") + 1] == "4g"
+        assert step[step.index("--memory-swap") + 1] == "4g"
         assert step[step.index("--cpus") + 1] == "2"
     (checked,) = probe.calls
     assert checked["container_runtime"] == "kata"

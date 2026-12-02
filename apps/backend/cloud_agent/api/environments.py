@@ -19,6 +19,7 @@ from cloud_agent.api.deps import (
     require_agent_access,
     require_store,
 )
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.worker import verify_claiming_host
 from cloud_agent.environments.environments import (
     EnvironmentConflict,
@@ -737,9 +738,17 @@ async def snapshot_deleted(
     host: dict[str, str] = Depends(verify_claiming_host),
     store: Any = Depends(get_storage),
 ) -> Response:
-    """Record that this host deleted a snapshot's stored object it was handed."""
-    if (snapshots := _snapshots(require_store(store))) is not None:
+    """Record that this host deleted a snapshot's stored object it was handed.
+
+    409 when the deletion is not this host's to close: never handed to it,
+    handed on after its lease ended, or closed already.
+    """
+    if (snapshots := _snapshots(require_store(store))) is not None and not (
         await snapshots.confirm_deleted(snapshot_id, host["host"])
+    ):
+        raise typed_error(
+            409, "snapshot_deletion_not_held", "This host does not hold that snapshot's deletion."
+        )
     return Response(status_code=204)
 
 

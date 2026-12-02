@@ -124,9 +124,14 @@ _DENIED_READS = (
     r"secrets",
     r"variables",
     r"environments",
-    r"dependabot/secrets",
+    r"dependabot",
     r"codespaces/secrets",
     r"secret-scanning",
+    # Unpublished vulnerability data: draft advisories and the alerts that
+    # describe what is exploitable here. No pull request's work reads them.
+    r"security-advisories",
+    r"code-scanning",
+    r"vulnerability-alerts",
     r"branches/.+/protection",
     r"rulesets",
     r"rules/branches",

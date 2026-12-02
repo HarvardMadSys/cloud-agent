@@ -62,6 +62,9 @@ SNAPSHOT_OUTCOMES = frozenset(
     }
 )
 _SUMMARY_STATES = ("queued", "building", "ready", "failed")
+#: How long a deletion handed to one host is withheld from the others. Hosts
+#: ask every ten minutes, so the host it was handed to confirms well within it.
+DELETION_LEASE_S = 15 * 60
 #: Earlier releases also saved a passing test's container, which a start
 #: script may have written runtime values into. Such a snapshot is retired.
 _SAVED_BY_TEST = (
@@ -677,7 +680,11 @@ class PostgresEnvironmentSnapshotRepository:
         Handing one out counts as an attempt and moves it to the back, so
         objects a bucket refuses to delete (the permission is optional) never
         hold back the rest. It also names ``host`` as the one whose
-        confirmation closes it (:meth:`confirm_deleted`).
+        confirmation closes it (:meth:`confirm_deleted`), and leases it to that
+        host for :data:`DELETION_LEASE_S`: another host's pass skips it, so two
+        hosts never delete one object at once and the first one's confirmation
+        is not voided mid-delete. An object still stored when the lease ends is
+        handed out again.
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -685,11 +692,14 @@ class PostgresEnvironmentSnapshotRepository:
                 UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$2
                 WHERE id IN (
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
+                    AND (deletion_host IS NULL
+                         OR updated_at < NOW() - make_interval(secs => $3))
                     ORDER BY updated_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
                 limit,
                 host,
+                DELETION_LEASE_S,
             )
         return [
             {

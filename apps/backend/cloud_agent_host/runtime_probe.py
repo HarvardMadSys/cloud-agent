@@ -98,6 +98,11 @@ class _Container:
                 "1024",
                 "--memory",
                 "4g",
+                # The install containers' bounds (``runtime_downloads``).
+                "--memory-swap",
+                "4g",
+                "--cpus",
+                "2",
                 "--label",
                 label,
                 "--entrypoint",

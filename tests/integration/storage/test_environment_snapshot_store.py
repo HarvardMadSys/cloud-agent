@@ -867,12 +867,21 @@ async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, 
     snapshots = store.environment_snapshots
     first = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
     assert first == set(ids[:20])
-    # Those just handed out wait behind the ones not yet tried.
+    # Those just handed out are leased, so the ones not yet tried come next…
     second = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
-    assert len(second) == 20 and set(ids[20:]) <= second
+    assert second == set(ids[20:])
+    # …and once the leases end, the ones a bucket kept are tried again.
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
+            "WHERE id = ANY($1::text[])",
+            ids[:20],
+        )
+    third = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
+    assert third == set(ids[:20])
 
 
-async def test_a_deletion_handed_out_again_is_closed_by_its_new_host(store, pool, monkeypatch):
+async def test_a_deletion_is_leased_to_one_host_then_handed_on(store, pool, monkeypatch):
     snapshot_id, _binding, _run = await _ready_snapshot(store, pool, monkeypatch)
     snapshots = store.environment_snapshots
     async with pool.acquire() as conn:
@@ -882,6 +891,16 @@ async def test_a_deletion_handed_out_again_is_closed_by_its_new_host(store, pool
     # Never handed out: no host may close it yet.
     assert not await snapshots.confirm_deleted(snapshot_id, "host-a")
     assert [d["snapshot_id"] for d in await snapshots.deletions("host-a")] == [snapshot_id]
+    # Within host-a's lease another host is not handed it, so the two never
+    # delete one object at once and host-a's confirmation still counts.
+    assert await snapshots.deletions("host-b") == []
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
+            "WHERE id=$1",
+            snapshot_id,
+        )
+    # Still stored when the lease ends: handed on, and only the new host closes it.
     assert [d["snapshot_id"] for d in await snapshots.deletions("host-b")] == [snapshot_id]
     assert not await snapshots.confirm_deleted(snapshot_id, "host-a")
     assert await snapshots.confirm_deleted(snapshot_id, "host-b")
