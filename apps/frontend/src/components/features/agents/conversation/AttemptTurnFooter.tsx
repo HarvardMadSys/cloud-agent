@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
 
 import { toAttemptTelemetry } from '../adapt/resources';
@@ -10,6 +11,7 @@ import type { AgentJob } from '../types';
 
 /** Load only the selected retry's heavy tool/process rows, not every retry on each poll. */
 export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo: number }) {
+  const t = useT();
   const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
   const enabled = job.attemptTelemetryAvailable === true && attemptId !== undefined;
   const [retry, setRetry] = useState(0);
@@ -53,14 +55,14 @@ export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo
       <TurnFooter job={selectedJob} attemptNo={attemptNo} />
       {enabled && !result ? (
         <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
-          Loading attempt measurements…
+          {t('turnFooter.loadingAttempt')}
         </p>
       ) : null}
       {result?.failed ? (
         <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
-          Attempt measurements unavailable.{' '}
+          {t('turnFooter.attemptUnavailable')}{' '}
           <button type="button" onClick={() => setRetry((value) => value + 1)}>
-            Retry
+            {t('common.retry')}
           </button>
         </p>
       ) : null}

@@ -54,6 +54,27 @@ describe('admin settings client', () => {
     });
   });
 
+  it('keeps which setting a refused save named', async () => {
+    const message =
+      'Invalid value for Status page URL (site.status_url). Use an http:// or https:// address without a fragment.';
+    vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: { error: { type: 'invalid_setting', setting: 'site.status_url', message } },
+        }),
+        { status: 422, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await expect(
+      setAgentAdminSettings({ 'site.status_url': 'status page please' }, 1),
+    ).rejects.toMatchObject({
+      code: 'invalid_setting',
+      message,
+      statusCode: 422,
+      details: { setting: 'site.status_url' },
+    });
+  });
+
   it('uses recovery access without cookies, session redirects, caches, or credentials in the URL', async () => {
     const normal = vi.spyOn(client, 'fetchWithAuth');
     const recover = vi

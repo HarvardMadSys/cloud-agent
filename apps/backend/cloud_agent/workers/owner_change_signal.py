@@ -2,9 +2,13 @@
 
 Triggers notify ``agent_owner_changes`` with the owner, the kind of row and its
 id (migrations ``0031`` and ``0032``), and the process's shared listener
-(``notifications``) hands it here. Each open stream of that owner adds the id
-to its own pending set and is woken; it then reads changed jobs and threads and
-sends their current values, and forwards the other kinds as hints.
+(``notifications``) hands it here. A model call's usage is the exception: the
+store hands it to this process's :class:`~cloud_agent.workers.change_wakes.ProcessWakes`
+once the upload that carried it has committed, which calls :meth:`changed`
+directly and notifies the other processes (migration ``0130``). Each open
+stream of that owner adds the id to its own pending set and is woken; it then
+reads changed jobs and threads and sends their current values, and forwards
+the other kinds as hints.
 
 A stream subscribes before it says hello, so anything that changes after the
 tab's own snapshot is in its pending set. When the listening connection opens
@@ -22,6 +26,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Hashable, Iterator
@@ -30,7 +35,7 @@ logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
-CHANNEL = "agent_owner_changes"
+CHANNEL = OWNER_CHANGES_CHANNEL
 #: Kinds the stream forwards as a hint, without reading anything: the tab reads
 #: that one thing again. ``usage`` and ``mcp`` name a job; ``queue`` names a
 #: conversation (migration ``0032``).
@@ -174,6 +179,10 @@ class OwnerChangeSignal:
                 "agent_owner_change_unreadable", extra={"event": "agent_owner_change_unreadable"}
             )
             return
+        self.changed(user_id, kind, row_id)
+
+    def changed(self, user_id: str, kind: str, row_id: str) -> None:
+        """One row of ``user_id``'s changed: add it to each of their streams' pending set."""
         self.sequence += 1
         for subscription in self._waiting.get(user_id, ()):
             subscription.add(kind, row_id, self.sequence)

@@ -4,6 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+
 import { LiveAgentStatus } from './LiveAgentStatus';
 import type { AgentJob } from '../types';
 
@@ -136,5 +140,24 @@ describe('LiveAgentStatus', () => {
     rerender(<LiveAgentStatus job={job({ liveNote: undefined })} />);
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('the live note in Chinese', () => {
+  it.each([
+    ['Running tool call', '正在运行工具调用'],
+    ['Waiting for LLM response', '正在等待 LLM 响应'],
+    ['Receiving LLM response', '正在接收 LLM 响应'],
+  ])('says %s in the reader’s language', async (liveNote, words) => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LiveAgentStatus job={job({ liveNote })} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
+    localStorage.clear();
   });
 });

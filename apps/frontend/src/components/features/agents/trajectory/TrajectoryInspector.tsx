@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
+import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
@@ -16,6 +17,7 @@ import {
   DetailRow,
   DetailRows,
   EmptyNote,
+  STATUS_LABEL,
   StoredRecord,
   TabPanel,
   TabStrip,
@@ -36,12 +38,7 @@ import {
   type StepTab,
   type ToolTab,
 } from './trajectoryInspectorTabs';
-import {
-  STATUS_LABEL,
-  stepSearchText,
-  type StoredEvent,
-  type TrajectoryStep,
-} from './trajectorySteps';
+import { stepSearchText, type StoredEvent, type TrajectoryStep } from './trajectorySteps';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 
@@ -107,6 +104,7 @@ function EventStepDetails({
   tab: EventTab;
   idPrefix: string;
 }) {
+  const t = useT();
   const payload = step.sourceEvents[0]?.payload ?? {};
   if (tab === 'raw') {
     return (
@@ -114,11 +112,11 @@ function EventStepDetails({
         {step.kind === 'user' && step.sourceEvents.length === 0 ? (
           <>
             <p className="text-[12px] text-gray-500 dark:text-gray-400">
-              This input is recorded on the turn, rather than as a runtime event.
+              {t('stepDetails.inputOnTurn')}
             </p>
             <ValueBlock
               value={{ job_id: step.jobId, task_prompt: step.inputText }}
-              what="User input"
+              what={t('stepDetails.userInput')}
             />
           </>
         ) : null}
@@ -138,19 +136,26 @@ function EventStepDetails({
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
       <DetailRows>
-        <DetailRow label="Event type">
+        <DetailRow label={t('stepDetails.eventType')}>
           <span className="font-mono">
-            {step.kind === 'user' ? 'User input' : (step.sourceEvents[0]?.event_type ?? step.label)}
+            {step.kind === 'user'
+              ? t('stepDetails.userInput')
+              : (step.sourceEvents[0]?.event_type ?? step.label)}
           </span>
         </DetailRow>
-        <DetailRow label="Status" tone={step.status === 'failed' ? 'error' : 'muted'}>
-          {STATUS_LABEL[step.status]}
+        <DetailRow
+          label={t('stepDetails.status')}
+          tone={step.status === 'failed' ? 'error' : 'muted'}
+        >
+          {t(STATUS_LABEL[step.status])}
         </DetailRow>
-        <DetailRow label="Recorded at">{recordedAt(step.at)}</DetailRow>
+        <DetailRow label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</DetailRow>
         {step.kind !== 'user' ? (
           <>
-            <DetailRow label="Seq">{step.sourceEvents[0]?.seq ?? 'Not recorded'}</DetailRow>
-            <DetailRow label="Attempt">{step.attemptId}</DetailRow>
+            <DetailRow label={t('stepDetails.seq')}>
+              {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
+            </DetailRow>
+            <DetailRow label={t('stepDetails.attempt')}>{step.attemptId}</DetailRow>
           </>
         ) : null}
       </DetailRows>
@@ -158,7 +163,7 @@ function EventStepDetails({
       {step.kind === 'user' ? (
         <Markdown text={step.inputText ?? ''} />
       ) : (
-        <ValueBlock value={payload} what="Payload" />
+        <ValueBlock value={payload} what={t('stepDetails.payload')} />
       )}
     </TabPanel>
   );
@@ -190,6 +195,7 @@ export function TrajectoryInspector({
   onClose: () => void;
   onOpenGitDiff: () => void;
 }) {
+  const t = useT();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => closeButtonRef.current?.focus(), []);
 
@@ -210,11 +216,11 @@ export function TrajectoryInspector({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
-              Run · Turn {turnNo}
+            <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
+              {t('stepDetails.runTurn', { turn: turnNo })}
             </p>
             <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-              Run details
+              {t('stepDetails.runDetails')}
             </h2>
           </div>
           <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
@@ -243,12 +249,12 @@ export function TrajectoryInspector({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
           <h2 className="min-w-0 flex-1 text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-            Step details
+            {t('stepDetails.title')}
           </h2>
           <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
         </header>
         <div className="p-4">
-          <EmptyNote>This step is no longer in the stored trajectory.</EmptyNote>
+          <EmptyNote>{t('stepDetails.gone')}</EmptyNote>
         </div>
       </div>
     );
@@ -266,22 +272,15 @@ export function TrajectoryInspector({
   const delegatedSteps = (step.delegatedKeys ?? [])
     .map((key) => byKey.get(key))
     .filter((item): item is TrajectoryStep => Boolean(item));
-  const kindLabel =
-    step.kind === 'user'
-      ? 'User'
-      : step.kind === 'assistant'
-        ? 'Assistant'
-        : step.kind === 'tool'
-          ? 'Tool'
-          : 'Event';
+  const kindLabel = t(`stepDetails.kind.${step.kind}`);
   const hiddenByQuery = !stepSearchText(step).includes(query.trim().toLowerCase());
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
-            {kindLabel} · Turn {step.turnNo} · Step {step.stepNo}
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
+            {t('stepDetails.heading', { kind: kindLabel, turn: step.turnNo, step: step.stepNo })}
           </p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
             {step.label}
@@ -294,9 +293,9 @@ export function TrajectoryInspector({
           role="note"
           className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
         >
-          The current search hides this step in the list.{' '}
+          {t('stepDetails.hiddenBySearch')}{' '}
           <button type="button" onClick={onClearQuery} className="font-medium underline">
-            Clear search
+            {t('stepDetails.clearSearch')}
           </button>
         </p>
       ) : null}
@@ -308,13 +307,16 @@ export function TrajectoryInspector({
       />
       {delegationParent ? (
         <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400">
-          Delegated by{' '}
+          {t('stepDetails.delegatedBy')}{' '}
           <button
             type="button"
             onClick={() => onSelectStep(delegationParent.key)}
             className="text-crimson hover:underline dark:text-crimson-light"
           >
-            {delegationParent.toolName ?? delegationParent.label} · Step {delegationParent.stepNo}
+            {t('stepDetails.toolStep', {
+              tool: delegationParent.toolName ?? delegationParent.label,
+              step: delegationParent.stepNo,
+            })}
           </button>
         </p>
       ) : null}
@@ -352,14 +354,15 @@ function CloseButton({
   buttonRef: Ref<HTMLButtonElement>;
   onClose: () => void;
 }) {
+  const t = useT();
   return (
     <button
       ref={buttonRef}
       type="button"
       onClick={onClose}
-      aria-label="Close details"
-      title="Close details (Esc)"
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-100"
+      aria-label={t('stepDetails.close')}
+      title={t('stepDetails.closeTitle')}
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
     >
       <svg
         aria-hidden="true"

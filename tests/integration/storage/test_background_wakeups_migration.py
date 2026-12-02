@@ -1,4 +1,4 @@
-"""``0131_drop_background_wakeups`` against a real database.
+"""``0133_drop_background_wakeups`` against a real database.
 
 Nothing listens on ``agent_background_work`` any more. The revision drops the
 triggers that notified it, and their two functions; a finished job then
@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0130_drop_orphan_tables"
-_THIS = "0131_drop_background_wakeups"
+_BEFORE = "0132_drop_orphan_tables"
+_THIS = "0133_drop_background_wakeups"
 _BACKGROUND = "agent_background_work"
 _TRIGGERS = {
     "agent_jobs_snapshot_due",

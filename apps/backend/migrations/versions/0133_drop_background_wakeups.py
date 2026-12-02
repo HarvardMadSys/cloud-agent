@@ -20,16 +20,16 @@ on (``agent_work_available``, ``agent_job_events``, ``agent_owner_changes``,
 
 The downgrade puts the functions and triggers back as ``0032`` made them.
 
-Revision ID: 0131_drop_background_wakeups
-Revises: 0130_drop_orphan_tables
+Revision ID: 0133_drop_background_wakeups
+Revises: 0132_drop_orphan_tables
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0131_drop_background_wakeups"
-down_revision = "0130_drop_orphan_tables"
+revision = "0133_drop_background_wakeups"
+down_revision = "0132_drop_orphan_tables"
 branch_labels = None
 depends_on = None
 

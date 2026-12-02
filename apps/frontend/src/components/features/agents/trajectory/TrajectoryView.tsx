@@ -25,6 +25,7 @@ import {
   type PointerEvent,
 } from 'react';
 
+import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { filterSteps, type TrajectoryStep } from './trajectorySteps';
@@ -55,11 +56,11 @@ import {
 } from './trajectoryViewport';
 import { saveFile } from '@/lib/saveFile';
 
-const LANES: { key: TrajectoryLane; label: string; tone: string }[] = [
-  { key: 'input', label: 'Input', tone: 'bg-sky-400' },
-  { key: 'model', label: 'Model', tone: 'bg-violet-400' },
-  { key: 'tools', label: 'Tools', tone: 'bg-amber-400' },
-  { key: 'other', label: 'Other', tone: 'bg-gray-300 dark:bg-gray-600' },
+const LANES: { key: TrajectoryLane; tone: string }[] = [
+  { key: 'input', tone: 'bg-sky-400' },
+  { key: 'model', tone: 'bg-violet-400' },
+  { key: 'tools', tone: 'bg-amber-400' },
+  { key: 'other', tone: 'bg-gray-300 dark:bg-gray-600' },
 ];
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];
@@ -76,7 +77,7 @@ const ACTOR_TONE: Record<TrajectoryStep['actor'], string> = {
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   failed: 'text-rose-600 dark:text-rose-400',
   waiting: 'text-amber-600 dark:text-amber-400',
-  not_recorded: 'text-gray-400 dark:text-gray-500',
+  not_recorded: 'text-muted',
 };
 
 /** One lane row: 20 pixels of rail and 6 of air, the pitch marks are placed on. */
@@ -157,6 +158,7 @@ function ExecutionOverview({
   searchMatchKeys: ReadonlySet<string> | null;
   onSelect: (key: string) => void;
 }) {
+  const t = useT();
   const lanes = LANES.map((lane) => ({
     ...lane,
     count: model.spans.filter((span) => span.lane === lane.key).length,
@@ -486,29 +488,25 @@ function ExecutionOverview({
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Overview projection">
+        <div className="flex items-center gap-1" role="group" aria-label={t('trajectory.mode')}>
           <button
             type="button"
             aria-pressed={mode === 'steps'}
-            title="Project the steps by the order they happened in"
+            title={t('trajectory.byOrderTitle')}
             onClick={() => onModeChange('steps')}
             className={CONTROL}
           >
-            Steps
+            {t('trajectory.byOrder')}
           </button>
           <button
             type="button"
             aria-pressed={mode === 'time'}
             disabled={!timed}
-            title={
-              timed
-                ? 'Project the steps by the time the platform recorded'
-                : 'This run recorded no timing to project'
-            }
+            title={t(timed ? 'trajectory.byTimeTitle' : 'trajectory.noTiming')}
             onClick={() => onModeChange('time')}
             className={CONTROL}
           >
-            Time
+            {t('trajectory.byTime')}
           </button>
         </div>
       </div>
@@ -518,18 +516,16 @@ function ExecutionOverview({
             <div key={lane.key} className="flex h-5 items-center gap-2">
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${lane.tone}`} />
               <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
-                {lane.label}
+                {t(`trajectory.lane.${lane.key}`)}
               </span>
-              <span className="ml-auto text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                {lane.count}
-              </span>
+              <span className="ml-auto text-[10px] tabular-nums text-muted">{lane.count}</span>
             </div>
           ))}
         </div>
         <div
           ref={trackRef}
           role="group"
-          aria-label="Execution overview; scroll to zoom, drag to select"
+          aria-label={t('trajectory.track')}
           tabIndex={0}
           data-panning={panning || undefined}
           onKeyDown={onKeyDown}
@@ -583,6 +579,7 @@ function ExecutionOverview({
                   (span.end >= window_.start && span.start <= window_.end),
               )
               .map((span) => {
+                const { label, kind, stepNo } = span;
                 const open = selectedKey === span.key;
                 const inRange =
                   activeRange === null ||
@@ -612,7 +609,7 @@ function ExecutionOverview({
                       mode !== 'steps' && span.end > span.start ? 'true' : undefined
                     }
                     data-edge-anchored={atWindowEnd ? 'true' : undefined}
-                    aria-label={`${span.label} (${span.kind}, step ${span.stepNo})`}
+                    aria-label={t('trajectory.span', { label, kind, step: stepNo })}
                     aria-pressed={open}
                     title={`${span.label} (${span.kind})${span.durationMs !== null ? ` · ${formatDuration(span.durationMs)}` : ''}`}
                     onClick={() => onSelect(span.key)}
@@ -697,6 +694,7 @@ export function TrajectoryView({
   subagentFilter?: string;
   onSubagentFilterChange?: (value: string) => void;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
   const [range, setRange] = useState<DomainRange | null>(null);
   const steps = useMemo(() => allSteps.filter((step) => !step.diagnostic), [allSteps]);
@@ -769,14 +767,13 @@ export function TrajectoryView({
   if (allSteps.length === 0 && !subagentFilter) {
     return (
       <p className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
-        This conversation stored no events. A thread that ran before event capture, or one whose
-        first turn never started, has nothing to show here.
+        {t('trajectory.noEvents')}
       </p>
     );
   }
 
   return (
-    <section aria-label="Trajectory" className="space-y-3">
+    <section aria-label={t('trajectory.region')} className="space-y-3">
       <div
         className="sticky top-0 z-10 space-y-2 bg-white pb-2 dark:bg-gray-900"
         data-testid="trajectory-overview-toolbar"
@@ -791,14 +788,16 @@ export function TrajectoryView({
                 stroke="currentColor"
                 strokeWidth="1.25"
                 strokeLinecap="round"
-                className="h-3.5 w-3.5 text-gray-400 dark:text-gray-500"
+                className="h-3.5 w-3.5 text-muted"
               >
                 <path d="M2.5 2.5v11h11M5.5 5h3M9.5 8h3M5.5 11h2" />
               </svg>
-              Execution overview
+              {t('trajectory.overview')}
             </h2>
             <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[10px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
-              {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+              {t(steps.length === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
+                count: steps.length,
+              })}
             </span>
           </div>
           <div className="px-4 pb-3 pt-3.5">
@@ -829,18 +828,18 @@ export function TrajectoryView({
             type="search"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search steps"
-            aria-label="Search steps"
+            placeholder={t('trajectory.search')}
+            aria-label={t('trajectory.search')}
             className="ui-input min-w-0 basis-full sm:flex-1 sm:basis-auto"
           />
           {subagents.length > 0 && onSubagentFilterChange ? (
             <Select
               value={subagentFilter}
               onValueChange={onSubagentFilterChange}
-              aria-label="Show steps from"
+              aria-label={t('trajectory.source')}
               className="ui-input min-w-0 max-w-full shrink px-2 py-1.5 text-[12px] sm:max-w-64"
               options={[
-                { value: '', label: 'All agents' },
+                { value: '', label: t('trajectory.allAgents') },
                 ...subagents.map(({ value, label }) => ({ value, label })),
               ]}
             />
@@ -851,20 +850,20 @@ export function TrajectoryView({
               onClick={() => setRange(null)}
               className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[12px] text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
             >
-              {focused.size} of {steps.length} · Clear
+              {t('trajectory.inRange', { count: focused.size, total: steps.length })}
             </button>
           ) : visible.length !== steps.length ? (
             <span className="shrink-0 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
-              {visible.length} of {steps.length}
+              {t('trajectory.matching', { count: visible.length, total: steps.length })}
             </span>
           ) : null}
           <button
             type="button"
             onClick={download}
-            title="Download session log"
+            title={t('taskActions.downloadLog')}
             className="shrink-0 rounded-lg border border-gray-200 dark:border-white/10 px-2.5 py-1.5 text-[12px] text-gray-600 dark:text-gray-400 transition-colors hover:border-gray-300 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-gray-100"
           >
-            Session log
+            {t('trajectory.sessionLog')}
           </button>
         </div>
       </div>
@@ -888,8 +887,8 @@ export function TrajectoryView({
                   data-turn-job={step.jobId}
                   className="flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950"
                 >
-                  <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                    Turn {step.turnNo}
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                    {t('turnNavigation.turn', { turn: step.turnNo })}
                   </span>
                   {step.jobId ? (
                     <button
@@ -897,7 +896,7 @@ export function TrajectoryView({
                       onClick={() => onOpenRun(step.jobId, step.turnNo)}
                       className="ml-auto rounded px-1.5 py-0.5 text-[11px] text-gray-500 transition-colors hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
                     >
-                      Run details ›
+                      {t('trajectory.runDetails')}
                     </button>
                   ) : null}
                 </div>
@@ -923,15 +922,15 @@ export function TrajectoryView({
                   <span
                     className={`inline-flex h-[19px] items-center rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide ${step.actor === 'assistant' ? 'w-full justify-center' : ''} ${ACTOR_TONE[step.actor]}`}
                   >
-                    {step.actor}
+                    {t(`trajectory.actor.${step.actor}`)}
                   </span>
                 </span>
                 {step.delegationParentKey ? (
                   <span
                     className="shrink-0 text-[10px] text-violet-700 dark:text-violet-300"
-                    title="Activity recorded from a delegated agent"
+                    title={t('trajectory.delegatedTitle')}
                   >
-                    ↳ Subagent
+                    {t('trajectory.delegated')}
                   </span>
                 ) : null}
                 {step.kind === 'tool' || step.kind === 'event' ? (
@@ -949,34 +948,32 @@ export function TrajectoryView({
                     (step.kind === 'assistant'
                       ? step.toolKeys?.length
                         ? ''
-                        : step.streaming
-                          ? 'Generating…'
-                          : '(no text recorded)'
+                        : t(step.streaming ? 'trajectory.generatingText' : 'trajectory.noText')
                       : step.kind === 'user'
-                        ? '(no text recorded)'
+                        ? t('trajectory.noText')
                         : '')}
                 </span>
                 {step.kind === 'tool' && (step.result || step.outputPreview) ? (
                   <>
-                    <span aria-hidden="true" className="text-gray-400 dark:text-gray-500">
+                    <span aria-hidden="true" className="text-muted">
                       →
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
-                      {preview(step.result?.text ?? step.outputPreview) || '(no output)'}
+                      {preview(step.result?.text ?? step.outputPreview) || t('trajectory.noOutput')}
                     </span>
                   </>
                 ) : null}
                 {step.status === 'failed' ? (
                   <span className="shrink-0 text-[11px] text-rose-600 dark:text-rose-400">
-                    Failed
+                    {t('trajectory.failed')}
                   </span>
                 ) : step.status === 'waiting' ? (
                   <span className="shrink-0 text-[11px] text-amber-600 dark:text-amber-400">
-                    {step.kind === 'assistant' ? 'Generating' : 'Waiting'}
+                    {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
                   </span>
                 ) : null}
                 {step.timing.durationMs !== null ? (
-                  <span className="shrink-0 tabular-nums text-gray-400 dark:text-gray-500">
+                  <span className="shrink-0 tabular-nums text-muted">
                     {formatDuration(step.timing.durationMs)}
                   </span>
                 ) : null}
@@ -987,10 +984,10 @@ export function TrajectoryView({
         {visible.length === 0 ? (
           <p className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
             {steps.length === 0 && subagentFilter
-              ? 'No steps were recorded for this subagent.'
+              ? t('trajectory.noSubagentSteps')
               : steps.length === 0
-                ? 'No execution steps recorded yet. Runtime records for a turn are in Run details.'
-                : `No step matches “${query}”.`}
+                ? t('trajectory.noSteps')
+                : t('trajectory.noMatch', { query })}
           </p>
         ) : null}
       </div>

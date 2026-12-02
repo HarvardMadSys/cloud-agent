@@ -129,9 +129,52 @@ serves, its idle hosts find such work when their waits time out, within five
 seconds; work for one host still wakes that host. The downgrade restores the
 0092 function.
 
+### Stored events wake their streams after the commit
+
+`0130_drop_event_notify_trigger` drops `agent_job_events_stored`, the trigger
+`0030_job_event_notify` added to notify `agent_job_events` of every stored
+event, and its function. Postgres commits one notifying transaction at a time,
+so every event upload of every running turn waited on that one lock. The
+control plane now wakes a job's event streams itself once an upload has
+committed, and its listening connection tells its other processes at most once
+every 25 ms; the usage push a model call sends left the upload's transaction
+the same way. A job's change of state still notifies through its trigger.
+Dropping the trigger takes `agent_job_events`'s exclusive lock for that step
+alone: it waits for the reads and uploads already running on the table, and
+those that arrive meanwhile wait behind it. It waits at most five seconds
+(`lock_timeout`); if a long read holds the table that long, the migration fails
+and changes nothing, and `alembic upgrade head` can run again once the read is
+done. No row is rewritten. The control plane being replaced keeps serving and
+still pushes usage, but it relied on the trigger to wake its open chats: until
+its replacement serves, they show a new event at their 15-second backstop read
+instead of at once. Nothing is lost. The downgrade puts the trigger and its
+function back as 0030 made them.
+
+To roll the control plane back past this change, run
+`alembic downgrade 0129_work_wake_targets` first, then deploy the older code.
+That code does not wake event streams itself, so on a schema without the
+trigger its open chats would show each new event only at their 15-second
+backstop read. This release serves on the downgraded schema too: the trigger
+only wakes its streams a second time.
+
+### Thread statistics resume from a stored reduction
+
+`0131_thread_stats_resume_state` adds a nullable `state` column to
+`agent_attempt_thread_stats`, the cache of each attempt's thread statistics.
+It rewrites no row and holds the table's lock only for the catalog change. The
+cache now keeps, beside each rollup, the reduction it came from, so a
+thread-statistics read and the usage push that follows each model call reduce
+only the events after it, not the whole attempt. Rows cached before name the
+previous reducer version, so each attempt is reduced once more from its first
+event the next time it is read, which takes as long as every read did before.
+The control plane being replaced neither reads nor writes the column and keeps
+serving; while both serve, each treats the other's rows as stale and reduces
+them again, and every answer stays exact. The downgrade drops the column, and
+an earlier release reduces the rows this one wrote once more.
+
 ### Five tables nothing reads are dropped
 
-`0130_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
+`0132_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
 model from the Gateway's catalog, which chooses nothing),
 `agent_pr_archive_checks` (archiving on merge, removed in #736),
 `agent_sandbox_snapshots` and `agent_snapshot_jobs` (the platform publisher's,
@@ -143,7 +186,7 @@ every table, trigger and function back, empty.
 
 ### The background workers' wake-ups are dropped
 
-`0131_drop_background_wakeups` drops the six triggers that notified
+`0133_drop_background_wakeups` drops the six triggers that notified
 `agent_background_work` when a job or attempt finished, a member's turn ended
 or a sandbox group's snapshot state moved, and their functions
 `agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
@@ -153,7 +196,7 @@ serving. The downgrade puts the triggers back.
 
 ### The runner lease's late import is finished
 
-`0132_drop_late_settings_import` drops `settings_late_imported` from
+`0134_drop_late_settings_import` drops `settings_late_imported` from
 `agent_runner_hosts`. It recorded which hosts had been offered the runner lease
 (`AGENT_LEASE_TTL`), which became a host setting after hosts had imported their
 own values once. Before dropping it, the migration settles each host never

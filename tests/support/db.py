@@ -13,7 +13,10 @@ from __future__ import annotations
 import asyncio
 import warnings
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 #: How long another session may stay mid-transaction before the reset treats it
 #: as left over. Statements in this suite take well under a second; one this old
@@ -213,3 +216,18 @@ async def live_session_account(pool: Any, token_hash: bytes) -> str | None:
             "WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()",
             token_hash,
         )
+
+
+def due_stop(sandbox: Any) -> Callable[..., Awaitable[dict[str, Any] | None]]:
+    """Check one group's due stop through the batch check host beats make.
+
+    ``due_stop(store.sandbox)(host=..., thread_id=..., sandbox_id=...,
+    container_id=..., sandbox_generation=...)`` answers that group's stop
+    fence, or ``None`` when its stop is not due.
+    """
+
+    async def check(*, host: str, **observation: Any) -> dict[str, Any] | None:
+        [due] = await sandbox.due_thread_sandbox_stops(host=host, observations=[observation])
+        return due
+
+    return check

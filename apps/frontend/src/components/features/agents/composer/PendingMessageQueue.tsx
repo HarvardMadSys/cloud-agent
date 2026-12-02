@@ -130,7 +130,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 }
 
 const ICON_BUTTON =
-  'rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200';
+  'rounded-md p-1 text-muted transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-gray-200';
 const TEXT_BUTTON =
   'rounded-md px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 const PRIMARY_BUTTON =
@@ -397,7 +397,7 @@ export function PendingMessageQueue({
                     className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-crimson/30 focus:outline-none focus:ring-2 focus:ring-crimson/[0.08] dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-gray-400 dark:text-gray-500">
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
                       {t('queue.editHint')}
                     </span>
                     <button
@@ -465,7 +465,7 @@ export function PendingMessageQueue({
                 {files ? (
                   <span
                     title={files}
-                    className="flex h-6 shrink-0 items-center gap-0.5 text-[11px] text-gray-400 dark:text-gray-500"
+                    className="flex h-6 shrink-0 items-center gap-0.5 text-[11px] text-muted"
                   >
                     <QueueIcon name="attachment" className="h-3 w-3" />
                     {message.attachments?.length}

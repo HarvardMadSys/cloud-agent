@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from tests.support.db import heartbeat_one, reset_agent_tables
+from tests.support.db import due_stop, heartbeat_one, reset_agent_tables
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations
 
@@ -1024,7 +1024,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert group["active_operation_count"] == 1
     assert group["idle_deadline"] is None
     assert (
-        await store.sandbox.due_thread_sandbox_stop(
+        await due_stop(store.sandbox)(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -4040,7 +4040,7 @@ async def test_failed_preadmission_late_container_observation_is_stopped(
     assert durable is not None
     assert durable["container_id"] == "container-created-before-response-loss"
     assert durable["state"] == "stopping"
-    due = await store.sandbox.due_thread_sandbox_stop(
+    due = await due_stop(store.sandbox)(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id="asbx_test",
@@ -4103,7 +4103,7 @@ async def test_orphan_stop_fence_snapshots_every_shared_member_activation(
             sandbox["sandbox_id"],
         )
 
-    due = await store.sandbox.due_thread_sandbox_stop(
+    due = await due_stop(store.sandbox)(
         thread_id=job["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
@@ -4513,7 +4513,7 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     assert durable_after_observation["state"] == "stopping"
     assert durable_after_observation["context_status"] == "lost"
     assert durable_after_observation["idle_deadline"] is None
-    due = await store.sandbox.due_thread_sandbox_stop(
+    due = await due_stop(store.sandbox)(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
@@ -4587,7 +4587,7 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     assert durable_replayed["state"] == "stopped"
     assert durable_replayed["context_status"] == "lost"
     assert (
-        await store.sandbox.due_thread_sandbox_stop(
+        await due_stop(store.sandbox)(
             thread_id=job["thread_id"],
             host="runner-a",
             sandbox_id=sandbox["sandbox_id"],

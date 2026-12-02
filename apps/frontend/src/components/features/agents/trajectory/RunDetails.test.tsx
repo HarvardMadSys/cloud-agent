@@ -3,8 +3,9 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createAgentJob,
   getAgentJobUsage,
@@ -12,6 +13,8 @@ import {
   type AgentJobUsageApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 
 import { RunDetails } from './RunDetails';
 import { AgentReadProvider } from '../AgentReadProvider';
@@ -630,5 +633,66 @@ describe('RunDetails', () => {
     aliceRead(usageWithTokens(1111));
     await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
     expect(screen.queryByText('1,111')).toBeNull();
+  });
+});
+
+describe('RunDetails across a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  /** The usage tab in English, with a language menu to change it while open. */
+  function renderUsage() {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="usage"
+            job={HISTORY_JOB}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  // Nothing is kept of a read that failed or is still on its way, so running
+  // the read again for a change of language read the usage a second time.
+  it('says a failed usage read again in the new language, without reading again', async () => {
+    // Not an Error, so the panel words it.
+    vi.mocked(getAgentJobUsage).mockRejectedValue('offline');
+    renderUsage();
+    expect(await screen.findByText('Could not load usage')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法加载用量')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a usage read on its way land through a change of language', async () => {
+    let answer!: (value: AgentJobUsageApi) => void;
+    vi.mocked(getAgentJobUsage).mockReturnValue(
+      new Promise<AgentJobUsageApi>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderUsage();
+    expect(screen.getByText('Loading usage…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByText('正在加载用量…')).toBeInTheDocument();
+    await act(async () => answer(usage()));
+
+    expect(screen.getByRole('heading', { name: '第 2 轮用量' })).toBeInTheDocument();
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
   });
 });

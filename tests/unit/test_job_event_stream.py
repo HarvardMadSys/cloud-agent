@@ -4,8 +4,10 @@ The stream used to read Postgres every second. Now it reads when its job
 notifies (an event stored, a state changed), when the listening connection
 resets, or after ``_IDLE_READ_S`` as a backstop. What has to hold:
 
-* an event stored while the stream waits reaches it at once, not at a timeout;
+* an event stored while the stream waits reaches it at once, not at a timeout,
+  whether its wake comes from this process's store or another's notification;
 * one stored *during* a read is not left for the timeout either;
+* one whose wake is lost still arrives, at the backstop;
 * a job that ends closes its stream as soon as it says so;
 * nothing listening means the old one-second clock, not a stalled stream;
 * another job's notification costs this stream nothing;
@@ -29,6 +31,7 @@ import pytest
 
 from cloud_agent.api import threads
 from cloud_agent.domain.execution import JobStreamState
+from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 
 JOB = "ajob_1"
@@ -138,6 +141,40 @@ async def test_an_event_stored_while_the_stream_waits_reaches_it_at_once(idle_re
     signal.notified(JOB)
 
     assert "id: 1\nevent: message" in await asyncio.wait_for(frame, AT_ONCE_S)
+    await stream.aclose()
+
+
+async def test_an_event_this_process_stored_wakes_the_stream_once_it_commits(idle_read_never):
+    """The store tells the process's wakes after its commit; no notification is needed."""
+    queries = Queries()
+    signal = _listening()
+    wakes = ProcessWakes(NotifyOutbox())
+    wakes.serve(job_events=signal)
+    stream = await _open(queries, signal)
+    frame = asyncio.create_task(anext(stream))
+    await _settle()
+    assert not frame.done()
+
+    queries.store("one")
+    await wakes.committed(job_events=[JOB])
+
+    assert "id: 1\nevent: message" in await asyncio.wait_for(frame, AT_ONCE_S)
+    await stream.aclose()
+
+
+async def test_an_event_whose_wake_is_lost_still_arrives_at_the_backstop(monkeypatch):
+    """A lost wake costs the stream a wait of at most ``_IDLE_READ_S``, never the event."""
+    monkeypatch.setattr(threads, "_IDLE_READ_S", 0.1)
+    monkeypatch.setattr(threads, "_KEEPALIVE_S", 60.0)
+    queries = Queries()
+    stream = await _open(queries, _listening())
+    frame = asyncio.create_task(anext(stream))
+    await _settle()
+
+    queries.store("nobody woke the stream for this")
+
+    assert "id: 1\n" in await asyncio.wait_for(frame, 5)
+    assert queries.reads >= 2, "found by a backstop read, not the first one"
     await stream.aclose()
 
 

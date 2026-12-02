@@ -113,6 +113,14 @@ HOST_CONCURRENCY_MAX_SLOTS = 128
 #: refuses a longer one together with the whole beat, so the host trims to it:
 #: a long explanation must never be what takes a host offline.
 HOST_LAUNCH_ERROR_MAX_CHARS = 500
+#: The largest body any host request may carry. The control plane refuses a
+#: larger one before reading it, so a heartbeat fits its retained groups into
+#: it: a beat refused for its size is a host that goes offline.
+HOST_REQUEST_BODY_MAX_BYTES = 8 * 1024 * 1024
+#: The most retained groups one heartbeat may list. The control plane refuses a
+#: longer list with the whole beat, so a host holding more lists the rest on
+#: the beats that follow.
+HEARTBEAT_RETAINED_MAX_ITEMS = 4096
 #: The longest reason a released activation may carry. The control plane
 #: refuses a longer one together with the release, so the host trims to it: a
 #: long explanation must never be what keeps an activation held.

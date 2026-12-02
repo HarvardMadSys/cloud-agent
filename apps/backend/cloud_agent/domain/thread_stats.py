@@ -43,6 +43,21 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from cloud_agent.domain.attempt_rollup_state import (
+    CACHE_READ_KEY,
+    CACHE_WRITE_KEY,
+    INPUT_KEY,
+    MAX_OPEN_TOOLS,
+    OUTPUT_KEY,
+    REASONING_KEY,
+    ResponseUsage,
+    ToolTime,
+    UsageTally,
+    decode_time,
+    decode_usage,
+    encode_time,
+)
+
 # Event types this module reads. Kept in lockstep with the runner's
 # normalized vocabulary (``cloud_agent_host.runtimes``) — a kind that is not
 # named here is counted as activity and otherwise ignored, so a new event
@@ -66,13 +81,13 @@ _FIRST_OUTPUT_KINDS = frozenset({_MESSAGE, _THINKING, _TOOL_USE})
 #: Codex's ``thread/tokenUsage/updated``) normalize to the second spelling.
 #: An unrecognized shape yields ``None`` (see the module docstring's second
 #: property), never a partial sum.
-_INPUT_KEYS = ("input_tokens", "input_token_count", "prompt_tokens")
-_OUTPUT_KEYS = ("output_tokens", "output_token_count", "completion_tokens")
-_CACHE_READ_KEYS = ("cache_read_input_tokens", "cache_read_tokens", "cached_tokens")
-_CACHE_WRITE_KEYS = ("cache_creation_input_tokens", "cache_write_tokens")
+_INPUT_KEYS = (INPUT_KEY, "input_token_count", "prompt_tokens")
+_OUTPUT_KEYS = (OUTPUT_KEY, "output_token_count", "completion_tokens")
+_CACHE_READ_KEYS = (CACHE_READ_KEY, "cache_read_tokens", "cached_tokens")
+_CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
 #: Reasoning tokens, which only Codex reports. They are part of output, kept
 #: beside it and never added to it.
-_REASONING_KEYS = ("reasoning_output_tokens",)
+_REASONING_KEYS = (REASONING_KEY,)
 TOKEN_KEY_GROUPS = (
     _INPUT_KEYS,
     _OUTPUT_KEYS,
@@ -147,10 +162,12 @@ class ThreadStats:
     timing_source: str = "message_events"
 
 
-#: Stored attempt rollups name their reducer. A future semantic change bumps
-#: this value so an unchanged event stream is recomputed instead of serving a
-#: result written by an older reducer.
-ATTEMPT_ROLLUP_VERSION = 2
+#: Stored attempt rollups, and the reduction states stored beside them, name
+#: their reducer. A semantic change, or a change to either one's shape, bumps
+#: this value so an unchanged event stream is reduced again from its first
+#: event instead of serving, or resuming, what an older reducer wrote.
+#: Version 3 added the cache-inclusive input sums and the stored state.
+ATTEMPT_ROLLUP_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -179,6 +196,13 @@ class AttemptStatsRollup:
     produced_text: bool
     rate_tokens: int
     rate_seconds: float
+    #: Cache-inclusive input under Claude's and pi's convention: input, cache
+    #: reads and cache writes of every model call counted, or ``None`` when a
+    #: call lacks one of them or none reported usage.
+    disjoint_input_tokens: int | None
+    #: Cache-inclusive input under Codex's convention: the input of every model
+    #: call counted, or ``None`` when a call lacks it or none reported usage.
+    inclusive_input_tokens: int | None
 
 
 class AttemptStatsAccumulator:
@@ -188,6 +212,12 @@ class AttemptStatsAccumulator:
     only what can cross a page boundary semantically: open tool calls,
     completed tool intervals, and provisional usage identities. Callers
     must add one attempt's events in ledger sequence order.
+
+    :meth:`state` is that retained state as a stored rollup keeps it, and
+    :meth:`resume` continues from it. A resumed reduction raises
+    :class:`~cloud_agent.domain.attempt_rollup_state.RollupRebuildRequired`
+    from :meth:`add` for an event its stored state cannot reduce exactly; the
+    attempt is then reduced again from its first event.
     """
 
     def __init__(self, *, attempt_id: int, job_id: str) -> None:
@@ -201,9 +231,9 @@ class AttemptStatsAccumulator:
         self._first_timestamp: datetime | None = None
         self._last_timestamp: datetime | None = None
         self._opened_tools: dict[str, datetime] = {}
-        self._tool_windows: list[tuple[datetime, datetime]] = []
-        self._provisional_usage = _TokenTotals()
-        self._usage_by_response: dict[str, dict[str, int]] = {}
+        self._tool_time = ToolTime()
+        self._provisional_usage = UsageTally()
+        self._responses = ResponseUsage()
         self._attempt_usage: dict[str, int] | None = None
 
     def add(self, event: Mapping[str, Any]) -> None:
@@ -249,7 +279,7 @@ class AttemptStatsAccumulator:
                 else None
             )
             if started is not None and timestamp is not None and timestamp >= started:
-                self._tool_windows.append((started, timestamp))
+                self._tool_time.add(started, timestamp)
 
     def _record_usage(self, event: Mapping[str, Any]) -> None:
         """Retain the canonical totals or provisional response maxima."""
@@ -261,8 +291,8 @@ class AttemptStatsAccumulator:
             # The last completed attempt total replaces every provisional
             # response counter, exactly as _distinct_usage does.
             self._attempt_usage = usage
-            self._provisional_usage = _TokenTotals()
-            self._usage_by_response.clear()
+            self._provisional_usage = UsageTally()
+            self._responses = ResponseUsage()
             return
         if self._attempt_usage is not None:
             return
@@ -270,9 +300,7 @@ class AttemptStatsAccumulator:
         if not isinstance(response_id, str) or not response_id:
             self._provisional_usage.add(usage)
             return
-        current = self._usage_by_response.setdefault(response_id, {})
-        for key, value in usage.items():
-            current[key] = max(current.get(key, 0), value)
+        self._responses.add(response_id, usage)
 
     def extend(self, events: Iterable[Mapping[str, Any]]) -> None:
         """Fold an ordered page without retaining it."""
@@ -280,26 +308,15 @@ class AttemptStatsAccumulator:
             self.add(event)
 
     def finish(self) -> AttemptStatsRollup:
-        """Return the exact version-one rollup for all events added so far."""
-        totals = _TokenTotals()
+        """Return the exact rollup for all events added so far."""
         if self._attempt_usage is not None:
-            totals.add(self._attempt_usage)
+            usage = UsageTally()
+            usage.add(self._attempt_usage)
         else:
-            totals.add(
-                {
-                    key: value
-                    for key, value in (
-                        ("input_tokens", self._provisional_usage.input_tokens),
-                        ("output_tokens", self._provisional_usage.output_tokens),
-                        ("cache_read_input_tokens", self._provisional_usage.cache_read_tokens),
-                        ("cache_creation_input_tokens", self._provisional_usage.cache_write_tokens),
-                        ("reasoning_output_tokens", self._provisional_usage.reasoning_tokens),
-                    )
-                    if value is not None
-                }
-            )
-            for usage in self._usage_by_response.values():
-                totals.add(usage)
+            usage = self._responses.tally()
+            usage.merge(self._provisional_usage)
+        totals = _TokenTotals()
+        totals.add(usage.sums)
         span = (
             (self._last_timestamp - self._first_timestamp).total_seconds()
             if self._timestamp_count >= 2
@@ -307,7 +324,7 @@ class AttemptStatsAccumulator:
             and self._last_timestamp is not None
             else 0.0
         )
-        in_tools = _union_seconds(self._tool_windows)
+        in_tools = self._tool_time.seconds()
         output = totals.output_tokens
         model = max(0.0, span - in_tools)
         contributes_rate = (
@@ -330,7 +347,72 @@ class AttemptStatsAccumulator:
             produced_text=self.produced_text,
             rate_tokens=output if contributes_rate and output is not None else 0,
             rate_seconds=model if contributes_rate else 0.0,
+            disjoint_input_tokens=usage.disjoint if totals.saw_usage else None,
+            inclusive_input_tokens=usage.inclusive if totals.saw_usage else None,
         )
+
+    def state(self, *, event_seq: int) -> dict[str, Any] | None:
+        """What a stored rollup keeps to resume this reduction after ``event_seq``.
+
+        JSON-ready, and bounded however long the attempt runs, except for one
+        4-byte fingerprint per folded model call (see
+        :mod:`cloud_agent.domain.attempt_rollup_state`). ``None`` when more tool
+        calls are open than a state stores.
+        """
+        if len(self._opened_tools) > MAX_OPEN_TOOLS:
+            return None
+        return {
+            "reducer_version": ATTEMPT_ROLLUP_VERSION,
+            "event_seq": event_seq,
+            "tool_calls": self.tool_calls,
+            "failed_tool_calls": self.failed_tool_calls,
+            "first_output_at": encode_time(self.first_output_at),
+            "produced_text": self.produced_text,
+            "timestamp_count": self._timestamp_count,
+            "first_timestamp": encode_time(self._first_timestamp),
+            "last_timestamp": encode_time(self._last_timestamp),
+            "open_tools": {key: encode_time(at) for key, at in self._opened_tools.items()},
+            "tool_time": self._tool_time.stored(
+                open_since=min(self._opened_tools.values(), default=None)
+            ),
+            "provisional_usage": self._provisional_usage.stored(),
+            "responses": self._responses.stored(),
+            "attempt_usage": self._attempt_usage,
+        }
+
+    @classmethod
+    def resume(
+        cls, *, attempt_id: int, job_id: str, state: Mapping[str, Any]
+    ) -> tuple[AttemptStatsAccumulator, int]:
+        """Continue a reduction :meth:`state` stored; also return its ``event_seq``.
+
+        Raises:
+            ValueError: If the state is malformed or another reducer version's.
+        """
+        if state.get("reducer_version") != ATTEMPT_ROLLUP_VERSION:
+            raise ValueError("stored state is another reducer version's")
+        accumulator = cls(attempt_id=attempt_id, job_id=job_id)
+        accumulator.tool_calls = _cache_int(state, "tool_calls")
+        accumulator.failed_tool_calls = _cache_int(state, "failed_tool_calls")
+        accumulator.first_output_at = decode_time(state.get("first_output_at"))
+        accumulator.produced_text = _cache_bool(state, "produced_text")
+        accumulator._timestamp_count = _cache_int(state, "timestamp_count")
+        accumulator._first_timestamp = decode_time(state.get("first_timestamp"))
+        accumulator._last_timestamp = decode_time(state.get("last_timestamp"))
+        open_tools = state.get("open_tools")
+        if not isinstance(open_tools, Mapping):
+            raise ValueError("invalid stored open tools")
+        for key, at in open_tools.items():
+            started = decode_time(at)
+            if not isinstance(key, str) or started is None:
+                raise ValueError("invalid stored open tool")
+            accumulator._opened_tools[key] = started
+        accumulator._tool_time = ToolTime.from_stored(state.get("tool_time"))
+        accumulator._provisional_usage = UsageTally.from_stored(state.get("provisional_usage"))
+        accumulator._responses = ResponseUsage.from_stored(state.get("responses"))
+        attempt_usage = state.get("attempt_usage")
+        accumulator._attempt_usage = None if attempt_usage is None else decode_usage(attempt_usage)
+        return accumulator, _cache_int(state, "event_seq")
 
 
 def summarize_thread_rollups(
@@ -419,6 +501,8 @@ def attempt_rollup_payload(rollup: AttemptStatsRollup) -> dict[str, Any]:
         "produced_text": rollup.produced_text,
         "rate_tokens": rollup.rate_tokens,
         "rate_seconds": rollup.rate_seconds,
+        "disjoint_input_tokens": rollup.disjoint_input_tokens,
+        "inclusive_input_tokens": rollup.inclusive_input_tokens,
     }
 
 
@@ -452,7 +536,51 @@ def attempt_rollup_from_payload(
         produced_text=_cache_bool(payload, "produced_text"),
         rate_tokens=_cache_int(payload, "rate_tokens"),
         rate_seconds=_cache_float(payload, "rate_seconds"),
+        disjoint_input_tokens=_cache_optional_int(payload, "disjoint_input_tokens"),
+        inclusive_input_tokens=_cache_optional_int(payload, "inclusive_input_tokens"),
     )
+
+
+def rollup_token_totals(rollups: Iterable[AttemptStatsRollup]) -> dict[str, int | None]:
+    """One job's reported counters from its attempts' rollups.
+
+    What :func:`reported_token_totals` gives for the same attempts' events:
+    each attempt's rollup already counts each of its model calls once.
+    """
+    totals = _TokenTotals()
+    for rollup in rollups:
+        totals.add(_rollup_usage(rollup))
+    return {
+        "input_tokens": totals.input_tokens,
+        "output_tokens": totals.output_tokens,
+        "cache_read_tokens": totals.cache_read_tokens,
+        "cache_write_tokens": totals.cache_write_tokens,
+        "reasoning_tokens": totals.reasoning_tokens,
+    }
+
+
+def rollup_normalized_input_tokens(
+    *, runtime: str | None, rollups: Iterable[AttemptStatsRollup]
+) -> int | None:
+    """One job's cache-inclusive input from its attempts' rollups.
+
+    What :func:`normalized_runtime_input_tokens` gives for the same attempts'
+    events: an attempt that reported no usage adds nothing, and one whose
+    calls lack a counter the runtime's convention needs leaves it unknown.
+    """
+    if runtime not in {"claude-code", "pi", "codex"}:
+        return None
+    values = [
+        rollup.disjoint_input_tokens if runtime != "codex" else rollup.inclusive_input_tokens
+        for rollup in rollups
+        if rollup.saw_usage
+    ]
+    total = 0
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total if values else None
 
 
 def summarize_thread(

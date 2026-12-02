@@ -478,7 +478,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
       </div>
       <div className="relative mt-4 h-44 border-b border-gray-200 dark:border-white/10">
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-gray-200 dark:border-white/10" />
-        <span className="absolute left-0 top-1 text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+        <span className="absolute left-0 top-1 text-[11px] tabular-nums text-muted">
           {formatMetric(peak)}
         </span>
         <div className="flex h-full items-end gap-[3px] pt-6">
@@ -522,7 +522,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
           })}
         </div>
       </div>
-      <div className="relative mt-1.5 h-4 text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+      <div className="relative mt-1.5 h-4 text-[11px] tabular-nums text-muted">
         {days.map((day, index) =>
           ticks.has(index) ? (
             <span
@@ -704,7 +704,7 @@ function RankRow({
             prefetch={false}
             aria-label={`Open ${name} in Activity`}
             title="Open in Activity"
-            className="relative z-10 rounded p-0.5 text-gray-400 opacity-0 dark:text-gray-500 transition-opacity hover:text-gray-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson group-hover:opacity-100 dark:hover:text-gray-100"
+            className="relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-gray-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson group-hover:opacity-100 dark:hover:text-gray-100"
           >
             <ArrowIcon />
           </Link>

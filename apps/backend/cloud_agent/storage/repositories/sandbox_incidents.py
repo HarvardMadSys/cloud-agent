@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     import asyncpg
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
+
 _INSERT_INCIDENT_SQL = """
 INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source, details)
 VALUES ($1, $2, $3, 'host', $4::jsonb)
@@ -34,7 +36,7 @@ RETURNING id
 """
 
 _RUNNING_TURNS_SQL = """
-SELECT a.id AS attempt_id, a.lease_generation, m.thread_id
+SELECT a.id AS attempt_id, a.lease_generation, a.job_id, m.thread_id
 FROM agent_thread_sandbox_memberships m
 JOIN agent_attempts a ON a.id = m.active_attempt_id
 WHERE m.sandbox_id = $1
@@ -92,9 +94,10 @@ def _details(raw: Any) -> dict[str, Any]:
 class PostgresSandboxIncidentRepository:
     """Incidents, the turns they are shown in, and each chat's told-through cursor."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Use the caller's pool."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """Use the caller's pool; ``wakes`` hears which turns were told, once committed."""
         self._pool = pool
+        self._wakes = wakes
 
     async def record_sandbox_incidents(
         self,
@@ -110,11 +113,13 @@ class PostgresSandboxIncidentRepository:
         ``{payload, thread_id}``: the ``lifecycle`` payload to append to the
         running turns it concerns, every member's or only ``thread_id``'s. It
         is appended only for a row stored now, in the same transaction, to
-        each turn whose lease is still live.
+        each turn whose lease is still live. Once that commits, those turns'
+        streams are woken to read it.
         """
         if not incidents:
             return []
         stored: list[dict[str, Any]] = []
+        told: list[str] = []
         async with self._pool.acquire() as conn, conn.transaction():
             held = await conn.fetchval(
                 "SELECT 1 FROM agent_sandboxes WHERE id = $1 AND host = $2", sandbox_id, host
@@ -133,7 +138,9 @@ class PostgresSandboxIncidentRepository:
                     stored.append({"id": int(event_id), **incident})
             notices = [row["notice"] for row in stored if row.get("notice")]
             if notices:
-                await _notify_running_turns(conn, sandbox_id, notices)
+                told = await _notify_running_turns(conn, sandbox_id, notices)
+        if told:
+            await self._wakes.committed(job_events=told)
         return stored
 
     async def untold_incidents(
@@ -183,22 +190,31 @@ class PostgresSandboxIncidentRepository:
 
 async def _notify_running_turns(
     conn: Any, sandbox_id: str, notices: Sequence[Mapping[str, Any]]
-) -> None:
-    """Append each notice to the running turns it concerns, one locked append per turn."""
+) -> list[str]:
+    """Append each notice to the running turns it concerns, one locked append per turn.
+
+    Returns the jobs of the turns that were told. A notice is a ``lifecycle``
+    event and never carries a model call's usage, so no owner's usage moves.
+    """
+    told: list[str] = []
     for turn in await conn.fetch(_RUNNING_TURNS_SQL, sandbox_id):
         events = tuple(
             ("lifecycle", dict(notice["payload"]), None)
             for notice in notices
             if notice.get("thread_id") in (None, turn["thread_id"])
         )
-        if events:
-            # ``None``: the turn lost its lease meanwhile, and is not told.
+        # ``None``: the turn lost its lease meanwhile, and is not told.
+        if events and (
             await append_attempt_events(
                 conn,
                 attempt_id=int(turn["attempt_id"]),
                 lease_generation=int(turn["lease_generation"]),
                 events=events,
             )
+            is not None
+        ):
+            told.append(str(turn["job_id"]))
+    return told
 
 
 __all__ = ["PostgresSandboxIncidentRepository"]

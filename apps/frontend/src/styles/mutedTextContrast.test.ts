@@ -1,0 +1,134 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Muted text is `text-muted`, which reads at WCAG AA on both grounds: 5.3:1
+ * on white and 6.9:1 on the dark surface. The pair it replaced,
+ * `text-gray-400` with `dark:text-gray-500`, measured 2.5:1 and 3.7:1, under
+ * AA's 4.5:1 in both themes, and in light mode under the 3:1 an icon needs.
+ * Nothing about writing the pair warns you, so this walks the source for it,
+ * one class expression at a time: a class list that `cn()` or Prettier spreads
+ * over lines is still one list, and two lists on one line are still two.
+ */
+
+const SRC = resolve(__dirname, '..');
+const PAIR = ['text-gray-400', 'dark:text-gray-500'];
+
+/** A quoted string on one line, or a template literal with its `${...}` holes. */
+const LITERAL = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
+/** A literal or a comment, whichever starts first, so neither hides inside the other. */
+const LITERAL_OR_COMMENT = new RegExp(`${LITERAL.source}|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, 'g');
+/** The start of an expression that composes one class list from its pieces. */
+const OPENER = /\bclassName=\{|\b(?:cn|clsx)\(/g;
+
+/** Every character but a line break as a space, so offsets and line numbers stay. */
+const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+
+/** Just past the bracket that closes the one at `open`, in code with its literals blank. */
+function closing(code: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === '{' || code[index] === '(') depth += 1;
+    else if (code[index] === '}' || code[index] === ')') depth -= 1;
+    if (depth === 0) return index + 1;
+  }
+  return code.length;
+}
+
+/**
+ * The line of each class expression in `source` that sets both classes of the
+ * pair. A class expression is a quoted string, a template literal (with the
+ * strings in its holes), or a whole `className={...}` expression or `cn(...)`
+ * or `clsx(...)` call; comments are none. Classes are the words between
+ * spaces and quotes, so `hover:text-gray-400` is not `text-gray-400`.
+ */
+function pairedLines(source: string): number[] {
+  const code = source.replace(LITERAL_OR_COMMENT, (found) =>
+    found.startsWith('/') ? blank(found) : found,
+  );
+  const bare = code.replace(LITERAL, blank);
+  const spans = [...code.matchAll(LITERAL)].map((found) => [
+    found.index,
+    found.index + found[0].length,
+  ]);
+  for (const found of bare.matchAll(OPENER)) {
+    spans.push([found.index, closing(bare, found.index + found[0].length - 1)]);
+  }
+  const lines = new Set<number>();
+  for (const [start, end] of spans) {
+    const classes = code.slice(start, end).split(/[\s'"`]+/);
+    if (PAIR.every((name) => classes.includes(name))) {
+      lines.add(code.slice(0, start).split('\n').length);
+    }
+  }
+  return [...lines].sort((a, b) => a - b);
+}
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return sources(path);
+    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+
+describe('muted text contrast', () => {
+  it('uses text-muted, not text-gray-400 with dark:text-gray-500', () => {
+    const offenders = sources(SRC).flatMap((path) =>
+      pairedLines(readFileSync(path, 'utf8')).map((line) => `${relative(SRC, path)}:${line}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('finds the pair in one class list spread over lines', () => {
+    const call = [
+      'const muted = cn(',
+      "  'text-gray-400',",
+      "  active && 'font-medium',",
+      "  'dark:text-gray-500',",
+      ');',
+    ];
+    expect(pairedLines(call.join('\n'))).toEqual([1]);
+    const element = [
+      '<span',
+      '  className={`text-xs ${',
+      "    active ? 'text-gray-400' : ''",
+      '  } dark:text-gray-500`}',
+      '/>',
+    ];
+    expect(pairedLines(element.join('\n'))).toEqual([2]);
+    expect(pairedLines("<b className='text-gray-400 dark:text-gray-500' />")).toEqual([1]);
+  });
+
+  it('keeps two class lists on one line apart', () => {
+    // A bracket inside a string is no bracket of the call around it.
+    const elements =
+      '<i className={cn(char === "(" && "font-mono", "text-gray-400")} /><b className={cn("dark:text-gray-500")} />';
+    expect(pairedLines(elements)).toEqual([]);
+    expect(pairedLines("const base = 'text-gray-400'; const dark = 'dark:text-gray-500';")).toEqual(
+      [],
+    );
+  });
+
+  it('reads whole classes in code only, not variants, comments or prose', () => {
+    expect(pairedLines("'hover:text-gray-400 dark:text-gray-500'")).toEqual([]);
+    expect(pairedLines("'text-gray-400 dark:hover:text-gray-500'")).toEqual([]);
+    // Quoted in a comment, the pair is no class list, and a lone backtick there
+    // opens no template literal that would swallow the lines after it.
+    const commented = [
+      "// It was 'text-gray-400 dark:text-gray-500'; use `text-muted.",
+      "const base = 'text-gray-400';",
+      "const dark = 'dark:text-gray-500';",
+      'const label = `${base}`;',
+    ];
+    expect(pairedLines(commented.join('\n'))).toEqual([]);
+    // Nor does a string that names cn( open a call that runs to the end of the file.
+    const quoted = [
+      "const hint = 'Join the classes with cn(';",
+      "const base = 'text-gray-400';",
+      "const dark = 'dark:text-gray-500';",
+    ];
+    expect(pairedLines(quoted.join('\n'))).toEqual([]);
+  });
+});

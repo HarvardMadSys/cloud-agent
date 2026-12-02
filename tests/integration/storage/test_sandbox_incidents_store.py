@@ -4,6 +4,7 @@ Each test is a way an incident could be lost, misplaced or told twice:
 
 - a row and its notices commit together, so a failed notice is retried with
   its row, and a stored row is never notified twice;
+- the turns told have their streams woken once that commits, and no others;
 - a chat's cursor starts when it joins, so its first incident is told, and a
   Fork is not told what happened before it joined;
 - the cursor moves when the prompt was dispatched (``turn_started``), not
@@ -19,6 +20,7 @@ import pytest
 from tests.integration.storage.test_admin_sandbox_queries import member, seed
 from tests.integration.storage.test_agent_job_store import _create_job
 from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage.repositories import sandbox_incidents as repository
@@ -113,7 +115,7 @@ async def _tell(db, incidents, thread: str, attempt_id: int, *, lease_generation
 
 async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(db, store):
     await _group(db, store)
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     rows = [_row("docker:a:1:oom", "out_of_memory"), _row("journal:a:j:1", "browser_crashed")]
 
     assert (
@@ -140,7 +142,7 @@ async def test_a_notice_lands_in_the_running_turns_it_concerns_once(db, store):
     _, attempt_id = await _group(db, store)
     sibling, sibling_attempt = await _join(db, store, 1)
     mcp = {"phase": "sandbox_incident", "incident": "mcp_server_failed", "alias": "docs"}
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
 
     await _record(
         incidents,
@@ -160,7 +162,7 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
     """Review P2: the row committed, its notice did not, and the retry was a no-op."""
     _, attempt_id = await _group(db, store)
     _, sibling_attempt = await _join(db, store, 1)
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     real = repository.append_attempt_events
     calls: list[int] = []
 
@@ -196,10 +198,41 @@ async def test_a_turn_whose_lease_expired_is_not_notified(db, store):
             sibling_attempt,
         )
     await _record(
-        PostgresSandboxIncidentRepository(db), _row("oom", "out_of_memory", notice=OOM_NOTICE)
+        PostgresSandboxIncidentRepository(db, RecordedWakes()),
+        _row("oom", "out_of_memory", notice=OOM_NOTICE),
     )
     assert await _notices(db, attempt_id) == [OOM_NOTICE]
     assert await _notices(db, sibling_attempt) == []
+
+
+async def test_the_turns_told_have_their_streams_woken_once_it_commits(db, store, monkeypatch):
+    """A notice is an event in a running turn: its job's streams read it after the commit."""
+    origin, _ = await _group(db, store)
+    _, sibling_attempt = await _join(db, store, 1)
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
+            sibling_attempt,
+        )
+    wakes = RecordedWakes()
+    incidents = PostgresSandboxIncidentRepository(db, wakes)
+
+    await _record(incidents, _row("peak", "memory_high", peak=9, limit=10))
+    assert wakes.job_events == [], "a row nobody is shown tells no turn"
+
+    await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
+    assert wakes.job_events == [origin["id"]], "the sibling's lease lapsed: not told, not woken"
+    assert wakes.owner_changes == [], "a notice carries no usage"
+
+    wakes.clear()
+
+    async def append_fails(conn, **kwargs):
+        raise RuntimeError("the append failed")
+
+    monkeypatch.setattr(repository, "append_attempt_events", append_fails)
+    with pytest.raises(RuntimeError):
+        await _record(incidents, _row("oom-2", "out_of_memory", notice=OOM_NOTICE))
+    assert wakes.job_events == [], "nothing committed, nobody woken"
 
 
 # -- the cursor -----------------------------------------------------------------------
@@ -209,7 +242,7 @@ async def test_a_chats_first_incident_is_told_even_when_its_first_turn_had_none(
     """Review P1: no incident at the first claim left no cursor, and the first one was skipped."""
     origin, attempt_id = await _group(db, store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     await _tell(db, incidents, thread, attempt_id)  # the first turn: nothing to tell
 
     await _record(incidents, _row("crash", "browser_crashed"))
@@ -218,7 +251,7 @@ async def test_a_chats_first_incident_is_told_even_when_its_first_turn_had_none(
 
 async def test_a_fork_is_told_only_what_happened_after_it_joined(db, store):
     origin, _ = await _group(db, store)
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     await _record(incidents, _row("before", "out_of_memory"))
 
     fork, _ = await _join(db, store, 1)
@@ -233,7 +266,7 @@ async def test_the_cursor_moves_when_the_prompt_goes_out_not_when_the_container_
     """Review P2: ``started`` comes before the workspace, uploads and runtime checks."""
     origin, attempt_id = await _group(db, store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     await _record(incidents, _row("a", "out_of_memory"))
 
     untold = await incidents.untold_incidents(thread_id=thread, kinds=KINDS, limit=10)
@@ -254,7 +287,7 @@ async def test_only_the_chats_own_and_the_sandboxs_incidents_are_told(db, store)
     origin, attempt_id = await _group(db, store)
     thread = origin["thread_id"]
     sibling, _ = await _join(db, store, 1)
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     await _record(
         incidents,
         _row("b", "browser_crashed"),
@@ -275,7 +308,7 @@ async def test_only_the_chats_own_and_the_sandboxs_incidents_are_told(db, store)
 async def test_a_membership_without_a_cursor_starts_one_explicitly(db, store):
     origin, _ = await _group(db, store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db)
+    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
     await _record(incidents, _row("old", "out_of_memory"))
     async with db.acquire() as conn:
         await conn.execute("DELETE FROM agent_thread_incident_cursors WHERE thread_id = $1", thread)

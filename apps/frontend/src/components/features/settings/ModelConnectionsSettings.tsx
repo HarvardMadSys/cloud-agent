@@ -8,7 +8,7 @@ import {
   type ModelConnection,
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
-import { ModelConnectionCard } from './ModelConnectionCard';
+import { ModelConnectionCard, type Refreshed } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
@@ -61,6 +61,10 @@ function Connections() {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
+  // A card is drawn anew for each version of its connection, which clears
+  // what it said about the one before; a refresh's answer is such a version,
+  // so what the refresh found is kept here, by connection.
+  const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
   // Answers about one connection apply only when nothing else touched it
   // meanwhile; otherwise the list is re-read once they all settle.
   const ops = useRef(new ConnectionOps());
@@ -120,6 +124,11 @@ function Connections() {
     });
   }
 
+  /** What a card's refresh found, or `null` once another action on that card starts. */
+  function noteRefreshed(id: string, note: Refreshed | null) {
+    setRefreshed((current) => (note || current[id] ? { ...current, [id]: note } : current));
+  }
+
   const available = Boolean(data?.configured && data.enabled);
   const maxModels = data?.max_models ?? MAX_MODELS;
   return (
@@ -176,8 +185,10 @@ function Connections() {
             connection={connection}
             available={available && !editing}
             operate={operate}
+            refreshed={refreshed[connection.id]}
             onEdit={() => setEditing(connection)}
             onChange={(changed) => saved(changed)}
+            onRefreshed={(note) => noteRefreshed(connection.id, note)}
             onDelete={() => {
               setData((current) => {
                 if (!current) return current;

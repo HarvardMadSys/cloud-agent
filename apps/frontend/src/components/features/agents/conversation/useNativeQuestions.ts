@@ -17,6 +17,12 @@ import { useQuestionReads } from '../AgentReadProvider';
 export const QUESTION_POLL_MS = 2_000;
 /** How often a conversation that is not on screen does: a sidebar row, a notification. */
 export const QUESTION_BACKGROUND_POLL_MS = 12_000;
+/**
+ * The error when the host no longer holds the question being answered. The
+ * prompt shows it in the reader's language; other errors are the request's own.
+ */
+export const QUESTION_GONE =
+  'This question is no longer available. Refresh to check for a new question.';
 
 interface QuestionView {
   snapshot: AgentQuestionsApi | null;
@@ -172,8 +178,7 @@ export function useNativeQuestions({
         });
         if (!current()) return;
         if (!result.accepted) {
-          answerError =
-            'This question is no longer available. Refresh to check for a new question.';
+          answerError = QUESTION_GONE;
           update({ error: answerError });
           return;
         }

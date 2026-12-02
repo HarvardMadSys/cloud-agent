@@ -1,8 +1,11 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { projectProtocolEvents, rawNotification, record } from './trajectoryProtocol';
 
+/** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
+export type LiveNote = 'Running tool call' | 'Waiting for LLM response' | 'Receiving LLM response';
+
 interface AgentLiveStatus {
-  note: string;
+  note: LiveNote;
   /** Recorded boundary that began the current visible activity, when known. */
   startedAt?: string;
 }

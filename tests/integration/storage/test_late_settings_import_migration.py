@@ -1,4 +1,4 @@
-"""``0132_drop_late_settings_import`` against a real database.
+"""``0134_drop_late_settings_import`` against a real database.
 
 A host whose first import was complete before the runner lease became a host
 setting, and that has not reported since, is settled as its next report would
@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0131_drop_background_wakeups"
-_THIS = "0132_drop_late_settings_import"
+_BEFORE = "0133_drop_background_wakeups"
+_THIS = "0134_drop_late_settings_import"
 _PREFIX = "late-import-"
 #: A runner report from before the lease was a host setting.
 _OLD_REPORT = {"agent_timeout_s": 7200, "source_import_max_mib": 1024}

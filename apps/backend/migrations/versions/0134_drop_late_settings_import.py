@@ -24,16 +24,16 @@ heartbeats fail.
 The downgrade puts the column back. A host whose first import is complete is
 recorded as offered the lease, which that import included.
 
-Revision ID: 0132_drop_late_settings_import
-Revises: 0131_drop_background_wakeups
+Revision ID: 0134_drop_late_settings_import
+Revises: 0133_drop_background_wakeups
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0132_drop_late_settings_import"
-down_revision = "0131_drop_background_wakeups"
+revision = "0134_drop_late_settings_import"
+down_revision = "0133_drop_background_wakeups"
 branch_labels = None
 depends_on = None
 
