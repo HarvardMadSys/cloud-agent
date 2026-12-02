@@ -59,7 +59,7 @@ export function turnImages(
 }
 
 type ScreenshotTurn = Pick<AgentJob, 'id' | 'threadId' | 'startedAt' | 'finishedAt'> & {
-  /** Absent on an older stored turn, which then shows nothing. */
+  /** Only a settled turn shows what its tools saved. */
   state?: AgentJob['state'];
 };
 
@@ -78,7 +78,7 @@ export function TurnScreenshots({ job }: { job: ScreenshotTurn }) {
   useEffect(() => {
     if (key === null || !startedAt || !finishedAt) return;
     let cancelled = false;
-    conversationImages(job.threadId ?? job.id, job.id)
+    conversationImages(job.threadId, job.id)
       .then((listing) => {
         if (!cancelled)
           setFound({ key, images: turnImages(listing.images, startedAt, finishedAt) });

@@ -29,7 +29,11 @@ from cloud_agent_host.observe.guest_observer import (
     attribute_processes,
 )
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
-from cloud_agent_host.observe.tool_windows import ToolWindowTracker, attribute, tool_time_ms
+from cloud_agent_host.observe.tool_windows import (
+    ToolWindowTracker,
+    tool_call_rows,
+    tool_time_ms,
+)
 from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError, SharedTurnTelemetry
 
 if TYPE_CHECKING:
@@ -74,11 +78,7 @@ def build_turn_resources(
     logger.info("tool marks thread=%s %s", thread_id, marks.describe())
     windows = tool_windows.windows()
     resources: dict[str, Any] = shared_member_resource_rollup()
-    tool_calls = attribute(
-        [],
-        windows,
-        windows_complete=not tool_windows.truncated,
-    )
+    tool_calls = tool_call_rows(windows)
     processes, process_counts = attribute_processes(
         telemetry.observation,
         windows,
@@ -100,10 +100,10 @@ def build_turn_resources(
             "processes": processes,
         }
     )
-    # The whole-turn member execution window travels beside the legacy rollup
-    # rather than inside it: it is a different measurement with its own
-    # endpoint, and folding it into this dict would make the shared-member
-    # guard's terms ambiguous.
+    # The whole-turn member execution window travels beside the member
+    # resource rollup rather than inside it: it is a different measurement
+    # with its own endpoint, and folding it into this dict would make the
+    # shared-member guard's terms ambiguous.
     if telemetry.turn_resources is not None:
         resources["turn_resources"] = telemetry.turn_resources
     return resources

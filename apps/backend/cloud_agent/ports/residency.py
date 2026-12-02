@@ -36,9 +36,9 @@ class ResidencyRepository(Protocol):
         running the thread's turn on this host. Attempt id, lease generation,
         current-job ownership, membership ownership, status, and lease expiry
         are checked in the same transaction as rotation, so a delayed request
-        from a superseded attempt cannot end its successor's residency. The
-        membership generation only ever increments, so every credential bound
-        to an earlier generation stops opening anything.
+        from a superseded attempt cannot take over its successor's residency.
+        The membership generation only ever increments, so every credential
+        handed out for an earlier generation stops being accepted.
 
         ``runtime_id`` and ``runtime_version`` are accepted for the worker
         contract and not stored: the sandbox the membership belongs to is the
@@ -74,7 +74,7 @@ class ResidencyRepository(Protocol):
     ) -> bool:
         """End a residency (teardown/eviction) — only its own generation.
 
-        Returns whether this call released it.
+        Returns whether this released it.
         """
         ...
 
@@ -96,7 +96,7 @@ class ResidencyRepository(Protocol):
         in the same UPDATE that releases the residency. The membership must also
         have accepted the stopped/lost observation; checking any of these in
         Python would recreate the revoke-after-mint race this method exists to
-        prevent.
+        prevent. Returns whether this released it.
         """
         ...
 

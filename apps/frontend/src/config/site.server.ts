@@ -13,9 +13,9 @@
 // 2. The control plane's public appearance settings are fetched. `process.env`
 //    supplies only its deployment address, image metadata, and the branding
 //    to show when that address is absent (the browser tests run the app that
-//    way). Importing `next/server` here means a client
-//    component that imports this file fails the build instead of quietly
-//    shipping server configuration into the browser bundle.
+//    way). Importing `next/server` here means a client component that imports
+//    this file fails the build instead of quietly shipping server
+//    configuration into the browser bundle.
 //
 // Nothing else may read these variables. `site.ts` holds the parsing so it
 // stays testable without a request.

@@ -84,7 +84,6 @@ MAX_SUMMED_CONTAINERS = 1000
 #: as continuous use. Hosts report every 30 seconds and sample every 15; a
 #: longer gap means reports were lost, and use during it is not assumed.
 MAX_SAMPLE_GAP_SECONDS = 120.0
-
 CONTAINER_CURSOR_SCOPE = cursor_scope(["owner-containers"])
 
 _MEMORY_LIMIT = re.compile(r"(\d+(?:\.\d+)?)([bkmgt]?)b?")
@@ -271,8 +270,8 @@ class OwnerResourceDay(OwnerResourceTotals):
 class OwnerResourceHistory(BaseModel):
     """The owner's container use per UTC bucket, summed over every container.
 
-    ``days`` holds one entry per bucket; with a long range each entry is a
-    week or a month, which ``period.bucket`` names.
+    ``days`` has one entry per bucket of ``period``: a day, or with a long
+    range a week or a month, which ``period.bucket`` names.
     """
 
     model_config = ConfigDict(extra="forbid")

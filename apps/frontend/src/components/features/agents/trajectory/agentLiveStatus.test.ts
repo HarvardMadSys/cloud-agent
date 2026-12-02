@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { agentLiveStatus } from './agentLiveStatus';
+import { jobRow } from '@/test/agentJobs';
 
-const job = { id: 'job', state: 'running', current_attempt_id: 2 } as AgentJobApi;
+const job = jobRow({ id: 'job', state: 'running', current_attempt_id: 2 });
 const liveNote = (...args: Parameters<typeof agentLiveStatus>) => agentLiveStatus(...args)?.note;
 function event(
   id: number,

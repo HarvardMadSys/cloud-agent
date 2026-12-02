@@ -18,8 +18,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import assert_pool_idle, reset_agent_tables
-from tests.support.local_accounts import db_config
+from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS

@@ -16,7 +16,6 @@ from dataclasses import replace
 import pytest
 
 from cloud_agent_host.drivers import (
-    FLOOR_EVENT_TYPES,
     TURN_COMPLETED,
     TURN_FAILED,
     TURN_STARTED,
@@ -39,6 +38,8 @@ from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
 
+#: The floor events a driver adds around every turn, which the runner does not store.
+FLOOR_EVENT_TYPES = frozenset({TURN_STARTED, TURN_COMPLETED, TURN_FAILED})
 _ANSWER = {
     "type": "assistant",
     "message": {"content": [{"type": "text", "text": "done"}], "usage": {}},
@@ -77,6 +78,10 @@ class _LiveProcess:
 
     def stderr_text(self) -> str:
         return ""
+
+    def request_prefixes(self) -> list[dict]:
+        """No request meter runs beside this stand-in."""
+        return []
 
 
 def _live(

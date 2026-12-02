@@ -36,8 +36,9 @@ function job(id, prompt = id) {
     resident_state: 'live',
     cancel_requested: false,
     current_attempt_id: null,
+    attempt_telemetry: [],
     base_sha: 'a'.repeat(40),
-    output_branch: null,
+    output_branch: `agent/thread-${id}`,
     published_pr_url: null,
     detail: null,
     metadata: {},
@@ -186,6 +187,7 @@ export function createFixture() {
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
         model_connection_required: false,
+        disabled_model_connections: 0,
         model_connections: [connection],
         provided_sources: [],
         model_sign_in: null,
@@ -396,7 +398,7 @@ export function createFixture() {
         res,
         req.method === 'POST'
           ? state.terminals.at(-1)
-          : { terminals: state.terminals, max_sessions: 4, max_input_bytes: 65536 },
+          : { terminals: state.terminals, max_sessions: 4 },
       );
     } else if (/\/terminals\/[^/]+\/(input|resize)$/.test(api)) json(res, {});
     else if (/\/terminals\/[^/]+\/stream$/.test(api)) {

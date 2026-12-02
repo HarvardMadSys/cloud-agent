@@ -45,7 +45,7 @@ export function settingFact(
   if (inUse === null) {
     state = 'unreported';
   } else {
-    // Reset restores the deployment default, never the server's environment value.
+    // Reset restores the deployment default, never the server's own environment value.
     const target = admin ?? definition.default;
     state = inUse === target ? 'applied' : 'applying';
   }

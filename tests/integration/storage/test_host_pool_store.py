@@ -14,12 +14,11 @@ produces a nearly-right schema fails here rather than at cutover.
 from __future__ import annotations
 
 import asyncio
-import os
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from tests.support.db import heartbeat_one, reset_agent_tables
+from tests.support.db import db_config, heartbeat_one, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.domain.host_pool import (
@@ -43,38 +42,20 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
-
 
 @pytest_asyncio.fixture
 async def db():
     """A clean store over the shared test database."""
     import asyncpg
 
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-
-    db_config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
+    config = db_config()
     try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=10)
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=10)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
         return  # unreachable
 
-    apply_migrations(db_config)
+    apply_migrations(config)
 
     async def _reset() -> None:
         async with pool.acquire() as conn:
@@ -133,6 +114,7 @@ async def _create_job(store: Storage, **overrides) -> dict:
         "task_prompt": "do the thing",
         "runtime": "claude-code",
         "model": "glm-5.1",
+        "environment_selection": {},
     }
     params.update(overrides)
     return await store.conversation_commands.create_job(**params)
@@ -2604,10 +2586,10 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
     assert revived["generation"] == 2
 
 
-async def test_establish_returns_what_the_credential_mint_needs(store, hosts):
-    """Retained-session design §6: mint a thread-attributed grant from exactly
-    what the earn-gate already proved — the establishing claim's user, model
-    and attempt — so the row must carry all three."""
+async def test_establish_returns_what_the_residency_credential_needs(store, hosts):
+    """The residency's credential is issued from exactly what the earn-gate
+    already proved — the establishing claim's user, model and attempt — so the
+    row must carry all three."""
     await _enrol(store, "runner-a", hosts=hosts)
     job, claim, _sandbox = await _resident_chat(store, "runner-a", hosts=hosts)
 

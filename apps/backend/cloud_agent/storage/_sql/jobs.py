@@ -258,15 +258,15 @@ async def fail_discontinuous_follow_ups(
     *,
     parent_job_id: str | None = None,
 ) -> None:
-    """Fail the queued descendants of a chat whose sandbox was lost.
+    """Fail queued descendants that cannot preserve native continuity.
 
     A chat whose sandbox is lost -- its own context, or the group it shares,
     as when the group's restores run out -- is never claimed again, whatever
     the turn before it did. Terminal writers scope this cleanup to the parent
     they just changed; the periodic sweep handles the rest, such as the turns
-    a Fork sibling had queued when a writer for another chat lost their group.
-    Scheduling itself only checks eligibility and never needs to promote a
-    queued turn.
+    a Fork sibling had queued when a writer for another chat lost their
+    group. Scheduling itself only checks eligibility and never needs to
+    promote a queued turn.
     """
     invalid = await conn.fetch(
         f"""

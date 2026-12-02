@@ -103,7 +103,7 @@ async def read_thread_page(
     limit: int,
     anchor: bool = False,
 ) -> dict[str, Any] | None:
-    """Read one repeatable snapshot of a history page and the latest turn's identity."""
+    """Read one repeatable snapshot, including the queue and latest turn identity."""
     if not 1 <= limit <= THREAD_PAGE_MAX or (cursor is not None and after is not None):
         raise ValueError("Invalid thread history page request")
     async with conn.transaction(isolation="repeatable_read", readonly=True):
@@ -147,7 +147,6 @@ async def read_thread_page(
         ],
         "_entries": [dict(row) for row in entries[:limit]],
         "_has_more": len(entries) > limit,
-        "_forward": after is not None,
     }
 
 

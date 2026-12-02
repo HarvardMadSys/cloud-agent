@@ -73,8 +73,8 @@ async def _end_local_session(request: Request, response: Response) -> None:
         request.cookies, bearer_token(request.headers.get("authorization"))
     )
     if not looks_like_browser_token(token):
-        # Nothing of the session's shape names any session or browser: there
-        # is nothing to end, only a cookie to clear.
+        # Nothing of the session's shape names any browser: there is nothing
+        # to end, only a cookie to clear.
         expire_local_session_cookies(response)
         return
     try:

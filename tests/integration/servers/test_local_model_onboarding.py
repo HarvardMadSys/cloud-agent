@@ -16,7 +16,6 @@ end-to-end acceptance: no real provider, mail server or Kata host is used.
 from __future__ import annotations
 
 import json
-import os
 import re
 from types import SimpleNamespace
 from typing import Any
@@ -28,7 +27,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import _claim_body as _shared_claim
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 from tests.support.model_connections import with_connection_capability
 from tests.support.owners import on_connection
@@ -51,22 +50,6 @@ _BASE_URL = "https://provider.example/v1"
 _MODEL = "provider/coder-1"
 _HOST = "runner-onboarding"
 _IMAGE = "sha256:queue-test-image"
-
-
-def _db_config() -> dict[str, Any]:
-    database = os.environ.get("TEST_DB_NAME", "hybridinference_test_db")
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    if worker != "master":
-        database += f"_{worker}"
-    if "_test_" not in database:
-        pytest.fail("Onboarding regressions require an explicitly named test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "127.0.0.1"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": database,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 def _sse(*events: dict[str, Any]) -> httpx.Response:
@@ -113,7 +96,7 @@ async def _public_address(host: str, port: int) -> list[str]:
 @pytest_asyncio.fixture
 async def env(monkeypatch):
     reset_settings()
-    config = _db_config()
+    config = db_config()
     apply_migrations(config)
     pool = await asyncpg.create_pool(**config, min_size=1, max_size=8)
     async with pool.acquire() as connection:

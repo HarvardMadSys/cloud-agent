@@ -52,10 +52,10 @@ class PostgresResidencyRepository:
         enrolled. Attempt id, lease generation, current-job ownership,
         membership ownership, status, lease expiry and the host's enrollment
         are checked in the same transaction as rotation, so a delayed request
-        from a superseded attempt cannot end its successor's residency, and a
-        removed machine's saved worker token cannot mint fresh member
-        credentials. The membership generation only ever increments, so every
-        credential bound to an earlier generation stops opening anything.
+        from a superseded attempt cannot take over its successor's residency,
+        and a removed machine's saved worker token cannot open a new one. The
+        membership generation only ever increments, so every credential handed
+        out for an earlier generation stops being accepted.
 
         ``runtime_id`` and ``runtime_version`` are accepted for the worker
         contract and not stored: the sandbox the membership belongs to is the
@@ -140,7 +140,7 @@ class PostgresResidencyRepository:
         result["user_id"] = earns["user_id"]
         result["model"] = earns["model"]
         # What the establishing turn runs on, so the caller hands this
-        # residency the key of the connection it runs on.
+        # residency the credential of the connection the turn runs on.
         result["runtime"] = earns["runtime"]
         result["reasoning_effort"] = earns["reasoning_effort"]
         result["model_connection_id"] = earns["model_connection_id"]
@@ -157,10 +157,11 @@ class PostgresResidencyRepository:
 
         Returns the ``(thread_id, generation)`` of every residency extended;
         one missing from the answer was not extended. Only the generation that
-        holds a residency extends it. ``host`` narrows the write to the machine the row names: a
-        beat is a holder's statement, and a guessed (thread, generation) from
-        anywhere else must extend nothing. Expiry is equally final: a hot row
-        waiting for the reaper cannot use a late beat to regain authority.
+        holds a residency extends it. ``host`` narrows the write to the machine
+        the row names: a beat is a holder's statement, and a guessed (thread,
+        generation) from anywhere else must extend nothing. Expiry is equally
+        final: a hot row waiting for the reaper cannot use a late beat to
+        regain authority.
 
         One transaction for the whole beat: it locks the rows in thread order
         first, the order the storage lock order sets for several memberships.
@@ -214,7 +215,7 @@ class PostgresResidencyRepository:
     ) -> bool:
         """End a residency (teardown/eviction) — only its own generation.
 
-        Returns whether this call released it.
+        Returns whether this released it.
         """
         async with self._pool.acquire() as conn:
             released = await conn.fetchval(
@@ -243,7 +244,7 @@ class PostgresResidencyRepository:
         in the same UPDATE that releases the residency. The membership must also
         have accepted the stopped/lost observation; checking any of these in
         Python would recreate the revoke-after-mint race this method exists to
-        prevent.
+        prevent. Returns whether this released it.
         """
         async with self._pool.acquire() as conn:
             released = await conn.fetchval(

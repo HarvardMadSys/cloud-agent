@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import { soleTurnConversationState } from '@/test/conversationState';
 import '@testing-library/jest-dom/vitest';
 
@@ -34,9 +35,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi
-    .fn()
-    .mockResolvedValue({ terminals: [], max_sessions: 4, max_input_bytes: 65536 }),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
   getAgentJobGit: vi.fn().mockResolvedValue({ available: false }),
   getAgentJobGitMetadata: vi.fn().mockResolvedValue({
@@ -76,6 +75,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 function job(threadId = 'thread-first', overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: `job-${threadId}`,
+    turnNo: 1,
     threadId,
     title: 'Current task',
     prompt: 'Fix the issue',

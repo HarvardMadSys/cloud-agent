@@ -165,7 +165,8 @@ class AgentTerminalSessionListResponse(BaseModel):
     """Interactive terminal sessions retained by one live workspace."""
 
     terminals: list[AgentTerminalSessionResponse] = Field(default_factory=list)
-    #: The owning sandbox manager's per-workspace terminal limit.
+    #: The owning sandbox manager's per-workspace terminal limit, which the
+    #: browser enforces before asking for another terminal.
     max_sessions: int
     #: The most input bytes the owning sandbox manager accepts in one request.
     max_input_bytes: int

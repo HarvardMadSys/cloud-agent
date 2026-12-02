@@ -2,6 +2,7 @@
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { soleTurnConversationState } from '@/test/conversationState';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -76,6 +77,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
+import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/questions', () => ({
   listThreadQuestions: vi
@@ -234,6 +236,8 @@ const AGENT_CONFIG = agentConfig({
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
@@ -277,32 +281,26 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 /** A later turn of the conversation, as the thread read returns it. */
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
+    ...RUNNING_JOB,
     id: 'ajob_later',
     thread_id: 'ajob_1',
-    parent_job_id: null,
-    revision: 0,
-    output_branch: 'agent/ajob_1',
+    parent_job_id: 'ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
-    cancel_requested: false,
     current_attempt_id: null,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     turn_no: 2,
     state: 'succeeded',
     conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
-    runtime: 'claude-code',
     model: 'qwen-test',
     model_connection_id: TEST_CONNECTION,
     ...overrides,
   };
 }
 
-const openWorkspace = () => fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+function openWorkspace() {
+  fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+}
 
 function addSideChat() {
   fireEvent.click(screen.getByRole('button', { name: 'New Side Chat' }));
@@ -310,7 +308,7 @@ function addSideChat() {
 
 function sideChatFixture() {
   installSideChatLocks();
-  const source = {
+  const source = jobRow({
     id: 'tabs-main',
     thread_id: 'tabs-main-thread',
     sandbox_id: 'tabs-group',
@@ -318,6 +316,8 @@ function sideChatFixture() {
     native_state: 'ready',
     native_fork_available: true,
     turn_no: 1,
+    revision: 1,
+    thread_revision: 1,
     state: 'succeeded',
     conversation_state: 'idle',
     task_prompt: 'Main',
@@ -326,7 +326,7 @@ function sideChatFixture() {
     model_connection_id: TEST_CONNECTION,
     repo: 'owner/repository',
     current_attempt_id: null,
-  } as AgentJobApi;
+  });
   const jobs = new Map([[source.id, source]]);
   let forks = 0;
   vi.mocked(getAgentJob).mockImplementation(async (id) => jobs.get(id)!);
@@ -400,13 +400,8 @@ const HISTORY = [
 ];
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
-    const job = makeJob({
-      state: 'done',
-      turnNo: 1,
-      threadId: 'thread-questions',
-      currentAttemptId: 1,
-    });
-    const latest = {
+    const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
+    const latest = jobRow({
       id: 'newer-live-job',
       thread_id: 'thread-questions',
       turn_no: 2,
@@ -415,7 +410,7 @@ describe('JobDetail', () => {
       cancel_requested: false,
       native_state: 'ready',
       task_prompt: 'Next task',
-    } as AgentJobApi;
+    });
     vi.mocked(listThreadQuestions).mockResolvedValue({
       job_id: latest.id,
       attempt_id: 2,
@@ -1225,7 +1220,7 @@ describe('JobDetail', () => {
 
   it('lazily prepares a real side session and isolates Escape on the tab button', async () => {
     installSideChatLocks();
-    const source = {
+    const source = jobRow({
       id: 'real-main',
       thread_id: 'main-contract',
       sandbox_id: 'group',
@@ -1241,7 +1236,7 @@ describe('JobDetail', () => {
       model_connection_id: TEST_CONNECTION,
       repo: 'owner/repository',
       current_attempt_id: null,
-    } as AgentJobApi;
+    });
     const child = {
       ...source,
       id: 'real-side',
@@ -1389,14 +1384,12 @@ describe('JobDetail', () => {
       patch: '',
       commits: [],
     });
-    // Absent by default; the stats bar's own file covers what it renders.
+    // None by default: the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
     vi.mocked(createAgentTerminal).mockReset();
     vi.mocked(deleteAgentTerminal).mockReset();
-    vi.mocked(listAgentTerminals)
-      .mockReset()
-      .mockResolvedValue({ terminals: [], max_sessions: 4, max_input_bytes: 65536 });
+    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
     vi.mocked(resizeAgentTerminal).mockReset();
     vi.mocked(streamAgentTerminal).mockReset();
     vi.mocked(writeAgentTerminalInput).mockReset();
@@ -2220,6 +2213,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -2296,6 +2290,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_2',
               turnNo: 2,
+              state: 'done',
               forkable: true,
               messages: [],
               events: [
@@ -3700,12 +3695,10 @@ describe('JobDetail', () => {
               },
             ],
           })}
-          threadJobs={
-            [
-              { id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 },
-              { id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 },
-            ] as AgentJobApi[]
-          }
+          threadJobs={[
+            jobRow({ id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 }),
+            jobRow({ id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 }),
+          ]}
           events={
             [
               record(501, 'ajob_0', 1, 'tool_use', launch),
@@ -3788,23 +3781,22 @@ describe('JobDetail', () => {
       resources: null,
     });
     const historicalJobs = Array.from({ length: 50 }, (_, index) => ({
+      ...jobRow({ state: 'succeeded', published_pr_url: null }),
       id: `past-${index}`,
-      state: 'succeeded',
       turn_no: index + 1,
       current_attempt_id: index + 1,
       task_prompt: `Completed task ${index}`,
-      published_pr_url: null,
-    })) as AgentJobApi[];
+    }));
     const threadJobs = [
       ...historicalJobs,
-      {
+      jobRow({
         id: 'ajob_1',
         state: 'running',
         turn_no: 51,
         current_attempt_id: 51,
         task_prompt: 'Current task',
         published_pr_url: null,
-      } as AgentJobApi,
+      }),
     ];
     const historicalEvents: AgentThreadEventApi[] = historicalJobs.flatMap((turn, index) =>
       Array.from({ length: 100 }, (_, offset) => ({
@@ -5038,6 +5030,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Earlier answer', attemptNo: 1 }],
@@ -5072,6 +5065,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -5117,6 +5111,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_success',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Settled answer', attemptNo: 1 }],
@@ -5124,6 +5119,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_failed',
               turnNo: 2,
+              state: 'failed',
               forkable: false,
               messages: [
                 {
@@ -5164,6 +5160,7 @@ describe('JobDetail', () => {
     const historicalTurn = {
       jobId: 'ajob_0',
       turnNo: 1,
+      state: 'done' as const,
       forkable: true,
       messages: HISTORY,
       events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
@@ -5774,6 +5771,7 @@ describe('the trajectory tab', () => {
         {
           jobId: 'ajob_0',
           turnNo: 1,
+          state: 'done',
           forkable: true,
           messages: HISTORY,
           events: [{ kind: 'message', text: 'Earlier answer' }],
@@ -5868,6 +5866,7 @@ describe('conversation turn navigation', () => {
   const EARLIER_TURN = {
     jobId: 'ajob_0',
     turnNo: 1,
+    state: 'done' as const,
     forkable: false,
     messages: [
       {

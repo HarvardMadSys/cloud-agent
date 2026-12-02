@@ -386,7 +386,6 @@ function settingsSnapshot(webBaseUrl: string | null, revision = 3): AgentAdminSe
     definitions: [],
     values: { web_base_url: webBaseUrl },
     secret_configured: {},
-    bootstrap: [],
   };
 }
 /** Complete step 1 and wait for the site-address step. */

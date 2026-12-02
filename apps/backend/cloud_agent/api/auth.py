@@ -59,7 +59,7 @@ from cloud_agent.application.accounts import (
     normalize_login_name,
     require_strong_password,
 )
-from cloud_agent.deployment.site_content import site_content, terms_text_for
+from cloud_agent.deployment.site_content import site_content
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
@@ -204,7 +204,7 @@ def _terms() -> dict[str, Any]:
     """The deployment's Terms files when it has them, else the Admin settings."""
     files = site_content().terms
     if files:
-        return {"terms_url": "", "terms_text": terms_text_for(files), "terms_by_locale": files}
+        return {"terms_url": "", "terms_by_locale": files}
     return {"terms_url": terms_url(), "terms_text": text_setting("accounts.terms_text").strip()}
 
 

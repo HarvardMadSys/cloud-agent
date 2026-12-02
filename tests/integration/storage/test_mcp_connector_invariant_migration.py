@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.mcp_connectors import insert_connector
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -74,7 +74,7 @@ async def _remote_connection(store: Storage, *, label: str) -> dict:
 @pytest.mark.asyncio
 async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(pool) -> None:
     """0058 backfills valid authority and removes every stale alternative."""
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     store = Storage(pool)
 

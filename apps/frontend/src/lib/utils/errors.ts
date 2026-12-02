@@ -1,8 +1,8 @@
+// Product copy for the codes the client assigns itself: from a response's
+// status when its body is not JSON, or from a request that never got one. A
+// code the control plane sends shows its own message, and jsonOrThrow infers
+// nothing from message wording.
 export const ERROR_MESSAGES: Record<string, string> = {
-  // Only codes this client assigns itself (httpStatusToErrorCode, safeFetch).
-  // A control-plane refusal carries its own `type` and message, shown as
-  // sent, and jsonOrThrow infers nothing from message wording.
-
   // Rate limiting
   RATE_LIMIT_EXCEEDED: 'Too many requests. Please try again later',
 

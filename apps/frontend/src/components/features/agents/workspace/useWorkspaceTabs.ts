@@ -78,7 +78,7 @@ export function useWorkspaceTabs(
   source: AgentJob,
   jobs: AgentJobApi[],
 ) {
-  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId ?? source.id)}`;
+  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
   const [stored, setStored] = useState(() => ({ key, state: read(key) }));
   // Reset before rendering children when navigating to another thread/account.
   if (stored.key !== key) setStored({ key, state: read(key) });

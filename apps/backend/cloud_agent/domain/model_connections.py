@@ -87,7 +87,9 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
     "effort_unknown": (
         "This model's provider has not declared which reasoning levels it accepts, so only "
-        "Auto can run. Refresh its reasoning levels in Settings, or leave reasoning on Auto."
+        "Auto can run. Leave reasoning on Auto. On a connection of your own, refresh its "
+        "reasoning levels in Settings; a model this deployment provides is refreshed by the "
+        "deployment administrator."
     ),
     "effort_level_unsupported": (
         "That reasoning level is not one this model's provider declares for this agent. "
@@ -268,11 +270,6 @@ def verified_protocols(connection: dict[str, Any], model: str) -> list[str]:
     return supported_protocols(current_check(connection, model))
 
 
-def usable_runtimes(result: dict[str, Any]) -> list[str]:
-    """The agents one verification result lets run its model; empty refuses the save."""
-    return sorted(runtime_plans(supported_protocols(result)))
-
-
 def model_paths(connection: dict[str, Any], model: str) -> dict[str, ProtocolPlan]:
     """Every runtime ``model`` can run on through ``connection``, with its plan.
 
@@ -363,6 +360,5 @@ __all__ = [
     "require_usable",
     "supported_protocols",
     "taken_model",
-    "usable_runtimes",
     "verified_protocols",
 ]

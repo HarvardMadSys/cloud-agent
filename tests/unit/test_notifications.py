@@ -16,6 +16,7 @@ from typing import Any
 
 import asyncpg
 import pytest
+from tests.support.observers import held_notifications
 
 from cloud_agent.workers import notifications
 from cloud_agent.workers.change_wakes import NotifyOutbox
@@ -203,7 +204,7 @@ async def test_the_listening_connection_sends_the_outbox_and_drops_its_own_echo(
             await _eventually(lambda: connection.sent)
             assert connection.sent == [[(JobEventSignal.channel, "ajob_1")]]
             assert not woken.is_set(), "its own echo is not delivered"
-            assert outbox.held() == 0
+            assert held_notifications(outbox) == 0
 
             connection.deliver(JobEventSignal.channel, "ajob_1")
             assert woken.is_set(), "another backend's notification still is"

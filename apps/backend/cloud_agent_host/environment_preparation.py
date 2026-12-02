@@ -169,11 +169,10 @@ class EnvironmentPreparation:
         cancel: threading.Event | None = None,
     ) -> dict[str, Any]:
         """Run installation once and startup once per actual Docker boot."""
-        if hasattr(backend, "spawn_environment_script"):
-            from cloud_agent_host.environment_process import prepare_tool_home
+        from cloud_agent_host.environment_process import prepare_tool_home
 
-            # Create shared package directories even when both scripts are empty.
-            prepare_tool_home(backend.manager, backend.spec, 30000)
+        # Create shared package directories even when both scripts are empty.
+        prepare_tool_home(backend.manager, backend.spec, 30000)
         inspection = backend.manager.inspect(backend.spec.container_name)
         if inspection is None or not inspection.running:
             raise SandboxError("Environment container is not running")
@@ -328,11 +327,10 @@ class EnvironmentPreparation:
         fingerprint means the same script and setup values. A snapshot was
         built for another workspace, so its update script still runs here.
         """
-        read = getattr(backend.manager, "read_environment_setup_marker", None)
-        if read is None:
-            return
         try:
-            raw = read(backend.spec, expected_container_id=container_id)
+            raw = backend.manager.read_environment_setup_marker(
+                backend.spec, expected_container_id=container_id
+            )
             marker = json.loads(raw) if raw else None
         except (SandboxError, ValueError):
             return
@@ -366,11 +364,10 @@ class EnvironmentPreparation:
         backend: RetainedChatBackend, environment: BoundEnvironment, container_id: str
     ) -> None:
         """Record in the layer that this binding's installation is complete."""
-        write = getattr(backend.manager, "write_environment_setup_marker", None)
-        if write is None or not environment.setup_fingerprint:
+        if not environment.setup_fingerprint:
             return
         write_setup_marker(
-            write,
+            backend.manager.write_environment_setup_marker,
             backend.spec,
             container_id,
             setup_fingerprint=environment.setup_fingerprint,

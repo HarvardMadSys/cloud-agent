@@ -46,7 +46,6 @@ def store() -> OneFake:
                         "updated_at": 1,
                         "thread_id": "athr_test",
                         "thread_sandbox": {
-                            "shared_live": True,
                             "thread_id": "athr_test",
                             "origin_thread_id": "athr_test",
                         },
@@ -131,13 +130,13 @@ async def test_one_broken_host_does_not_skip_other_terminal_markers(
             "id": "ajob_broken",
             "updated_at": 1,
             "thread_id": "athr_broken",
-            "thread_sandbox": {"shared_live": True},
+            "thread_sandbox": {"thread_id": "athr_broken"},
         },
         {
             "id": "ajob_ready",
             "updated_at": 2,
             "thread_id": "athr_ready",
-            "thread_sandbox": {"shared_live": True},
+            "thread_sandbox": {"thread_id": "athr_ready"},
         },
     ]
     broken = SimpleNamespace(

@@ -86,7 +86,8 @@ class FakeHostPoolStore(AllCapabilities):
             "updated_at": datetime.now(UTC),
         }
         self.establish_answer: dict[str, Any] | None = None
-        self.beat_answers: dict[tuple[str, int], str | None] = {}
+        #: The residencies a beat extends; any other is not extended.
+        self.beat_extends: set[tuple[str, int]] = set()
         #: Every batch of residency beats, as the store was asked for it.
         self.beat_batches: list[list[tuple[str, int]]] = []
         self.fail_beats = False
@@ -564,7 +565,7 @@ class FakeHostPoolStore(AllCapabilities):
         self.beat_batches.append(list(residencies))
         if self.fail_beats:
             raise RuntimeError("database unavailable")
-        return {beat for beat in residencies if self.beat_answers.get(beat) is not None}
+        return set(residencies) & self.beat_extends
 
     async def release_residency(self, *, thread_id: str, generation: int, host: str) -> bool:
         self.release_calls.append((thread_id, generation, host, None))
@@ -1143,12 +1144,12 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     """
     from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
     from cloud_agent_host.container.sandbox import ContainerBackend
+    from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
-    downloaded = "\n".join(  # the ``default`` namespace's repository
-        f"default-agent-runtime-37a8eec1ce19:claude-code_2.1.{n}_0123456789ab" for n in range(70)
-    )
+    repo = repository("default")
+    downloaded = "\n".join(f"{repo}:claude-code_2.1.{n}_0123456789ab" for n in range(70))
     inspected = json.dumps(
         {
             "Id": "sha256:local",
@@ -2683,7 +2684,6 @@ def _live_group(*members: tuple[str, int]) -> dict[str, Any]:
         "running": True,
         "activity_active": True,
         "idle_remaining_seconds": 1799.5,
-        "shared_live": True,
         "members": [
             {
                 "thread_id": thread_id,
@@ -2715,7 +2715,6 @@ async def test_host_heartbeat_reconciles_exact_retained_docker_observations(resi
                     "running": True,
                     "activity_active": False,
                     "idle_remaining_seconds": 1799.5,
-                    "shared_live": True,
                     "members": [],
                 }
             ]
@@ -2773,32 +2772,6 @@ async def test_host_heartbeat_drops_bad_telemetry_and_still_reports_lifecycle(re
     assert observation.get("terminal_count") is None
 
 
-async def test_host_heartbeat_rejects_a_non_shared_sandbox_observation(residency_client):
-    client, store = residency_client
-    credential = await _enroll(client, store)
-
-    response = await client.post(
-        "/v1/agent/host/heartbeat",
-        json={
-            "retained_sandboxes": [
-                {
-                    "thread_id": "athr_old",
-                    "sandbox_id": "asbx_old",
-                    "container_id": "0123456789abcdef",
-                    "generation": 1,
-                    "activation_generation": 1,
-                    "running": True,
-                    "shared_live": False,
-                }
-            ]
-        },
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 422
-    assert store.sandbox_observations == []
-
-
 @pytest.mark.parametrize("member_generations", [None, {"athr_1": 8}])
 async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
     residency_client, member_generations
@@ -2831,9 +2804,7 @@ async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "shared_live": True}
-    ]
+    assert response.json()["retained_sandboxes_stop"] == [{**store.sandbox_stop_due}]
 
 
 async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(residency_client):
@@ -2865,9 +2836,7 @@ async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(reside
         headers={"Authorization": f"Bearer {credential}"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "shared_live": True}
-    ]
+    assert response.json()["retained_sandboxes_stop"] == [{**store.sandbox_stop_due}]
 
 
 # ── Host capacity: the optional block and the history endpoint ─────────
@@ -3296,5 +3265,5 @@ async def test_a_due_stop_is_fenced_to_the_activation_the_beat_reported(residenc
 
     assert response.status_code == 200, response.text
     assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "activation_generation": 3, "shared_live": True}
+        {**store.sandbox_stop_due, "activation_generation": 3}
     ]

@@ -457,7 +457,7 @@ export function ServerSettingsPanel({
                     <tbody className="divide-y divide-border">
                       {group.definitions.map((definition) => {
                         const fact = settingFact(definition, globalValues, host);
-                        const override = host.settings_desired?.[definition.key] ?? null;
+                        const override = host.settings_desired[definition.key] ?? null;
                         return (
                           <tr key={definition.key}>
                             <th

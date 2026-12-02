@@ -134,13 +134,6 @@ def test_the_host_starts_the_service_as_its_own_user():
     assert not 11001 <= BROWSER_SERVICE_UID < 11001 + 128
 
 
-@pytest.mark.parametrize("outcome", [127, 126])
-def test_an_image_without_the_browser_is_left_alone(outcome, caplog):
-    with caplog.at_level(logging.WARNING):
-        ensure_browser_service(_Manager(outcome), SimpleNamespace(container_name="c"))
-    assert not caplog.records
-
-
 @pytest.mark.parametrize("outcome", [1, SandboxError("exec failed")])
 def test_a_service_that_cannot_start_never_blocks_the_member(outcome, caplog):
     with caplog.at_level(logging.WARNING):
@@ -170,7 +163,6 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
         sandbox_id="asbx_group",
         generation=1,
         runtime_id=runtime_id,
-        shared_live=True,
     )
     launch = replace(
         ResidentLaunch(

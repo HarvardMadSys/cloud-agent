@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
-from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, bootstrap_snapshot
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
@@ -899,19 +898,10 @@ def initial_settings(
     """
     result: dict[str, Any] = {}
     values: dict[str, SettingValue] = {setting.key: setting.default for setting in SETTINGS}
-    imported: dict[str, SettingValue] = {}
-    if keys is None and os.environ.get("AGENT_COMPUTE_CONFIG"):
-        from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-        configuration = ComputeConfiguration.from_env()
-        imported = {
-            "compute.poll_seconds": configuration.poll_seconds,
-            "compute.observation_seconds": configuration.observation_seconds,
-        }
     for setting in SETTINGS:
         if keys is not None and setting.key not in keys and setting.storage_key not in keys:
             continue
-        value: Any = imported.get(setting.key, setting.default)
+        value: Any = setting.default
         raw = os.environ.get(setting.env, "") if setting.env else ""
         if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
             value = ""
@@ -926,7 +916,7 @@ def initial_settings(
                             f"({setting.env}): use at least {setting.minimum_bytes} bytes"
                         ) from None
                     raise ValueError(f"Invalid initial configuration for {setting.label}") from None
-                value = imported.get(setting.key, setting.default)
+                value = setting.default
                 if problems is not None:
                     problems.append(
                         f"{setting.env} is not a valid {setting.label}; imported the default"
@@ -985,7 +975,6 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
         "secret_configured": {
             setting.key: bool(values[setting.key]) for setting in SETTINGS if setting.secret
         },
-        "bootstrap": bootstrap_snapshot(values),
         "setup": setup_status(values),
     }
 
@@ -1045,8 +1034,6 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
         ]
         # A shared encryption key alone does not mean an optional provider is enabled.
         started = any(values[field] for field in fields if field != "source_control_encryption_key")
-        if key == "compute":
-            started = started or bool(os.environ.get("AGENT_COMPUTE_CONFIG"))
         groups.append(
             {
                 "key": key,

@@ -104,6 +104,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'subagent.instructions': '主 Agent 的指示',
   'subagent.fromMain': '来自主 Agent',
   'subagent.activity': '子 Agent 活动',
+  'subagent.switch': '切换到子 Agent',
   'subagent.empty': '此子 Agent 还没有记录任何活动。',
 
   'toolActivity.status.pending': '待处理',
@@ -133,6 +134,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolActivity.title.followUp': '跟进子 Agent',
   'toolActivity.title.interrupt': '中断子 Agent',
   'toolActivity.title.list': '列出子 Agent',
+  'toolActivity.taskActivity': '任务活动',
   'toolActivity.prompt': '提示词',
   'toolActivity.message': '消息',
   'toolActivity.tasksDone': '已标记完成 {completed}/{total}',

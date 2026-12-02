@@ -1,11 +1,11 @@
-"""Usage, queue and approval hints, and the relay's wake-up, on Postgres.
+"""Usage, queue and approval hints, and the MCP relay's wake-up, on Postgres.
 
 Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
 the message queue or a tool approval changed. Its publication hints and the
-wake-ups of the snapshot and publish workers went with the platform publisher
-(#1103), and ``0132`` dropped their triggers. Negative answers are made exact
-with a sentinel: Postgres delivers notifications in commit order, so if the
-sentinel sent afterwards is the next one heard, nothing was sent before it.
+wake-ups of the snapshot, publish and ledger workers went with those workers:
+``0132`` and ``0133`` drop them. Negative answers are made exact with a
+sentinel: Postgres delivers notifications in commit order, so if the sentinel
+sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from tests.integration.storage.test_agent_job_store import (
     store as store,
 )
 from tests.integration.storage.test_mcp_connection_store import _connect, _invocation
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
@@ -32,6 +32,9 @@ from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
+#: The channel ``0032``'s triggers woke the control plane's background workers
+#: on, until ``0133`` dropped them with the workers.
+BACKGROUND = "agent_background_work"
 
 
 class Heard:
@@ -56,7 +59,7 @@ class Heard:
 
 
 async def _listen(channel: str) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()), channel)
+    heard = Heard(await asyncpg.connect(**db_config()), channel)
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -221,8 +224,15 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
         await decisions.connection.close()
 
 
-async def test_the_hints_go_with_a_downgrade_and_come_back(store, pool):
-    config = _db_config()
+async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
+    config = db_config()
+    # What 0032 made and stands at head: 0132, 0133 and 0135 dropped the rest.
+    standing = {
+        "agent_notify_owner",
+        "agent_notify_queue_changed",
+        "agent_notify_mcp_changed",
+        "agent_notify_mcp_decided",
+    }
 
     async def functions() -> set[str]:
         async with pool.acquire() as conn:
@@ -236,18 +246,22 @@ async def test_the_hints_go_with_a_downgrade_and_come_back(store, pool):
             )
         return {row["proname"] for row in rows}
 
-    standing = {
-        "agent_notify_owner",
-        "agent_notify_queue_changed",
-        "agent_notify_mcp_changed",
-        "agent_notify_mcp_decided",
-    }
     assert await functions() == standing
+    # Seed with the current writer before restoring the historical schema:
+    # newer thread columns need not exist at the revision under test.
+    job = await _create_job(store)
     try:
-        # Through 0132's downgrade, which restores the five it dropped, to
-        # before 0032, whose downgrade drops all nine.
         downgrade_to(config, "0031_owner_change_notify")
         assert await functions() == set()
+        background = await _listen(BACKGROUND)
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"]
+                )
+            assert await background.until_quiet(pool) == []
+        finally:
+            await background.connection.close()
     finally:
         apply_migrations(config)
     assert await functions() == standing

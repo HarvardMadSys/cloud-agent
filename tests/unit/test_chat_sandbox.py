@@ -1410,7 +1410,6 @@ def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1489,7 +1488,6 @@ def test_every_runtime_credential_reaches_a_resident_exec_by_name_only(monkeypat
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id=name,
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1540,7 +1538,6 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1567,14 +1564,15 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
     assert script.count("-path /agent-state/claude ") == walks
     assert "normalize /agent-state/claude/projects" in script
     assert "/home/agent-member-" not in script
-    # The trusted collections hold other members' 0700 homes; a traversal
-    # into them would fail on the first one it cannot open.
+    # The trusted collections, and those an earlier release kept the same homes
+    # in, hold other members' 0700 homes; a traversal into them would fail on
+    # the first one it cannot open.
     for runtime_id in ("codex", "opencode", "kilo"):
         assert script.count(f"-path /agent-state/{runtime_id}-homes ") == walks
+        assert script.count(f"-path /agent-state/{runtime_id}-members ") == walks
     # A member's provider home is never widened, not even by its owner: the
     # pass no longer enters the collections at all.
-    assert "-members/" not in script
-    assert "-homes/" not in script
+    assert "-homes/" not in script and "-members/" not in script
     assert '"$member"' not in script
     assert calls[0][1]["user_uid"] == MEMBER_UID_BASE
 
@@ -1608,7 +1606,7 @@ def test_a_member_pipe_joins_two_member_execs_without_a_shared_file(monkeypatch,
         "os.execvp(args[0], args)\n"
     )
     docker.chmod(0o755)
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
     monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
     received = tmp_path / "received"
@@ -1652,7 +1650,7 @@ def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
         "os.execvp(args[0], args)\n"
     )
     docker.chmod(0o755)
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
     monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
 
@@ -1671,7 +1669,7 @@ def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
 
 
 def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypatch):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[tuple[list[str], dict]] = []
     answers = iter(
@@ -1698,7 +1696,7 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
 
 
 def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[tuple[list[str], dict]] = []
 
@@ -1724,7 +1722,7 @@ def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch)
 
 @pytest.mark.parametrize("owners", [b"0\n", b"10001\n", b"11005\n", b"not-a-uid\n"])
 def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[dict] = []
 
@@ -1745,7 +1743,6 @@ def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monk
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1782,7 +1779,6 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1825,7 +1821,6 @@ def test_shared_writer_freeze_runs_as_each_owner_without_cap_kill(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=3,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1871,7 +1866,6 @@ def test_shared_writer_freeze_replacement_runs_exact_id_cleanup(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1924,7 +1918,6 @@ def test_shared_writer_thaw_reads_manifest_and_resumes_as_each_owner(monkeypatch
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2473,7 +2466,6 @@ def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypat
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))

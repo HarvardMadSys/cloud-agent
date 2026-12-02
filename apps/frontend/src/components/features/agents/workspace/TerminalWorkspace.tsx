@@ -76,8 +76,8 @@ export function TerminalWorkspace({
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
-  // The owning sandbox manager's terminal limit, known once the listing lands.
-  // Until then none applies here; the sandbox manager enforces it regardless.
+  // The sandbox manager's limits, unknown (and so not applied here) until the
+  // listing answers. The sandbox manager enforces its own regardless.
   const [maxSessions, setMaxSessions] = useState(Number.POSITIVE_INFINITY);
   const [maxInputBytes, setMaxInputBytes] = useState<number | undefined>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
@@ -159,17 +159,11 @@ export function TerminalWorkspace({
     loadedWorkspaceRef.current = requestWorkspace;
     setLoading(true);
     void listAgentTerminals(jobId)
-      .then((listing) => {
+      .then((response) => {
         if (!requestIsCurrent(requestWorkspace, generation)) return;
-        const items = listing.terminals;
-        const maximum = listing.max_sessions;
-        const inputMaximum = listing.max_input_bytes;
-        setMaxInputBytes(
-          Number.isInteger(inputMaximum) && inputMaximum >= 4 ? inputMaximum : undefined,
-        );
-        setMaxSessions(
-          Number.isInteger(maximum) && maximum > 0 ? maximum : Number.POSITIVE_INFINITY,
-        );
+        const items = response.terminals;
+        setMaxInputBytes(response.max_input_bytes);
+        setMaxSessions(response.max_sessions);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened

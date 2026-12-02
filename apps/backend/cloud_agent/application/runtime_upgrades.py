@@ -39,9 +39,6 @@ from cloud_agent_shared.runtime_downloads import (
     is_exact_version,
 )
 
-#: The npm registry this page reads; set the same value on the hosts.
-ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
-
 #: The page's states. ``downloading`` covers fetching and checking alike:
 #: the admin waits either way, and the bar moves through both.
 STATE_DOWNLOADING = "downloading"
@@ -66,7 +63,8 @@ _STABLE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 def configured_registry_url() -> str:
     """The saved registry (``runtime_registry_url``), ``""`` for the public one.
 
-    Before this process adopts a settings snapshot, it is the environment's value.
+    Before this process adopts a settings snapshot the registry reads the
+    environment, as it always did.
     """
     from cloud_agent.settings import text_setting
 
@@ -79,12 +77,12 @@ def registry_url() -> str:
 
 
 def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
-    """Online hosts that report downloading from another registry than the saved one.
+    """Online hosts not known to download from the saved registry, by name.
 
-    Every heartbeat of a host that downloads agent versions reports the
-    registry its next download uses (``config_reports``), and every answer
-    tells it the saved one. A host that reports none downloads nothing, so no
-    update waits for it.
+    A host that downloads agent versions reports the registry its next
+    download uses (``config_reports``); one that reports another value is
+    lagging. A host that reports none downloads nothing (only a container
+    backend builds downloaded versions), so no update waits for it.
     """
     configured = configured_registry_url()
     lagging: list[str] = []
@@ -92,7 +90,9 @@ def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
         if host.get("status") != HOST_ONLINE:
             continue
         reported = (host.get("config_reports") or {}).get("runtime_registry_url")
-        if reported is not None and str(reported).strip().rstrip("/") != configured:
+        if reported is None:
+            continue
+        if str(reported).strip().rstrip("/") != configured:
             lagging.append(str(host.get("host")))
     return sorted(lagging)
 

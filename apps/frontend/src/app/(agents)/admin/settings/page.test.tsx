@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool, HostSettingDefinition } from '@/lib/api/admin';
-import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -79,7 +78,7 @@ import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
-import { applicationSnapshot, upgrades } from './settingsTestFixtures';
+import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -99,21 +98,7 @@ const cloudLabDefaults = {
 const getArchiveSettings = vi.mocked(getSandboxArchiveSettings);
 const updateArchiveSettings = vi.mocked(updateSandboxArchiveSettings);
 
-const archiveSettings: SandboxArchiveSettings = {
-  checkpoints_enabled: true,
-  enabled: false,
-  s3_uri: 's3://freeinference/cloud-agent/sandbox',
-  region: 'us-east-1',
-  kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
-  expected_bucket_owner: '123456789012',
-  aws_access_key_id: '',
-  aws_secret_access_key_configured: false,
-  max_archive_bytes: 2_147_483_648,
-  multipart_threshold_bytes: 8_388_608,
-  multipart_part_bytes: 8_388_608,
-  revision: 1,
-  updated_at: null,
-};
+const archiveSettings = sandboxArchiveSettings();
 
 function organizedApplicationSnapshot(): AgentAdminSettings {
   const fields = [
@@ -380,7 +365,6 @@ beforeEach(() => {
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
   });
   vi.mocked(setAgentAdminSettings).mockReset();
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -551,7 +535,6 @@ describe('admin Settings', () => {
       ],
       values: { 'site.app_name': 'Cloud Agent' },
       secret_configured: {},
-      bootstrap: [],
     });
     renderSettings();
     fireEvent.change(await loadedField('Application name'), {
@@ -609,6 +592,30 @@ describe('admin Settings', () => {
 describe('application category tabs', () => {
   beforeEach(() => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
+  });
+
+  it('resolves a category URL after definitions load', async () => {
+    const pending = deferred<AgentAdminSettings>();
+    vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
+    window.history.replaceState(
+      null,
+      '',
+      `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId('Source control'))}`,
+    );
+    const query = window.location.search;
+    renderSettings();
+    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await act(async () => pending.resolve(organizedApplicationSnapshot()));
+    expect(screen.getByRole('tab', { name: 'Source control' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tabpanel', { name: 'Source control' })).toBeVisible();
+    expect(screen.getByLabelText('GitHub App ID')).toBeVisible();
+    expect(window.location.search).toBe(query);
   });
 
   it('focuses a linked Source control field beside the other GitHub settings', async () => {
@@ -1319,7 +1326,12 @@ describe('global limits', () => {
   });
 
   it('saves archive policy atomically and waits for sandbox manager rollout', async () => {
-    updateArchiveSettings.mockResolvedValue({ ...archiveSettings, enabled: true, revision: 2 });
+    updateArchiveSettings.mockResolvedValue({
+      ...archiveSettings,
+      enabled: true,
+      checkpoints_enabled: true,
+      revision: 2,
+    });
     renderSettings('Sandbox');
 
     fireEvent.click(await screen.findByLabelText('Enable sandbox archives'));
@@ -1630,29 +1642,6 @@ describe('settings search', () => {
     expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('sandbox');
     expect(updateArchiveSettings).not.toHaveBeenCalled();
-  });
-
-  it('does not offer deployment notes as search results or a settings section', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue(
-      applicationSnapshot({
-        bootstrap: [
-          {
-            key: 'AGENT_DATABASE_URL',
-            label: 'Database connection',
-            description: 'Database connection supplied before the service starts.',
-          },
-        ],
-      }),
-    );
-    renderSettings();
-    await screen.findByRole('tab', { name: 'General' });
-    const results = searchFor('agent_database_url');
-    await waitFor(() =>
-      expect(within(results).getByRole('status')).toHaveTextContent('No settings found.'),
-    );
-    expect(within(results).queryAllByRole('button')).toHaveLength(0);
-    expect(screen.queryByRole('tab', { name: 'Deployment' })).not.toBeInTheDocument();
-    expect(screen.queryByText('AGENT_DATABASE_URL')).not.toBeInTheDocument();
   });
 
   it('focuses the current value when an application result is read-only', async () => {

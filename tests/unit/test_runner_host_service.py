@@ -22,6 +22,11 @@ import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 from tests.support.runner_fakes import NoRuntimeDownloads as _NoRuntimeDownloads
 
 from cloud_agent_host import claimed_job, measurement_delivery, runner
@@ -44,7 +49,9 @@ from cloud_agent_host.service.host_runtime import (
     LaunchResult,
 )
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
-from cloud_agent_shared import shared_protocol
+from cloud_agent_shared import operation_profiling, shared_protocol
+from cloud_agent_shared.profiling import schema
+from cloud_agent_shared.profiling.measurement import to_record
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -1423,12 +1430,10 @@ def _run_descriptor(monkeypatch, **overrides: Any) -> dict[str, Any]:
     """Turn profiling on in this process with one usable run."""
     import json
 
-    from cloud_agent_shared import operation_profiling
-
     descriptor = {**_descriptor(), **overrides}
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(descriptor))
+    forget_profiling()
     return descriptor
 
 
@@ -1440,7 +1445,6 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
     the whole feature is silent on the path production actually uses.
     """
     from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     payload = {
@@ -1489,8 +1493,8 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
     assert context["facts"]["job_id"] == "ajob_1"
     assert context["expires_at"] > 0
     assert context["inherited_spans"][0]["name"] == "claim"
-    assert context["admission_instances"][0]["instance"] == operation_profiling.PRODUCER_INSTANCE_ID
-    operation_profiling.reset_cache()
+    assert context["admission_instances"][0]["instance"] == schema.PRODUCER_INSTANCE_ID
+    forget_profiling()
 
 
 def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monkeypatch):
@@ -1500,7 +1504,6 @@ def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monk
     single empty claim -- the normal result of polling an idle queue -- used up
     a ``max_operations: 1`` run before it measured anything.
     """
-    from cloud_agent_shared import operation_profiling
 
     _identity, backend, _released = service
     _run_descriptor(monkeypatch, max_operations=1)
@@ -1523,7 +1526,7 @@ def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monk
 
     assert len(handed) == 1
     assert "_profiling" in handed[0], "the claimed attempt was not measured"
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_profiling_off_hands_over_no_selection_and_writes_no_record(
@@ -1534,14 +1537,13 @@ def test_profiling_off_hands_over_no_selection_and_writes_no_record(
     Both sides of the handover: the host hands its child no selection, and the
     turn the child then runs is unmeasured and writes no record.
     """
-    from cloud_agent_shared import operation_profiling
 
     _identity, backend, _released = service
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "startup.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
+    forget_profiling()
     caplog.set_level("INFO", logger=operation_profiling.__name__)
     monkeypatch.setattr(host_service, "claim_payload", _queue([_delivered_job()]))
     handed: list[dict] = []
@@ -1618,7 +1620,6 @@ def test_the_spawn_payload_keeps_only_the_profiling_handoff():
 @pytest.mark.parametrize("outcome", [LAUNCH_NOT_STARTED, LAUNCH_UNCERTAIN])
 def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, outcome):
     """Failures before a child owns the sample still reach persistence."""
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     payload = {
@@ -1660,14 +1661,12 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
 
     assert queued == [measurement]
     assert measurement.frozen_outcome == "incomplete"
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypatch):
     """The child runs unmeasured, while the partial claim sample is retained."""
     import time
-
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     payload = {
@@ -1713,7 +1712,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
     assert queued == [measurement]
     assert measurement.frozen_outcome == "incomplete"
     assert measurement.frozen_failure_stage == "expired_before_handoff"
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
@@ -1723,7 +1722,6 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     import time
 
     from cloud_agent_host.service.host_runtime import encode_turn
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     clock = [time.monotonic_ns()]
@@ -1794,7 +1792,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     assert measurement.reserved is False, "the slot belongs to the host that claimed it"
     assert measurement.facts["job_id"] == "ajob_1"
     assert measurement.coverage_scope == "host_startup"
-    record = operation_profiling.to_record(measurement, outcome="dispatched")
+    record = to_record(measurement, outcome="dispatched")
     assert record["duration_us"] == 6_000_000, "the parent's start is still the total boundary"
     preflight_span = next(item for item in record["spans"] if item["name"] == "preflight")
     assert preflight_span["start_offset_us"] == 1_000_000
@@ -1802,7 +1800,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     preflight_stage = next(item for item in record["stages"] if item["stage"] == "preflight")
     assert preflight_stage["duration_us"] == 5_000_000
     os.close(read_fd)
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 @pytest.mark.parametrize("selection", [None, "invalid", "another_run", "malformed_facts"])
@@ -1813,7 +1811,6 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
     import time
 
     from cloud_agent_host.service.host_runtime import encode_turn
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     read_fd, write_fd = os.pipe()
@@ -1865,7 +1862,7 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
     assert preflighted == ["yes"]
     assert os.read(read_fd, 256).decode().strip() == "accepted ajob_1"
     os.close(read_fd)
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 @pytest.mark.parametrize("failure", ["preflight", "payload"])
@@ -1876,7 +1873,6 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
 
     from cloud_agent_host.container.sandbox import SandboxError
     from cloud_agent_host.service.host_runtime import encode_turn
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch, max_operations=1)
     parent = operation_profiling.start_operation(
@@ -1949,12 +1945,11 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
         is None
     ), "discarding an inherited selection must not refund the parent's only slot"
     operation_profiling.discard(parent)
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_a_poll_that_claimed_nothing_spends_no_slot(monkeypatch):
     """An idle poll is not a startup, so it must not consume the experiment."""
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch, max_operations=1)
 
@@ -1971,7 +1966,7 @@ def test_a_poll_that_claimed_nothing_spends_no_slot(monkeypatch):
     )
     assert second is not None
     operation_profiling.discard(second)
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 # ── The exporter runtime ───────────────────────────────────────────────
@@ -1980,30 +1975,23 @@ def test_a_poll_that_claimed_nothing_spends_no_slot(monkeypatch):
 @pytest.fixture(autouse=True)
 def _clean_delivery_state():
     """Every test starts with no cached profiling run or delivered records."""
-    from cloud_agent_shared import operation_profiling
-
-    operation_profiling.reset_cache()
-    measurement_sender.reset_delivery_state()
+    forget_profiling()
+    forget_measurement_deliveries()
     yield
-    measurement_sender.reset_delivery_state()
-    operation_profiling.reset_cache()
+    forget_measurement_deliveries()
+    forget_profiling()
 
 
 def _sink_with(monkeypatch: Any, tmp_path: Any, records: list[dict[str, Any]]) -> str:
     """Point profiling at a sink holding these frozen records."""
     import json
 
-    from cloud_agent_shared import operation_profiling
-
     sink = tmp_path / "records.jsonl"
     sink.write_text("".join(json.dumps(record) + "\n" for record in records))
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
-        json.dumps(_descriptor()),
-    )
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(_descriptor()))
+    forget_profiling()
     return str(sink)
 
 
@@ -2124,10 +2112,9 @@ def test_a_transport_failure_is_retried_then_given_up_on():
 
 def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
     """Admin persistence is independent of the operator's baseline file."""
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_SINK, raising=False)
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
     )
@@ -2174,7 +2161,6 @@ def _claimed(job_id: str = "ajob_1") -> Any:
 @pytest.fixture
 def startup_measurement(monkeypatch) -> Any:
     """A selected, frozen startup measurement, under a live experiment."""
-    from cloud_agent_shared import operation_profiling
 
     _run_descriptor(monkeypatch)
     measurement = operation_profiling.start_operation(
@@ -2183,7 +2169,7 @@ def startup_measurement(monkeypatch) -> Any:
     assert measurement is not None, "the experiment must select this operation"
     operation_profiling.finish(measurement, outcome="dispatched")
     yield measurement
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 class _IdleSupervisor:
@@ -2524,12 +2510,10 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
     """
     import threading
 
-    from cloud_agent_shared import operation_profiling
-
     _run_descriptor(monkeypatch)
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
+    forget_profiling()
 
     sent: list[str] = []
     turn_is_running = threading.Event()
@@ -2616,25 +2600,24 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
         # sink is written by the exporter thread, so drain it first rather than
         # reading a file the record has been queued for but not yet reached --
         # which is a race, not the ordering under test.
-        operation_profiling.flush_sink()
+        flush_profiling_sink()
         written = [json.loads(line) for line in sink.read_text().splitlines() if line.strip()]
         assert written and written[0]["operation"] == "attempt.startup"
     finally:
         release_delivery.set()
         release_turn.set()
         turn.join(timeout=2)
-        operation_profiling.reset_cache()
+        forget_profiling()
 
 
 def test_profiling_off_sends_nothing_at_all(monkeypatch, tmp_path):
     """The switch is the promise: off means no request, no sink, no record."""
-    from cloud_agent_shared import operation_profiling
 
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
+    forget_profiling()
 
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
@@ -2642,4 +2625,4 @@ def test_profiling_off_sends_nothing_at_all(monkeypatch, tmp_path):
 
     assert measurement is None, "off must not select an operation"
     assert not sink.exists(), "off must not write a sink"
-    operation_profiling.reset_cache()
+    forget_profiling()

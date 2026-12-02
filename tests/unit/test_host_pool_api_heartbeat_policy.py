@@ -108,7 +108,7 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
     client, store = residency_client
     credential = await _enroll(client, store)
     setattr(store, f"{part}_undecodable", True)
-    store.beat_answers = {("th-1", 1): ""}
+    store.beat_extends = {("th-1", 1)}
 
     with pytest.raises(error, match=message):
         await client.post(

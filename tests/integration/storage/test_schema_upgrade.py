@@ -11,46 +11,24 @@ been tested against the database it will actually run on.
 
 from __future__ import annotations
 
-import os
-
 import asyncpg
 import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _PREVIOUS_REVISION = "0003_thread_level_config"
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 @pytest_asyncio.fixture
 async def store():
     """A store over the test database, always left at head for the next test."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
@@ -118,7 +96,7 @@ async def _prepared_fork(store: Storage) -> dict[str, str]:
 async def test_a_failed_fork_from_the_previous_revision_upgrades(store: Storage):
     """A failure 0003 left behind is a name, not a row; 0004 has to cope."""
     fork = await _prepared_fork(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _PREVIOUS_REVISION)
 
     # What 0003 left after the reaper failed a stalled fork: the operation
@@ -182,7 +160,7 @@ async def test_a_failed_fork_from_the_previous_revision_upgrades(store: Storage)
 async def test_an_in_flight_fork_refuses_the_upgrade(store: Storage):
     """Tombstoning a fork the coordinator has not finished is not a migration's call."""
     fork = await _prepared_fork(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _PREVIOUS_REVISION)
 
     try:

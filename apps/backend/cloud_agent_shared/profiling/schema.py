@@ -82,9 +82,6 @@ COVERAGE_HOST_STARTUP = "host_startup"
 COVERAGE_SERVER_REQUEST = "server_request"
 
 
-COVERAGE_BROWSER_INTERACTION = "browser_interaction"
-
-
 #: The coverage each root operation's boundaries actually reach. Filled in
 #: below, once the operation names themselves are declared.
 COVERAGE_BY_OPERATION: dict[str, str] = {}
@@ -335,10 +332,6 @@ V3_SPAN_FIELDS = frozenset(
 
 #: Fields in a v3 milestone, a named instant rather than an interval.
 V3_MILESTONE_FIELDS = frozenset({"name", "offset_us", "source"})
-
-
-#: Retained for callers written against the first slice.
-_OUTCOMES = OUTCOMES
 
 
 def _instance_id() -> str:

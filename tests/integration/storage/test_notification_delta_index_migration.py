@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -26,7 +26,7 @@ async def _index(pool, name: str) -> asyncpg.Record | None:
 
 
 async def test_keyset_index_replaces_and_restores_the_previous_access_path(pool):
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         previous = await _index(pool, _PREVIOUS_INDEX)
@@ -49,7 +49,7 @@ async def test_keyset_index_replaces_and_restores_the_previous_access_path(pool)
 
 async def test_interrupted_keyset_index_build_is_replaced(pool):
     """A failed concurrent build leaves an invalid name that a retry must replace."""
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         async with pool.acquire() as conn:

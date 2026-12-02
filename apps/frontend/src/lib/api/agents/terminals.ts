@@ -21,7 +21,7 @@ export interface AgentTerminalListApi {
   max_input_bytes: number;
 }
 
-/** List the PTY sessions that still belong to this workspace, and the limits a new one meets. */
+/** The PTY sessions that still belong to this workspace, and its sandbox manager's limits. */
 export async function listAgentTerminals(jobId: string): Promise<AgentTerminalListApi> {
   const resp = await fetchWithAuth(
     API_BASE,
@@ -92,8 +92,8 @@ export async function writeAgentTerminalInput(
   data: string | Uint8Array,
   maxInputBytes = MAX_TERMINAL_INPUT_BYTES,
 ): Promise<void> {
-  // Four bytes can hold any UTF-8 character; smaller or malformed limits
-  // cannot safely delimit a chunk and use the compatibility fallback.
+  // Four bytes can hold any UTF-8 character, so a smaller or malformed limit
+  // cannot delimit a chunk safely; the control plane's own bound applies.
   const maximum =
     Number.isInteger(maxInputBytes) && maxInputBytes >= 4
       ? Math.min(maxInputBytes, MAX_TERMINAL_INPUT_BYTES)
@@ -158,8 +158,8 @@ export interface StreamAgentTerminalOptions {
   onOutput: (event: AgentTerminalOutputEvent) => void;
   onReset: (event: AgentTerminalResetEvent) => void;
   onExit: (event: AgentTerminalExitEvent) => void;
-  /** Where the terminal's history ends; sandbox managers that predate it never call this. */
-  onAttached?: (event: AgentTerminalAttachedEvent) => void;
+  /** Where the terminal's history ends: the first frame of every connection. */
+  onAttached: (event: AgentTerminalAttachedEvent) => void;
 }
 
 /**
@@ -192,7 +192,7 @@ export async function streamAgentTerminal(
         // Not a terminal event: it names where history ends and must not move
         // the resume cursor.
         if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0) {
-          options.onAttached?.({ seq });
+          options.onAttached({ seq });
         }
         return false;
       }

@@ -93,7 +93,7 @@ class _TerminalSession:
         on_result: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.id = terminal_id
-        self.shell = getattr(process, "shell", "sh")
+        self.shell = process.shell
         self.cwd = "/workspace"
         self.rows = rows
         self.cols = cols
@@ -325,22 +325,15 @@ class _TerminalSession:
                 self._pump_thread.join(timeout=5)
             return self.descriptor()
 
-    def events_after(self, after: int, *, wait_s: float) -> list[_TerminalEvent]:
-        """Return resumable events, waiting once when no newer event exists."""
-        with self._condition:
-            events = [event for event in self._events if event.seq > after]
-            if not events and self.state == "running" and not self._closed:
-                self._condition.wait(timeout=wait_s)
-                events = [event for event in self._events if event.seq > after]
-            # Reading buffered events (and, in particular, an SSE keepalive)
-            # is not terminal activity. Input, resize, process output, and
-            # process exit update the clock at their actual source. Treating a
-            # passive viewer as activity would let an abandoned browser tab
-            # keep both the PTY and its retained chat container alive forever.
-            return events
-
     async def events_after_async(self, after: int, *, wait_s: float) -> list[_TerminalEvent]:
-        """Wait for output without occupying Starlette's shared thread pool."""
+        """Wait for output without occupying Starlette's shared thread pool.
+
+        Reading buffered events (and, in particular, an SSE keepalive) is not
+        terminal activity. Input, resize, process output, and process exit
+        update the clock at their actual source. Treating a passive viewer as
+        activity would let an abandoned browser tab keep both the PTY and its
+        retained chat container alive forever.
+        """
         loop = asyncio.get_running_loop()
         with self._condition:
             events = [item for item in self._events if item.seq > after]

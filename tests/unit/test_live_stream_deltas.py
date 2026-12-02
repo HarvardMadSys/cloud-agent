@@ -12,10 +12,14 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
+from tests.unit.test_live_sessions import (
+    FLOOR_EVENT_TYPES,
+    _LiveProcess,
+    _protocol_context,
+    _turn_lines,
+)
 
 from cloud_agent_host.drivers import (
-    FLOOR_EVENT_TYPES,
     LINE,
     DeltaBatcher,
     DriverError,

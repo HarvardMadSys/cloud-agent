@@ -1003,7 +1003,7 @@ async def test_a_beat_releases_only_the_residencies_still_open(db, store, monkey
     released: list[str] = []
     release = store.residency.release_shared_residency_if_quiescent
 
-    async def counted(**kwargs: Any) -> str | None:
+    async def counted(**kwargs: Any) -> bool:
         released.append(kwargs["thread_id"])
         return await release(**kwargs)
 

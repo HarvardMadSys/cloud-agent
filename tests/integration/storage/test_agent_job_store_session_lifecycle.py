@@ -125,11 +125,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     )
     sibling = await _create_job(store, task_prompt="forked sibling")
     async with pool.acquire() as conn:
-        # The workspace is quiescent, as it is before a sandbox can stop.
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state = 'quiescent' WHERE id = $1",
-            sandbox["sandbox_id"],
-        )
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (
@@ -274,8 +269,8 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
         pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
     )
     assert child is not None and child["state"] == "queued"
-    # A terminal parent whose scoped continuity cleanup did not run.
-    # Claiming does not depend on a second state update.
+    # A terminal parent without the scoped continuity cleanup, as can exist
+    # in legacy data. Claiming does not depend on a second state update.
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'failed', current_attempt_id = NULL WHERE id = $1",
@@ -290,19 +285,16 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
-async def test_a_follow_up_of_a_success_without_retained_context_is_never_claimed(
+async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox(
     pool,
     store: Storage,
 ):
-    """A successful parent without a membership never sends its follow-ups to a fresh sandbox."""
+    """A succeeded parent with no membership cannot hand its follow-up a new sandbox."""
     parent = await _create_job(store)
     child = await append_follow_up(
         pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
     )
-    grandchild = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="third turn"
-    )
-    assert child is not None and grandchild is not None
+    assert child is not None
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1 WHERE id = $1",

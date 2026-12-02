@@ -139,7 +139,7 @@ def _hosts(*reports: dict[str, str] | None, status: str = "online") -> list[dict
     ]
 
 
-def test_with_the_public_registry_saved_only_a_host_reporting_another_is_lagging(
+def test_with_the_public_registry_saved_a_host_without_a_report_is_not_lagging(
     monkeypatch,
 ) -> None:
     monkeypatch.delenv("AGENT_RUNTIME_REGISTRY_URL", raising=False)
@@ -157,20 +157,22 @@ def test_with_another_registry_saved_only_hosts_reporting_it_are_current(monkeyp
     assert runtime_upgrades.registry_url() == "https://npm.example.org"
     hosts = _hosts(
         {"runtime_registry_url": "https://npm.example.org"},
-        {"runtime_registry_url": "https://npm.example.org/"},
         {"runtime_registry_url": ""},
-        {"runtime_registry_url": "https://other.example.org"},
     )
-    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-2", "runner-3"]
+    assert runtime_upgrades.registry_lagging_hosts(hosts) == ["runner-1"]
     # Offline hosts are not waited for.
-    offline = _hosts({"runtime_registry_url": ""}, status="offline")
-    assert runtime_upgrades.registry_lagging_hosts(offline) == []
+    assert (
+        runtime_upgrades.registry_lagging_hosts(
+            _hosts({"runtime_registry_url": ""}, status="offline")
+        )
+        == []
+    )
 
 
-def test_a_host_that_downloads_nothing_is_never_waited_for(monkeypatch) -> None:
-    """A host without a downloader sends no registry report, with any registry saved."""
+def test_a_host_that_downloads_nothing_is_not_waited_for(monkeypatch) -> None:
+    """Only a container backend downloads versions, and only it reports a registry."""
     row = settings.initial_settings()
-    row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org"}))
+    row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org/"}))
     settings.apply_settings(1, row)
     assert runtime_upgrades.registry_lagging_hosts(_hosts(None, {})) == []
 

@@ -172,96 +172,166 @@ serving; while both serve, each treats the other's rows as stale and reduces
 them again, and every answer stays exact. The downgrade drops the column, and
 an earlier release reduces the rows this one wrote once more.
 
-### Retired schema is dropped
+### Five tables nothing reads are dropped
 
-`0132_drop_retired_schema` drops what nothing reads or writes any more: the
-platform publisher's `agent_sandbox_snapshots` and `agent_snapshot_jobs` with
-their triggers, and `agent_jobs.published_commit_sha`; `0032`'s wake-ups on
-`agent_background_work`, which no process listens on; the Gateway's grant
-columns (`agent_attempts.grant_id`, the memberships' `residency_grant_id` and
-`residency_binding_id`, and a Fork operation's `previous_source_grant_id` and
-`previous_target_grant_id`) and its `agent_attempt_ledger`; the user-run MCP
-connector tables and `agent_mcp_connections.connector_id`;
-`agent_mcp_legacy_bindings`; and `agent_user_model_preferences`,
-`agent_pr_archive_checks` and `agent_mcp_catalog_cache`. Their contents are
-lost. Before dropping, it fails each queued follow-up of a successful turn
-whose conversation has no sandbox membership, with the detail the periodic
-sweep gave it, and pauses that conversation's goal; and it retires every
-environment snapshot saved from a test run, whose object its host then deletes.
+`0132_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
+model from the Gateway's catalog, which chooses nothing),
+`agent_pr_archive_checks` (archiving on merge, removed in #736),
+`agent_sandbox_snapshots` and `agent_snapshot_jobs` (the platform publisher's,
+removed in #1103) with their two trigger functions, and
+`agent_mcp_catalog_cache` (the MCP catalogue's cache before 0061;
+`agent_mcp_catalog_snapshots` stays). Their contents are lost. The control
+plane being replaced reads none of them and keeps serving. Dropping the two
+publisher tables also locks `agent_sandboxes` and `agent_jobs`; each lock is
+waited for at most five seconds, so a long read makes the migration fail and
+roll back with nothing changed, and it can be applied again. The downgrade
+puts every table, trigger and function back, empty.
 
-It holds the exclusive locks of `agent_session_forks`, `agent_attempts`,
-`agent_threads`, `agent_jobs`, `agent_thread_sandbox_memberships` and
-`agent_sandboxes` for its few statements, waiting at most five seconds for
-each; on a timeout it changes nothing and can be applied again. The control
-plane being replaced still names the residency grant and the ledger: until its
-replacement serves, it cannot start, renew or release a residency, admit a turn
-or prepare a Fork. Running turns keep their residencies, whose leases last 30
-minutes by default, but turns that start in between fail. Apply it with the
-writers stopped, or replace the control plane promptly. The downgrade puts
-every object back, empty.
+### The background workers' wake-ups are dropped
 
-### Hosts no longer import settings registered later
+`0133_drop_background_wakeups` drops the six triggers that notified
+`agent_background_work` when a job or attempt finished, a member's turn ended
+or a sandbox group's snapshot state moved, and their functions
+`agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
+listened on that channel since the snapshot, publish and ledger workers were
+removed. It changes no rows, and the control plane being replaced keeps
+serving. Each trigger's table lock is waited for at most five seconds, so a
+long read makes the migration fail and roll back with nothing changed, and it
+can be applied again. The downgrade puts the triggers back.
 
-`0133_drop_host_late_settings` drops `settings_late_imported` from
-`agent_runner_hosts`. It listed the settings registered after a host's first
-import that the host had already been offered, so each was imported once. A
-host's first complete heartbeat now waits for a report that carries every
-setting the host applies, as every host of this release sends, and nothing is
-imported after it. The control plane being replaced writes and returns the
-column in every host heartbeat, so until its replacement serves, every
-heartbeat fails: a host silent for 90 seconds shows offline and takes no new
-turns until a heartbeat reaches the new control plane, while its running turns
-continue. Apply the migration with the writers stopped, or accept that window.
-The drop takes `agent_runner_hosts`'s lock for a catalog change only and
-rewrites no row. The downgrade adds the column back, empty for every host.
+### The runner lease's late import is finished
 
-## Deploy hosts, the control plane and the web app together
+`0134_finish_late_settings_import` settles each host that was never offered
+the runner lease (`AGENT_LEASE_TTL`), which became a host setting after hosts
+had imported their own values once: one whose last report carries a lease (41
+to 900 seconds, not the default 120) that no administrator has set or reset,
+for that server or for every server, gets it as that server's setting now; one
+whose last report predates the lease setting has its first import opened again,
+so its next complete heartbeat imports whatever it reports that no
+administrator has set or reset. It changes only those hosts' rows, and the
+control plane being replaced keeps serving. `settings_late_imported`, which
+recorded who had been offered the lease, stays until a later revision drops
+it: this release no longer reads it, and the release being replaced reads it
+on every heartbeat. Running the migration again changes nothing. Its
+downgrade records every host whose first import is complete as having been
+offered the lease, as the release before this one expects, so that release
+imports no lease late after a rollback.
 
-Each now reads the others' answers only as this release sends them:
+### The attempt's Gateway grant is dropped
 
-- A host refuses a heartbeat answer that carries no `runtime_downloads` or
-  `runtime_registry_url`, so its heartbeats fail until its control plane runs
-  this release.
-- The control plane refuses a terminal listing from a sandbox manager that does
-  not state its session and input limits.
-- The web app requires the job, thread, terminal and usage shapes this control
-  plane sends. Open tabs need a reload.
-- `GET /v1/agent/threads/{thread_id}` no longer carries the queue
-  (`pending_messages`, `pending_messages_complete` and `queue_paused_reason`):
-  read it from `GET /v1/agent/threads/{thread_id}/messages`.
+`0135_drop_attempt_grant` drops `grant_id` and its index from
+`agent_attempts`, and the two triggers that told an owner's tabs when an
+`agent_attempt_ledger` row changed, with their function
+`agent_notify_usage_changed`. Nothing has written the column or the ledger
+since the Gateway's grants were removed, so neither trigger could fire; the
+Usage pages read what agents report. The column's contents are lost. The
+ledger, and the grant columns of `agent_thread_sandbox_memberships` and
+`agent_session_forks`, stay until a later revision drops them: this release
+reads none of them and only clears the membership's two when it mints a
+residency, and the release being replaced writes them when it opens or renews a
+residency, admits a turn or prepares a Fork. The control
+plane being replaced keeps serving. Each table's lock is waited for at most
+five seconds, so a long read makes the migration fail and roll back with
+nothing changed, and it can be applied again. The downgrade puts the column,
+its index, the function and the triggers back.
 
-## Retained chats on older images are refused
+### Sandbox groups lose their snapshot state
 
-Hosts no longer migrate or repair a retained chat container an older release
-created:
+`0136_drop_sandbox_snapshot_state` drops `snapshot_state` from
+`agent_sandboxes`. Nothing has moved it since the platform publisher was
+removed (#1103): a group created since stays `quiescent`, and one an earlier
+release left `pending`, `snapshotting` or `importing` stays there. The
+lifecycle trigger no longer records it in a new group's `created` event or as
+a `snapshot_state_changed` event; events already recorded stay. Admin's
+sandbox answers no longer carry `snapshot_state`, and the database browser no
+longer lists it. The control plane being replaced reads the column in its Admin
+sandbox views and in its database browser's `agent_sandboxes`, so until its
+replacement serves, those fail; apply the migration with the writers stopped,
+or accept that for the length of the deployment. The table's lock is waited
+for at most five seconds, as above. The downgrade puts the column back, every
+group `quiescent`, and records its changes again.
 
-- A Codex, OpenCode or Kilo chat whose provider home is still in the shared
-  `/agent-state/<cli>-members` collections, the layout before 2026-10-12, is no
-  longer moved into its member's private home. Its native session is lost, and
-  its next turn is refused.
-- A container whose image lacks `member-process-reaper` (images from before
-  2026-09-08) is refused instead of having the helper copied in. The runner
-  image no longer carries that copy and no longer reads
-  `AGENT_MEMBER_PROCESS_REAPER_SOURCE`: delete it from a host's `.env`.
-- Agent versions downloaded under the former `<namespace>-agent-runtime`
-  repository name are no longer listed, used or removed. Remove them with
-  `docker rmi`.
-- A chat container without this deployment's namespace label is skipped, like
-  another deployment's, and **Admin → Servers** no longer counts it or warns
-  about it. Capacity snapshots stored earlier still load.
+### Rows only an earlier release wrote are settled
 
-## Usage reads take only a range
+`0138_settle_older_release_rows` settles what only an earlier release left:
 
-`GET /v1/agent/usage/tokens` and `GET /v1/agent/usage/resources` take only
-`range`: `today`, `7d`, `30d` or `all`, and `7d` when it is omitted. `days` and
-`all` are ignored, and the reported `period` no longer carries `days`. A script
-that reads either endpoint must send `range` instead.
+- a queued follow-up of a successful turn whose conversation never had a
+  sandbox fails, with the detail the periodic sweep gave it, and an active
+  goal of that conversation pauses;
+- an environment snapshot that a test run saved is retired, and its host
+  deletes the object;
+- a conversation from before environments gets the environment binding every
+  new conversation gets; one with a setup script runs it once more, through
+  environment preparation, on its next turn;
+- a renewal policy saved without a move-out window gets the default, two
+  hours.
 
-## Sessions from before multi-account browsers end
+It also drops what neither this release nor the one before reads or writes:
+the user-run MCP connector tables (`agent_mcp_connectors`,
+`agent_mcp_connector_connections`) with `agent_mcp_connections.connector_id`,
+`agent_mcp_legacy_bindings` and `agent_jobs.published_commit_sha`. It waits at
+most five seconds for each of its locks on `agent_threads`, `agent_jobs` and
+`agent_mcp_connections`; on a timeout it changes nothing and can be applied
+again. The control plane being replaced keeps serving on it. The downgrade
+puts the dropped schema back, empty, and leaves the settled rows as they are.
 
-A session cookie set before a browser could hold several accounts no longer
-signs anyone in, and signing in or out no longer ends it. Its browser shows the
-sign-in page: sign in again.
+## MCP servers must speak Streamable HTTP
+
+The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP
+2024-11-05 is gone. A connection saved on it (`http-sse`) fails with an error
+that asks for the server's Streamable HTTP address, and a new one is refused,
+in an import too. An address that refuses POST with 404 or 405 is reported as
+not accepting Streamable HTTP. Before upgrading, delete each such connection
+and add it again with the server's Streamable HTTP address (often `/mcp`
+instead of `/sse`).
+
+## Compute profiles live only in Admin
+
+`AGENT_COMPUTE_CONFIG`, `AGENT_COMPUTE_DIRECTORY`, `docker-compose.compute.yml`
+and the `deployment:` secrets mounted with them are no longer read. Before
+upgrading, register each file-backed profile in **Admin → Servers** (advanced
+manual setup), and release any server set up from one: its stored setup names
+`deployment:` references and bundle paths that this control plane refuses, so
+it cannot be rolled forward. Then remove both variables and the private
+compute directory. The poll and observation cadences come from Admin settings.
+
+## The settings root is read only as `AGENT_SETTINGS_ENCRYPTION_KEY`
+
+`AGENT_SESSION_SECRET` is no longer read as the settings root key. If it was
+this deployment's root, because `AGENT_SETTINGS_ENCRYPTION_KEY` was never set,
+set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value before upgrading: the
+key is the value, not its name, so every saved setting stays readable. Then
+remove `AGENT_SESSION_SECRET` from `.env`, and its file from the `agent-keys`
+volume if it was stored there. Until then `deploy.sh`, the `keys` service and
+the control plane refuse to start, and say so.
+
+## Retained chats need a current image
+
+Hosts no longer migrate or repair a retained container that an earlier build
+laid out:
+
+- Codex, OpenCode and Kilo provider homes left in `/agent-state/<cli>-members`
+  are no longer moved, so a container that still has them starts those
+  members fresh.
+- A container whose image lacks `/usr/local/bin/member-process-reaper` is
+  refused, and `AGENT_MEMBER_PROCESS_REAPER_SOURCE` is gone: remove it from any
+  `.env`.
+- Fork needs the group's recorded, reviewed fork helper: a group created from
+  an image without it can no longer be forked.
+- A final archive marker in the old `blocked` state is no longer read as
+  `skipped`, and a container without the MCP gateway or the browser launcher
+  logs a failure.
+- Agent versions downloaded under the former shared repository name
+  `<namespace>-agent-runtime` are no longer used or cleaned up. Remove them
+  with `docker image rm`; they carry this deployment's namespace label.
+- **Admin → Servers** and the capacity answer no longer count chat containers
+  without a namespace label; such a container is skipped like another
+  deployment's.
+
+A host also refuses a heartbeat answer without `runtime_downloads`,
+`runtime_registry_url` or `sandbox_archive_settings`, and a registration answer
+without `status`. The control plane of this release always sends them, so
+deploy hosts with their control plane, as always.
 
 ## A local stack needs an exact deployment SHA
 
@@ -269,6 +339,38 @@ sign-in page: sign in again.
 `local-…` in `deploy/local/.env.local` into `unknown`: it stops and asks for
 `unknown` or an exact 40-character commit. Set it to `unknown`, or regenerate
 the file.
+
+## The usage collector's setting is gone
+
+**Usage idle check interval** (`ledger_idle_s`) under **Admin → Settings**
+paced the usage collector, which went with the Gateway's grants. Nothing has
+read it since; a value an administrator saved is ignored.
+
+## A sign-in from before browser sessions ends
+
+A session cookie is now read only as a browser session, which holds the
+browser's signed-in accounts. A cookie from before browser sessions (#1135),
+naming a single account's session, no longer signs anyone in: its holder signs
+in again, and nothing else of theirs changes. Such a cookie can still be live
+for up to **Session lifetime** (`accounts.session_ttl_days`, 30 days by
+default) after the sign-in that set it. The session rows stay until they
+expire, as every session's do.
+
+## Answers kept for older clients are gone
+
+The web app of this release reads none of these; a script that calls the API
+may:
+
+- `GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue
+  (`pending_messages`, `pending_messages_complete`, `queue_paused_reason`), nor
+  sends `history_version`. Read the queue from
+  `GET /v1/agent/threads/{thread_id}/messages`.
+- `GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take only
+  `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are no
+  longer read: a request with only them reads `7d`. The answer's `period`
+  always names its `preset` and no longer has `days`.
+- `GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when the
+  deployment's Terms files are in use; the files are in `terms_by_locale`.
 
 ## The bundled Postgres runs with production settings
 
@@ -339,43 +441,6 @@ those sizes for each service in your Compose override
 services log to json-file at the sizes above. A different driver replaces the
 rotation options.
 
-## The profiling switch is no longer read
-
-`AGENT_OPERATION_PROFILING_ENABLED` is gone. It was the static switch from
-before **Admin → Measurements**: with no `AGENT_OPERATION_PROFILING_MODE`,
-`true` put a process in environment mode. A process with no mode is now always
-under Admin control, and a static experiment needs
-`AGENT_OPERATION_PROFILING_MODE=environment` beside its
-`AGENT_OPERATION_PROFILING_RUN`, on the control plane, the runner and the
-sandbox manager alike. A deployment that still sets only the switch stops
-collecting its static run, and an administrator can start one from the page
-instead.
-
-## The former Sandbox Manager names are no longer read
-
-Hosts, the control plane, the local stack and automatic setup read only the
-`AGENT_SANDBOX_MANAGER_*` names, and the `sandbox-manager` service no longer
-answers as `workspace-broker`. Before upgrading, rename any former name left in
-a deploy root's `.env`, in `deploy/local/.env.local`, or in the environment of
-a stored compute deployment profile:
-
-| Former name | Name |
-| --- | --- |
-| `AGENT_WORKSPACE_BROKER_TOKEN` | `AGENT_SANDBOX_MANAGER_TOKEN` |
-| `AGENT_WORKSPACE_BROKER_URL` | `AGENT_SANDBOX_MANAGER_URL` |
-| `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` | `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` |
-| `AGENT_BROKER_URL_ALLOWED_HOSTS` | `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` |
-| `AGENT_BROKER_REVERSE_BIND` | `AGENT_SANDBOX_MANAGER_REVERSE_BIND` |
-| `AGENT_BROKER_REVERSE_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_PORT` |
-| `AGENT_BROKER_REVERSE_TARGET_HOST` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` |
-| `AGENT_BROKER_REVERSE_TARGET_PORT` | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` |
-| `AGENT_BROKER_STOP_GRACE` | `AGENT_SANDBOX_MANAGER_STOP_GRACE` |
-
-A host that still uses one stops at the preflight of `sandbox_host.sh`, which
-names the variable it misses, and automatic setup refuses such a profile as
-missing its sandbox manager settings. A Sandbox manager host allowlist that
-names `workspace-broker` no longer admits `sandbox-manager`.
-
 ## The old web addresses are gone
 
 `/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
@@ -415,7 +480,7 @@ pgAdmin and `psql` show its old state, and the documented backup dumps it. The
 
 Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, admission
 and inference are gone
-([decision](../agents/specs/2026-10-30-independent-accounts-only.md)), and two
+([accounts guide](local-accounts.md#enabling-it)), and two
 things from that era are refused:
 
 - **A Gateway variable.** The control plane stops at startup, and

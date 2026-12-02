@@ -274,7 +274,6 @@ class ClaimsMixin(AttemptCommandsBase):
                                 {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
                                 {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
                             )
-                            AND s.shared_live
                         )
                         OR (
                             -- A group whose host is gone, held by its
@@ -300,7 +299,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                         )
                         OR (
                             -- A stopped group of a Host silent for a long
@@ -315,7 +313,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                             AND EXISTS (
                                 SELECT 1 FROM agent_sandboxes g
                                 WHERE g.id = s.sandbox_id AND {SILENT_HOST_GROUP_SQL}

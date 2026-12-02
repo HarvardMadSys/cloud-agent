@@ -1,3 +1,4 @@
+import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 
@@ -41,7 +42,6 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
       'future.maximum': 10,
     },
     secret_configured: {},
-    bootstrap: [],
     ...over,
   };
 }
@@ -119,7 +119,6 @@ export function accountProviderSnapshot(
     secret_configured: Object.fromEntries(
       ACCOUNT_FIELDS.filter(([, , , , extra]) => extra?.secret).map(([key]) => [key, false]),
     ),
-    bootstrap: [],
     ...over,
   };
 }
@@ -127,4 +126,26 @@ export function accountProviderSnapshot(
 /** Every agent's update state, with no server waiting on the agent package registry. */
 export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
   return { runtimes, registry_waiting_on: [] };
+}
+
+/** Archive settings as the server answers before an administrator enables them. */
+export function sandboxArchiveSettings(
+  over: Partial<SandboxArchiveSettings> = {},
+): SandboxArchiveSettings {
+  return {
+    enabled: false,
+    s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
+    region: 'us-east-1',
+    kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
+    expected_bucket_owner: '123456789012',
+    aws_access_key_id: '',
+    aws_secret_access_key_configured: false,
+    max_archive_bytes: 2_147_483_648,
+    multipart_threshold_bytes: 8_388_608,
+    multipart_part_bytes: 8_388_608,
+    revision: 1,
+    updated_at: null,
+    checkpoints_enabled: false,
+    ...over,
+  };
 }

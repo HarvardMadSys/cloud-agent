@@ -46,7 +46,7 @@ async def test_byte_cutoffs_advance_without_losing_messages(store, queries, db):
     assert cuts > 0
 
 
-async def test_wide_job_fields_are_explicit_previews(store, queries, db):
+async def test_wide_job_fields_are_explicitly_previews(store, queries, db):
     root = await history(store, db, 2)
     async with db.acquire() as conn:
         await conn.execute(

@@ -534,9 +534,9 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
     _write_executable(tmp_path / "bin/sleep", "#!/bin/sh\nexit 0\n")
     env.update(AGENT_DEPLOYMENT_SHA="target-sha", DEFER_SHARED_READY_MARKER="1")
     state_root = tmp_path / "host-state"
-    legacy_marker = state_root / "shared-live-ready"
-    legacy_marker.write_text("previous-generation\n")
-    legacy_marker.chmod(0o444)
+    state_marker = state_root / "shared-live-ready"
+    state_marker.write_text("previous-generation\n")
+    state_marker.chmod(0o444)
     state_root.chmod(0o555)
     credential = state_root / "credential"
     credential_before = credential.stat()
@@ -555,8 +555,8 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
         # A read-only file bind in each runner must see the updated inode.
         assert marker.stat().st_ino == pending_inode
         assert marker.stat().st_mode & 0o777 == 0o644
-        assert legacy_marker.read_text() == "previous-generation\n"
-        assert legacy_marker.stat().st_mode & 0o777 == 0o444
+        assert state_marker.read_text() == "previous-generation\n"
+        assert state_marker.stat().st_mode & 0o777 == 0o444
         assert state_root.stat().st_mode & 0o777 == 0o555
         assert credential.read_text() == "host credential"
         assert credential.stat().st_mode == credential_before.st_mode
@@ -564,7 +564,7 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
         assert credential.stat().st_gid == credential_before.st_gid
     finally:
         state_root.chmod(0o755)
-        legacy_marker.chmod(0o644)
+        state_marker.chmod(0o644)
 
 
 def test_shared_live_capacity_defaults_are_deployable(tmp_path: Path) -> None:

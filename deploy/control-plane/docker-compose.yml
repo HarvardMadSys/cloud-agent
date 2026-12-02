@@ -72,7 +72,6 @@ services:
       AGENT_POSTGRES_DB: ${AGENT_POSTGRES_DB:-cloudagent}
       AGENT_LOCAL_SESSION_SECRET: ${AGENT_LOCAL_SESSION_SECRET:-}
       AGENT_SETTINGS_ENCRYPTION_KEY: ${AGENT_SETTINGS_ENCRYPTION_KEY:-}
-      AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
     volumes:
       - agent-keys:/run/cloud-agent/keys
       - agent-postgres:/run/cloud-agent/database:ro
@@ -142,15 +141,12 @@ services:
       # Values set here are imported once, on first start. Missing runtime keys
       # are configured through administrator setup; no service uses a default
       # signing secret.
-      # AGENT_SESSION_SECRET is only the fallback root for encrypted settings
-      # where AGENT_SETTINGS_ENCRYPTION_KEY is unset.
-      AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
       AGENT_SETTINGS_ENCRYPTION_KEY: ${AGENT_SETTINGS_ENCRYPTION_KEY:-}
       AGENT_CONTROL_TOKEN_SECRET: ${AGENT_CONTROL_TOKEN_SECRET:-}
       AGENT_SOURCE_CONTROL_ENCRYPTION_KEY: ${AGENT_SOURCE_CONTROL_ENCRYPTION_KEY:-}
       # --- Accounts ----------------------------------------------------------
       # The key every session, emailed token and abuse counter is hashed under.
-      # Required: at least 32 bytes, and different from AGENT_SESSION_SECRET.
+      # Required: at least 32 bytes.
       AGENT_LOCAL_SESSION_SECRET: ${AGENT_LOCAL_SESSION_SECRET:-}
       AGENT_LOCAL_SIGNUP_ENABLED: ${AGENT_LOCAL_SIGNUP_ENABLED:-true}
       AGENT_SMTP_HOST: ${AGENT_SMTP_HOST:-}
@@ -218,8 +214,6 @@ services:
       AGENT_WEB_DOCS_URL: ${AGENT_WEB_DOCS_URL:-}
       AGENT_WEB_CONTACT_URL: ${AGENT_WEB_CONTACT_URL:-}
       # Optional compute management runs only on this stable main listener.
-      # Mount the operator configuration using docker-compose.compute.yml.
-      AGENT_COMPUTE_CONFIG: ${AGENT_COMPUTE_CONFIG:-}
       AGENT_COMPUTE_SECRET_KEY: ${AGENT_COMPUTE_SECRET_KEY:-}
       AGENT_CLOUDLAB_API_URL: ${AGENT_CLOUDLAB_API_URL:-}
       # Imported once; blank derives it from AGENT_PUBLIC_API_URL.
@@ -381,10 +375,9 @@ services:
       - "${AGENT_MCP_RELAY_BIND:-127.0.0.1}:${AGENT_MCP_RELAY_PORT:-8001}:8001"
     environment:
       AGENT_DATABASE_URL: ${AGENT_DATABASE_URL:-}
-      # Both listeners decrypt the shared admin settings using the same key.
-      AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
       # The relay answers owner identity the same way the main API does.
       AGENT_LOCAL_SESSION_SECRET: ${AGENT_LOCAL_SESSION_SECRET:-}
+      # Both listeners decrypt the shared admin settings using the same key.
       AGENT_SETTINGS_ENCRYPTION_KEY: ${AGENT_SETTINGS_ENCRYPTION_KEY:-}
       AGENT_CONTROL_TOKEN_SECRET: ${AGENT_CONTROL_TOKEN_SECRET:-}
       # The relay resolves each owner's stored MCP connection and therefore
@@ -446,7 +439,6 @@ services:
       - "${AGENT_GITHUB_RELAY_BIND:-127.0.0.1}:${AGENT_GITHUB_RELAY_PORT:-8443}:8443"
     environment:
       AGENT_DATABASE_URL: ${AGENT_DATABASE_URL:-}
-      AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
       AGENT_LOCAL_SESSION_SECRET: ${AGENT_LOCAL_SESSION_SECRET:-}
       AGENT_SETTINGS_ENCRYPTION_KEY: ${AGENT_SETTINGS_ENCRYPTION_KEY:-}
       AGENT_CONTROL_TOKEN_SECRET: ${AGENT_CONTROL_TOKEN_SECRET:-}
@@ -512,7 +504,6 @@ services:
       - "${AGENT_MODEL_RELAY_BIND:-127.0.0.1}:${AGENT_MODEL_RELAY_PORT:-8002}:8002"
     environment:
       AGENT_DATABASE_URL: ${AGENT_DATABASE_URL:-}
-      AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
       AGENT_LOCAL_SESSION_SECRET: ${AGENT_LOCAL_SESSION_SECRET:-}
       # A provided connection's key is stored encrypted under this key.
       AGENT_SETTINGS_ENCRYPTION_KEY: ${AGENT_SETTINGS_ENCRYPTION_KEY:-}

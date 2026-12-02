@@ -6,7 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import pool as pool, store as store
+from tests.integration.storage.test_agent_job_store import (
+    pool as pool,
+    store as store,
+)
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

@@ -6,12 +6,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobEventApi } from '@/lib/api/agents';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, subagentDisplayEvents, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails, toDiffFiles } from './diff';
+import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+
+/** A conversation's first two turns, as the control plane sends them. */
+const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
+const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
 
 describe('owner failure wording', () => {
   it.each([
@@ -62,11 +67,6 @@ describe('owner failure wording', () => {
       [
         "source archive exceeds this host's 1.00 GiB retained import size limit",
         'This repository is larger than this server allows (the limit is 1.00 GiB).',
-      ],
-      // A host older than the size report names neither.
-      [
-        'source checkout exceeds the retained import size limit',
-        'This repository is larger than this server allows.',
       ],
     ];
     for (const [detail, expected] of cases) {
@@ -136,29 +136,6 @@ describe('owner failure wording', () => {
   });
 });
 
-const JOB: AgentJobApi = {
-  id: 'ajob_1',
-  thread_id: 'thread_1',
-  parent_job_id: null,
-  turn_no: 1,
-  revision: 0,
-  output_branch: 'agent/thread_1',
-  repo: 'o/n',
-  task_prompt: 'fix the flaky test\nmore detail',
-  runtime: 'claude-code',
-  model: 'glm-5.1',
-  base_sha: 'abcdef1234567890',
-  state: 'running',
-  conversation_state: 'running',
-  cancel_requested: false,
-  current_attempt_id: 1,
-  published_pr_url: null,
-  detail: null,
-  metadata: null,
-  created_at: null,
-  updated_at: null,
-};
-
 function event(
   id: number,
   event_type: string,
@@ -226,16 +203,6 @@ describe('toDisplayEvent', () => {
         }),
       ),
     ).toBeNull();
-  });
-
-  it('reads an older host-only failure as a connection that failed, not a block', () => {
-    // Earlier runs recorded failed connections with only the host. The network
-    // is open to the public internet, so the row must not claim a policy did it.
-    expect(toDisplayEvent(event(1, 'error', { host: 'example.com', attempts: 3 }))).toEqual({
-      kind: 'lifecycle',
-      text: 'Could not reach example.com',
-      sourceEventId: 1,
-    });
   });
 
   it('keeps the MCP server a Codex call went to, and names none for other calls', () => {
@@ -676,6 +643,10 @@ describe('toDisplayJob', () => {
     },
   );
 
+  it('states the branch the control plane names for the workspace', () => {
+    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
+  });
+
   it("carries the conversation goal and this round's report", () => {
     const job = toDisplayJob({
       ...JOB,
@@ -831,9 +802,9 @@ describe('toDisplayJob', () => {
     });
     expect(job.startedAt).toBe('2026-09-10T10:05:00Z');
     expect(job.finishedAt).toBe('2026-09-10T10:06:00Z');
-    const legacy = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
-    expect(legacy.startedAt).toBeUndefined();
-    expect(legacy.finishedAt).toBeUndefined();
+    const untimed = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
+    expect(untimed.startedAt).toBeUndefined();
+    expect(untimed.finishedAt).toBeUndefined();
   });
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
@@ -1080,7 +1051,7 @@ describe('toDisplayJob', () => {
       ),
     ).toEqual({ kind: 'user_message', text: 'also check the docs', sourceEventId: 9 });
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1108,7 +1079,7 @@ describe('toDisplayJob', () => {
 
   it('renders earlier thread messages without duplicating the current turn', () => {
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1152,20 +1123,11 @@ describe('toDisplayJob', () => {
   });
 
   it('reconstructs a previous turn with its tool activity in stream order', () => {
-    const current = { ...JOB, id: 'ajob_2', thread_id: 'thread_1', turn_no: 2 };
+    const current = SECOND_TURN;
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [
-          {
-            ...JOB,
-            id: 'ajob_1',
-            thread_id: 'thread_1',
-            turn_no: 1,
-            native_fork_available: true,
-          },
-          current,
-        ],
+        jobs: [{ ...FIRST_TURN, native_fork_available: true }, current],
         messages: [
           { id: 1, role: 'user', content: 'first question', job_id: 'ajob_1', created_at: null },
           { id: 2, role: 'assistant', content: 'first answer', job_id: 'ajob_1', created_at: null },
@@ -1207,17 +1169,11 @@ describe('toDisplayJob', () => {
     // A turn that failed is not the same as a turn that was never classified:
     // the rail says so from the thread's job row rather than from whichever
     // events that turn happens to carry.
-    const current = {
-      ...JOB,
-      id: 'ajob_2',
-      thread_id: 'thread_1',
-      turn_no: 2,
-      state: 'succeeded' as const,
-    };
+    const current = { ...SECOND_TURN, state: 'succeeded' as const };
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [{ ...JOB, id: 'ajob_1', thread_id: 'thread_1', turn_no: 1, state }, current],
+        jobs: [{ ...FIRST_TURN, state }, current],
         messages: [],
       },
       threadEvents: [],
@@ -1612,13 +1568,13 @@ describe('lifecycle noise', () => {
     created_at: null,
   });
 
-  const job: AgentJobApi = {
+  const job = {
     ...JOB,
     repo: 'owner/repo',
     task_prompt: 'walk through this repo',
     base_sha: null,
-    state: 'succeeded',
-    conversation_state: 'idle',
+    state: 'succeeded' as const,
+    conversation_state: 'idle' as const,
   };
 
   it('does not render an unknown phase as a completed milestone', () => {

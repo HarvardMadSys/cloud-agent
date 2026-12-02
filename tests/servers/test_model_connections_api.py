@@ -1500,7 +1500,7 @@ class _ResidencyStore:
 
     async def release_residency(self, *, thread_id, generation, host):
         self.released.append((thread_id, generation))
-        return ""
+        return True
 
     async def transition(self, *, job_id, detail, **kwargs):
         self.failed.append(detail)

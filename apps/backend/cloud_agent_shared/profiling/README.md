@@ -1,8 +1,9 @@
 # Operation profiling
 
 Producers import `cloud_agent_shared.operation_profiling`, the stable facade;
-its `finish` closes a measurement and queues its frozen record. This package
-holds the implementation:
+its `finish` closes a measurement and queues its frozen record. The facade
+re-exports only what producers use: a test that needs anything else imports it
+from the module that defines it. This package holds the implementation:
 
 | Module | Responsibility |
 | --- | --- |

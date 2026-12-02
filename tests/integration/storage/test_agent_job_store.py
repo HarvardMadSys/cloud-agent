@@ -10,16 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from tests.support.db import due_stop, heartbeat_one, reset_agent_tables
+from tests.support.db import due_stop, emptied_database, heartbeat_one
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
@@ -35,7 +33,6 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability("test-deployment"),
@@ -49,47 +46,12 @@ async def pool():
     Separate from ``store`` because it is a separate thing: the assembly owns
     its pool and does not hand it out, so a test that needs raw SQL for its
     arrange or its assertion asks for the pool it created, rather than
-    reaching past a repository into one.
+    reaching past a repository into one. Schema and backfills come from the
+    migrations: ``alembic upgrade head`` on a fresh database has to leave
+    every one of these tests passing.
     """
-    import asyncpg
-
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-
-    db_config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-    try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    # Schema and backfills come from the baseline migration now, not from
-    # the storage layer — and that is the acceptance: `alembic upgrade head`
-    # on a fresh database has to leave every one of these tests passing.
-    apply_migrations(db_config)
-
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
-
-    try:
-        yield pool
-    finally:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        await pool.close()
+    async with emptied_database() as created:
+        yield created
 
 
 @pytest_asyncio.fixture
@@ -107,8 +69,11 @@ async def _create_job(store: Storage, **overrides) -> dict:
         "runtime": "claude-code",
         "model": "glm-5.1",
         "base_sha": "deadbeef",
+        "environment_selection": {},
     }
     params.update(overrides)
+    if params["environment_selection"] is None:
+        params["environment_selection"] = {}
     return await store.conversation_commands.create_job(**params)
 
 
@@ -300,7 +265,7 @@ async def _reserve_retained_chat(
         execution_profile=job["execution_profile"],
         fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
@@ -373,7 +338,7 @@ async def _reserve_shared_chat(
         fork_helper_version=fork_helper_version,
         disk_limit_mib=disk_limit_mib,
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
@@ -1185,8 +1150,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # A STOPPED heartbeat can be sampled after the fork registered its new
     # residency generation but before the source process was restarted. By the
     # time it is committed, Fork is READY and the durable process generation is
-    # newer. Neither reconciliation nor grant release may roll that process
-    # back to stopped after the operation fence itself has cleared.
+    # newer. Neither reconciliation nor a residency release may roll that
+    # process back to stopped after the operation fence itself has cleared.
     assert (
         await store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
@@ -1282,7 +1247,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
 
 
 async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage):
-    """Fork hands two fresh member grants to the group's machine; not a removed one."""
+    """Fork hands two fresh member residencies to the group's machine; not a removed one."""
     job, claim, sandbox = await _reserve_shared_chat(store)
     fence = {
         "thread_id": job["thread_id"],
@@ -4673,9 +4638,6 @@ async def test_model_credential_follows_the_fence(pool, store: Storage):
     identity = await store.credential_queries.resolve_model_credential(**fence)
     assert identity is not None
     assert identity["user_id"] == "user-1"
-    # The budget assertion that sat here went with the column: a grant scopes
-    # what may be called, and the per-user daily quota governs how much. Every
-    # fence assertion below — the subject of this test — is unchanged.
 
     # A different generation never resolves.
     assert (
@@ -5045,8 +5007,8 @@ async def test_a_turn_reserved_but_not_admitted_can_still_be_handed_back(store: 
 async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(store: Storage):
     """The aborted attempt takes its activation of the chat's member with it.
 
-    Grant renewal hands back an attempt whose grant the Gateway will not
-    renew, and that attempt may already have reserved its chat. The member
+    A claim handed back because its credentials could not be prepared may
+    already have reserved its chat. The member
     went on naming the aborted attempt as its active one, which nothing
     clears once the attempt is no longer running: every later reservation
     of the chat was refused, and its group never counted as idle.

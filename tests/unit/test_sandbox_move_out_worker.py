@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from cloud_agent.domain.compute import move_out_window_seconds
+from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.workers.sandbox_move_out import MOVE_OUT_ACTOR, move_out_sandboxes
 
 
@@ -71,4 +72,4 @@ async def test_each_idle_group_is_asked_to_stop_and_a_busy_one_waits() -> None:
     ],
 )
 def test_the_move_out_window_never_reopens_after_an_extension(policy, expected) -> None:
-    assert move_out_window_seconds(policy) == expected
+    assert move_out_window_seconds({**RenewalPolicy().model_dump(), **policy}) == expected

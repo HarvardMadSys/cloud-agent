@@ -139,9 +139,9 @@ class PostgresHostPoolRepository(
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: What the host's own environment gives each
-                setting, which its first complete report imports once as this
-                server's values. Either ``None`` leaves the report in place.
+            settings_local: The host's own values (its environment or the
+                defaults), imported once as per-host overrides. Either ``None``
+                leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
             sandbox_archive_settings_revision_reported: Whether the heartbeat
@@ -162,10 +162,10 @@ class PostgresHostPoolRepository(
             ``None`` when its stored value does not decode.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            # Match the admin writer's lock order: policy before host. An
-            # environment value is imported at most once and cannot resurrect
-            # a setting an administrator reset. The same read carries the
-            # policy the heartbeat answer is made of.
+            # Match the admin writer's lock order: policy before host. A
+            # host's own values are imported at most once and cannot
+            # resurrect an explicitly reset setting. The same read carries
+            # the policy the heartbeat answer is made of.
             await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id"

@@ -90,7 +90,6 @@ async def _refresh_terminal_activity(
         or row.get("generation") != sandbox.generation
         or row.get("origin_thread_id") != sandbox.origin_thread_id
         or row.get("running") is not True
-        or row.get("shared_live") is not True
     ):
         return "The host's container changed. Refresh details before stopping it."
     count = row.get("terminal_count")

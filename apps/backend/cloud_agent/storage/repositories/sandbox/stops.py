@@ -73,7 +73,6 @@ SELECT beat.position, g.origin_thread_id AS thread_id, g.generation,
                THEN 'orphaned_attempt'
            ELSE 'idle'
        END AS reason,
-       TRUE AS shared_live,
        (
            SELECT COALESCE(
                jsonb_object_agg(m.thread_id, m.activation_generation),

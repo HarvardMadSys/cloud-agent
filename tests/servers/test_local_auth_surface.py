@@ -55,7 +55,7 @@ async def test_sign_up_closes_without_mail(client, monkeypatch):
     monkeypatch.setenv("AGENT_SMTP_FROM", "no-reply@example.org")
     response = await client.get("/v1/auth/config")
     assert response.json() == {"signup_enabled": True}
-    monkeypatch.setenv(config.ENV_SIGNUP_ENABLED, "false")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_ENABLED", "false")
     assert (await client.get("/v1/auth/config")).json()["signup_enabled"] is False
 
 

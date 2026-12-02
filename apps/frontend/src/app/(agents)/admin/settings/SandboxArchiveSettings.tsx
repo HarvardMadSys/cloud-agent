@@ -414,8 +414,8 @@ export default function SandboxArchiveSettingsCard({
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
                   On by default with archives. At each clean stop, also store the container&apos;s
-                  changes over its image, so a later release can restore the chat on another server.
-                  Adds a commit and export to each stop.
+                  changes over its image, so another server can restore the chat once this one is
+                  removed. Adds a commit and export to each stop.
                 </span>
               </span>
             </label>

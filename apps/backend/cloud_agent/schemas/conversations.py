@@ -84,7 +84,7 @@ class AgentNotificationJob(BaseModel):
     title: str
     thread_revision: int
     repo: str | None
-    state: Literal["queued", "waiting", "running", "succeeded", "failed", "cancelled"]
+    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     current_attempt_id: int | None = None
     turn_no: int
     revision: int
@@ -237,7 +237,6 @@ class AgentThreadResponse(BaseModel):
     title: str
     messages: list[AgentThreadMessageResponse]
     jobs: list[AgentJobResponse]
-    history_version: int = 2
     #: Latest turn identity does not depend on which history page is shown.
     current_job_id: str | None = None
     #: Continue in the requested direction (older by default, newer with after).
@@ -266,8 +265,8 @@ class AgentThreadStatsResponse(BaseModel):
     model_seconds: float
     tool_seconds: float
     #: Mean time from a turn's first attempt starting to its first completed
-    #: output event, sandbox and CLI startup included. Not time to first token:
-    #: that is the gateway-measured ``/thread/model-ttft``.
+    #: output event, sandbox and CLI startup included. Not time to first token,
+    #: which nothing on the platform measures.
     first_output_seconds: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None

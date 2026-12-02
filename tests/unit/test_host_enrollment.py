@@ -32,7 +32,11 @@ from cloud_agent_host.service import enrollment
 from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
 
 #: What every heartbeat answer carries for the agent-version downloader.
-_ANSWERED: dict[str, Any] = {"runtime_downloads": [], "runtime_registry_url": ""}
+_ANSWERED: dict[str, Any] = {
+    "runtime_downloads": [],
+    "runtime_registry_url": "",
+    "sandbox_archive_settings": {"enabled": False},
+}
 
 
 class _Response:
@@ -105,7 +109,9 @@ def test_the_credential_is_stored_unreadable_to_others(credential_file, monkeypa
     monkeypatch.setattr(
         enrollment.urllib.request,
         "urlopen",
-        lambda request, timeout=None: _Response({"host": "h1", "credential": "hc_secret"}),
+        lambda request, timeout=None: _Response(
+            {"host": "h1", "credential": "hc_secret", "status": "enrolling"}
+        ),
     )
 
     enrollment.ensure_enrolled(base_url="http://cp", host="h1")
@@ -349,8 +355,8 @@ def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeyp
     assert "unreachable from here" in capsys.readouterr().err
 
 
-def test_a_registration_without_a_status_claims_nothing_yet(credential_file, monkeypatch) -> None:
-    """An older control plane must not talk this runner into the pool."""
+def test_a_registration_without_a_status_is_refused(credential_file, monkeypatch) -> None:
+    """The control plane always says what it made of the host."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     monkeypatch.setattr(
         enrollment.urllib.request,
@@ -358,12 +364,10 @@ def test_a_registration_without_a_status_claims_nothing_yet(credential_file, mon
         lambda request, timeout=None: _Response({"host": "h1", "credential": "hc_secret"}),
     )
 
-    identity = enrollment.ensure_enrolled(base_url="http://cp", host="h1")
+    with pytest.raises(enrollment.EnrollmentError, match="no status"):
+        enrollment.ensure_enrolled(base_url="http://cp", host="h1")
 
-    assert identity is not None
-    assert identity.status in host_pool.HOST_STATUSES
-    beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
-    assert not beat.claimable, "assumed itself into the pool without a heartbeat"
+    assert not credential_file.exists()
 
 
 def test_no_status_the_control_plane_can_send_is_unknown_here() -> None:
@@ -1030,7 +1034,7 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
 def test_an_answer_without_the_downloader_fields_is_refused() -> None:
     """The control plane always sends both; an answer without them is not applied."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
-    for missing in _ANSWERED:
+    for missing in ("runtime_downloads", "runtime_registry_url"):
         answer = {key: value for key, value in _ANSWERED.items() if key != missing}
 
         def post(url, body, bearer="", answer=answer):
@@ -1042,3 +1046,16 @@ def test_an_answer_without_the_downloader_fields_is_refused() -> None:
                 enrollment.heartbeat(base_url="http://cp", identity=identity)
         assert identity.runtime_downloads is None
         assert identity.runtime_registry_url is None
+
+
+def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:
+    """The control plane always sends the archive policy; none is not "no policy"."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    answer = {key: value for key, value in _ANSWERED.items() if key != "sandbox_archive_settings"}
+    monkeypatch.setattr(
+        enrollment, "_post", lambda url, body, bearer="": {**answer, "status": "online"}
+    )
+
+    with pytest.raises(enrollment.EnrollmentError, match="sandbox archive settings"):
+        enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.sandbox_archive_settings is None

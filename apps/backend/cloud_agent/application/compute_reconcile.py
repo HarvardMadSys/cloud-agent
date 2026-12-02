@@ -879,10 +879,7 @@ class ComputeReconciler:
                 and observation.expires_at is not None
                 and observation.expires_at > initial
             )
-            # A request recorded before its send time was kept is timed from now.
-            requested_at = (
-                _moment(operation.get("result", {}).get("extension_requested_at")) or _now()
-            )
+            requested_at = datetime.fromisoformat(operation["result"]["extension_requested_at"])
             if operation.get("result", {}).get("extension_response_received") or progressed:
                 await self._finish(
                     operation,
@@ -924,10 +921,7 @@ class ComputeReconciler:
                     "waiting",
                     "confirming_extension",
                     "Waiting to confirm the previous extension request.",
-                    result={
-                        "external_pending": True,
-                        "extension_requested_at": requested_at.isoformat(),
-                    },
+                    result={"external_pending": True},
                     retry=30,
                 )
             return

@@ -48,7 +48,6 @@ from tests.support.owners import (
     use_session_secret,
 )
 from tests.support.storage import AllCapabilities, EmptyAttachments, EmptySkillLibrary, NoAccounts
-from tests.support.thread_pages import whole_page
 
 from cloud_agent.api import routes as agent_jobs_router, worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -78,7 +77,8 @@ _MCP_ENCRYPTION_KEY = "api-test-mcp-encryption-key"
 _MCP_CIPHER = mcp_cipher(_MCP_ENCRYPTION_KEY)
 _UPSTREAM_URL = "https://mcp.example.com/mcp/readonly"
 _UPSTREAM_TOKEN = "ghu_owner_secret"
-_TERMINAL_LIMITS = {"max_sessions": 4, "max_input_bytes": 65536}
+_TERM_LIMITS = {"max_sessions": 4, "max_input_bytes": 64 * 1024}  # always advertised
+_ENTRY_KEYS = ("turn_no", "phase", "id", "job_id")  # a thread page entry, as SQL keys it
 
 
 def _goal_row(
@@ -640,7 +640,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             "mcp_bindings": sorted(
                 (self._binding_summary(binding) for binding in bindings),
@@ -768,7 +767,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "id": job_id,
             "parent_job_id": parent["id"],
             "turn_no": turn_no,
-            "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
+            "base_sha": parent["base_sha"],
             "task_prompt": prompt,
             "skills": skills if skills is not None else parent.get("skills"),
             "model": model or parent["model"],
@@ -785,7 +784,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             # A person's turn, whatever its parent was: it carries the
             # conversation's goal identity and no round of its own.
@@ -860,7 +858,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "id": job_id,
             "parent_job_id": parent["id"],
             "turn_no": parent["turn_no"] + 1,
-            "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
+            "base_sha": parent["base_sha"],
             "task_prompt": prompt,
             "metadata": dict(parent.get("metadata") or {}),
             "state": "queued",
@@ -868,7 +866,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             "turn_source": "goal",
             "goal_id": goal_id,
@@ -1236,8 +1233,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if source["state"] != "succeeded":
             return {"error": "anchor_not_settled"}
         sandbox = source.get("thread_sandbox")
-        if not isinstance(sandbox, dict) or sandbox.get("shared_live") is not True:
-            return {"error": "not_shared_live"}
+        if not isinstance(sandbox, dict):
+            return {"error": "no_sandbox_group"}
         existing = next(
             (
                 row
@@ -1352,8 +1349,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             },
         }
 
-    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
-        return None
+    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> bool:
+        return False
 
     async def record_session_fork_materialized(
         self,
@@ -1439,18 +1436,25 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             ),
             key=lambda item: item["turn_no"],
         )
-        return whole_page(
-            {
-                "id": thread_id,
-                "repo": job["repo"],
-                "title": jobs[0].get("title") or jobs[0]["task_prompt"].splitlines()[0],
-                "archived_at": self.archived_threads.get(thread_id),
-                "created_at": None,
-                "updated_at": None,
-            },
-            jobs,
-            [m for m in self.messages if m["thread_id"] == thread_id],
-        )
+        messages = [m for m in self.messages if m["thread_id"] == thread_id]
+        turn = {item["id"]: item["turn_no"] for item in jobs}
+        keys = [(n, -1, 0, j) for j, n in turn.items()]  # the page's entries, as SQL keys them
+        for m in messages:
+            keys.append((turn[m["job_id"]], int(m["role"] != "user"), m["id"], m["job_id"]))
+        entries = [dict(zip(_ENTRY_KEYS, k, strict=True)) for k in sorted(keys)[::-1]]
+        return {
+            "id": thread_id,
+            "repo": job["repo"],
+            "title": jobs[0].get("title") or jobs[0]["task_prompt"].splitlines()[0],
+            "archived_at": self.archived_threads.get(thread_id),
+            "created_at": None,
+            "updated_at": None,
+            "current_turn_no": jobs[-1]["turn_no"],
+            "messages": messages,
+            "jobs": jobs,
+            "_entries": entries,
+            "_has_more": False,
+        }
 
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
         job = self.jobs.get(job_id)
@@ -2131,7 +2135,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     job["thread_sandbox"] = {
         "thread_id": thread_id,
         "origin_thread_id": thread_id,
-        "shared_live": True,
     }
     return thread_id
 
@@ -2830,9 +2833,6 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     thread = await client.get(f"/v1/agent/jobs/{parent_id}/thread")
     assert thread.status_code == 200
     assert [message["content"] for message in thread.json()["messages"]] == ["fix it"]
-    thread_id = thread.json()["thread_id"]
-    queue = (await client.get(f"/v1/agent/threads/{thread_id}/messages")).json()
-    assert [row["id"] for row in queue["pending_messages"]] == [waiting["id"]]
 
     claim = (
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
@@ -2857,8 +2857,6 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert finished.status_code == 200
 
     thread = (await client.get(f"/v1/agent/jobs/{parent_id}/thread")).json()
-    queue = (await client.get(f"/v1/agent/threads/{thread_id}/messages")).json()
-    assert queue["pending_messages"] == []
     child = next(job for job in thread["jobs"] if job["id"] != parent_id)
     assert child["state"] == "queued"
     assert child["parent_job_id"] == parent_id
@@ -3371,7 +3369,7 @@ async def test_a_fork_from_a_removed_hosts_sandbox_says_its_server_is_gone(
     source_id = await _create_job(client)
     store.jobs[source_id].update(
         state="succeeded",
-        thread_sandbox={"sandbox_id": "asbx_shared", "shared_live": True},
+        thread_sandbox={"sandbox_id": "asbx_shared"},
     )
 
     async def _on_a_removed_host(**_kwargs):
@@ -3413,7 +3411,6 @@ async def test_failed_turn_is_neither_advertised_nor_accepted_as_a_fork_anchor(
         native_turn_no=1,
         thread_sandbox={
             "sandbox_id": "asbx_shared",
-            "shared_live": True,
             "native_fork_capable": True,
             "native_state": "ready",
             "fork_operation_id": None,
@@ -3442,7 +3439,6 @@ async def test_successful_turn_needs_a_persisted_native_ordinal_before_advertisi
         native_turn_no=None,
         thread_sandbox={
             "sandbox_id": "asbx_shared",
-            "shared_live": True,
             "native_fork_capable": True,
             "native_state": "ready",
             "fork_operation_id": None,
@@ -3521,7 +3517,6 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
             "native_session_id": "native-session-source",
             "state": "running",
             "context_status": "live",
-            "shared_live": True,
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
             "disk_limit_mib": 16384,
@@ -3593,7 +3588,6 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
             "native_session_id": "native-session-source",
             "state": "running",
             "context_status": "live",
-            "shared_live": True,
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
             "group_members": [],
@@ -3667,7 +3661,6 @@ async def test_same_native_fork_request_has_one_external_coordinator(
             "runtime_id": "claude-code",
             "runtime_version": "2.1.220",
             "native_session_id": "native-session-source",
-            "shared_live": True,
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }
@@ -3728,7 +3721,6 @@ async def test_ready_native_fork_retry_does_not_need_the_host(store: FakeStorage
             "runtime_id": "claude-code",
             "runtime_version": "2.1.220",
             "native_session_id": "native-session-source",
-            "shared_live": True,
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }
@@ -4176,7 +4168,7 @@ class _TerminalSessionSandboxManager:
 
     async def list_terminals(self, workspace_id: str, *, profiling=None):
         self.calls.append(("list", workspace_id))
-        return {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
+        return {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
 
     async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
         self.calls.append(("suspend_all", workspace_id, job_id))
@@ -4251,7 +4243,7 @@ async def test_interactive_terminal_routes_proxy_owner_session_lifecycle(
 
     assert created.status_code == 200
     assert created.json()["id"] == "term_1"
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
     assert wrote.status_code == 200
     assert resized.json()["rows"] == 40
     assert resized.json()["cols"] == 120
@@ -4271,8 +4263,7 @@ async def test_terminal_list_passes_the_sandbox_managers_advertised_limits_throu
 ):
     """The browser checks these limits before asking, so it has to receive them."""
     sandbox_manager = _TerminalSessionSandboxManager()
-    limits = {"max_sessions": 2, "max_input_bytes": 1024}
-    advertised = {"terminals": [_terminal_session_descriptor()], **limits}
+    advertised = {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS, "max_sessions": 2}
 
     async def list_terminals(workspace_id: str, *, profiling=None):
         sandbox_manager.calls.append(("list", workspace_id))
@@ -4473,7 +4464,7 @@ async def test_full_terminal_lifecycle_is_available_while_agent_runs(
     assert resize.json()["rows"] == 30
     assert resize.json()["cols"] == 100
     assert listed.status_code == 200
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
     assert killed_once.json()["state"] == "closed"
     assert killed_twice.json()["state"] == "closed"
     assert sandbox_manager.calls == [
@@ -5179,7 +5170,6 @@ async def test_shared_abandon_releases_the_exact_residency(store: FakeStorage, m
             "context_status": "new",
             "activation_generation": 7,
             "process_generation": 4,
-            "shared_live": True,
             "origin_thread_id": job["thread_id"],
             "resident_state": "stopped",
             "residency_generation": 11,
@@ -5193,9 +5183,9 @@ async def test_shared_abandon_releases_the_exact_residency(store: FakeStorage, m
             assert kwargs["lease_generation"] == 1
             return sandbox
 
-        async def release_residency(*, thread_id: str, generation: int, host: str) -> str:
+        async def release_residency(*, thread_id: str, generation: int, host: str) -> bool:
             releases.append((thread_id, generation, host))
-            return "agr_resident_shared"
+            return True
 
         monkeypatch.setattr(
             store,

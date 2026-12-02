@@ -75,13 +75,15 @@ router = APIRouter(
 )
 
 RANGE_QUERY = Query(
-    "7d",
+    None,
     alias="range",
     description=(
-        "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest "
-        "retained run or container and is never narrowed."
+        "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the "
+        "owner's earliest retained run or container and is never narrowed."
     ),
 )
+#: What a read that names no range covers.
+DEFAULT_RANGE: RangePreset = "7d"
 
 _TOO_LARGE = "usage_query_too_large"
 _RESPONSE_TOO_LARGE = "usage_response_too_large"
@@ -103,9 +105,10 @@ def usage_unavailable() -> HTTPException:
 
 
 async def resolve_period(
-    store: _UsageRangeStorage, user_id: str, preset: RangePreset
+    store: _UsageRangeStorage, user_id: str, preset: RangePreset | None
 ) -> UsageRange:
-    """Resolve the one range every half of the page reads."""
+    """Resolve the one range every half of the page reads; ``7d`` when none is named."""
+    preset = preset or DEFAULT_RANGE
     first = await store.owner_usage.first_record_at(user_id) if preset == "all" else None
     return resolve_range(preset, first_record_at=first)
 
@@ -129,7 +132,7 @@ async def list_owner_containers(
 
 @router.get("/resources", response_model=OwnerResourceHistory)
 async def read_owner_resources(
-    period: RangePreset = RANGE_QUERY,
+    period: RangePreset | None = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerResourceHistory:
@@ -145,7 +148,7 @@ async def read_owner_resources(
 
 @router.get("/tokens", response_model=OwnerTokenUsage)
 async def read_owner_tokens(
-    period: RangePreset = RANGE_QUERY,
+    period: RangePreset | None = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerTokenUsage:

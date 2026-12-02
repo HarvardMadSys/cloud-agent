@@ -15,8 +15,8 @@ from tests.support.member_loopback import HELPER_IN_PLACE
 from tests.support.owners import launch_connection
 
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxSpec
-from cloud_agent_host.member_setup.compat_helper import LAUNCHER
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
 
 _PLACEHOLDER = "agh.payload.signature"
 
@@ -47,7 +47,6 @@ def _context(runtime_id="claude-code", **changes):
         sandbox_id="asbx_group",
         generation=1,
         runtime_id=runtime_id,
-        shared_live=True,
     )
     launch = replace(
         ResidentLaunch(

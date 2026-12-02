@@ -421,11 +421,11 @@ async def _extend_residencies(
     extended = await store.residency.heartbeat_residencies(
         residencies=residencies, host=host, ttl_seconds=ttl_seconds
     )
-    lost: list[ResidencyBeat] = []
-    for thread_id, generation in residencies:
-        if (thread_id, generation) not in extended:
-            lost.append(ResidencyBeat(thread_id=thread_id, generation=generation))
-    return lost
+    return [
+        ResidencyBeat(thread_id=thread_id, generation=generation)
+        for thread_id, generation in residencies
+        if (thread_id, generation) not in extended
+    ]
 
 
 async def _release_stopped_residencies(

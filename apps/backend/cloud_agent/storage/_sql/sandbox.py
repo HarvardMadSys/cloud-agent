@@ -70,7 +70,7 @@ THREAD_SANDBOX_SOURCE = f"""
         m.last_settled_job_id, m.native_session_id, g.idle_deadline,
         COALESCE(m.last_error, g.last_error) AS last_error,
         m.created_at, m.updated_at, m.fork_operation_id,
-        TRUE AS shared_live, g.origin_thread_id, m.resident_state,
+        g.origin_thread_id, m.resident_state,
         m.residency_generation, m.resident_slot_id,
         g.resident_slot_capacity, m.native_state,
         m.forked_from_thread_id, m.fork_anchor_job_id,
@@ -161,8 +161,7 @@ THREAD_SANDBOX_CLAIM_SOURCE = """
 (
     SELECT
         m.thread_id, g.id AS sandbox_id, g.host, g.container_id, g.state,
-        m.fork_operation_id, m.context_status, m.native_state,
-        TRUE AS shared_live, g.restore_attempts,
+        m.fork_operation_id, m.context_status, m.native_state, g.restore_attempts,
         g.last_activity_at AS group_last_activity_at
     FROM agent_thread_sandbox_memberships m
     JOIN agent_sandboxes g ON g.id = m.sandbox_id

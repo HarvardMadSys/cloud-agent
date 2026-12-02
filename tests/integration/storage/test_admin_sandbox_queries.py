@@ -19,7 +19,6 @@ from tests.unit.test_sandbox_resource_protocol import sample
 
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.schemas.admin_sandboxes import (
-    SANDBOX_CURSOR_SCOPE,
     SANDBOX_TRAJECTORY_MEMBER_LIMIT,
     SandboxCursor,
     SandboxTrajectoryCursor,
@@ -656,33 +655,6 @@ async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation
     assert logs[0]["target_user_id"] == origin["user_id"]
 
 
-@pytest.mark.parametrize("left", ["pending", "snapshotting", "importing"])
-async def test_stop_ignores_snapshot_state_left_by_the_removed_publisher(db, store, left):
-    # Nothing moves a group out of these states any more: the publisher and
-    # its snapshot worker are gone. A group upgraded while in one must still
-    # stop, or no stop would ever be accepted for it.
-    await seed(db, store, "asbx_left")
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET terminal_count=0, terminal_count_observed_at=NOW(), "
-            "snapshot_state=$1 WHERE id='asbx_left'",
-            left,
-        )
-    assert await stop_request(db, store, "asbx_left") == "accepted"
-
-
-@pytest.mark.parametrize("left", ["pending", "snapshotting", "importing"])
-async def test_inventory_removal_ignores_snapshot_state_left_by_the_removed_publisher(
-    db, store, left
-):
-    await seed(db, store, "asbx_left", state="stopped")
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state=$1 WHERE id='asbx_left'", left
-        )
-    assert await archive_request(store, "asbx_left") == "accepted"
-
-
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
@@ -768,12 +740,6 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         from_states=("running",),
         to_state="succeeded",
     )
-    # The workspace is quiescent, as it is before a group can stop.
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state='quiescent' WHERE id=$1",
-            sandbox["sandbox_id"],
-        )
     follow_up = await append_follow_up(
         db,
         parent_job_id=job["id"],
@@ -1021,11 +987,11 @@ async def test_id_pagination_is_complete_without_duplicate_groups(db, store):
         seen.extend(row.id for row in page.sandboxes)
         if page.next_cursor is None:
             break
-        cursor = decode_cursor(page.next_cursor, SandboxCursor, SANDBOX_CURSOR_SCOPE)
+        cursor = decode_cursor(page.next_cursor, SandboxCursor, sandbox_cursor_scope("running"))
         assert cursor.after_id == seen[-1]
     assert seen == ["asbx_a", "asbx_b", "asbx_c"]
     exhausted = await listing(
-        db, cursor=SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="asbx_z")
+        db, cursor=SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_z")
     )
     assert exhausted.sandboxes == []
     assert exhausted.total_count == 3
@@ -1160,8 +1126,7 @@ async def test_container_resources_include_source_age_and_current_group_stats(db
     async with db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
-               SET resident_slot_capacity = 16, active_operation_count = 2,
-                   snapshot_state = 'snapshotting'
+               SET resident_slot_capacity = 16, active_operation_count = 2
                WHERE id = 'asbx_resources'"""
         )
     assert (
@@ -1196,7 +1161,6 @@ async def test_container_resources_include_source_age_and_current_group_stats(db
     assert row.member_count == 1
     assert row.resident_slot_capacity == 16
     assert row.active_operation_count == 2
-    assert row.snapshot_state == "snapshotting"
     assert row.terminal_count == 3
     assert row.terminal_count_observed_at == raw["terminal_count_observed_at"]
     assert "sample_age_ms" not in usage.model_dump()

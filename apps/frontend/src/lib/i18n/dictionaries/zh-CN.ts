@@ -206,7 +206,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.editGlobals': '编辑个人全局变量',
   'environment.done': '完成',
   'environment.workspaceTitle': '当前工作区环境',
-  'environment.legacy': '旧版任务配置',
   'environment.status.none': '无需准备',
   'environment.status.pending': '尚未准备',
   'environment.status.preparing': '准备中',

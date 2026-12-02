@@ -432,7 +432,7 @@ async def hydrate_shared_sandbox_manager(
     previous fence, and the checkpoint of its stop would never cover the group.
     """
     sandbox = job.get("thread_sandbox")
-    if not isinstance(sandbox, dict) or sandbox.get("shared_live") is not True:
+    if not isinstance(sandbox, dict):
         return None
     if sandbox.get("state") in {"cold", "restoring"}:
         # No container to alias yet. Registering would describe a group with

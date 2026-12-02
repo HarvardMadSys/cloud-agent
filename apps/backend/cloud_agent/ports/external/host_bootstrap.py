@@ -68,10 +68,10 @@ def validate_sandbox_storage_path(value: str) -> str:
 
 
 class DeploymentProfile(ComputeValue):
-    """Operator configuration only; selected by the control plane or an explicit ID.
+    """A deployment profile registered in Admin; selected by the control plane or an explicit ID.
 
-    source_bundle is a trusted local git-archive tar for deployment_sha. Its
-    digest is checked before upload. Environment and files are trusted secret
+    source_bundle references the stored git-archive tar for deployment_sha. Its
+    digest is checked before upload. Environment and files are stored secret
     references; cloud account and management SSH credentials are never copied.
     """
 

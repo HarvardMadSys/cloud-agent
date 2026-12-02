@@ -86,7 +86,7 @@ export function JobDetail({
 }) {
   const t = useT();
   const usage = useLedgerUsage(job);
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
@@ -154,7 +154,7 @@ export function JobDetail({
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
   const newestTurn = latestJob(threadJobs);
-  const parentTurn = newestTurn && newestTurn.turn_no > (job.turnNo ?? 1) ? newestTurn : undefined;
+  const parentTurn = newestTurn && newestTurn.turn_no > job.turnNo ? newestTurn : undefined;
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -189,7 +189,7 @@ export function JobDetail({
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
-  const firstRun = (job.turnNo ?? 1) === 1 && onlyThreadId === threadId;
+  const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
   useEffect(() => setAttemptNo(liveAttempt), [liveAttempt]);
 
   // Edit & rewind creates the native child immediately, then leaves the
@@ -219,7 +219,7 @@ export function JobDetail({
     attemptId: job.currentAttemptId,
     active: job.state === 'running' && !contextLost,
   };
-  if (latestQuestionTurn && latestQuestionTurn.turn_no > (job.turnNo ?? 1)) {
+  if (latestQuestionTurn && latestQuestionTurn.turn_no > job.turnNo) {
     questionTurn = {
       id: latestQuestionTurn.id,
       attemptId: latestQuestionTurn.current_attempt_id,

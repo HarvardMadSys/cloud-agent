@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -54,9 +55,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi
-    .fn()
-    .mockResolvedValue({ terminals: [], max_sessions: 4, max_input_bytes: 65536 }),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
 }));
 
@@ -88,10 +87,10 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   return {
     id,
     thread_id: 'results-thread',
-    parent_job_id: null,
+    parent_job_id: turn === 1 ? null : 'history-turn',
     turn_no: turn,
-    revision: 0,
-    output_branch: 'agent/results-thread',
+    revision: 1,
+    thread_revision: 1,
     repo: 'owner/repository',
     task_prompt: `Question for turn ${turn}`,
     title: 'Recorded result review',
@@ -100,10 +99,12 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
     model_connection_id: TEST_CONNECTION,
     base_ref: 'dev',
     base_sha: 'abcdef123',
+    output_branch: 'agent/results-thread',
     state: 'succeeded',
     conversation_state: 'idle',
     cancel_requested: false,
     current_attempt_id: turn * 100,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,

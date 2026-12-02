@@ -138,7 +138,7 @@ async def test_one_statement_answers_every_listed_group_as_checking_it_alone_doe
     assert sorted(forked["member_activation_generations"].values()) == [3, 9]
     for answer in batched:
         if answer is not None:
-            assert answer["shared_live"] is True and answer["generation"] == 1
+            assert answer["generation"] == 1
     assert await store.sandbox.due_thread_sandbox_stops(host=HOST, observations=[]) == []
 
 

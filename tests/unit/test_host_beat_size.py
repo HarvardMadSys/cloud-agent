@@ -111,7 +111,6 @@ def _listed(
         "operation_count": 0,
         "activation_generation": 3,
         "idle_deadline_monotonic": None,
-        "shared_live": True,
         "members": [_member(index, slot, running=running) for slot in range(members)],
         "resource_usage": None,
         "incidents": [
@@ -360,6 +359,7 @@ def test_a_groups_incidents_are_confirmed_only_by_the_beat_that_carried_them(mon
             "incidents": INCIDENTS_ACCEPTED,
             "runtime_downloads": [],
             "runtime_registry_url": "",
+            "sandbox_archive_settings": {"enabled": False},
         }
 
     monkeypatch.setattr(enrollment, "_post", answer)
@@ -405,10 +405,7 @@ def test_every_field_the_control_plane_reads_still_arrives(monkeypatch, control_
     asked: list[tuple[Any, ...]] = []
     for beat in (
         rows,
-        [
-            {**row, "shared_live": True, "members": listed["members"]}
-            for row, listed in zip(rows, listing, strict=True)
-        ],
+        [{**row, "members": listed["members"]} for row, listed in zip(rows, listing, strict=True)],
     ):
         for recorded in (store.sandbox_observations, store.beat_batches, store.release_calls):
             recorded.clear()

@@ -518,7 +518,7 @@ describe('agents api', () => {
       cols: 80,
       last_seq: 0,
     };
-    const listing = { terminals: [terminal], max_sessions: 4, max_input_bytes: 65536 };
+    const listing = { terminals: [terminal], max_sessions: 2, max_input_bytes: 65_536 };
     fetchWithAuth
       .mockResolvedValueOnce(jsonResponse(listing))
       .mockResolvedValueOnce(jsonResponse(terminal))
@@ -635,6 +635,7 @@ describe('agents api', () => {
     const onExit = vi.fn();
 
     await streamAgentTerminal('job/one', 'term/1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput,
       onReset,
@@ -669,6 +670,7 @@ describe('agents api', () => {
     const onOutput = vi.fn();
 
     await streamAgentTerminal('job-1', 'term-1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput,
       onReset: vi.fn(),
@@ -702,6 +704,7 @@ describe('agents api', () => {
         const onOutput = vi.fn();
         const onExit = vi.fn();
         const stream = streamAgentTerminal('job-1', 'term-1', {
+          onAttached: vi.fn(),
           after: 7,
           onOutput,
           onReset: vi.fn(),
@@ -738,6 +741,7 @@ describe('agents api', () => {
 
         await expect(
           streamAgentTerminal('job-1', 'term-1', {
+            onAttached: vi.fn(),
             onOutput: vi.fn(),
             onReset: vi.fn(),
             onExit: vi.fn(),
@@ -758,6 +762,7 @@ describe('agents api', () => {
       fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'temporarily unavailable' }, status));
       const controller = new AbortController();
       const stream = streamAgentTerminal('job-1', 'term-1', {
+        onAttached: vi.fn(),
         signal: controller.signal,
         onOutput: vi.fn(),
         onReset: vi.fn(),
@@ -854,6 +859,7 @@ describe('agents api', () => {
     const onReset = vi.fn();
 
     await streamAgentTerminal('job-1', 'term-1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput: vi.fn(),
       onReset,
@@ -875,6 +881,7 @@ describe('agents api', () => {
       fetchWithAuth.mockRejectedValue(new Error('offline'));
       const controller = new AbortController();
       const stream = streamAgentTerminal('job-1', 'term-1', {
+        onAttached: vi.fn(),
         signal: controller.signal,
         onOutput: vi.fn(),
         onReset: vi.fn(),

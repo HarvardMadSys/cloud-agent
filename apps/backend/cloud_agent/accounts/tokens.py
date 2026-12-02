@@ -21,8 +21,9 @@ SESSION_PREFIX = "cals1."
 _SESSION_SHAPE = re.compile(r"cals1\.[A-Za-z0-9_-]{43}")
 
 #: A browser's cookie value names the browser session holding its signed-in
-#: accounts. It has the local session's shape and is hashed under a key of
-#: its own.
+#: accounts. It has the local session's shape: the cookie keeps its name, its
+#: attributes and its value's form. Each account's own session value is never
+#: handed out; it is kept only by its hash, under a different key.
 BROWSER_PREFIX = SESSION_PREFIX
 
 #: An emailed token: 256 random bits, URL-safe, no prefix.

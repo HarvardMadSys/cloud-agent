@@ -15,26 +15,28 @@ import httpx
 import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
+from tests.support.process_state import flush_profiling_sink, forget_profiling
 
 from cloud_agent.schemas import WorkerSandboxAbandonRequest
 from cloud_agent_host import control_plane_client, sandbox_manager_client, session_lifecycle
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, get_runtime
+from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import operation_profiling, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 
 @pytest.fixture(autouse=True)
 def _reset_profiling_cache():
     """Keep the profiler's process-wide cache from leaking between tests."""
-    operation_profiling.reset_cache()
+    forget_profiling()
     yield
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 _JOB = ClaimedJob(
@@ -307,37 +309,6 @@ def test_preparation_lease_rejection_does_not_attempt_terminal_write(monkeypatch
     control.close.assert_called_once()
 
 
-def test_historical_one_to_one_sandbox_fails_closed():
-    backend = ContainerBackend(image="img")
-    backend.version_stamp = _stamp  # type: ignore[method-assign]
-    finished: list[tuple[str, str | None]] = []
-    job = ClaimedJob(
-        **{
-            **_JOB.__dict__,
-            "thread_sandbox": {
-                "sandbox_id": "asbx_old",
-                "shared_live": False,
-                "runtime_id": "claude-code",
-                "execution_profile": "trusted-v1",
-            },
-        }
-    )
-
-    result = shared_live_attempt._run_shared_live_attempt(
-        runtime=ClaudeCodeRuntime(),
-        job=job,
-        control=SimpleNamespace(),
-        heart=SimpleNamespace(),
-        backend=backend,
-        host="host-a",
-        agent_timeout_s=30,
-        finish_attempt=lambda state, detail=None, **_kwargs: finished.append((state, detail)),
-    )
-
-    assert result == 2
-    assert finished == [("failed", "the control plane returned a non-shared sandbox mapping")]
-
-
 def _run_shared_boundary_case(
     monkeypatch,
     code,
@@ -460,7 +431,6 @@ def test_only_the_runner_creating_a_group_reports_its_fork_helper_version(monkey
             runtime_id="claude-code",
         )
         existing = {
-            "shared_live": True,
             "sandbox_id": spec.sandbox_id,
             "origin_thread_id": spec.thread_id,
             "generation": spec.generation,
@@ -1630,18 +1600,22 @@ def test_run_forever_refuses_to_enroll_a_host_that_cannot_attest(monkeypatch):
         )
 
 
-def _enable_profiling(monkeypatch, **overrides):
-    """Turn startup profiling on with a run that selects only this operation."""
+def _enable_profiling(monkeypatch, sink=None, **overrides):
+    """Turn startup profiling on with a run that selects only this operation.
+
+    ``sink``, when given, is the JSONL file its records are written to.
+    """
     run = {
         "run_id": "runner-stages-1",
         "operations": [host_service.STARTUP_OPERATION],
         "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
         "max_operations": 5,
-    }
-    run.update(overrides)
+    } | overrides
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
+    forget_profiling()
+    if sink is not None:
+        monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
 
 
 def _profiled_measurement():
@@ -1655,8 +1629,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     """One selected attempt reports its stages, its path, and its dispatch."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     caplog.set_level(logging.INFO, logger=operation_profiling.__name__)
     measurement = _profiled_measurement()
     assert measurement is not None
@@ -1684,7 +1657,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["startup_outcome"] == "dispatched"
     assert record["measurement_complete"] is True
@@ -1740,8 +1713,7 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1764,7 +1736,7 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["facts"]["startup_path"] == expected
     assert record["facts"]["container_action"] == container_action
@@ -1779,8 +1751,7 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1808,7 +1779,7 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
     resident = next(item for item in record["stages"] if item["stage"] == "resident_start")
@@ -1849,8 +1820,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
     """A missing producer is visible, not silently absent."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1875,7 +1845,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
         sandbox_manager_records=False,
     )
 
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["producers"] == ["runner"]
     # The sandbox manager was asked for its fragment and did not answer, so the record
@@ -1896,8 +1866,7 @@ def test_startup_measurement_reports_the_stage_a_pre_dispatch_failure_stopped_at
     """A failure before dispatch is one record naming the stage, not a gap."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     caplog.set_level(logging.INFO, logger=operation_profiling.__name__)
     measurement = _profiled_measurement()
     assert measurement is not None
@@ -1916,7 +1885,7 @@ def test_startup_measurement_reports_the_stage_a_pre_dispatch_failure_stopped_at
     )
 
     assert result == 2
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["startup_outcome"] == "failed"
     assert record["failure_stage"] == "terminal_suspend"
@@ -1933,8 +1902,7 @@ def test_stream_helper_closes_the_measurement_at_the_prompt_handoff(monkeypatch,
     """The real stream helper, not a stub, closes the startup measurement."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
     started: list[dict] = []
@@ -1964,7 +1932,7 @@ def test_stream_helper_closes_the_measurement_at_the_prompt_handoff(monkeypatch,
 
     assert code == 0
     assert started[0]["prompt"] == _JOB.task_prompt
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["startup_outcome"] == "dispatched"
     assert measurement.finished is True
@@ -1974,8 +1942,7 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     """A dispatch that raises reports `turn_stream`, not a dispatched sample."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1997,7 +1964,7 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     )
 
     assert result == 2
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["startup_outcome"] == "failed"
     assert record["failure_stage"] == "turn_stream"
@@ -2043,7 +2010,7 @@ def test_the_runner_hands_its_selection_to_the_sandbox_manager(monkeypatch, tmp_
 def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(monkeypatch):
     """No selection means the sandbox manager has nothing to inherit."""
     _configure_host(monkeypatch)
-    operation_profiling.reset_cache()
+    forget_profiling()
 
     def configure(_control, _supervisor, _finish):
         def stream(**_kwargs):
@@ -2071,8 +2038,7 @@ def test_an_acquire_fragment_does_not_cover_a_missing_resident_fragment(monkeypa
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2098,7 +2064,7 @@ def test_an_acquire_fragment_does_not_cover_a_missing_resident_fragment(monkeypa
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["missing_fragments"] == [
         "broker:c1:supervisor_acquire",
@@ -2111,8 +2077,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     """The sandbox manager's own truncation must survive the boundary."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2137,7 +2102,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["truncated"] is True
     assert record["measurement_complete"] is False
@@ -2153,8 +2118,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2180,7 +2144,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["facts"]["startup_path"] == "reuse_live"
     assert "missing_fragments" not in record
@@ -2196,8 +2160,7 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
     attempts: list[str] = []
@@ -2247,7 +2210,7 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
 
     assert result == 0
     assert attempts == ["c2", "c3"], "each attempt must carry its own call id"
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["missing_fragments"] == ["broker:c2:resident_start"]
     assert record["measurement_complete"] is False
@@ -2269,8 +2232,7 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2297,7 +2259,7 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     # Both calls answered, so nothing is "missing" -- the record is partial.
     assert "missing_fragments" not in record

@@ -60,7 +60,7 @@ def _anchor_refusal(source: Any) -> str | None:
 def _group_refusal(row: Any) -> str | None:
     """Why the source's sandbox group cannot be forked from, or None."""
     if row is None:
-        return "not_shared_live"
+        return "no_sandbox_group"
     if row["deletion_state"] in DELETED_GROUP_STATES:
         return "sandbox_not_ready"
     return None
@@ -78,7 +78,8 @@ def _member_refusal(row: Any) -> str | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
         # The group's host cannot drive a fork at this anchor the way it was
-        # tested; never degrade it into a fork of the latest session.
+        # tested (``NATIVE_FORK_CAPABLE``); never degrade it into a fork of the
+        # latest session.
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"
@@ -324,7 +325,7 @@ class PostgresSessionForkRepository:
                      setup_script, execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
-                     goal_created_at, goal_updated_at, plugins)
+                     goal_created_at, goal_updated_at, plugins, environment_binding_id)
                 VALUES ($1, $2, $3, $4, 'inherited', $5, $6,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                         $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'paused' END,
@@ -333,7 +334,7 @@ class PostgresSessionForkRepository:
                              ELSE 'copied from another conversation; resume it to start working' END,
                         $8, CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb)
+                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11)
                 """,
                 target_thread_id,
                 user_id,
@@ -345,10 +346,6 @@ class PostgresSessionForkRepository:
                 source_thread["goal_max_rounds"],
                 new_goal_id(),
                 json.dumps(load_json(source_thread["plugins"]) or []),
-            )
-            await conn.execute(
-                "UPDATE agent_threads SET environment_binding_id=$2 WHERE id=$1",
-                target_thread_id,
                 source_thread["environment_binding_id"],
             )
             await conn.execute(
@@ -468,9 +465,9 @@ class PostgresSessionForkRepository:
                 "source": str(operation["source_thread_id"]),
                 "target": str(operation["target_thread_id"]),
             }
-            # The group's machine must still be enrolled: the credentials minted
-            # for the two residencies are handed to processes on that host, and
-            # a host whose own credential was revoked must not be given fresh ones.
+            # The group's machine must still be enrolled: the two credentials
+            # minted from this answer are handed to processes on that host, and
+            # a host whose credential was revoked must not be given fresh ones.
             sandbox_host = await conn.fetchval(
                 """
                 SELECT g.host FROM agent_sandboxes g
@@ -500,11 +497,11 @@ class PostgresSessionForkRepository:
                 if current is None:
                     return None
                 # A retried HTTP fork cannot safely reuse a residency whose
-                # credentials may already be inside an unacknowledged host
+                # credential may already be inside an unacknowledged host
                 # process: minting over the same generation would relabel that
-                # old process as current. Rotate the generation on every
-                # PREPARING attempt, and make the supervisor restart only these
-                # two member processes.
+                # process as current. Rotate the generation on every PREPARING
+                # attempt, which retires the earlier attempt's credentials, and
+                # make the supervisor restart only these two member processes.
                 created = await conn.fetchrow(
                     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
                     thread_id,
@@ -948,7 +945,7 @@ class PostgresSessionForkRepository:
         A stale ``preparing`` operation has no receipt the control plane can
         trust, so it is failed without exposing its hidden target. Its exact
         source/target residency generations are lapsed for member-scoped host
-        cleanup and credential revocation; siblings are never touched.
+        cleanup; siblings are never touched.
         """
         actions: list[dict[str, Any]] = []
         async with self._pool.acquire() as conn, conn.transaction():

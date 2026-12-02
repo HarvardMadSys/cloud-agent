@@ -188,12 +188,7 @@ export function useAgentNotifications(
             : null),
       });
       unconfirmedChanges.delete(job.id);
-      if (job.title)
-        acceptTitle(
-          job.thread_id,
-          job.title,
-          'thread_revision' in job ? job.thread_revision : undefined,
-        );
+      if (job.title) acceptTitle(job.thread_id, job.title, job.thread_revision);
       latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
       if (TERMINAL_STATES.has(job.state)) acceptTerminal(job, previous);
     }
@@ -393,8 +388,9 @@ export function useAgentNotifications(
       const running = new Set<string>();
       if (preferences.questions && current()) {
         for (const job of jobs.values()) {
-          if (asking(job) && latestForThread(job.thread_id)?.id === job.id)
-            running.add(job.thread_id);
+          const threadId = job.thread_id;
+          if (threadId && asking(job) && latestForThread(threadId)?.id === job.id)
+            running.add(threadId);
         }
       }
       for (const [threadId, leave] of watchedQuestions) {

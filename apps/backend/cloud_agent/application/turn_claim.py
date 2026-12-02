@@ -226,9 +226,7 @@ async def _hand_over(
         task_prompt=task_prompt,
         context_injections=context_injections,
         setup_script=claim.get("setup_script"),
-        environment=(
-            environment_payload(environment, capabilities) if environment is not None else None
-        ),
+        environment=(environment_payload(environment) if environment is not None else None),
         environment_snapshot=environment_snapshot,
         ssh_access=ssh_access,
         model_connection=credentials.model_connection,

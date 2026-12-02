@@ -254,11 +254,11 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
         sandbox_id: str,
         residency_generation: int,
     ) -> bool:
-        """Bind a residency and its immutable attribution before CLI startup."""
+        """Bind a residency to the attempt that established it, before CLI startup."""
         async with self._pool.acquire() as conn, conn.transaction():
-            # The new ledger FK locks its attempt too. Acquire that lock
-            # before membership, matching terminal transition/reaper order,
-            # and keep the live-attempt fence stable through the capture.
+            # The attempt before the membership, the order terminal transitions
+            # and the reaper keep, held so the live-attempt fence stays stable
+            # through the write.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
             locked_membership = await conn.fetchval(
@@ -307,8 +307,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
         records LOST instead of sending the same user message a second time.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            # Keep the same attempt -> membership order as startup capture
-            # and finishing an attempt. The FK insert must not invert it.
+            # The attempt before the membership, as recording a residency and
+            # finishing an attempt take them.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
             locked_membership = await conn.fetchval(

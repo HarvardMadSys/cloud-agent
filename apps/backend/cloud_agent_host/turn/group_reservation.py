@@ -146,7 +146,6 @@ def plan_group(
             if existing
             else (stamp.get("sandbox_image_digest") or None)
         ),
-        shared_live=True,
         resident_slot_capacity=capacity,
         memory_limit=memory_limit,
         cpu_limit=cpu_limit,
@@ -174,8 +173,6 @@ def _refuse_a_changed_group(
     job: ClaimedJob, existing: dict[str, Any], stamp: dict[str, Any]
 ) -> None:
     """Refuse a group the control plane describes as something this turn cannot reuse."""
-    if existing and existing.get("shared_live") is not True:
-        raise GroupRefused("the control plane returned a non-shared sandbox mapping")
     if not existing and not str(stamp.get("sandbox_image_digest") or "").strip():
         raise GroupRefused("shared live chat creation requires an inspected image digest")
     if existing and existing.get("runtime_id") != job.runtime:
@@ -194,8 +191,8 @@ def _group_limits(
     """The group's memory, CPU and disk limits: its own, or this turn's settings for a new one."""
     if existing:
         # Resource limits belong to the retained group. A settings edit must
-        # not change its reservation or a fork's shared container. Legacy
-        # groups have no disk quota, including when a new default is set.
+        # not change its reservation or a fork's shared container. A group
+        # without a disk quota keeps none, even when a new default is set.
         return (
             str(existing.get("memory_limit") or "4g"),
             str(existing.get("cpu_limit") or "2"),
@@ -240,7 +237,6 @@ def reserve_group(
                 "sandbox_image_digest": seed_spec.sandbox_image_digest,
                 "execution_profile": plan.job.execution_profile,
                 "host": host,
-                "shared_live": True,
                 "resident_slot_capacity": plan.capacity,
                 "memory_limit": seed_spec.memory_limit,
                 "cpu_limit": seed_spec.cpu_limit,

@@ -76,9 +76,9 @@ export interface RenewalPolicy {
   stop_claims_before_seconds: number;
   /**
    * Without rotation, when the Host starts moving its sandboxes to other Hosts
-   * one at a time through their checkpoints; 0 never. Older policies omit it.
+   * one at a time through their checkpoints; 0 never.
    */
-  move_out_before_seconds?: number;
+  move_out_before_seconds: number;
   reason: string;
   /** Move the Host to a new node when an extension is refused or the node is old. */
   rotation_enabled: boolean;

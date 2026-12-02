@@ -111,6 +111,7 @@ export const conversationActivityEn = {
   'subagent.instructions': 'Instructions from the main agent',
   'subagent.fromMain': 'From the main agent',
   'subagent.activity': 'Subagent activity',
+  'subagent.switch': 'Switch to subagent',
   'subagent.empty': 'No activity has been recorded for this subagent.',
 
   // A status a runtime recorded for a task or a delegated agent; one it does
@@ -143,6 +144,7 @@ export const conversationActivityEn = {
   'toolActivity.title.followUp': 'Follow up with subagent',
   'toolActivity.title.interrupt': 'Interrupt subagent',
   'toolActivity.title.list': 'List subagents',
+  'toolActivity.taskActivity': 'Task activity',
   'toolActivity.prompt': 'Prompt',
   'toolActivity.message': 'Message',
   'toolActivity.tasksDone': '{completed} of {total} marked completed',

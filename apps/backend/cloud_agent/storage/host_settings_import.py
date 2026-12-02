@@ -1,10 +1,7 @@
-"""Which of a host's environment values its first complete heartbeat imports.
+"""Which of a host's environment values a heartbeat imports as its admin values.
 
-A host reports what its own environment would give each setting it applies
-(``settings_local``). Until one report carries every such setting, each report
-imports the non-default values not yet decided, as that server's admin values;
-after that nothing is imported again, so an administrator's reset is never
-undone.
+A host's first complete report imports its non-default values once, so an
+administrator's later reset is never undone.
 """
 
 from __future__ import annotations
@@ -32,9 +29,10 @@ def plan_settings_import(
 ) -> tuple[dict[str, Any], bool] | None:
     """``(settings_desired, settings_imported)``, or ``None``.
 
-    ``None`` means this report imports nothing: no report, or the first import
-    is complete. A value an administrator set, for this server or for every
-    server, or reset, is never replaced.
+    ``None`` means this report imports nothing: there is no report, or the
+    first import is complete. The import is complete once the report carries
+    every runner setting and, on a host with a sandbox manager, every setting
+    the sandbox manager applies: those arrive once it has answered the runner.
     """
     if observed is None or row["settings_imported"]:
         return None
@@ -48,8 +46,6 @@ def plan_settings_import(
         and key not in global_settings
         and key not in excluded
     }
-    # The sandbox manager's values reach the report only once it has answered
-    # the runner, so a host with one is complete when both halves are in.
     expected = RUNNER_SETTING_KEYS | (
         SANDBOX_MANAGER_SETTING_KEYS if row.get("sandbox_manager_url") else frozenset()
     )

@@ -14,6 +14,7 @@ import {
   shorteningEffect,
   unitFor,
 } from './settings';
+import { runnerHost } from '@/test/runnerHost';
 
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
@@ -60,34 +61,11 @@ const CPU: HostSettingDefinition = {
 };
 
 function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
-    host: 'runner-a',
-    active: false,
-    last_worker_id: null,
-    first_seen_at: '2026-09-11T12:00:00Z',
-    last_seen_at: '2026-09-11T12:00:00Z',
-    seconds_since_seen: 1,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: [],
-    slots_total: 3,
-    slots_used: 0,
-    runner_version: null,
-    sandbox_manager_url: null,
-    last_heartbeat_at: null,
-    sandbox_runtime: null,
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
-    capacity_epoch: null,
-    capacity: null,
-    settings_desired: {},
+  return runnerHost({
     settings_applied: { agent_timeout_s: 3600 },
     settings_local: { agent_timeout_s: 3600 },
     ...over,
-  };
+  });
 }
 
 describe('settingFact', () => {

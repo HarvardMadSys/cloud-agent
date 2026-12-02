@@ -49,7 +49,7 @@ async function mapWithConcurrency<Item, Result>(
 }
 
 function timingCacheKey(job: AgentJobApi): string {
-  return `${job.id}:${job.revision ?? job.state}:${job.current_attempt_id}`;
+  return `${job.id}:${job.revision}:${job.current_attempt_id}`;
 }
 
 function chunksOf<T>(items: T[], size: number): T[][] {
@@ -100,7 +100,7 @@ function attemptTimings(
       attempt_id: number;
       attempt_no: number | null;
       duration_ms: number | null;
-    }> = [...(compact?.attempts ?? job.attempt_telemetry ?? [])];
+    }> = [...(compact?.attempts ?? job.attempt_telemetry)];
     const selected = job.telemetry_attempt_id;
     if (
       compact === undefined &&
@@ -126,7 +126,7 @@ function attemptTimings(
       const { toolsMs, approximate } = toolTiming(compactAttempt, resources);
       return {
         key: `${job.id}:${attempt.attempt_id}`,
-        turnNo: job.turn_no ?? 1,
+        turnNo: job.turn_no,
         attemptNo: attempt.attempt_no,
         durationMs,
         toolsMs,

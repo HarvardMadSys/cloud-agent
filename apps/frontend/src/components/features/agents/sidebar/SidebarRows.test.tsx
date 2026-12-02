@@ -23,6 +23,8 @@ vi.mock('next/link', () => ({
 
 const JOB: AgentJob = {
   id: 'job-1',
+  threadId: 'job-1',
+  turnNo: 1,
   title: 'Initial request',
   state: 'done',
   conversationState: 'idle',

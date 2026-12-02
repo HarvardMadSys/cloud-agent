@@ -283,11 +283,7 @@ class HostSettingDefinition(BaseModel):
     key: str
     env: str = Field(
         ...,
-        description=(
-            "The host environment variable that gives this setting its value until "
-            "the host's first settings answer; the host's first complete heartbeat "
-            "imports a non-default value once as that server's value."
-        ),
+        description="The host environment variable a host's first complete heartbeat imports.",
     )
     label: str
     description: str

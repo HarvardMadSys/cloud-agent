@@ -30,7 +30,6 @@ export interface AgentThreadApi {
   repo?: string | null;
   messages: AgentThreadMessageApi[];
   jobs: AgentJobApi[];
-  history_version?: number;
   current_job_id?: string | null;
   next_cursor?: string | null;
   sync_cursor?: string | null;

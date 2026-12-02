@@ -12,6 +12,7 @@ being filled with zeros that a reader could not tell from a measured zero.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -291,6 +292,34 @@ def test_a_transport_error_never_fails_a_turn_that_already_ran():
         control.close()
 
 
+def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
+    """The route refuses an unknown field: the turn goes on, and the log says which."""
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        refusal = {
+            "type": "extra_forbidden",
+            "loc": ["body", "sample_count"],
+            "msg": "Extra inputs are not permitted",
+            "input": "the refused value",
+        }
+        return httpx.Response(422, json={"detail": [refusal]})
+
+    control = _control()
+    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    try:
+        with caplog.at_level(logging.WARNING):
+            control.report_resources({"sample_count": 3})
+    finally:
+        control.close()
+
+    # The refused value itself is not logged.
+    assert [record.getMessage() for record in caplog.records] == [
+        "agent_control_failure operation=report_resources job_id=ajob_1"
+        " error_type=HTTPStatusError status_code=422",
+        "agent_resources_refused job_id=ajob_1 first_error=body.sample_count:extra_forbidden",
+    ]
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -330,6 +359,8 @@ def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monk
 
     assert run.result == 0
     run.control.report_turn_resources.assert_called_once_with(payload)
+    # The rollup the worker schema takes leaves the summary to its own endpoint.
+    run.control.report_resources.assert_called_once_with({})
     run.finish.assert_called_once()
     # The legacy rollup, then the member window, then the settlement that ends
     # the running state. ``finish`` is a mocked callback, so the order that

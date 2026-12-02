@@ -8,6 +8,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
+import { APIError } from '@/lib/utils/errors';
 import type { AgentDiffFile } from '../types';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
@@ -31,6 +32,7 @@ const YARN_LOCK = diff('yarn.lock', 4002);
 function job(diffFileDetails: AgentDiffFile[]) {
   return {
     id: 'job',
+    threadId: 'job',
     repo: 'owner/repository',
     baseSha: 'abcdef1',
     branch: 'agent/task',
@@ -162,7 +164,13 @@ describe('Git panel in Chinese', () => {
 
   /** A live workspace's panel, in English, with a language menu to change it while open. */
   function renderLive() {
-    const live = { id: 'job', repo: 'owner/repository', baseSha: 'abcdef1', branch: 'agent/task' };
+    const live = {
+      id: 'job',
+      threadId: 'job',
+      repo: 'owner/repository',
+      baseSha: 'abcdef1',
+      branch: 'agent/task',
+    };
     return render(
       <LocaleProvider>
         <LanguageMenu />
@@ -189,6 +197,17 @@ describe('Git panel in Chinese', () => {
 
     expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled();
     expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
+  });
+
+  it('words a failed read whose error came with no words of its own', async () => {
+    // An error body without a message: the client's error has an empty one.
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+    renderLive();
+    expect(await screen.findByText('Could not load Git workspace')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法加载 Git 工作区')).toBeInTheDocument();
   });
 
   it('says a failed read again in the new language, without reading again', async () => {

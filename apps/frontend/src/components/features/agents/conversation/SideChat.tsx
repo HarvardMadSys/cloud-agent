@@ -61,7 +61,7 @@ function SideChatBoundary(props: SideChatProps) {
   // or switching accounts cannot reuse its draft, stream, or pending request.
   return (
     <SideChatContent
-      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId ?? props.sourceJob.id}:${props.tab?.id ?? 'side-chat'}`}
+      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab?.id ?? 'side-chat'}`}
       {...props}
     />
   );
@@ -102,9 +102,7 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = userId
-    ? sideChatKeys(userId, sourceJob.threadId ?? sourceJob.id, tab?.id).draft
-    : '';
+  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab?.id).draft : '';
   const [draft, setDraft] = useState(() => {
     try {
       return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
@@ -252,7 +250,7 @@ function SideChatContent({
     if (!active || toolsOpen || !ready || !current || !userId) return;
     markConversationRead(
       {
-        key: current.threadId ?? current.id,
+        key: current.threadId,
         job: current,
         jobIds: [current.id],
         archived: Boolean(current.archivedAt),
@@ -417,7 +415,7 @@ function SideChatContent({
     >
       {current ? (
         <NativeQuestionPrompt
-          threadId={current.threadId ?? current.id}
+          threadId={current.threadId}
           jobId={current.id}
           attemptId={current.currentAttemptId}
           active={selected && current.state === 'running' && !unavailable}
@@ -502,7 +500,7 @@ function SideChatContent({
                   if (!ready || unavailable || !userId || submission.current) return;
                   attachments.onPaste(event);
                 }}
-                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0 dark:text-gray-50 dark:placeholder:text-gray-500"
+                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
               />
               <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
                 {picker ? (
@@ -520,6 +518,7 @@ function SideChatContent({
                       label={t('sideChat.effort')}
                       value={effort}
                       offer={effortChoice.offer}
+                      connectionId={model.connectionId}
                       dropped={effortChoice.dropped}
                       onChange={(value) => {
                         pickedEffort.current = true;

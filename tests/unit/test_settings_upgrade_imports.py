@@ -38,9 +38,7 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "test-settings-session-key-32-bytes-long")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-session-key-32-bytes-long")
     yield
     settings.reset_settings()
 

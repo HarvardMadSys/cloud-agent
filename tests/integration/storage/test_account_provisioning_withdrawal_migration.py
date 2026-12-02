@@ -12,13 +12,12 @@ import json
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
 
 _BEFORE = "0118_operator_model_connections"
-_THIS = "0119_drop_account_provisioning"
 _TABLES = ("agent_account_provisioning", "agent_account_provisioning_activation")
 _WITHDRAWN = {
     "accounts.inference_provisioning_enabled": True,
@@ -56,7 +55,7 @@ async def _store(pool: asyncpg.Pool, saved: tuple[int, dict] | None) -> None:
 
 @pytest.mark.asyncio
 async def test_the_tables_and_the_stored_settings_go_and_nothing_else_does(pool) -> None:
-    config = _db_config()
+    config = db_config()
     assert await _present(pool) == set()
     before = await _settings(pool)
     try:
@@ -86,7 +85,7 @@ async def test_the_tables_and_the_stored_settings_go_and_nothing_else_does(pool)
 
 @pytest.mark.asyncio
 async def test_a_downgrade_puts_the_tables_back_empty(pool) -> None:
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         assert await _present(pool) == set(_TABLES)

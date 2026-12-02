@@ -406,7 +406,6 @@ def test_a_container_without_a_namespace_is_not_this_deployments(label: str | No
     assert inventory.reason is None
     assert inventory.running == 0
     assert inventory.stopped == 1
-    assert "unscoped_legacy_containers" not in inventory.as_payload()
 
 
 def test_paused_is_not_folded_into_stopped() -> None:

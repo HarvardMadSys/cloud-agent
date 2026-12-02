@@ -22,7 +22,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -46,7 +46,7 @@ class Heard:
 
 
 async def _listen() -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()))
+    heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
         CHANNEL, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -163,7 +163,7 @@ async def test_an_ended_turn_names_the_turn_its_end_releases(store, pool):
 
 async def test_the_triggers_go_with_a_downgrade_and_come_back_with_the_upgrade(store, pool):
     """Without them hosts are back to polling: the wait still times out."""
-    config = _db_config()
+    config = db_config()
 
     async def triggers() -> set[str]:
         async with pool.acquire() as conn:
@@ -206,7 +206,7 @@ async def test_the_triggers_go_with_a_downgrade_and_come_back_with_the_upgrade(s
 
 
 async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(store):
-    config = _db_config()
+    config = db_config()
     dsn = (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
@@ -233,7 +233,7 @@ async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(store):
 
 async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(store):
     """Not all of them: one host's claim takes it, and the rest keep waiting."""
-    config = _db_config()
+    config = db_config()
     dsn = (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"

@@ -5,25 +5,28 @@ import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 function fixture(turns = 3, eventsPerTurn = 3) {
   const jobs: AgentJobApi[] = Array.from({ length: turns }, (_, index) => ({
     id: `job-${index + 1}`,
-    parent_job_id: null,
-    revision: 0,
-    output_branch: 'agent/thread-1',
     thread_id: 'thread-1',
+    parent_job_id: index === 0 ? null : `job-${index}`,
     turn_no: index + 1,
     repo: 'owner/repo',
     task_prompt: `Question ${index + 1}`,
     runtime: 'claude-code',
     model: 'glm-5.1',
     base_sha: null,
+    output_branch: 'agent/thread-1',
     state: index === turns - 1 ? 'running' : 'succeeded',
     conversation_state: 'running',
     cancel_requested: false,
     current_attempt_id: index + 1,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,
     created_at: null,
     updated_at: null,
+    revision: 1,
+    thread_revision: 1,
+    model_calls: null,
   }));
   let payloadReads = 0;
   const events: AgentThreadEventApi[] = jobs.flatMap((job, index) =>

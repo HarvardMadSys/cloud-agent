@@ -21,15 +21,14 @@ used no tokens" and "this harness does not tell us" is the whole point of
 the field. Callers render ``None`` as an em dash, not as a small number.
 
 **A run's performance estimates** (:func:`summarize_session_statistics`) are
-receipt-time measurements, not gateway request latency or process execution
-time. Each execution contributes its first-to-last event span, minus the
-union of completed tool windows, as model/harness time. Retry idle time is
-excluded. First output averages attempt-start-to-first-output samples, which
-include sandbox, workspace and CLI startup and the wait for a whole message
-block, so it is never time to first token: model TTFT is read from the
-gateway's request log by :mod:`cloud_agent.model_ttft`. TPS uses deduplicated
-runtime output counts and model time from the same measured executions only;
-it never divides gateway counts by unrelated event timing.
+receipt-time measurements, not request latency or process execution time.
+Each execution contributes its first-to-last event span, minus the union of
+completed tool windows, as model/harness time. Retry idle time is excluded.
+First output averages attempt-start-to-first-output samples, which include
+sandbox, workspace and CLI startup and the wait for a whole message block, so
+it is never time to first token, which nothing on the platform measures. TPS
+uses deduplicated runtime output counts and model time from the same measured
+executions only.
 """
 
 from __future__ import annotations
@@ -139,8 +138,8 @@ class ThreadStats:
     model_seconds: float
     #: Mean time from a turn's first attempt starting to its first completed
     #: model output event. It includes sandbox, workspace and CLI startup and
-    #: the wait for a whole block, so it is not time to first token; see
-    #: :mod:`cloud_agent.model_ttft`. ``None`` when no turn has both timestamps.
+    #: the wait for a whole block, so it is not time to first token. ``None``
+    #: when no turn has both timestamps.
     first_output_seconds: float | None
     input_tokens: int | None
     output_tokens: int | None

@@ -10,8 +10,9 @@ four, every heartbeat and event upload one, all on the one event loop that
 serves every host.
 
 A caller outside ``Depends`` uses the plain ``def`` accessor beside a provider
-(``app_storage``, ``app_owner_directory``, ``app_http_client``), because a
-provider called directly returns a coroutine. The source-control providers are
+(``app_storage``, ``app_owner_directory``), because a provider called directly
+returns a coroutine. ``app_http_client`` has no provider beside it: no route
+depends on the shared client. The source-control providers are
 deliberately absent: reading one can reload its provider under a lock, and
 loading the GitHub App reads its key file and signs with it, which the
 threadpool keeps off the loop.
@@ -31,7 +32,6 @@ from cloud_agent.api import deps
 APP_STATE_PROVIDERS = (
     deps.get_storage,
     deps.get_owner_directory,
-    deps.get_http_client,
     deps.get_work_signal,
     deps.get_job_event_signal,
     deps.get_owner_change_signal,
@@ -57,4 +57,4 @@ async def test_a_direct_caller_reads_what_a_route_is_handed() -> None:
     assert (
         await deps.get_owner_directory(request) is deps.app_owner_directory(request) is state.owners
     )
-    assert await deps.get_http_client(request) is deps.app_http_client(request) is state.http
+    assert deps.app_http_client(request) is state.http

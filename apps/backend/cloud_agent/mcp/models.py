@@ -42,10 +42,20 @@ class Transport(StrEnum):
 
     #: One endpoint that answers JSON or SSE per request. The current spec.
     STREAMABLE_HTTP = "streamable-http"
-    #: The 2024-11-05 shape: an SSE stream that announces a POST endpoint.
+    #: The 2024-11-05 HTTP+SSE shape. The database still allows it, so a
+    #: stored connection reads; the platform refuses to connect one or to
+    #: save a new one (:data:`HTTP_SSE_UNSUPPORTED`).
     HTTP_SSE = "http-sse"
     #: A child process speaking JSON-RPC on stdin/stdout.
     STDIO = "stdio"
+
+
+#: Why a connection on :attr:`Transport.HTTP_SSE` is refused, in the words the
+#: owner reads. Streamable HTTP replaced that transport in MCP 2025-03-26.
+HTTP_SSE_UNSUPPORTED = (
+    "This server uses the HTTP+SSE transport of MCP 2024-11-05, which this platform does "
+    "not support. Connect the server's Streamable HTTP address instead."
+)
 
 
 class ExecutionLocation(StrEnum):
@@ -166,7 +176,6 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
     "2026-07-28",
     "2025-11-25",
     "2025-06-18",
-    "2024-11-05",
 )
 
 #: The revision the platform prefers when the server does not choose.
@@ -582,6 +591,7 @@ class McpServer:
 
 __all__ = [
     "ALIAS_PATTERN",
+    "HTTP_SSE_UNSUPPORTED",
     "PREFERRED_PROTOCOL_VERSION",
     "STATELESS_PROTOCOL_VERSIONS",
     "SUPPORTED_PROTOCOL_VERSIONS",

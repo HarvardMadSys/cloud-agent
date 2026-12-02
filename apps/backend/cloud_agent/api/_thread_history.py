@@ -58,8 +58,8 @@ def thread_response(thread: dict[str, Any]) -> AgentThreadResponse:
         jobs=[],
         created_at=_iso(thread["created_at"]),
         updated_at=_iso(thread["updated_at"]),
-        archived_at=_iso(thread["archived_at"]),
-        current_job_id=thread["current_job_id"],
+        archived_at=_iso(thread.get("archived_at")),
+        current_job_id=thread.get("current_job_id"),
     )
     return _fill_page(response, thread)
 

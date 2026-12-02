@@ -150,7 +150,7 @@ async def _live_goal_job(
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=job["execution_profile"],
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     goal = await store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],

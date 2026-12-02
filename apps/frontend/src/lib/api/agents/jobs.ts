@@ -49,7 +49,7 @@ export interface AgentJobApi {
   /** Requested branch/ref before the backend pinned it to base_sha. */
   base_ref?: string | null;
   base_sha: string | null;
-  /** Server-authoritative branch used by the publisher; null for a temporary workspace. */
+  /** The conversation workspace's branch; null for a temporary workspace. */
   output_branch: string | null;
   state: AgentJobApiState;
   /** Current activity across the conversation, independent of the viewed turn. */
@@ -62,7 +62,7 @@ export interface AgentJobApi {
   /** Raised by one on every change to this turn's row. */
   revision: number;
   /** The same counter for the conversation's row: title, pin, archive. */
-  thread_revision?: number;
+  thread_revision: number;
   metadata: Record<string, unknown> | null;
   created_at: string | null;
   updated_at: string | null;
@@ -94,8 +94,9 @@ export interface AgentJobApi {
    */
   resources?: AttemptResourcesApi | null;
   /** Lightweight retry summaries; resource detail is loaded only on selection. */
-  attempt_telemetry?: AgentAttemptSummaryApi[];
+  attempt_telemetry: AgentAttemptSummaryApi[];
   thread_id: string;
+  /** Null on a conversation's first turn. */
   parent_job_id: string | null;
   turn_no: number;
   /** Set on turns created by a fork: the original turn this row copies. */

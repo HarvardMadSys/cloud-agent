@@ -47,7 +47,7 @@ describe('AgentsConnectedPage', () => {
     expect(navigation.replace).toHaveBeenCalledWith('/settings/integrations?connected=gitlab');
   });
 
-  it('defaults legacy callbacks without a provider to GitHub', async () => {
+  it('reads a callback that names no provider as GitHub', async () => {
     navigation.search = 'code=github-code&state=signed-state';
     mockedConnectGitHub.mockResolvedValue({ connections: [{}], repos: [], install_url: null });
 

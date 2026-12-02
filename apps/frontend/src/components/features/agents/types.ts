@@ -1,5 +1,6 @@
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import type { GoalPauseReason, GoalReportOutcome, GoalReportParse } from '@/lib/api/agents';
+import type { LiveNote } from './trajectory/agentLiveStatus';
 // UI types for the cloud agent sandbox (roadmap: issue #1041).
 //
 // The normalized event kinds mirror the agent_job_events schema decided in the
@@ -131,17 +132,13 @@ export interface AgentThreadMessage {
 export interface AgentHistoryTurn {
   jobId: string;
   turnNo: number;
-  /**
-   * State of the job that produced this turn, when the thread reported one.
-   * Absent on older payloads; a preview says nothing rather than guessing that
-   * a turn it cannot classify succeeded.
-   */
-  state?: AgentJobState;
+  /** State of the job that produced this turn. */
+  state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
-  /** How this turn came to exist and what it reported. Absent on older rows. */
+  /** How this turn came to exist and what it reported; absent for a person's turn. */
   goalTurn?: GoalTurn;
   /** When the turn ran, which places the images its tools saved under it. */
   startedAt?: string | null;
@@ -369,7 +366,7 @@ export interface AgentJob {
   telemetryAttemptNo?: number;
   events: AgentEvent[];
   /** Current attempt's tool or model activity, derived from its live events. */
-  liveNote?: string;
+  liveNote?: LiveNote;
   /** Recorded start of the current activity, retained across refreshes. */
   liveNoteStartedAt?: string;
   diffFiles: string[];
@@ -406,9 +403,9 @@ export interface AgentJob {
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;
   prUrl?: string;
-  threadId?: string;
+  threadId: string;
   parentJobId?: string;
-  turnNo?: number;
+  turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */
   threadMessages?: AgentThreadMessage[];
   /** Historical turns with their tool activity restored from the event log. */

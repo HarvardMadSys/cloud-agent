@@ -60,6 +60,7 @@ from tests.support.env_scan import (
 from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_sources
 
 from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
+from cloud_agent.deployment.key_files import RETIRED_SETTINGS_ROOT
 from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
 
@@ -85,7 +86,7 @@ _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
 #: Retired names: the removed Gateway integration startup refuses.
-RETIRED = frozenset(RETIRED_GATEWAY_VARIABLES)
+RETIRED = frozenset((*RETIRED_GATEWAY_VARIABLES, RETIRED_SETTINGS_ROOT))
 
 SETTING_ENVS = frozenset(setting.env for setting in SETTINGS if setting.env)
 HOST_SETTING_ENVS = frozenset(setting.env for setting in HOST_SETTINGS)

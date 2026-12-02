@@ -31,7 +31,6 @@ test.beforeEach(async ({ page, request }) => {
         definitions: [],
         values: {},
         secret_configured: {},
-        bootstrap: [],
         setup: { required: false, groups: [], bootstrap_missing: [] },
       },
     }),

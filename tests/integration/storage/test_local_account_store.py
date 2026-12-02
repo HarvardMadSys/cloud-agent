@@ -14,15 +14,15 @@ import json
 
 import asyncpg
 import pytest
-import pytest_asyncio
+from tests.support.db import live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
-    close_pool,
     db_config,
     make_account,
-    open_pool,
+    pool as pool,
+    storage as storage,
 )
 
 from cloud_agent.accounts import config, tokens
@@ -41,20 +41,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 @pytest.fixture(autouse=True)
 def _secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
-
-
-@pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
-async def storage(pool):
-    return Storage(pool)
 
 
 async def _login_hash(storage: Storage, email: str) -> str:
@@ -186,7 +172,7 @@ async def test_an_expired_token_is_refused(storage, pool):
 # ── Sessions ────────────────────────────────────────────────────────────
 
 
-async def test_a_reset_ends_every_session_and_every_open_link(storage):
+async def test_a_reset_ends_every_session_and_every_open_link(storage, pool):
     account_id = await make_account(storage, "reset@example.org")
     old_hash = await _login_hash(storage, "reset@example.org")
     token, record = await _open_session(storage, account_id, old_hash)
@@ -202,7 +188,7 @@ async def test_a_reset_ends_every_session_and_every_open_link(storage):
     assert await storage.local_accounts.reset_password(
         token_hash=tokens.email_token_hash(reset), password_hash=new_hash
     )
-    assert await storage.local_accounts.session_owner(tokens.session_hash(token)) is None
+    assert await live_session_account(pool, tokens.session_hash(token)) is None
     # Replayed, the link does nothing.
     assert (
         await storage.local_accounts.reset_password(
