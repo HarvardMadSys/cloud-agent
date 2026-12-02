@@ -80,6 +80,7 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -172,6 +173,11 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
     The host heartbeat must remain a liveness signal even while the workspace
     sandbox manager is restarting. Returning ``None`` means "not observed this beat";
     it must never be confused with an authoritative empty list or deletion.
+
+    Every listed group gets a row, however many there are: a beat carries as
+    many as fit and the rest go on the next (``enrollment.heartbeat``). A row
+    carries of each member only what the control plane reconciles members by
+    (``HeartbeatMember``), since it is resent on every beat.
     """
     client: SandboxManagerClient | None = None
     try:
@@ -180,10 +186,12 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
         rows = client.list()
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
-        for row in rows[:4096]:
+        for row in rows:
             if row.get("shared_live") is not True:
                 raise ValueError("sandbox manager returned a non-shared sandbox")
-            members = [dict(item) for item in row.get("members") or [] if isinstance(item, dict)]
+            members = heartbeat_members(
+                item for item in row.get("members") or [] if isinstance(item, dict)
+            )
             activation_generation = int(row["activation_generation"])
             running = bool(row["running"])
             active = bool(row.get("group_busy")) or int(row.get("terminal_count") or 0) > 0
@@ -225,12 +233,12 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
                     "resource_usage": None
                     if resource_usage is None
                     else resource_usage.model_dump(),
-                    "shared_live": True,
                     "members": members,
                     "checkpoint": (
                         row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else None
                     ),
-                    "incidents": incident_relay.carry(row),
+                    # Carried, and so confirmed, only by the beat that sends it.
+                    "incidents": incident_relay.listed(row),
                 }
             )
         return observations

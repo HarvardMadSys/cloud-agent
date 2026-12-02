@@ -15157,6 +15157,47 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatMember": {
+        "description": "What a host heartbeat carries of one listed member.\n\nThe fields the control plane reconciles a member's process and residency\nby, and nothing else: it reads no other member field from a beat, and a\nhost lists every member of every retained group on every beat. They are\ntyped and defaulted as the worker API's member's are\n(``WorkerSandboxMember``).",
+        "properties": {
+          "activation_generation": {
+            "default": 0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "process_generation": {
+            "default": 0,
+            "title": "Process Generation",
+            "type": "integer"
+          },
+          "residency_generation": {
+            "default": 0,
+            "title": "Residency Generation",
+            "type": "integer"
+          },
+          "resident_state": {
+            "default": "stopped",
+            "enum": [
+              "stopped",
+              "starting",
+              "live",
+              "restarting",
+              "lost"
+            ],
+            "title": "Resident State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id"
+        ],
+        "title": "HeartbeatMember",
+        "type": "object"
+      },
       "HostCapacityInventory": {
         "description": "Container entities one runner counted on its own Docker host.\n\nCounts are of **containers**, not of chat memberships: a Fork adds a member\nto a group that already holds one container, so counting memberships would\nreport a machine as busier every time somebody branched a conversation.",
         "properties": {
@@ -15608,7 +15649,7 @@
                 "type": "null"
               }
             ],
-            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion.",
+            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion. A host whose groups do not all fit in one beat, by count or within the host request body limit, lists the rest on the beats that follow.",
             "title": "Retained Sandboxes"
           },
           "runner_version": {
@@ -20789,7 +20830,7 @@
           },
           "members": {
             "items": {
-              "$ref": "#/components/schemas/WorkerSandboxMember"
+              "$ref": "#/components/schemas/HeartbeatMember"
             },
             "maxItems": 128,
             "title": "Members",

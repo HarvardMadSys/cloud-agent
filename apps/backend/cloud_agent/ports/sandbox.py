@@ -493,16 +493,15 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def due_thread_sandbox_stop(
-        self,
-        *,
-        thread_id: str,
-        host: str,
-        sandbox_id: str,
-        container_id: str,
-        sandbox_generation: int,
-    ) -> dict[str, Any] | None:
-        """Return the exact shared-group fence for a due retained stop."""
+    async def due_thread_sandbox_stops(
+        self, *, host: str, observations: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any] | None]:
+        """Return the exact shared-group fence of each listed group whose stop is due.
+
+        Each observation names a group as ``host`` lists it (``thread_id``,
+        ``sandbox_id``, ``container_id`` and ``sandbox_generation``) and gets
+        its answer, in order: the fence for its due retained stop, or ``None``.
+        """
         ...
 
     async def abandon_thread_sandbox(
