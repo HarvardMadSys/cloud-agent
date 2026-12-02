@@ -22,6 +22,29 @@ import {
   SKILL_PRIMARY,
 } from './SkillDialog';
 
+const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
+
+/**
+ * What a SKILL.md says, or why it is not text. `file.text()` would turn bytes
+ * that are not UTF-8 (a Windows-1252 file, say) into U+FFFD and send the skill
+ * garbled, so the bytes are decoded strictly. A byte order mark is dropped, as
+ * `text()` drops it.
+ */
+async function skillText(file: File): Promise<string> {
+  const bytes = await file.arrayBuffer();
+  let content: string;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(NOT_TEXT);
+  }
+  // NUL is valid UTF-8, and a binary file has NUL bytes. The API refuses any
+  // body string with one before the skill route runs, so its answer was a
+  // pattern, not this reason, which is the route's own.
+  if (content.includes('\u0000')) throw new Error(NOT_TEXT);
+  return content;
+}
+
 export function SkillImportDialog({
   onClose,
   onSaved,
@@ -54,13 +77,7 @@ export function SkillImportDialog({
           throw new Error(
             `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
           );
-        const content = await file.text();
-        // A binary file has NUL bytes. The API refuses any body string with
-        // one before the skill route runs, so its answer was a pattern, not
-        // this reason, which is the route's own.
-        if (content.includes('\u0000'))
-          throw new Error('SKILL.md must be UTF-8 text without NUL characters.');
-        input = { content };
+        input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);
       setPreview(result);
