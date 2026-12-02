@@ -33,7 +33,7 @@ Set a value where it belongs:
   or configures processes outside the control plane.
 
 Bootstrap configuration covers database access, the settings encryption root
-(`AGENT_SETTINGS_ENCRYPTION_KEY`, or the legacy `AGENT_SESSION_SECRET`),
+(`AGENT_SETTINGS_ENCRYPTION_KEY`),
 recovery access (`ADMIN_TOKEN`), host enrollment and sandbox manager
 provisioning, networking, tunnels and listeners, host isolation, image and
 build routing, mounted paths, and trusted compute deployment profiles.
@@ -43,9 +43,8 @@ build routing, mounted paths, and trusted compute deployment profiles.
 A new installation has no `.env` and no keys to make up. The values the stack
 needs before it can read a setting (`AGENT_DATABASE_URL`,
 `AGENT_POSTGRES_PASSWORD`, `AGENT_LOCAL_SESSION_SECRET` and
-`AGENT_SETTINGS_ENCRYPTION_KEY`, or an older deployment's `AGENT_SESSION_SECRET`
-root) live in the `agent-keys` Docker volume, one file each, readable only by
-the user that needs it. The Compose `keys` service
+`AGENT_SETTINGS_ENCRYPTION_KEY`) live in the `agent-keys` Docker volume, one file
+each, readable only by the user that needs it. The Compose `keys` service
 (`cloud_agent.deployment.deployment_keys`) runs before anything that needs one:
 
 | The value is | The `keys` service |
@@ -54,7 +53,8 @@ the user that needs it. The Compose `keys` service
 | A settings root that differs from the stored one | Stops the start: the stored root may be the only copy of the key every saved secret needs. |
 | Already stored | Keeps it. |
 | Missing, and the bundled database volume holds no database | Generates it. |
-| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning, because a legacy `AGENT_SESSION_SECRET` may be supplied another way. |
+| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning: the control plane then reports the key as missing setup. |
+| `AGENT_SESSION_SECRET` given, in `.env` or the volume, without a settings root | Stops the start: it is no longer read as the settings root. Set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value, which reads every saved setting, then remove it. `deploy.sh` and the control plane refuse it too. |
 
 Each control-plane process fills these variables from their files when the
 environment leaves them unset, so `docker compose exec` and `docker compose run`
@@ -252,10 +252,9 @@ anything ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Without it, `AGENT_SESSION_SECRET` is the root. Every listener must use the same effective root; keep it with every database backup. Changing it, or rotating `AGENT_SESSION_SECRET` while that is the root, requires re-encrypting the saved settings first. The `keys` service generates it on a new installation, never beside an `AGENT_SESSION_SECRET`. |
+| `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Every listener must use the same root; keep it with every database backup. Changing it requires re-encrypting the saved settings first. The `keys` service generates it on a new installation. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | *Initial import*, generated into the first settings row when unset. Encrypts the credentials users store, each kind in its own domain: source-control credentials, MCP connections, environment variables and Secrets, SSH server keys and model connection keys. The control plane refuses to start without it. Use 32 random bytes, unique per environment; a shorter value saved earlier still loads, and startup logs `agent_weak_credential` until you replace it. Replacing it needs a separate re-encryption procedure. |
 | `AGENT_CONTROL_TOKEN_SECRET` | *Initial import*, generated into the first settings row when unset. Signs host and worker control tokens. Use 32 random bytes, unique per environment; a shorter value saved earlier still loads, and startup logs `agent_weak_credential` until you replace it. Replacing it invalidates host and worker credentials, so hosts must re-enroll. |
-| `AGENT_SESSION_SECRET` | Legacy settings root, for an installation that never set `AGENT_SETTINGS_ENCRYPTION_KEY`; no session uses it. If set, it must differ from `AGENT_LOCAL_SESSION_SECRET`. |
 | `AGENT_DEFAULT_EXECUTION_PROFILE` | *Initial import.* Isolation policy for new conversations. Application default `trusted-v1`; the production Compose file sets `untrusted-kata-v1` and the local one `trusted-v1`. The untrusted profile needs the host's current enrolled credential and the claiming replica's attestation of `io.containerd.kata.v2` with a guest kernel different from the host's. The trusted profile allows runc, for trusted internal or development repositories. Follow-ups and Fork keep the stored policy; callers cannot choose it. |
 | `AGENT_ALERT_WEBHOOK_URL` | *Initial import.* An operator-owned JSON webhook for queue incidents and recoveries ([queue monitoring](docs/developer/deployment-reliability.md#detection-after-deployment)) and compute replacement events. Unset, events go only to the structured logs. Payloads carry the event, deployment SHA and aggregate counts; compute events add the Host identity and reason codes. Delivery times out after five seconds. The URL never reaches runners or sandboxes. |
 | `AGENT_RESIDENCY_TTL_S` | *Initial import.* How long a member's live-process residency survives between host heartbeats, default 1800 seconds. It governs credential and process ownership only: `AGENT_CHAT_IDLE_TIMEOUT_S` alone decides when a settled sandbox group stops. |
@@ -271,7 +270,7 @@ secrets are encrypted and never shown again. See
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes, different from `AGENT_SESSION_SECRET`; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens and abuse counters. Rotating it ends every session and outstanding link. |
+| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens and abuse counters. Rotating it ends every session and outstanding link. |
 | `AGENT_LOCAL_SIGNUP_ENABLED` | Defaults to on. `false` closes public sign-up, by email and by phone; existing accounts still sign in. Signing up never grants Agent use. |
 | `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
 | `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |

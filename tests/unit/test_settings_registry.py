@@ -21,8 +21,7 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "test-settings-session-key-32-bytes-long")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-session-key-32-bytes-long")
     yield
     settings.reset_settings()
 
@@ -81,7 +80,7 @@ def test_secrets_are_encrypted_imported_write_only_and_bound_to_their_key(monkey
 
 
 def test_secret_configuration_requires_a_stable_key(monkeypatch):
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
         settings.encode_changes({"sandbox_manager_token": "secret-that-must-never-be-persisted"})
     assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
@@ -568,7 +567,7 @@ async def test_upgrade_imports_new_fields_once_without_reimporting_old_settings(
 
 
 def test_missing_required_setup_is_reported_without_exposing_saved_secrets(monkeypatch):
-    monkeypatch.delenv("AGENT_SESSION_SECRET")
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
     encoded = settings.initial_settings()
     view = settings.settings_response(1, encoded)
     assert view["setup"]["required"] is True

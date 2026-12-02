@@ -60,16 +60,20 @@ def test_deployment_values_never_reach_the_settings_response(
         assert sentinel not in serialized
 
 
-def test_fallback_ciphertext_survives_same_value_dedicated_root(
+def test_only_the_root_key_decrypts_and_the_retired_name_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("AGENT_SESSION_SECRET", FALLBACK)
-    encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
-
+    """The key is the value: moving it to the root key's name reads every setting."""
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", FALLBACK)
+    encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
     settings.validate_settings_update({}, encoded)
     response = settings.settings_response(1, encoded)
     assert response["secret_configured"]["github_app_private_key"] is True
+
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+    monkeypatch.setenv("AGENT_SESSION_SECRET", FALLBACK)
+    with pytest.raises(SettingsEncryptionError):
+        settings.validate_settings_update({}, encoded)
 
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", OTHER_ROOT)
     with pytest.raises(SettingsEncryptionError):

@@ -541,11 +541,10 @@ FAMILIES: tuple[Family, ...] = (
     # -- operation --------------------------------------------------------
     Family(
         "operation",
-        "The settings root key: needed to decrypt the settings row itself. Without it, "
-        "the environment's AGENT_SESSION_SECRET (once the Gateway session key) is the "
-        "fallback root; changing the root in use is a re-encryption procedure. deploy.sh "
-        "generates it only on a provably new installation with no fallback.",
-        names=("AGENT_SETTINGS_ENCRYPTION_KEY", "AGENT_SESSION_SECRET"),
+        "The settings root key: needed to decrypt the settings row itself; changing it "
+        "is a re-encryption procedure. The keys service generates it only on a provably "
+        "new installation.",
+        names=("AGENT_SETTINGS_ENCRYPTION_KEY",),
     ),
     # -- internal ---------------------------------------------------------
     Family(
@@ -701,6 +700,14 @@ FAMILIES: tuple[Family, ...] = (
             "IDENTITY_JWT_PRIVATE_KEY",
             "IDENTITY_JWT_RETIRING_PUBLIC_KEYS",
         ),
+    ),
+    Family(
+        "retired",
+        "The settings root key's retired name. Named only so the keys service, the "
+        "control plane (deployment.key_files.refuse_retired_settings_root) and deploy.sh "
+        "can refuse a start that gives it without AGENT_SETTINGS_ENCRYPTION_KEY, and say "
+        "to move its value there.",
+        names=("AGENT_SESSION_SECRET",),
     ),
     # -- tooling ----------------------------------------------------------
     Family(

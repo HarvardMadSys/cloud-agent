@@ -21,13 +21,8 @@ def domain_fernet(secret: str, domain: bytes) -> Fernet:
 
 
 def settings_root_key() -> str:
-    """The secret that saved settings are encrypted under.
+    """The secret that saved settings are encrypted under: ``AGENT_SETTINGS_ENCRYPTION_KEY``.
 
-    ``AGENT_SETTINGS_ENCRYPTION_KEY``, or the session secret where it is not
-    set. Callers hold it to their own minimum length.
+    Callers hold it to their own minimum length.
     """
-    return (
-        os.environ.get("AGENT_SETTINGS_ENCRYPTION_KEY")
-        or os.environ.get("AGENT_SESSION_SECRET")
-        or ""
-    )
+    return os.environ.get("AGENT_SETTINGS_ENCRYPTION_KEY") or ""

@@ -146,10 +146,11 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
 only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
 
-An older installation may still use `AGENT_SESSION_SECRET` as the settings root.
-Before removing it, set `AGENT_SETTINGS_ENCRYPTION_KEY` to the **same value** on
-both listeners, and back it up apart from the database. Changing the root key
-needs the stored settings re-encrypted and a coordinated listener rollout;
+`AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
+it up apart from the database. `AGENT_SESSION_SECRET` is no longer read as a
+root, and a start that still names it without the root key is refused: set
+`AGENT_SETTINGS_ENCRYPTION_KEY` to its **same value** and remove it. Changing the
+root key needs the stored settings re-encrypted and a coordinated listener rollout;
 replacing the environment value alone makes existing ciphertext unreadable. The
 API refuses to replace or reset an existing credential encryption key without a
 separate re-encryption procedure.

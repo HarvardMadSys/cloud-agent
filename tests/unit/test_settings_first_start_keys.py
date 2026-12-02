@@ -27,7 +27,6 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", _ROOT)
     yield
     settings.reset_settings()
@@ -122,15 +121,6 @@ async def test_without_a_settings_root_nothing_is_generated(monkeypatch) -> None
     assert all(settings.text_setting(key) == "" for key in _KEYS)
     setup = settings.settings_response(repository.revision, repository.values)["setup"]
     assert setup["bootstrap_missing"][0]["key"] == "AGENT_SETTINGS_ENCRYPTION_KEY"
-
-
-async def test_a_legacy_session_secret_root_also_encrypts_the_generated_keys(monkeypatch) -> None:
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "legacy-settings-root-of-32-bytes-or-more")
-
-    await settings.initialize_settings(Repository())
-
-    assert all(len(settings.text_setting(key)) >= 32 for key in _KEYS)
 
 
 async def test_a_racing_first_row_keeps_the_keys_it_stored() -> None:
