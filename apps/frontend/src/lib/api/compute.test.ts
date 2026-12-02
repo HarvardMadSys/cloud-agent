@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { renewalPolicy } from '@/test/compute';
+
 import * as client from './client';
 import {
   extendComputeAllocation,
@@ -14,22 +16,10 @@ import {
   saveComputeConnection,
   setComputePolicy,
   updateCloudLabAutoscaling,
-  type RenewalPolicy,
   type ServerRequest,
 } from './compute';
 
-const policy: RenewalPolicy = {
-  enabled: true,
-  renew_before_seconds: 3600,
-  extend_to_horizon_seconds: 14400,
-  stop_new_groups_before_seconds: 1800,
-  stop_claims_before_seconds: 300,
-  rotation_enabled: false,
-  max_node_age_seconds: 604800,
-  node_types: [],
-  node_type_binding: 'phystype',
-  reason: 'Finish evaluation',
-};
+const policy = renewalPolicy({ enabled: true, reason: 'Finish evaluation' });
 
 function stub(status = 200, body: unknown = {}) {
   return vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(

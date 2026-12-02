@@ -294,9 +294,7 @@ export function WorkspaceEnvironment({
   }
   const state = status(bound);
   const failed = bound.steps.find((s) => s.state === 'failed');
-  const name = bound.legacy
-    ? t('environment.legacy')
-    : (bound.environment_name ?? t('environment.none'));
+  const name = bound.environment_name ?? t('environment.none');
   const sourceLabel = (source: EnvironmentVariable['source']) =>
     source === 'global'
       ? t('environment.sourceGlobal')

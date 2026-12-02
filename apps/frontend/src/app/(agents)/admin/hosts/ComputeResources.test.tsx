@@ -13,6 +13,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { renewalPolicy } from '@/test/compute';
 
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -159,18 +160,7 @@ function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
     allowed_actions: ['policy', 'extend', 'retire'],
     blocked_reasons: [],
     nodes: [{ id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
-    policy: {
-      enabled: false,
-      renew_before_seconds: 3600,
-      extend_to_horizon_seconds: 14400,
-      stop_new_groups_before_seconds: 1800,
-      stop_claims_before_seconds: 300,
-      rotation_enabled: false,
-      max_node_age_seconds: 604800,
-      node_types: [],
-      node_type_binding: 'phystype',
-      reason: '',
-    },
+    policy: renewalPolicy(),
     ...over,
   };
 }

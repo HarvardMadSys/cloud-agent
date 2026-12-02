@@ -67,7 +67,7 @@ class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
 
     async def sweep_queued_follow_ups(self) -> None:
-        """Fail queued follow-ups whose earlier native context is unavailable.
+        """Fail queued follow-ups whose chat lost its sandbox.
 
         Claiming already excludes these rows. This periodic safety net gives
         them a terminal answer using the partial queued indexes, without a

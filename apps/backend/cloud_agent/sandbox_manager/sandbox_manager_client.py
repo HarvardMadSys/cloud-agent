@@ -382,13 +382,13 @@ class SandboxManagerClient:
 
         The steps' output is stored, so what Postgres cannot store is replaced.
         """
-        capabilities = await self.require_environment_capability()
+        await self.require_environment_capability()
         return storable_json(
             await self._request(
                 "POST",
                 workspace_id,
                 "environment/prepare",
-                json={"environment": environment_payload(environment, capabilities)},
+                json={"environment": environment_payload(environment)},
                 timeout=1050,
             )
         )
@@ -549,10 +549,8 @@ class SandboxManagerClient:
             json={
                 "rows": rows,
                 "cols": cols,
-                # A terminal needs no snapshot fields, which an older
-                # broker would refuse.
                 **(
-                    {"environment": environment_payload(environment, ())}
+                    {"environment": environment_payload(environment)}
                     if environment is not None
                     else {}
                 ),

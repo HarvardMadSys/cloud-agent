@@ -15,7 +15,6 @@ import {
   type RenewalPolicy,
   type RetirementImpact,
 } from '@/lib/api/compute';
-import { DEFAULT_MOVE_OUT_BEFORE_SECONDS } from '@/lib/computeDefaults';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import {
@@ -354,7 +353,7 @@ export default function ComputeResourcePanel({
                     min={0}
                     step={1}
                     required
-                    value={(policy.move_out_before_seconds ?? DEFAULT_MOVE_OUT_BEFORE_SECONDS) / 60}
+                    value={policy.move_out_before_seconds / 60}
                     onChange={(event) =>
                       setPolicy({
                         ...policy,
