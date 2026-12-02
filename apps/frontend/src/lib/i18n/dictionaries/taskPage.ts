@@ -131,6 +131,9 @@ export const taskPageEn = {
   'taskActions.pinFailed': 'Could not update this pin',
   'taskActions.downloadLogFailed': 'Could not download the session log',
 
+  'workspaceTabs.views': 'Workspace views',
+  'workspaceTabs.back': 'Back to conversation',
+
   'workspaceFiles.region': 'Workspace files',
   'workspaceFiles.unavailable': 'Unavailable',
   'workspaceFiles.backToList': 'Back to file list',
@@ -161,6 +164,7 @@ export const taskPageEn = {
   'terminal.exited': 'exited',
   'terminal.tabs': 'Terminals in pane {number}',
   'terminal.application': '{name} terminal',
+  'terminal.pane': '{name} pane',
   'terminal.maxSessions': 'Maximum of four terminal sessions',
   'terminal.split': 'Split terminal',
   'terminal.splitLimit': 'Two terminal panes are already visible',

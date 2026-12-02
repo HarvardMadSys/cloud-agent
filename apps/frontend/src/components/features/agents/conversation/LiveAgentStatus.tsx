@@ -48,9 +48,7 @@ function ActivityTimer({ startedAt }: { startedAt?: string }) {
 export function LiveAgentStatus({ job }: { job: AgentJob }) {
   const t = useT();
   if (job.state !== 'running' || !job.liveNote) return null;
-  const note = Object.hasOwn(NOTES, job.liveNote)
-    ? t(NOTES[job.liveNote as LiveNote])
-    : job.liveNote;
+  const note = t(NOTES[job.liveNote]);
 
   return (
     <div className="mb-2 flex items-start gap-2.5 px-2 text-[13px] leading-5 text-gray-600 dark:text-gray-300">

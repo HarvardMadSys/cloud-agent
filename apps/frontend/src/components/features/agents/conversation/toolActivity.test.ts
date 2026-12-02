@@ -1,10 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   parseToolActivity,
   recordedAgentStates,
   recordedDelegationReply,
   recordedTasks,
+  type ToolActivity,
+  type ToolActivityTitle,
 } from './toolActivity';
+
+describe('the name a call is given', () => {
+  it('is one that ToolActivityDetails has words for', () => {
+    // A type check, run by `tsc`: a name renamed or added where a call is
+    // named, here or in the overview, fails the build instead of reaching the
+    // page in English.
+    expectTypeOf<ToolActivity['title']>().toEqualTypeOf<ToolActivityTitle>();
+  });
+});
 
 describe('task tool arguments', () => {
   it('reads namespaced plans and preserves missing and unfamiliar statuses', () => {

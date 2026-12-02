@@ -1,5 +1,6 @@
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import type { GoalPauseReason, GoalReportOutcome, GoalReportParse } from '@/lib/api/agents';
+import type { LiveNote } from './trajectory/agentLiveStatus';
 // UI types for the cloud agent sandbox (roadmap: issue #1041).
 //
 // The normalized event kinds mirror the agent_job_events schema decided in the
@@ -371,7 +372,7 @@ export interface AgentJob {
   telemetryAttemptNo?: number;
   events: AgentEvent[];
   /** Current attempt's tool or model activity, derived from its live events. */
-  liveNote?: string;
+  liveNote?: LiveNote;
   /** Recorded start of the current activity, retained across refreshes. */
   liveNoteStartedAt?: string;
   diffFiles: string[];

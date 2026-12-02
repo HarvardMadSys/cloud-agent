@@ -64,13 +64,13 @@ export function WorkspaceTabBar({
             >
               <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            Back to conversation
+            {t('workspaceTabs.back')}
           </button>
         </div>
       ) : null}
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
-          aria-label="Workspace views"
+          aria-label={t('workspaceTabs.views')}
           role="tablist"
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
         >

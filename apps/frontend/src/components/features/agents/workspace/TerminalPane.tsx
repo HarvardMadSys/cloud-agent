@@ -486,7 +486,7 @@ export function TerminalPane({
   return (
     <section
       ref={paneRef}
-      aria-label={`${selectedLabel} pane`}
+      aria-label={t('terminal.pane', { name: selectedLabel })}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm"
     >
       <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">

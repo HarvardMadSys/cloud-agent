@@ -3,7 +3,10 @@ import '@testing-library/jest-dom/vitest';
 
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
@@ -84,4 +87,32 @@ it('always offers the environment entry without a feature flag, and no Context t
   // Context is a main view beside Chat and Trajectory, not a workspace tab.
   expect(screen.queryByRole('tab', { name: 'Context' })).not.toBeInTheDocument();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
+});
+
+describe('in Chinese', () => {
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names its views and the way back to the conversation', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <WorkspaceTabBar
+          selected="git"
+          chats={[]}
+          diffCount={0}
+          onSelect={() => {}}
+          onAdd={() => 'git'}
+          onClose={() => 'git'}
+          onBack={() => {}}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(screen.getByRole('tablist', { name: '工作区视图' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回对话' })).toBeInTheDocument();
+  });
 });

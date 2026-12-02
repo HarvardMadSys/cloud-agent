@@ -385,6 +385,7 @@ describe('TerminalWorkspace', () => {
       );
 
       await screen.findByRole('application', { name: '终端 1' });
+      expect(screen.getByRole('region', { name: '终端 1 窗格' })).toBeInTheDocument();
       const tabs = screen.getByRole('tablist', { name: '窗格 1 中的终端' });
       // The shell's own name is what the sandbox reported.
       expect(within(tabs).getByRole('tab')).toHaveTextContent('终端 1 · zsh');

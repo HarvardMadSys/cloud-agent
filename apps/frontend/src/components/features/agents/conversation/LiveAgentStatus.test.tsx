@@ -2,13 +2,14 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import { LiveAgentStatus } from './LiveAgentStatus';
+import type { LiveNote } from '../trajectory/agentLiveStatus';
 import type { AgentJob } from '../types';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
@@ -45,7 +46,7 @@ afterEach(() => {
 
 describe('LiveAgentStatus', () => {
   it('retains the complete phase text and exposes it in the status and title', () => {
-    const liveNote = 'Running a tool call while checking a particularly long repository path';
+    const liveNote = 'Waiting for LLM response';
     render(<LiveAgentStatus job={job({ liveNote })} />);
 
     const status = screen.getByRole('status', { name: 'Agent status' });
@@ -55,7 +56,7 @@ describe('LiveAgentStatus', () => {
     expect(status).toHaveAttribute('aria-atomic', 'true');
   });
 
-  it.each(['Waiting for LLM response', 'Running tool call', 'Receiving LLM response'])(
+  it.each<LiveNote>(['Waiting for LLM response', 'Running tool call', 'Receiving LLM response'])(
     'shows an updating timer beside %s using its recorded start',
     (liveNote) => {
       render(<LiveAgentStatus job={job({ liveNote })} />);
@@ -143,8 +144,16 @@ describe('LiveAgentStatus', () => {
   });
 });
 
+describe('the live note', () => {
+  it('is one that agentLiveStatus infers', () => {
+    // A type check, run by `tsc`: a note renamed where a job is adapted fails
+    // the build instead of reaching the page in English.
+    expectTypeOf<NonNullable<AgentJob['liveNote']>>().toEqualTypeOf<LiveNote>();
+  });
+});
+
 describe('the live note in Chinese', () => {
-  it.each([
+  it.each<[LiveNote, string]>([
     ['Running tool call', '正在运行工具调用'],
     ['Waiting for LLM response', '正在等待 LLM 响应'],
     ['Receiving LLM response', '正在接收 LLM 响应'],

@@ -17,6 +17,7 @@ import { failure, say, type Message, type Translator } from '@/lib/i18n/translat
 import {
   createAgentJob,
   getAgentJobUsage,
+  type AgentAttemptSummaryApi,
   type AgentJobApi,
   type AgentJobApiState,
   type AgentJobUsageApi,
@@ -172,6 +173,32 @@ function elapsedLabel(started: string | null, finished: string | null, t: Transl
   return formatDuration(to - from) ?? t('stepDetails.notRecorded');
 }
 
+/**
+ * The heading of one attempt's events in the Raw tab. The events name their
+ * attempt by its id, which counts every attempt the service has run, so the
+ * heading numbers it within its turn, as Overview does, and says it is an id
+ * when the turn's record has no number for it. One event is "1 event".
+ */
+function attemptEventsTitle(
+  t: Translator,
+  attemptId: number,
+  count: number,
+  attempts: readonly AgentAttemptSummaryApi[],
+): string {
+  const recorded = attempts.find((attempt) => attempt.attempt_id === attemptId);
+  const one = count === 1;
+  if (!recorded) {
+    return t(one ? 'runDetails.attemptIdEvents.one' : 'runDetails.attemptIdEvents.other', {
+      id: attemptId,
+      count,
+    });
+  }
+  return t(one ? 'runDetails.attemptEvents.one' : 'runDetails.attemptEvents.other', {
+    attempt: recorded.attempt_no,
+    count,
+  });
+}
+
 export function RunDetails({
   jobId,
   turnNo,
@@ -195,7 +222,9 @@ export function RunDetails({
   const idPrefix = `run-${jobId}`;
   const { usage, loaded, error } = useJobUsage(jobId);
   const [restarting, setRestarting] = useState(false);
-  const [restartError, setRestartError] = useState<string | null>(null);
+  // A Message, like the usage error: said in the language on screen, not the
+  // one it was set in.
+  const [restartError, setRestartError] = useState<Message | null>(null);
 
   const runEvents = useMemo(
     () => (events as AgentThreadEventApi[]).filter((event) => event.job_id === jobId),
@@ -274,7 +303,7 @@ export function RunDetails({
       router.push(`/${restart.id}`);
     } catch (cause: unknown) {
       setRestarting(false);
-      setRestartError(cause instanceof Error ? cause.message : t('runDetails.restartFailed'));
+      setRestartError(failure(cause, 'runDetails.restartFailed'));
     }
   }
 
@@ -339,7 +368,7 @@ export function RunDetails({
           attempts.map(([attemptId, list]) => (
             <DetailSection
               key={attemptId}
-              title={t('runDetails.attemptEvents', { attempt: attemptId, count: list.length })}
+              title={attemptEventsTitle(t, attemptId, list.length, attemptRows)}
             >
               <div className="space-y-1.5">
                 {list.map((event) => (
@@ -399,7 +428,7 @@ export function RunDetails({
         {restartable ? (
           <div className="mt-4">
             {restartError ? (
-              <p className="text-[11px] text-red-600 dark:text-red-400">{restartError}</p>
+              <p className="text-[11px] text-red-600 dark:text-red-400">{say(t, restartError)}</p>
             ) : null}
             <button
               type="button"

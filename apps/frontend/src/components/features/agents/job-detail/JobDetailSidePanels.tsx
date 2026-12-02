@@ -267,6 +267,7 @@ export function JobDetailSidePanels({
   onReview?: () => void;
   onWatchPr?: () => void;
 }) {
+  const t = useT();
   const {
     workspaceOpen,
     workspacePane,
@@ -355,7 +356,7 @@ export function JobDetailSidePanels({
       {inspector ? (
         <PaneResizer
           pane={inspectorPane}
-          label="Resize step details"
+          label={t('stepDetails.resize')}
           controls="job-inspector-pane"
           className="hidden lg:block"
         />
@@ -364,7 +365,7 @@ export function JobDetailSidePanels({
       <aside
         id="job-inspector-pane"
         role="region"
-        aria-label={inspector?.kind === 'run' ? 'Run details' : 'Step details'}
+        aria-label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
         hidden={!inspector}
         style={{ '--job-inspector-width': `${inspectorPane.width}px` } as CSSProperties}
         className={`${
