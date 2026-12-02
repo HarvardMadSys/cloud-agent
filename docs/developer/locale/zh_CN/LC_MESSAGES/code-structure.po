@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:34+0000\n"
+"POT-Creation-Date: 2026-12-02 14:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/code-structure.md:1
 msgid "Code structure"
@@ -475,14 +475,14 @@ msgid "Teams, members, invitations, and join requests"
 msgstr "团队、成员、邀请和加入申请"
 
 #: ../developer/code-structure.md
-msgid "`_host_reports`, `_prompts`"
+msgid "`_host_reports`, `_prompts`, `_datetimes`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Private helpers: bounds for host and worker reports, and the prompt text "
-"rule"
-msgstr "私有辅助模块：主机和 worker 上报内容的上下限，以及提示词文本规则"
+"Private helpers: bounds for host and worker reports, the prompt text "
+"rule, and `UtcDatetime`, the type for a time in a request body"
+msgstr "私有辅助模块：主机和 worker 上报内容的上下限、提示词文本规则，以及请求体中时间字段使用的类型 `UtcDatetime`"
 
 #: ../developer/code-structure.md:127
 msgid ""
