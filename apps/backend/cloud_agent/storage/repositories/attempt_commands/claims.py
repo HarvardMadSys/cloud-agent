@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.jobs import (
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_CLAIM_SOURCE,
     THREAD_SANDBOX_SOURCE,
@@ -106,11 +107,12 @@ class ClaimsMixin(AttemptCommandsBase):
         without portable storage, sending that follow-up to the newly selected
         host would be data loss disguised as failover.
 
-        The policy read is the first statement of the *claiming* transaction and
-        takes the row shared, so it cannot be overtaken by a switch committing
-        between the check and the dequeue. The same query uses that decision to
-        exclude new chats from the old host while still admitting only retained
-        groups whose immutable ``host`` is that old host.
+        The policy lock is the first statement of the *claiming* transaction
+        and is held shared to its end, so the policy read after it cannot be
+        overtaken by a switch committing between the check and the dequeue. The
+        same query uses that decision to exclude new chats from the old host
+        while still admitting only retained groups whose immutable ``host`` is
+        that old host.
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
@@ -157,11 +159,12 @@ class ClaimsMixin(AttemptCommandsBase):
         if not host or not host_credential_hash or not followup_attestation:
             return None
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 """
                 SELECT active_host, runtime_versions, sandbox_archive_settings,
                        sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             await lock_compute_topology(conn)
@@ -603,7 +606,9 @@ class ClaimsMixin(AttemptCommandsBase):
             # The store's own answer, not the caller's. `agent_job_events.job_id`
             # has no foreign key, so a mismatched (job_id, attempt_id) pair would
             # write a control event into a different job's stream — potentially a
-            # different tenant's.
+            # different tenant's. The attempt's row is locked above, as every
+            # writer of its events locks it first: the batch insert
+            # (``_sql/events.py``) relies on that.
             await insert_event(
                 conn,
                 job_id=released,

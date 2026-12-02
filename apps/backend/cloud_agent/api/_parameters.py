@@ -150,8 +150,14 @@ def _strings(value: Any) -> Iterator[tuple[tuple[str | int, ...], str]]:
 
 
 async def _body_errors(request: Request, route: object) -> list[dict[str, Any]]:
-    """The refusals for a person's JSON body, which FastAPI parsed before this runs."""
+    """The refusals for a person's JSON body, which FastAPI parsed before this runs.
+
+    Any other body is not read at all: nothing in it would be refused, and a
+    runner's event batch, the body hosts send most often, is the largest.
+    """
     if not isinstance(route, APIRoute) or route.body_field is None:
+        return []
+    if not _written_by_a_person(route):
         return []
     # The bodies FastAPI read as JSON: an absent type is not one of them.
     kind = request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -167,10 +173,11 @@ async def _body_errors(request: Request, route: object) -> list[dict[str, Any]]:
     for loc, text in _strings(body):
         if "\x00" in text:
             errors.append(_holds_nul(("body", *loc), text))
-        elif _SURROGATE.search(text):
+        # Whether a string is ASCII is known without reading it, and an ASCII
+        # string holds no surrogate.
+        elif not text.isascii() and _SURROGATE.search(text):
             errors.append(_holds_surrogate(("body", *loc), text))
-    # Asked only once something would be refused: most bodies hold neither.
-    return errors if errors and _written_by_a_person(route) else []
+    return errors
 
 
 async def refuse_unstorable_parameters(request: Request) -> None:

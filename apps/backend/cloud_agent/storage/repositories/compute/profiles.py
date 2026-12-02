@@ -7,6 +7,7 @@ from typing import Any
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
     _json,
@@ -225,6 +226,7 @@ class ProfilesMixin(ComputeRepositoryBase):
     ) -> dict[str, Any]:
         """Replace one provider's defaults without disturbing other providers."""
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             stored = await conn.fetchval(
                 "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
             )

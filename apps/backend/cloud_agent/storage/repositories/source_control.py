@@ -10,7 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.advisory import finish_lock_cleanup
+from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -59,6 +59,28 @@ class PostgresSourceControlRepository:
             finally:
                 await self._finish_lock_cleanup(conn, lock_key)
 
+    @asynccontextmanager
+    async def _try_serialize_account(
+        self, *, provider: str, user_id: str
+    ) -> AsyncIterator[PostgresSourceControlRepository | None]:
+        lock_key = f"cloud-agent:{provider}-account:{user_id}"
+        async with self._pool.acquire() as conn:
+            known_free = False
+            try:
+                held = bool(
+                    await conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY_SQL})", lock_key)
+                )
+                known_free = not held
+                if held:
+                    yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
+                    return
+            finally:
+                if not known_free:
+                    await self._finish_lock_cleanup(conn, lock_key)
+        # Held elsewhere. The connection is back in the pool before the caller
+        # hears so, so a caller that waits for the holder waits without one.
+        yield None
+
     async def list_repo_grants(self, *, user_id: str) -> list[dict[str, Any]]:
         """Return the installations this user has connected."""
         async with self._pool.acquire() as conn:
@@ -92,14 +114,30 @@ class PostgresSourceControlRepository:
         GitHub's revoke endpoint withdraws the complete user authorization, not
         merely one access token. The OAuth callback therefore takes this lock
         before exchanging its code, while disconnect holds it until the remote
-        revoke finishes. A session advisory lock is shared across every control-plane
-        process while each bound database mutation commits before its provider call.
+        revoke finishes. A token renewal takes it through
+        :meth:`try_serialize_github_account` and holds it across its refresh, so
+        disconnect never revokes with a token that refresh has just retired. A
+        session advisory lock is shared across every control-plane process while
+        each bound database mutation commits before its provider call.
 
         This orders live callers; it cannot make GitHub's external revoke
         atomic with the database across a process crash, so revocation retains
         the endpoint's documented best-effort failure semantics.
         """
         async with self._serialize_account(provider="github", user_id=user_id) as session:
+            yield session
+
+    @asynccontextmanager
+    async def try_serialize_github_account(
+        self, *, user_id: str
+    ) -> AsyncIterator[GitHubAccountSession | None]:
+        """Take the same lock as :meth:`serialize_github_account` only if it is free.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a renewal waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitHub call.
+        """
+        async with self._try_serialize_account(provider="github", user_id=user_id) as session:
             yield session
 
     @asynccontextmanager

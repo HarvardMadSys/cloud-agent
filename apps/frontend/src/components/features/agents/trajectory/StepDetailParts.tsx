@@ -53,7 +53,7 @@ export function DetailSection({
           <button
             type="button"
             onClick={onOpen}
-            className="rounded px-1 text-[11px] text-gray-400 transition-colors hover:text-gray-900 dark:text-gray-500 dark:hover:text-gray-100"
+            className="rounded px-1 text-[11px] text-muted transition-colors hover:text-gray-900 dark:hover:text-gray-100"
           >
             Open tab
           </button>
@@ -81,7 +81,7 @@ export function DetailRow({
     tone === 'error'
       ? 'text-rose-600 dark:text-rose-400'
       : tone === 'muted'
-        ? 'text-gray-400 dark:text-gray-500'
+        ? 'text-muted'
         : 'text-gray-800 dark:text-gray-200';
   return (
     <>
@@ -92,7 +92,7 @@ export function DetailRow({
 }
 
 export function EmptyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] text-gray-400 dark:text-gray-500">{children}</p>;
+  return <p className="text-[12px] text-muted">{children}</p>;
 }
 
 /** A recorded payload may have been cut by the platform; that stays visible. */

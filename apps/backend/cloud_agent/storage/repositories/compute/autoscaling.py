@@ -514,9 +514,8 @@ class AutoscalingMixin(ComputeRepositoryBase):
                     "host_key_source": "registration",
                 }
             )
-            if await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id FOR SHARE"
-            ):
+            # ``lock_compute_entry`` holds off a policy change until this commits.
+            if await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id"):
                 raise StorageConflict(ConflictCode.AUTOSCALING_PLACEMENT_PINNED)
             await conn.execute(
                 """INSERT INTO agent_compute_allocations
@@ -642,9 +641,8 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
             if not policy["enabled"] or not policy["scale_down_enabled"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_SCALE_DOWN_DISABLED)
-            if await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id FOR SHARE"
-            ):
+            # ``lock_compute_entry`` holds off a policy change until this commits.
+            if await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id"):
                 raise StorageConflict(ConflictCode.AUTOSCALING_PLACEMENT_PINNED)
             live_members = await conn.fetchval(
                 """SELECT count(*) FROM agent_cloudlab_autoscaling_members m

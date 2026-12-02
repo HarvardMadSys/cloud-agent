@@ -210,7 +210,7 @@ export function TrajectoryInspector({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
               Run · Turn {turnNo}
             </p>
             <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
@@ -280,7 +280,7 @@ export function TrajectoryInspector({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
             {kindLabel} · Turn {step.turnNo} · Step {step.stepNo}
           </p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
@@ -359,7 +359,7 @@ function CloseButton({
       onClick={onClose}
       aria-label="Close details"
       title="Close details (Esc)"
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-100"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
     >
       <svg
         aria-hidden="true"

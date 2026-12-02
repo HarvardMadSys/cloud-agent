@@ -8,15 +8,29 @@ import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+/**
+ * The types the server keeps (`_IMAGE_FORMATS` in the backend's
+ * `profile/user_profile.py`), each with the first bytes by which its image
+ * library (Pillow) knows that format. The server refuses an image whose bytes
+ * are another format than its type says, though a browser shows it anyway. A
+ * JPEG holding several pictures (MPO) starts as any JPEG does, and the server
+ * takes it as one.
+ */
+const IMAGE_TYPES = new Map<string, (head: string) => boolean>([
+  ['image/png', (head) => head.startsWith('\x89PNG\r\n\x1a\n')],
+  ['image/jpeg', (head) => head.startsWith('\xff\xd8\xff')],
+  [
+    'image/webp',
+    (head) =>
+      head.startsWith('RIFF') &&
+      head.slice(8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8X', 'VP8L'].includes(head.slice(12, 16)),
+  ],
+]);
 /** The server's bound (`MAX_PROFILE_IMAGE_PIXELS`). */
 const MAX_IMAGE_PIXELS = 16_000_000;
 
-/**
- * Whether the browser can show this image and the server would keep it. A
- * file's type comes from its name, so a renamed file that is no image reached
- * the preview as a broken picture and was refused only at Save.
- */
+/** Whether the browser can show this image within the server's pixel bound. */
 function decodes(url: string): Promise<boolean> {
   return new Promise((resolve) => {
     const probe = new Image();
@@ -28,6 +42,20 @@ function decodes(url: string): Promise<boolean> {
     probe.src = url;
   });
 }
+
+/**
+ * Whether the server would keep this image, as far as the browser can tell:
+ * its bytes are the format its type names, and it decodes within the bound.
+ * A file's type comes from its name, so a renamed file that is no image, or
+ * an image of another format, reached the preview and was refused at Save.
+ */
+async function usable(url: string, type: string): Promise<boolean> {
+  const data = url.indexOf(',') + 1;
+  // 24 base64 characters are the first 18 bytes, enough for every type's.
+  const head = atob(url.slice(data, data + 24));
+  return Boolean(IMAGE_TYPES.get(type)?.(head)) && (await decodes(url));
+}
+
 const ROW =
   'grid gap-3 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6';
 const INPUT =
@@ -127,7 +155,8 @@ function ProfileEditor({ userId }: { userId: string }) {
     next.onload = () => {
       if (reader.current !== next) return;
       const url = next.result;
-      void (typeof url === 'string' ? decodes(url) : Promise.resolve(false)).then((ok) => {
+      const checked = typeof url === 'string' ? usable(url, file.type) : Promise.resolve(false);
+      void checked.then((ok) => {
         // Another file, or leaving the page, took over meanwhile.
         if (reader.current !== next) return;
         if (ok) setImage(url as string);

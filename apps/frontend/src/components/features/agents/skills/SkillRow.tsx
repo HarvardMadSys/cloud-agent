@@ -85,16 +85,13 @@ export function SkillRow({
             {SOURCE_LABELS[skill.source]} · {skill.description}
           </span>
           {added ? (
-            <time
-              dateTime={skill.created_at}
-              className="mt-1 block text-xs text-gray-400 sm:hidden dark:text-gray-500"
-            >
+            <time dateTime={skill.created_at} className="mt-1 block text-xs text-muted sm:hidden">
               {added}
             </time>
           ) : null}
         </span>
       </button>
-      <span className="hidden text-right text-xs text-gray-400 sm:block dark:text-gray-500">
+      <span className="hidden text-right text-xs text-muted sm:block">
         {added ? (
           <time dateTime={skill.created_at} title={new Date(skill.created_at).toLocaleString()}>
             {added}

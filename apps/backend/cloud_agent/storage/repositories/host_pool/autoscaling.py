@@ -135,6 +135,8 @@ class AutoscalingMixin(HostPoolBase):
         demand with post-claim capacity into a state that never existed.
         """
         async with self._pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
+            # The row itself, not ``lock_runner_policy``: this transaction's first
+            # statement fixes what it reads. Every policy writer locks the row.
             policy = await conn.fetchrow(
                 """
                 SELECT active_host, sandbox_archive_settings, sandbox_archive_revision

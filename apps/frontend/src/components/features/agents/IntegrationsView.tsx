@@ -131,11 +131,7 @@ function disconnectedAction(integration: AgentIntegrationProviderApi, t: Transla
   // unavailable: that one means nobody set the provider up, and sends an
   // operator to check configuration that is already correct.
   if (integration.load_status === 'unavailable') {
-    return (
-      <span className="text-sm text-gray-400 dark:text-gray-500">
-        {t('integrations.temporarilyUnavailable')}
-      </span>
-    );
+    return <span className="text-sm text-muted">{t('integrations.temporarilyUnavailable')}</span>;
   }
   if (!integration.configured) {
     return (
@@ -158,9 +154,7 @@ function disconnectedAction(integration: AgentIntegrationProviderApi, t: Transla
       </svg>
     </a>
   ) : (
-    <span className="text-sm text-gray-400 dark:text-gray-500">
-      {t('integrations.temporarilyUnavailable')}
-    </span>
+    <span className="text-sm text-muted">{t('integrations.temporarilyUnavailable')}</span>
   );
 }
 
@@ -508,9 +502,7 @@ export function IntegrationsView({
                         aria-label={t('integrations.loadingProvider', { name: copy.name })}
                       />
                     ) : statusUnavailable ? (
-                      <span className="text-sm text-gray-400 dark:text-gray-500">
-                        {t('integrations.unavailable')}
-                      </span>
+                      <span className="text-sm text-muted">{t('integrations.unavailable')}</span>
                     ) : (
                       <ProviderActions
                         integration={integration}

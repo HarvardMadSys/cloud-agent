@@ -445,7 +445,7 @@ export function TerminalWorkspace({
         </div>
       )}
       {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
+        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">
           Changes appear in Git and Files, but do not automatically update an existing pull request.
         </p>
       ) : null}

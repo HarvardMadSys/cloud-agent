@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 _COMPUTE_FENCE = 597366831493327721
 
@@ -23,7 +24,7 @@ async def lock_compute_topology(conn: Any, *, exclusive: bool = False) -> None:
 
 async def lock_compute_entry(conn: Any, *, exclusive: bool = False) -> None:
     """Enter a resource-aware transaction that does not already lock policy."""
-    await conn.execute("SELECT id FROM agent_runner_policy WHERE id FOR SHARE")
+    await lock_runner_policy(conn)
     await lock_compute_topology(conn, exclusive=exclusive)
 
 
