@@ -286,6 +286,90 @@ async def test_a_change_no_host_was_waiting_for_answers_the_next_late_wait_at_on
     assert await asyncio.wait_for(late, 1) == signal.token_for("runner-b")
 
 
+async def test_each_change_no_host_was_parked_for_keeps_its_own_wake_up():
+    """Codex on #1253: a Kata-only chat, then a trusted one, while every claim is in flight.
+
+    The host that cannot run Kata comes back first and takes the trusted chat.
+    It was woken for the Kata chat, the older change, so it still answers for
+    it, and its next empty claim wakes the Kata-capable host, which came back
+    after it with a token from before both chats.
+    """
+    signal = WorkSignal()
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-kata")}
+    signal.notify(turn="ajob_kata")
+    signal.notify(turn="ajob_trusted")
+
+    assert await asyncio.wait_for(signal.wait(held["runner-a"], 30, host="runner-a"), 1) == (
+        signal.token_for("runner-a")
+    )
+    signal.claim_answered("runner-a", claimed="ajob_trusted")
+    kata = asyncio.create_task(signal.wait(held["runner-kata"], 30, host="runner-kata"))
+    await asyncio.sleep(0.01)
+    signal.claim_answered("runner-a", claimed=None)
+
+    assert await asyncio.wait_for(kata, 1) == signal.token_for("runner-kata")
+    signal.claim_answered("runner-kata", claimed="ajob_kata")
+    assert open_changes(signal) == 0
+
+
+async def test_two_changes_no_host_was_parked_for_wake_two_late_hosts():
+    """One wake-up kept per change, not one for all of them."""
+    signal = WorkSignal()
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-b")}
+    signal.notify(turn="ajob_one")
+    signal.notify(turn="ajob_two")
+
+    for host, token in held.items():
+        assert await asyncio.wait_for(signal.wait(token, 30, host=host), 1) == (
+            signal.token_for(host)
+        )
+
+
+async def test_a_kept_wake_up_whose_turn_was_taken_wakes_no_one():
+    """A timeout's claim took the turn first: the late host is not sent to claim it again."""
+    signal = WorkSignal()
+    held = signal.token_for("runner-a")
+    signal.notify(turn="ajob_new")
+    signal.claim_answered("runner-z", claimed="ajob_new")
+
+    late = asyncio.create_task(signal.wait(held, 30, host="runner-a"))
+    await asyncio.sleep(0.01)
+
+    assert not late.done()
+    late.cancel()
+
+
+async def test_a_kept_wake_up_lasts_no_longer_than_a_claim_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Past a claim's own timeout nobody is left to wake with it."""
+    monkeypatch.setattr(work_signal, "SPARE_KEPT_S", 0.0)
+    signal = WorkSignal()
+    held = signal.token_for("runner-a")
+    signal.notify(turn="ajob_new")
+
+    late = asyncio.create_task(signal.wait(held, 30, host="runner-a"))
+    await asyncio.sleep(0.01)
+
+    assert not late.done()
+    late.cancel()
+
+
+async def test_a_change_every_host_tried_still_wakes_a_host_whose_claim_was_in_flight():
+    """Its claim began before the change, so it may have missed the turn: it claims at once."""
+    signal = WorkSignal()
+    in_flight = signal.token_for("runner-b")
+    parked = await _park(signal, ["runner-a"])
+    signal.notify(turn="ajob_new")
+    assert await _woken(parked) == ["runner-a"]
+    signal.claim_answered("runner-a", claimed=None)
+    assert open_changes(signal) == 0
+
+    assert await asyncio.wait_for(signal.wait(in_flight, 30, host="runner-b"), 1) == (
+        signal.token_for("runner-b")
+    )
+
+
 async def test_a_host_that_claimed_since_the_change_is_not_woken_for_it_again():
     """Every waiting host has tried: the work is left to the timeouts."""
     signal = WorkSignal()
