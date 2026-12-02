@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
@@ -21,6 +21,8 @@ import {
   type UsageRange,
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 
 import { CONTAINER_REFRESH_MS, UsageSettings } from './UsageSettings';
 
@@ -751,5 +753,72 @@ describe('UsageSettings: one range for History and Context insights', () => {
       control,
     );
     expect(screen.getAllByRole('combobox', { name: '时间范围' })).toHaveLength(1);
+  });
+});
+
+// A change of language re-renders the page from what it holds. Reading it
+// again sent every request a second time, restarted the containers' refresh,
+// and cleared or kept in English the errors on screen.
+describe('UsageSettings through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function switchable() {
+    return render(
+      <SiteConfigProvider config={NEUTRAL_SITE_CONFIG}>
+        <LocaleProvider>
+          <LanguageMenu />
+          <UsageSettings />
+        </LocaleProvider>
+      </SiteConfigProvider>,
+    );
+  }
+
+  function readsSoFar() {
+    return [getOwnerContainers, getOwnerTokens, getOwnerResources, getContextInsights].map(
+      (read) => vi.mocked(read).mock.calls.length,
+    );
+  }
+
+  it('changes language in place, without reading anything again', async () => {
+    switchable();
+    await screen.findByText('Fix login bug');
+    await screen.findByText('glm-5.1');
+    expect(await screen.findByText('No conversation has turns in this range.')).toBeVisible();
+    expect(readsSoFar()).toEqual([1, 1, 1, 1]);
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(readsSoFar()).toEqual([1, 1, 1, 1]);
+    expect(screen.getByRole('heading', { name: '容器' })).toBeInTheDocument();
+    expect(screen.getByText('这个范围内没有会话。')).toBeVisible();
+    expect(screen.getByText('glm-5.1')).toBeVisible();
+  });
+
+  it('keeps each failed read on screen through a change of language, in its words', async () => {
+    const { APIError } = await import('@/lib/utils/errors');
+    vi.mocked(getOwnerContainers).mockRejectedValue(new Error('offline'));
+    vi.mocked(getOwnerTokens).mockRejectedValue(
+      new APIError('usage_query_too_large', 'Server prose.', 422),
+    );
+    vi.mocked(getContextInsights).mockRejectedValue(new APIError('something_new', 'Prose.', 503));
+    switchable();
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(3));
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      'Could not load usage.Try again',
+      'This usage is too large to sum. Choose a shorter range.Try again',
+      'Usage could not be read right now. Try again.Try again',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(readsSoFar()).toEqual([1, 1, 1, 1]);
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      '无法加载用量。重试',
+      '这段用量太大，无法汇总。请选择更短的范围。重试',
+      '暂时无法读取用量，请重试。重试',
+    ]);
   });
 });

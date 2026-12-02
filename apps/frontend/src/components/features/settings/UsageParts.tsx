@@ -32,14 +32,16 @@ const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
 };
 
 /**
- * A failed read in the reader's language. The server's own message is
- * English prose for logs and is never shown.
+ * What a failed read says, as a key: a card keeps it and `LoadError`
+ * translates it as it is shown, so a change of language says it again and
+ * reads nothing again. The server's own message is English prose for logs and
+ * is never shown.
  */
-export function errorText(cause: unknown, t: (key: TranslationKey) => string): string {
-  if (!(cause instanceof APIError)) return t('settings.usage.loadError');
+export function errorKey(cause: unknown): TranslationKey {
+  if (!(cause instanceof APIError)) return 'settings.usage.loadError';
   const key = ERROR_KEY[cause.code];
-  if (key) return t(key);
-  return t(cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError');
+  if (key) return key;
+  return cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError';
 }
 
 export function Card({
@@ -78,14 +80,15 @@ export function Tile({ label, value, detail }: { label: string; value: string; d
   );
 }
 
-export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+/** A failed read, from `errorKey`, in the language on screen. */
+export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();
   return (
     <div
       role="alert"
       className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
     >
-      <span className="min-w-0 break-words">{message}</span>
+      <span className="min-w-0 break-words">{t(error)}</span>
       <button type="button" onClick={onRetry} className="ui-button ui-focus-ring min-h-11 shrink-0">
         {t('settings.usage.retry')}
       </button>

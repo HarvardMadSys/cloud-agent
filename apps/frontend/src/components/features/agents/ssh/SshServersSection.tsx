@@ -16,7 +16,8 @@ import {
   rotateSshServerKey,
   type SshServerApi,
 } from '@/lib/api/sshServers';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { say, type Message } from '@/lib/i18n/translate';
+import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { SshServerDialog } from './SshServerDialog';
 
@@ -144,14 +145,19 @@ export function SshServersSection() {
   const [servers, setServers] = useState<SshServerApi[]>([]);
   const [configured, setConfigured] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Kept as a key and its values, or the service's words, and translated as
+  // they are shown: a change of language says them again in the new one.
+  const [error, setError] = useState<Message | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
   const [checking, setChecking] = useState<SshServerApi | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const latest = useRef(0);
 
+  // Not `t`: a change of language re-renders the section from what it holds,
+  // and reading the servers again would send a second request, disable Add
+  // server while it was on its way, and clear an error on screen.
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
@@ -163,12 +169,22 @@ export function SshServersSection() {
       setConfigured(found.configured);
       return found.servers;
     } catch (cause) {
-      if (request === latest.current) setError(getErrorMessage(cause) || t('ssh.loadFailed'));
+      if (request === latest.current) {
+        // With neither a known code nor words of its own, an error gets
+        // getErrorMessage's generic English sentence, or keeps a message of
+        // only spaces: say the section's own.
+        const said = getErrorMessage(cause);
+        setError(
+          !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR
+            ? { key: 'ssh.loadFailed' }
+            : { text: said },
+        );
+      }
       return undefined;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -191,7 +207,7 @@ export function SshServersSection() {
       replace(next);
       setChecking(next);
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setError({ text: getErrorMessage(cause) });
     } finally {
       setBusy(null);
     }
@@ -204,9 +220,9 @@ export function SshServersSection() {
     try {
       await deleteSshServer(server);
       setServers((old) => old.filter((row) => row.id !== server.id));
-      setNotice(t('ssh.deleted', { name: server.name }));
+      setNotice({ key: 'ssh.deleted', vars: { name: server.name } });
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setError({ text: getErrorMessage(cause) });
     } finally {
       setBusy(null);
       setConfirming(null);
@@ -231,7 +247,7 @@ export function SshServersSection() {
           role="status"
           className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
         >
-          {notice}
+          {say(t, notice)}
         </p>
       ) : null}
       {error ? (
@@ -239,7 +255,7 @@ export function SshServersSection() {
           role="alert"
           className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
         >
-          <span className="min-w-0 break-words">{error}</span>
+          <span className="min-w-0 break-words">{say(t, error)}</span>
           <button
             type="button"
             onClick={() => void load()}
