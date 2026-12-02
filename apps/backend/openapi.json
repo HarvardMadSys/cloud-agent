@@ -16192,7 +16192,7 @@
             "type": "string"
           },
           "env": {
-            "description": "The legacy host environment variable imported at enrollment.",
+            "description": "The host environment variable a host's first complete heartbeat imports.",
             "title": "Env",
             "type": "string"
           },
@@ -32379,13 +32379,13 @@
             }
           },
           {
-            "description": "Override an active deployment fence. A forced legacy transition clears its ownership and idempotency receipt.",
+            "description": "Override an active deployment fence. A forced undrain clears its ownership and idempotency receipt.",
             "in": "query",
             "name": "force",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Override an active deployment fence. A forced legacy transition clears its ownership and idempotency receipt.",
+              "description": "Override an active deployment fence. A forced undrain clears its ownership and idempotency receipt.",
               "title": "Force",
               "type": "boolean"
             }
