@@ -90,6 +90,10 @@ function ProfileEditor({ userId }: { userId: string }) {
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<'load' | 'save' | 'conflict' | null>(null);
   const [imageError, setImageError] = useState<'type' | 'size' | 'read' | null>(null);
+  // The server refused the image draft at Save: Save waits until the draft
+  // changes, to another picture or none. A file refused when it is picked
+  // never becomes the draft, so its error blocks nothing.
+  const [imageRefused, setImageRefused] = useState(false);
   const [notice, setNotice] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const reader = useRef<FileReader | null>(null);
@@ -111,6 +115,7 @@ function ProfileEditor({ userId }: { userId: string }) {
     setLoading(true);
     setError(null);
     setImageError(null);
+    setImageRefused(false);
     setNotice(false);
     void getUserProfile(controller.signal)
       .then((profile) => {
@@ -159,8 +164,10 @@ function ProfileEditor({ userId }: { userId: string }) {
       void checked.then((ok) => {
         // Another file, or leaving the page, took over meanwhile.
         if (reader.current !== next) return;
-        if (ok) setImage(url as string);
-        else setImageError('read');
+        if (ok) {
+          setImage(url as string);
+          setImageRefused(false);
+        } else setImageError('read');
         setReadingImage(false);
         reader.current = null;
       });
@@ -187,7 +194,7 @@ function ProfileEditor({ userId }: { userId: string }) {
       !dirty ||
       disabled ||
       readingImage ||
-      imageError ||
+      imageRefused ||
       error === 'conflict' ||
       savingRequest.current
     )
@@ -196,6 +203,8 @@ function ProfileEditor({ userId }: { userId: string }) {
     savingRequest.current = controller;
     setSaving(true);
     setError(null);
+    // What a refused pick said is about a file this save does not send.
+    setImageError(null);
     setNotice(false);
     try {
       const profile = await saveUserProfile(
@@ -218,9 +227,10 @@ function ProfileEditor({ userId }: { userId: string }) {
           cause instanceof APIError &&
           cause.statusCode === 422 &&
           image !== saved.image_data_url
-        )
+        ) {
           setImageError('read');
-        else setError('save');
+          setImageRefused(true);
+        } else setError('save');
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -283,6 +293,7 @@ function ProfileEditor({ userId }: { userId: string }) {
               onClick={() => {
                 setImage(null);
                 setImageError(null);
+                setImageRefused(false);
                 setNotice(false);
               }}
             >
@@ -362,9 +373,7 @@ function ProfileEditor({ userId }: { userId: string }) {
         <button
           type="submit"
           className="ui-button ui-button-primary ui-focus-ring rounded-lg"
-          disabled={
-            disabled || !dirty || readingImage || Boolean(imageError) || error === 'conflict'
-          }
+          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
         >
           {saving ? t('settings.profile.saving') : t('settings.profile.save')}
         </button>
