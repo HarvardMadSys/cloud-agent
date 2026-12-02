@@ -45,6 +45,7 @@ from cloud_agent.application.pending_messages import settle_queue, settle_waitin
 from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
+from cloud_agent.storage._sql.sandbox_transitions import ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories import pending_messages as pending_message_storage
 from cloud_agent.workers.attempts import reap_expired_attempts
@@ -565,7 +566,6 @@ async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api
     assert stopped.json()["cancel_requested"] is True
     # Paused in the cancel's own commit, before the turn has even ended.
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
-    assert (await api.thread(job["id"]))["queue_paused_reason"] == "stopped"
 
     # The runner ends the turn cancelled; its finish settles, and sends nothing.
     await api.finish(running, "cancelled")
@@ -1392,22 +1392,21 @@ async def test_guarded_submit_waits_for_actual_sibling_admission_at_the_group_lo
     admission_pid = None
     group = await api.store.sandbox.thread_sandbox(thread_id=thread_id)
     assert group is not None
-    original_capture = api.store.sandbox._capture_attempt_ledger
+    execute = asyncpg.Connection.execute
 
-    async def hold_admission(conn: Any, **fields: Any) -> None:
+    async def hold_admission(conn: Any, query: str, *args: Any, **kwargs: Any) -> Any:
         nonlocal admission_pid
-        await original_capture(conn, **fields)
-        if fields["thread_id"] == sibling["thread_id"]:
-            # Hold the admission's next write boundary in its own transaction.
-            # Its attempt and membership are already locked in normal order.
+        if query is ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL and args == (sibling["thread_id"],):
+            # Hold its last write boundary: its attempt and membership are already locked.
             await conn.fetchval(
                 "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
             )
             admission_pid = await conn.fetchval("SELECT pg_backend_pid()")
             admission_holds_group.set()
             await release_admission.wait()
+        return await execute(conn, query, *args, **kwargs)
 
-    monkeypatch.setattr(api.store.sandbox, "_capture_attempt_ledger", hold_admission)
+    monkeypatch.setattr(asyncpg.Connection, "execute", hold_admission)
     admission = asyncio.create_task(api.start(ordinary))
     watch = None
     before = await api.queue(thread_id)
@@ -1908,8 +1907,6 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert "not listed on its connection" in queue["messages"][0]["last_error"]
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
-    thread = await api.thread(job["id"])
-    assert thread["pending_messages"][0]["last_error"] == queue["messages"][0]["last_error"]
 
 
 # -- 10.1: the owner's message before the goal's next round -------------------------

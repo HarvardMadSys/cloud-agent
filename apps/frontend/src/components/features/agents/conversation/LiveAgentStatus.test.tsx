@@ -15,6 +15,7 @@ import type { AgentJob } from '../types';
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'job',
+    turnNo: 1,
     title: 'A turn',
     state: 'running',
     currentAttemptId: 2,

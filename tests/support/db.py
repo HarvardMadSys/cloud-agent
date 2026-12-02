@@ -197,15 +197,22 @@ async def heartbeat_one(
     generation: int,
     host: str | None = None,
     ttl_seconds: float = 120,
-) -> str | None:
-    """Beat one residency through the batch heartbeat hosts send.
-
-    ``None`` when it was not extended, else its grant id (``""`` without one).
-    """
+) -> bool:
+    """Beat one residency through the batch heartbeat hosts send; whether it was extended."""
     extended = await residency.heartbeat_residencies(
         residencies=[(thread_id, generation)], ttl_seconds=ttl_seconds, host=host
     )
-    return extended.get((thread_id, generation))
+    return (thread_id, generation) in extended
+
+
+async def live_session_account(pool: Any, token_hash: bytes) -> str | None:
+    """The account a live, unrevoked session row belongs to, or ``None``."""
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT account_id FROM agent_local_sessions "
+            "WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()",
+            token_hash,
+        )
 
 
 def due_stop(sandbox: Any) -> Callable[..., Awaitable[dict[str, Any] | None]]:

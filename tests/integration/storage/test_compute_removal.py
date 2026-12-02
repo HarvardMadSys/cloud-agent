@@ -100,9 +100,7 @@ async def test_removal_cleans_owned_metadata_and_preserves_user_history(
     peer_id, peer_node, peer_operation = await resource(store, hosts, name="successor")
     job = await seed(db, store, "removed-history", state="stopped", host="removed")
     await member(db, "removed-history", job, None)
-    _, attempt_id, ledger_id = await _seed_attempt(
-        db, store, job=job, grant_id="grant-one", finished_at=datetime.now(UTC)
-    )
+    _, attempt_id = await _seed_attempt(db, store, job=job, finished_at=datetime.now(UTC))
     rotation = await store.compute_resources.create_operation(
         request_id="completed-move",
         fingerprint="completed-move",
@@ -273,10 +271,6 @@ async def test_removal_cleans_owned_metadata_and_preserves_user_history(
                 "SELECT COUNT(*) FROM agent_thread_sandbox_memberships WHERE thread_id=$1",
                 job["thread_id"],
             )
-            == 1
-        )
-        assert (
-            await conn.fetchval("SELECT COUNT(*) FROM agent_attempt_ledger WHERE id=$1", ledger_id)
             == 1
         )
         attempt = await conn.fetchrow("SELECT * FROM agent_attempts WHERE id=$1", attempt_id)
@@ -888,7 +882,7 @@ async def test_host_activity_guards_still_apply_after_provider_is_gone(db, store
     elif blocker == "retained_groups_present":
         await seed(db, store, "retained-removed", state="stopped", host="removed")
     else:
-        _, attempt_id, _ = await _seed_attempt(db, store)
+        _, attempt_id = await _seed_attempt(db, store)
         async with db.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_attempts SET host_id='removed' WHERE id=$1", attempt_id

@@ -118,7 +118,7 @@ def mid_turn_input_supported(job: dict[str, Any]) -> bool:
     caller's question; this one is only whether it could ever take one.
     """
     sandbox = job.get("thread_sandbox") or {}
-    return sandbox.get("shared_live") is True and sandbox.get("mid_turn_input_capable") is True
+    return sandbox.get("mid_turn_input_capable") is True
 
 
 def _job_response(
@@ -133,8 +133,7 @@ def _job_response(
         base_ref = None
     sandbox = job.get("thread_sandbox") or {}
     native_fork_available = bool(
-        sandbox.get("shared_live") is True
-        and sandbox.get("native_fork_capable") is True
+        sandbox.get("native_fork_capable") is True
         and sandbox.get("native_state") == "ready"
         and sandbox.get("fork_operation_id") is None
         and sandbox.get("active_attempt_id") is None
@@ -205,7 +204,8 @@ def _job_response(
         context_status=(telemetry or {}).get("context_status"),
         resident_state=sandbox.get("resident_state"),
         sandbox_id=sandbox.get("sandbox_id"),
-        workspace_shared=bool(sandbox.get("shared_live")),
+        # Every conversation's sandbox group is shared with its Forks.
+        workspace_shared=bool(sandbox),
         native_state=sandbox.get("native_state"),
         fork_anchor_job_id=sandbox.get("fork_anchor_job_id"),
         native_fork_available=native_fork_available,

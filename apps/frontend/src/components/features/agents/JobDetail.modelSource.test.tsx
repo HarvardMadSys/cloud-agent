@@ -82,6 +82,7 @@ const CONFIG: AgentConfigApi = agentConfig({
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Fix the issue',
     state: 'done',
@@ -110,12 +111,15 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     base_sha: 'abcdef1',
     cancel_requested: false,
     current_attempt_id: null,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,
     created_at: null,
     updated_at: null,
     turn_no: 2,
+    revision: 1,
+    thread_revision: 1,
     state: 'succeeded',
     task_prompt: 'Later',
     runtime: 'codex',

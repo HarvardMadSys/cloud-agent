@@ -296,12 +296,6 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     assert claim["model_connection"]["api_key"] == _PROVIDER_KEY
     assert claim["model_connection"]["base_url"] == _BASE_URL
     assert not claim.get("sandbox_token")
-    async with env.pool.acquire() as conn:
-        grants = await conn.fetchval(
-            "SELECT count(*) FROM agent_attempts WHERE job_id = $1 AND grant_id IS NOT NULL",
-            job_body["id"],
-        )
-    assert grants == 0
 
 
 async def test_another_account_cannot_see_or_run_on_someone_elses_connection(env):

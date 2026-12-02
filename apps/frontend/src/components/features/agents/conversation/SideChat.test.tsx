@@ -39,6 +39,7 @@ import { conversationReadStorageKey } from '../sidebar/useConversationReadState'
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -84,7 +85,7 @@ vi.mock('../mcp/McpSessionPanel', () => ({
   ),
 }));
 
-const anchor = {
+const anchor = jobRow({
   id: 'main-2',
   thread_id: 'main',
   sandbox_id: 'shared',
@@ -101,10 +102,12 @@ const anchor = {
   title: 'Main task',
   title_source: 'manual',
   turn_no: 2,
+  revision: 1,
+  thread_revision: 1,
   current_attempt_id: null,
   metadata: null,
   detail: null,
-} as AgentJobApi;
+});
 const copied: AgentJobApi = {
   ...anchor,
   ...receiptContract,

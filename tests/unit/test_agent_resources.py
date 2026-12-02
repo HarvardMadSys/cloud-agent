@@ -18,8 +18,6 @@ from cloud_agent_host.observe.resources import (
 
 def test_shared_member_rollup_never_claims_group_container_totals():
     assert shared_member_resource_rollup() == {
-        "sample_count": 0,
-        "coverage": 0.0,
         "sampler_version": SHARED_MEMBER_ACCOUNTING_VERSION,
     }
 

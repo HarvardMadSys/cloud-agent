@@ -599,6 +599,7 @@ async def _seed(
         runtime=runtime,
         model="test-model",
         base_sha="deadbeef",
+        environment_selection={},
     )
     await store.mcp.replace_mcp_bindings(
         thread_id=str(job["thread_id"]),

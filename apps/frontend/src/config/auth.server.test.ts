@@ -23,7 +23,7 @@ describe('server-rendered sign-in settings', () => {
           ),
       );
     vi.stubGlobal('fetch', fetch);
-    // A stale `mode` from an older control plane is not copied, nor is anything else.
+    // Only the public fields are copied, whatever else the answer carries.
     await expect(readRuntimeAuthConfig()).resolves.toEqual({ signup_enabled: true });
     await readRuntimeAuthConfig();
     expect(fetch).toHaveBeenCalledTimes(2);

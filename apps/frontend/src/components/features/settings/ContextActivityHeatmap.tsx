@@ -28,7 +28,7 @@ const LEVEL_CLASS = [
 /** What the pointer is over: the day, its token total and where to draw the bubble. */
 interface Tip {
   day: string;
-  tokens: number | undefined;
+  tokens: number;
   left: number;
   top: number;
 }
@@ -260,9 +260,6 @@ function Cell({
  * provider-reported input its requests summed to. The bubble repeats no
  * number the cell's own label does not carry, and it is hidden from assistive
  * technology because the button's label already says the same.
- *
- * A control plane that predates the token total sends none: the bubble then
- * says so rather than showing a zero the server never reported.
  */
 function CellTip({ tip }: { tip: Tip }) {
   const { t, locale } = useLocale();
@@ -271,10 +268,9 @@ function CellTip({ tip }: { tip: Tip }) {
     day: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(`${tip.day}T00:00:00Z`));
-  const amount =
-    tip.tokens === undefined
-      ? t('contextInsights.heatmap.cellTokensUnknown')
-      : t('contextInsights.heatmap.cellTokens', { tokens: tip.tokens.toLocaleString(locale) });
+  const amount = t('contextInsights.heatmap.cellTokens', {
+    tokens: tip.tokens.toLocaleString(locale),
+  });
   return (
     <span
       role="tooltip"

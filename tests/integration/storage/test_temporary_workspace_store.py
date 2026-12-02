@@ -132,18 +132,11 @@ async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, p
     assert settled is not None
     async with pool.acquire() as conn:
         group = await conn.fetchrow(
-            "SELECT snapshot_state, published_base_sha, workspace_epoch FROM agent_sandboxes "
-            "WHERE id = $1",
+            "SELECT published_base_sha, workspace_epoch FROM agent_sandboxes WHERE id = $1",
             sandbox["sandbox_id"],
         )
-        snapshots = await conn.fetchval(
-            "SELECT count(*) FROM agent_sandbox_snapshots WHERE sandbox_id = $1",
-            sandbox["sandbox_id"],
-        )
-    assert group["snapshot_state"] == "quiescent"
     assert group["published_base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
     assert group["workspace_epoch"] == 1
-    assert snapshots == 0
 
 
 async def test_the_lists_select_temporary_workspaces_and_count_them_as_a_project(store):

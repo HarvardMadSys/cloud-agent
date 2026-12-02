@@ -71,9 +71,8 @@ class ClaimsMixin(AttemptCommandsBase):
 
         Claiming already excludes these rows. This periodic safety net gives
         them a terminal answer using the partial queued indexes, without a
-        cleanup scan on every claim poll: legacy pending turns, and the turns a
-        Fork sibling had queued when a writer for another chat lost the group
-        they share.
+        cleanup scan on every claim poll: the turns a Fork sibling had queued
+        when a writer for another chat lost the group they share.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await fail_discontinuous_follow_ups(conn)
@@ -275,7 +274,6 @@ class ClaimsMixin(AttemptCommandsBase):
                                 {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
                                 {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
                             )
-                            AND s.shared_live
                         )
                         OR (
                             -- A group whose host is gone, held by its
@@ -301,7 +299,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                         )
                         OR (
                             -- A stopped group of a Host silent for a long
@@ -316,7 +313,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                             AND EXISTS (
                                 SELECT 1 FROM agent_sandboxes g
                                 WHERE g.id = s.sandbox_id AND {SILENT_HOST_GROUP_SQL}

@@ -22,6 +22,7 @@ import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
+from tests.support.process_state import forget_measurement_deliveries
 from tests.support.runner_fakes import NoRuntimeDownloads as _NoRuntimeDownloads
 
 from cloud_agent_host import claimed_job, measurement_delivery, runner
@@ -44,7 +45,7 @@ from cloud_agent_host.service.host_runtime import (
     LaunchResult,
 )
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
-from cloud_agent_shared import shared_protocol
+from cloud_agent_shared import operation_profiling, shared_protocol
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -1980,12 +1981,10 @@ def test_a_poll_that_claimed_nothing_spends_no_slot(monkeypatch):
 @pytest.fixture(autouse=True)
 def _clean_delivery_state():
     """Every test starts with no cached profiling run or delivered records."""
-    from cloud_agent_shared import operation_profiling
-
     operation_profiling.reset_cache()
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
     yield
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
     operation_profiling.reset_cache()
 
 

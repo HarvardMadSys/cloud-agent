@@ -173,7 +173,6 @@ def _context(events: list, *, await_error: Exception | None = None, base_url: st
         sandbox_id="asbx_meter",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
     )
     launch = ResidentLaunch(
         thread_id="athr_meter",

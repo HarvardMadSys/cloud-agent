@@ -15,6 +15,7 @@ import asyncio
 import asyncpg
 import pytest
 import pytest_asyncio
+from tests.support.db import live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
@@ -314,7 +315,7 @@ async def test_a_binding_link_for_a_taken_address_changes_nothing_and_stays_usab
 # ── Changing the password ────────────────────────────────────────────────
 
 
-async def test_a_password_change_keeps_this_session_and_ends_every_other(storage):
+async def test_a_password_change_keeps_this_session_and_ends_every_other(storage, pool):
     account_id = await make_account(storage, "change@example.edu")
     current = await _hash(storage, account_id)
     kept_token, kept_id, _ = await _session(storage, account_id, password_hash=current)
@@ -329,8 +330,8 @@ async def test_a_password_change_keeps_this_session_and_ends_every_other(storage
     assert await storage.local_accounts.change_password(
         account_id=account_id, expected_hash=current, new_hash=new_hash, keep_session_id=kept_id
     )
-    assert await storage.local_accounts.session_owner(tokens.session_hash(kept_token)) is not None
-    assert await storage.local_accounts.session_owner(tokens.session_hash(other_token)) is None
+    assert await live_session_account(pool, tokens.session_hash(kept_token)) == account_id
+    assert await live_session_account(pool, tokens.session_hash(other_token)) is None
     assert await _hash(storage, account_id) == new_hash
 
 
@@ -415,7 +416,7 @@ async def test_deleting_ends_sessions_browsers_and_links_and_opens_the_terminati
         "revoked",
         True,
     )
-    assert await storage.local_accounts.session_owner(tokens.session_hash(token)) is None
+    assert await live_session_account(pool, tokens.session_hash(token)) is None
     browser = await storage.local_accounts.browser_state(tokens.browser_hash(browser_token))
     assert browser is not None and browser.accounts == [] and browser.active_account_id is None
     assert await _termination_open(storage, account_id)
@@ -491,7 +492,12 @@ async def test_erasing_frees_the_identifiers_and_keeps_a_tombstone(storage, pool
 async def test_erasing_waits_while_a_turn_of_the_account_is_still_queued(storage, pool):
     account_id = await make_account(storage, "busy@example.edu", admission="approved")
     await storage.conversation_commands.create_job(
-        user_id=account_id, repo=None, task_prompt="p", runtime="codex", model="m"
+        user_id=account_id,
+        repo=None,
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
     )
     await act(storage, account_id, "delete")
     async with pool.acquire() as conn:
@@ -815,7 +821,12 @@ async def _finished_owner(storage: Storage, pool, email: str) -> tuple[str, str]
     """An approved account with one finished turn in a temporary chat."""
     account_id = await make_account(storage, email, admission="approved")
     job = await storage.conversation_commands.create_job(
-        user_id=account_id, repo=None, task_prompt="p", runtime="codex", model="m"
+        user_id=account_id,
+        repo=None,
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
     )
     async with pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
