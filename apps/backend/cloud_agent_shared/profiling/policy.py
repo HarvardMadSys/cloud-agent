@@ -243,6 +243,10 @@ class _Loaded:
     generation: int = 0
 
 
+# Process-wide state, from here down to ``_BUDGETS``, and ``_REFRESHED`` above.
+# Tests reset it between them by name, in
+# ``tests/support/process_state.forget_profiling``: a global added here needs a
+# line there too.
 _CACHE: _Loaded | None = None
 
 

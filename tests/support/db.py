@@ -67,14 +67,16 @@ async def emptied_database() -> AsyncIterator[asyncpg.Pool]:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
-    apply_migrations(config)
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
     try:
-        yield pool
-    finally:
+        apply_migrations(config)
         async with pool.acquire() as conn:
             await reset_agent_tables(conn)
+        try:
+            yield pool
+        finally:
+            async with pool.acquire() as conn:
+                await reset_agent_tables(conn)
+    finally:
         await pool.close()
 
 

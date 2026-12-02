@@ -33,9 +33,13 @@ async def open_pool(max_size: int = 8) -> asyncpg.Pool:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=max_size)
     except Exception as exc:  # pragma: no cover - the tier's precondition
         pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
-    apply_migrations(config)
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
+    try:
+        apply_migrations(config)
+        async with pool.acquire() as conn:
+            await reset_agent_tables(conn)
+    except BaseException:
+        await pool.close()
+        raise
     return pool
 
 
