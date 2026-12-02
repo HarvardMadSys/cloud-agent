@@ -73,12 +73,12 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   }),
 }));
 
-const JOB = {
+const JOB: AgentJob = {
   id: 'job-a',
   threadId: 'thread-a',
   title: 'Task thread-a',
   prompt: 'Fix the issue',
-  state: 'succeeded',
+  state: 'done',
   repo: 'owner/repository',
   baseRef: 'dev',
   baseSha: 'abcdef1',
@@ -86,14 +86,14 @@ const JOB = {
   runtime: 'claude-code',
   model: 'qwen-test',
   sandbox: 'container',
-  attempts: [{ no: 1, status: 'done' }],
+  attempts: [{ no: 1, status: 'finished' }],
   currentAttemptNo: 1,
   turnNo: 1,
   events: [],
   diffFiles: [],
   diffStat: { add: 0, del: 0 },
   gates: [],
-} as unknown as AgentJob;
+};
 
 const EVENTS: AgentThreadEventApi[] = [
   {
