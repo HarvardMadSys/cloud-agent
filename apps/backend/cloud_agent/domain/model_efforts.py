@@ -218,6 +218,8 @@ class ListingRead:
 
     body: object = None
     failure: str = ""
+    #: The HTTP status it failed with, ``None`` when it was read or got no answer.
+    status: int | None = None
 
 
 def _from_listing(

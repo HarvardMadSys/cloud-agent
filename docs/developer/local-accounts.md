@@ -468,12 +468,13 @@ kept. When it can read neither, it writes nothing
 and answers 422: `model_connection_key_refused` when the provider refused the
 key, which saving a new key fixes and a retry does not, and
 `model_connection_listing_unavailable` otherwise. The key was refused when both
-listings refused it (401/403), or when one refused it that answered it before.
-A refusal from a listing that never answered proves nothing: OpenAI's own Base
-URL refuses the Anthropic-style request whatever the key. A provided connection
-has no refresh: a model's levels are read when it is verified, that is, when
-the connection is created or gets a new key or Base URL, and when **Read models
-again** adds the model.
+listings refused it (401/403), or when one that answered it before refuses it
+with 401. A refusal from a listing that never answered proves nothing: OpenAI's
+own Base URL refuses the Anthropic-style request whatever the key. Nor does a
+403 from one listing alone, which a firewall or a region block also answers. A
+provided connection has no refresh: a model's levels are read when it is
+verified, that is, when the connection is created or gets a new key or Base
+URL, and when **Read models again** adds the model.
 
 `GET /v1/agent/config` gives the composer, per model and agent, the levels it
 offers besides Auto (`model_efforts`, with a status and reason): the declared

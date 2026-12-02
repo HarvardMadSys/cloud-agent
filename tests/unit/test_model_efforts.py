@@ -539,9 +539,17 @@ async def test_a_read_says_the_key_was_refused_only_when_no_retry_with_it_can_he
     assert missing.key_refused(openai_only)
     # ... which says nothing about the key when it never answered.
     assert not missing.key_refused(neither)
+    # A 403 from one listing alone may be a firewall's or a region block's,
+    # not the key's, even from a listing that answered before.
+    blocked = await read(403, 404)
+    assert (blocked.openai_failure, blocked.anthropic_failure) == ("auth", "endpoint_missing")
+    assert (blocked.openai_status, blocked.anthropic_status) == (403, 404)
+    assert not blocked.key_refused(openai_only)
+    assert not (await read(503, 403)).key_refused(both)
     # A listing that was read failed with nothing, and took the key.
     answered = await read(200, 401)
     assert (answered.openai_failure, answered.anthropic_failure) == ("", "auth")
+    assert (answered.openai_status, answered.anthropic_status) == (None, 401)
     assert not answered.key_refused(both)
 
 

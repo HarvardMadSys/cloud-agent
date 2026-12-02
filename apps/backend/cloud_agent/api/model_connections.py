@@ -788,8 +788,9 @@ async def refresh_efforts(
     the facts last read, and ``kept_previous_efforts`` says so when that
     listing was read before. When neither listing can be read, nothing is
     written and the check is spent: 422 ``model_connection_key_refused`` when
-    the provider refused the key (401/403), from both listings or from one
-    that answered it before, which a new key fixes and a retry does not, and
+    the provider refused the key, from both listings (401 or 403) or with a
+    401 from one that answered it before, which a new key fixes and a retry
+    does not, and
     ``model_connection_listing_unavailable`` otherwise. Nothing else
     changes and no running process is closed: a turn re-checks its level when
     it is claimed.

@@ -65,32 +65,37 @@ class EffortRead:
     ``facts`` is what each model's check entry stores,
     ``{model: {"efforts": {<protocol>: fact}, "efforts_checked_at": iso}}``.
     A ``*_failure`` is the category its listing failed with (``CheckStop``'s,
-    such as ``auth`` or ``upstream_error``), empty when it was read.
+    such as ``auth`` or ``upstream_error``), empty when it was read, and a
+    ``*_status`` the HTTP status it failed with, if it got one.
     """
 
     facts: dict[str, dict[str, Any]]
     openai_failure: str = ""
     anthropic_failure: str = ""
+    openai_status: int | None = None
+    anthropic_status: int | None = None
 
     def key_refused(self, stored: dict[str, dict[str, Any]]) -> bool:
-        """Whether the provider refused the key (401/403), so a retry with it cannot help.
+        """Whether the provider refused the key, so a retry with it cannot help.
 
         ``stored`` is each model's check entry, read from this endpoint with
         this key. Never when a listing answered the key now. Both listings
-        refusing it says so, and so does one that answered it here before
-        (``_answered``): a revoked key's listing refuses it beside one this
-        endpoint does not serve (404), or beside one failing for a while
-        (503). A refusal from a listing that never answered says nothing about
-        the key beside another failure: an endpoint refuses the other API's
-        authentication whatever the key (OpenAI's own Base URL answers the
-        Anthropic-style request, which carries no bearer token, with 401).
+        refusing it (401 or 403) says so, and so does a 401 from one that
+        answered it here before (``_answered``): a revoked key's listing
+        refuses it beside one this endpoint does not serve (404), or beside
+        one failing for a while (503). A refusal from a listing that never
+        answered says nothing about the key beside another failure: an
+        endpoint refuses the other API's authentication whatever the key
+        (OpenAI's own Base URL answers the Anthropic-style request, which
+        carries no bearer token, with 401). Nor does a 403 from one listing
+        alone, which a firewall or a region block answers too.
         """
         if "" in (self.openai_failure, self.anthropic_failure):
             return False
         if self.openai_failure == self.anthropic_failure == "auth":
             return True
-        return (self.openai_failure == "auth" and _answered(stored, OPENAI_LISTING_PROTOCOLS)) or (
-            self.anthropic_failure == "auth" and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
+        return (self.openai_status == 401 and _answered(stored, OPENAI_LISTING_PROTOCOLS)) or (
+            self.anthropic_status == 401 and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
         )
 
 
@@ -100,7 +105,7 @@ async def _listing(
     try:
         body = await bounded_get(client_transport=transport, url=url, headers=headers)
     except CheckStop as stop:
-        return ListingRead(failure=stop.category)
+        return ListingRead(failure=stop.category, status=stop.http_status)
     try:
         return ListingRead(body=json.loads(body))
     except (ValueError, UnicodeDecodeError):
@@ -145,6 +150,8 @@ async def read_effort_facts(
         },
         openai_failure=openai.failure,
         anthropic_failure=anthropic.failure,
+        openai_status=openai.status,
+        anthropic_status=anthropic.status,
     )
 
 
