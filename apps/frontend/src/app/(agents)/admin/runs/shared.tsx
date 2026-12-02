@@ -71,15 +71,14 @@ const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
 const RUN_STATE_FALLBACK = RUN_STATE_STYLES.queued;
 
 export function RunState({ state, quiet = false }: { state: string; quiet?: boolean }) {
-  const displayState = state === 'publishing' ? 'running' : state;
-  const style = RUN_STATE_STYLES[displayState] ?? RUN_STATE_FALLBACK;
+  const style = RUN_STATE_STYLES[state] ?? RUN_STATE_FALLBACK;
   if (quiet) {
     // In a list the row is already the frame: the dot carries the colour and
     // the word stays grey, so a column of states reads as one quiet line each.
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
         <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-        {displayState}
+        {state}
       </span>
     );
   }
@@ -88,7 +87,7 @@ export function RunState({ state, quiet = false }: { state: string; quiet?: bool
       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${style.badge}`}
     >
       <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-      {displayState}
+      {state}
     </span>
   );
 }

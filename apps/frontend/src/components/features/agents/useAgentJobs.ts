@@ -31,7 +31,7 @@ import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
-import { ACTIVE_ATTEMPT_PHASES, applyAgentLifecycleEvent } from './agentLifecycle';
+import { applyAgentLifecycleEvent } from './agentLifecycle';
 import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
 import {
   onAgentRecordsChanged,
@@ -301,17 +301,10 @@ export function useAgentJob(
         let latest = overlayPushed(job);
         // A queued/running row can also predate the lifecycle frame received
         // during this read. Apply new frames in stream order, while leaving a
-        // terminal row and a newer attempt/publication phase authoritative.
+        // terminal row and a newer attempt authoritative.
         if (isActiveJobState(latest.state)) {
           for (const event of [...replay.values()].sort((a, b) => a.id - b.id)) {
             if (latest.current_attempt_id != null && event.attempt_id < latest.current_attempt_id)
-              continue;
-            if (
-              latest.state === 'publishing' &&
-              latest.current_attempt_id === event.attempt_id &&
-              event.event_type === 'lifecycle' &&
-              ACTIVE_ATTEMPT_PHASES.has(String(event.payload?.phase))
-            )
               continue;
             latest = applyAgentLifecycleEvent(latest, event);
           }
@@ -531,7 +524,7 @@ export function useAgentJob(
   const awaitingTitle =
     api?.id === jobId &&
     taskTitleNeedsGeneration(api) &&
-    (state === 'running' || state === 'publishing' || state === 'succeeded');
+    (state === 'running' || state === 'succeeded');
   useEffect(() => {
     if (!active || !awaitingTitle || pushLive) return;
     let cancelled = false;
@@ -554,11 +547,7 @@ export function useAgentJob(
               title_source: latest.title_source,
             });
           });
-          if (
-            latest.thread_id &&
-            latest.title_source === 'generated' &&
-            !taskTitleNeedsGeneration(latest)
-          ) {
+          if (latest.title_source === 'generated' && !taskTitleNeedsGeneration(latest)) {
             // Completed conversations no longer drive sidebar polling. Publish
             // the recovered title so every navigation list refreshes as well.
             announceAgentSessionsChanged({
@@ -594,8 +583,7 @@ export function useAgentJob(
   // goal row is the only field that knows, and it is read from this same row.
   const goalActive = hasActiveGoal(api?.goal);
   const metadataActive =
-    api?.id === jobId &&
-    (goalActive || (state !== 'running' && state !== 'publishing' && conversationActive));
+    api?.id === jobId && (goalActive || (state !== 'running' && conversationActive));
   const metadataInterval = pushLive ? PUSH_FALLBACK_POLL_MS : 5_000;
   useEffect(() => {
     if (!active || !jobId || !metadataActive) return undefined;

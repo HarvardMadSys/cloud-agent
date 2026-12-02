@@ -10,6 +10,7 @@ import { toTurnResources } from '../adapt/resources';
 import { TurnFooter, formatBytes, formatCpu, formatDuration, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 afterEach(cleanup);
 
@@ -32,9 +33,11 @@ const RESOURCES: TurnResources = {
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
     turnNo: 1,
     title: 'a turn',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'o/r',
     baseSha: 'abc1234',
     branch: 'agent/t',

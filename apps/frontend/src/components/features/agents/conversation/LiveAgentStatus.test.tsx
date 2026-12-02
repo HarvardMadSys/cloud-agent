@@ -10,13 +10,16 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import { LiveAgentStatus } from './LiveAgentStatus';
 import type { AgentJob } from '../types';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'job',
+    threadId: 'job',
     turnNo: 1,
     title: 'A turn',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     currentAttemptId: 2,
     repo: 'o/r',
     baseSha: 'abc1234',
