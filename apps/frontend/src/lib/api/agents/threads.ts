@@ -1,7 +1,6 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { config } from '@/config/env';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import type { PendingMessageApi, QueuePausedReason } from '../pendingMessages';
 import type { AgentJobApi } from './jobs';
 
 const API_BASE = config.apiBase;
@@ -35,13 +34,8 @@ export interface AgentThreadApi {
   current_job_id?: string | null;
   next_cursor?: string | null;
   sync_cursor?: string | null;
-  pending_messages_complete?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
-  /** Messages written while a turn ran, in the order they will be sent. */
-  pending_messages?: PendingMessageApi[];
-  /** Why the queue is not moving by itself, until the owner continues it. */
-  queue_paused_reason?: QueuePausedReason | null;
 }
 
 /**
