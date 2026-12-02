@@ -341,6 +341,15 @@ function placeRefusal(
   return { ...none, groupRefusal: refusal.message };
 }
 
+/**
+ * Whether applying `review` resubmits the change `refusal` refused, and so answers
+ * it: a save of the group does; a reset does only for its own field.
+ */
+function answers(review: Review, refusal: Refused): boolean {
+  const reset = review.reset?.key;
+  return !reset || reset === refusal.setting || reset === refusal.review.reset?.key;
+}
+
 function describedBy(id: string, error: string | undefined): string {
   return [`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ');
 }
@@ -382,8 +391,8 @@ export function ApplicationSettingGroup({
   const [multiline, setMultiline] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState<Review | null>(null);
-  // Why the server refused this group's last save, kept until the next edit
-  // or save: a refresh of the settings does not change it.
+  // Why the server last refused a save of this group, kept until an edit or a
+  // save answers it: a refresh, or another field's restored default, does not.
   const [refusal, setRefusal] = useState<Refused | null>(null);
   const previousSaved = useRef(saved);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -465,7 +474,7 @@ export function ApplicationSettingGroup({
     const notice = review.reset
       ? `${review.reset.label} ${review.reset.secret ? 'cleared.' : 'restored to its default.'}`
       : `${title} settings saved.`;
-    setRefusal(null);
+    if (refusal && answers(review, refusal)) setRefusal(null);
     const { saved, refusal: refused } = await save(
       review.changes,
       notice,

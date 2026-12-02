@@ -1077,7 +1077,8 @@ describe('application settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
-    // A review opened and left, or another field's reset, does not answer it.
+    // A review opened and left does not answer it. For another field's reset, see
+    // ApplicationSettings.saveRefusal.test.tsx.
     fireEvent.click(reviewButton('Product name'));
     const again = screen.getByRole('dialog', { name: 'Review changes' });
     expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
