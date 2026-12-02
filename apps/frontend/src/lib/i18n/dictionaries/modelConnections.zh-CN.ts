@@ -89,6 +89,9 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.refreshEffortsHint':
     '重新读取服务商的模型列表中声明的推理强度。消耗一次检查次数，不运行模型。',
   'connections.refreshEffortsFailed': '无法刷新推理强度，未做任何更改，请稍后重试。',
+  'connections.refreshingEfforts': '正在刷新…',
+  'connections.refreshEffortsChanged': '已根据服务商更新推理强度。',
+  'connections.refreshEffortsSame': '已重新检查：服务商声明的推理强度没有变化。',
   'connections.suggest.load': '从服务商获取模型',
   'connections.suggest.loadingShort': '获取中…',
   'connections.suggest.hint':

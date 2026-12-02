@@ -7,6 +7,10 @@ projects durable member records onto exactly those fields. A new member field
 also needs the SQL projections that read members for the senders, the worker
 API's ``WorkerSandboxMember``, and the supervisor's ``SharedMemberManifest``,
 which a test holds to ``MEMBER_FIELDS``.
+
+The Sandbox Manager lists each group's members in the same shape, and a host
+heartbeat relays part of it to the control plane: ``HeartbeatMember`` names
+that part, and ``heartbeat_members()`` projects a listed member onto it.
 """
 
 from __future__ import annotations
@@ -46,6 +50,37 @@ def member_manifest(members: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
     A field a record lacks is left out, so the receiver's default applies.
     """
     return [{key: member[key] for key in MEMBER_FIELDS if key in member} for member in members]
+
+
+class HeartbeatMember(BaseModel):
+    """What a host heartbeat carries of one listed member.
+
+    The fields the control plane reconciles a member's process and residency
+    by, and nothing else: it reads no other member field from a beat, and a
+    host lists every member of every retained group on every beat. They are
+    typed and defaulted as the worker API's member's are
+    (``WorkerSandboxMember``).
+    """
+
+    thread_id: str
+    activation_generation: int = 0
+    process_generation: int = 0
+    residency_generation: int = 0
+    resident_state: ResidentState = "stopped"
+
+
+#: The member fields a heartbeat carries, all of them among :data:`MEMBER_FIELDS`.
+HEARTBEAT_MEMBER_FIELDS = tuple(HeartbeatMember.model_fields)
+
+
+def heartbeat_members(members: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Project listed members onto what a heartbeat carries of each.
+
+    A field a member lacks is left out, so the control plane's default applies.
+    """
+    return [
+        {key: member[key] for key in HEARTBEAT_MEMBER_FIELDS if key in member} for member in members
+    ]
 
 
 class SharedGroupIdentity(BaseModel):

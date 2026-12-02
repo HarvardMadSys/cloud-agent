@@ -7,6 +7,7 @@ import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { APIError } from '@/lib/utils/errors';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -55,7 +56,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('account decisions', () => {
   it('offers deletion of live accounts and resumption of deleted ones, nothing once erased', () => {
@@ -305,6 +309,94 @@ describe('mail to accounts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/limited to 800 bytes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  it('says a time already past instead of asking to schedule it', async () => {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    const when = screen.getByLabelText('Send at (leave empty to send now)');
+    // The picker offers nothing before the current minute.
+    const earliest = new Date(when.getAttribute('min') ?? '').getTime();
+    expect(Math.abs(earliest - Date.now())).toBeLessThan(2 * 60_000);
+    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // A time still to come is confirmed as before.
+    fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  /** A message previewed for two accounts, to go at `when`; returns the Send at field. */
+  async function previewScheduled(when: string) {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    const field = screen.getByLabelText('Send at (leave empty to send now)');
+    fireEvent.change(field, { target: { value: when } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    return field;
+  }
+  it('checks Send at again at Confirm, as the server measures it then', async () => {
+    // 50 s into 10:00, the current minute can still be scheduled.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 1, 10, 0, 50));
+    await previewScheduled('2026-12-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    // Confirmed at 10:01:05, it is more than the server's minute of grace past.
+    vi.setSystemTime(new Date(2026, 11, 1, 10, 1, 5));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  it('says a time the server finds past as it says one of its own', async () => {
+    // This browser's clock may be behind the server's: the server has the last word.
+    vi.mocked(admin.createMail).mockRejectedValue(
+      new APIError(
+        'scheduled_in_past',
+        'Choose a time in the future, or leave Send at empty to send now.',
+        422,
+      ),
+    );
+    await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(await screen.findByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    expect(admin.createMail).toHaveBeenCalledOnce();
+  });
+  it('asks again once Send at changes, and checks the new time', async () => {
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    // A time picked while the confirmation is open is not the one it asked about.
+    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    // Choosing another time answers it.
+    fireEvent.change(when, { target: { value: '2999-01-01T11:00' } });
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
   it('asks for a new preview once the message or its audience changes (review R2)', async () => {

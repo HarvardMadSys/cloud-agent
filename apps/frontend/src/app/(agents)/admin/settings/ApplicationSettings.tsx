@@ -27,6 +27,19 @@ interface ApplicationSettingsOptions {
   enabled?: boolean;
 }
 
+/** Why the server refused a save, for the group that made it to show. */
+export interface SaveRefusal {
+  message: string;
+  /** The setting the server named as not valid, when it named one. */
+  setting: string | null;
+}
+
+/** The setting a refused save named (`details.setting`), or `null` when it named none. */
+function refusedSetting(cause: unknown): string | null {
+  const setting = cause instanceof APIError ? cause.details?.setting : undefined;
+  return typeof setting === 'string' ? setting : null;
+}
+
 export function useApplicationSettings({
   onAccessDenied,
   recoveryToken,
@@ -37,7 +50,9 @@ export function useApplicationSettings({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Only a failed read is the page's to show, with Retry: reading again can
+  // fix it. A refused save is its group's, beside the fields it is about.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -50,22 +65,29 @@ export function useApplicationSettings({
   const request = useRef<AbortController | null>(null);
   const sequence = useRef(0);
 
-  const fail = useCallback(
+  /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
+  const revokedBy = useCallback(
     (cause: unknown) => {
-      if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
-        revoked.current = true;
-        request.current?.abort();
-        sequence.current += 1;
-        setSnapshot(null);
-        setError(null);
-        setNotice(null);
-        setDenied(true);
-        onAccessDenied?.(cause);
-      } else {
-        setError(getErrorMessage(cause));
-      }
+      if (!(cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)))
+        return false;
+      revoked.current = true;
+      request.current?.abort();
+      sequence.current += 1;
+      setSnapshot(null);
+      setLoadError(null);
+      setNotice(null);
+      setDenied(true);
+      onAccessDenied?.(cause);
+      return true;
     },
     [onAccessDenied],
+  );
+
+  const fail = useCallback(
+    (cause: unknown) => {
+      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
+    },
+    [revokedBy],
   );
 
   const load = useCallback(async () => {
@@ -80,7 +102,7 @@ export function useApplicationSettings({
         : await getAgentAdminSettings(controller.signal);
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       setSnapshot(next);
-      setError(null);
+      setLoadError(null);
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       fail(cause);
@@ -96,7 +118,7 @@ export function useApplicationSettings({
       sequence.current += 1;
       setSnapshot(null);
       setNotice(null);
-      setError(null);
+      setLoadError(null);
       setFocusField(null);
       setDenied(true);
       return;
@@ -160,15 +182,19 @@ export function useApplicationSettings({
     return () => window.removeEventListener('hashchange', revealHash);
   }, [snapshot, onRevealCategory, linkedDefinition]);
 
+  /**
+   * Apply `changes` as reviewed at `revision`. A refusal is handed back for the
+   * group that made it to show; `saved` is false without one when nothing was
+   * sent, admin access is gone, or the answer came too late to matter.
+   */
   const save = async (
     changes: Record<string, AdminSettingValue | null>,
     notice: string,
     revision: number,
-  ): Promise<boolean> => {
-    if (!enabled || writing.current || revoked.current) return false;
+  ): Promise<{ saved: boolean; refusal?: SaveRefusal }> => {
+    if (!enabled || writing.current || revoked.current) return { saved: false };
     writing.current = true;
     setBusy(true);
-    setError(null);
     setNotice(null);
     request.current?.abort();
     const controller = new AbortController();
@@ -179,8 +205,10 @@ export function useApplicationSettings({
         ? await setAgentAdminSettings(changes, revision, controller.signal, recoveryToken)
         : await setAgentAdminSettings(changes, revision, controller.signal);
       if (!mounted.current || controller.signal.aborted || current !== sequence.current)
-        return false;
+        return { saved: false };
       setSnapshot(next);
+      // The answer is the current settings: a read that failed before no longer matters.
+      setLoadError(null);
       setGoverningDrafts((previous) => withoutKeys(previous, Object.keys(changes)));
       // Reset every saved row to its canonical value; unrelated edits stay intact.
       setSaved((previous) => {
@@ -191,12 +219,15 @@ export function useApplicationSettings({
         return updated;
       });
       setNotice(notice);
-      return true;
+      return { saved: true };
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current)
-        return false;
-      fail(cause);
-      return false;
+        return { saved: false };
+      if (revokedBy(cause)) return { saved: false };
+      return {
+        saved: false,
+        refusal: { message: getErrorMessage(cause), setting: refusedSetting(cause) },
+      };
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -244,7 +275,7 @@ export function useApplicationSettings({
     loading,
     busy,
     denied,
-    error,
+    loadError,
     notice,
     saved,
     groups,
@@ -308,7 +339,8 @@ export function ApplicationSettingsHeader({
 }
 
 export function ApplicationSettingsFeedback({ settings }: { settings: ApplicationSettingsState }) {
-  const { loading, error, busy, load, notice, snapshot, recoveryToken, revealSetting } = settings;
+  const { loading, loadError, busy, load, notice, snapshot, recoveryToken, revealSetting } =
+    settings;
   return (
     <>
       {loading && (
@@ -316,12 +348,12 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
           Loading application settings…
         </p>
       )}
-      {error && (
+      {loadError && (
         <div
           role="alert"
           className="mt-5 flex flex-col items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm text-status-error sm:flex-row sm:items-center sm:justify-between"
         >
-          <span className="min-w-0 break-words">{error}</span>
+          <span className="min-w-0 break-words">{loadError}</span>
           <button
             type="button"
             disabled={busy}

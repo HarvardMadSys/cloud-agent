@@ -115,6 +115,20 @@ reading its models again fails; apply the migration with the writers stopped,
 or leave those connections alone during the deployment. The downgrade puts
 every column, index and table back, empty or at its default.
 
+### Work notifications name their turn, or the pinned host
+
+`0129_work_wake_targets` replaces 0092's `agent_notify_work_available`. A
+notification for work any host may take now names the turn (`:` and the job's
+id; for a turn that ended, the next queued turn of its conversation), so the
+control plane can tell which claim took it. While the new-chat placement pin
+names a host, a turn of a conversation with no group yet names that host
+instead, so only it is woken. No row changes and no table is locked: only the
+function changes. The control plane being replaced reads a payload that names
+a turn as a host name and wakes no host for it, so until its replacement
+serves, its idle hosts find such work when their waits time out, within five
+seconds; work for one host still wakes that host. The downgrade restores the
+0092 function.
+
 ### Thread statistics resume from a stored reduction
 
 `0131_thread_stats_resume_state` adds a nullable `state` column to

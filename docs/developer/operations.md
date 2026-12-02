@@ -1686,10 +1686,10 @@ still needs a checkpoint from the previous bucket:
    bucket, and its group refuses every start and deletion until it does.
 2. Wait for pending finals, which the database does not show. The sandbox
    manager logs `sandbox_final_archive_failed` (with sandbox id and generation)
-   each time one fails; one in progress finishes within 12 minutes of its
-   container stopping, plus up to 12 for its checkpoint. Wait until every host
-   reports the new revision, then until no host has logged that event for an
-   hour.
+   each time one fails; one in progress finishes within 12 minutes of starting,
+   plus up to 12 for its checkpoint, and the finals of groups that stop
+   together run one after another. Wait until every host reports the new
+   revision, then until no host has logged that event for an hour.
 3. Treat restore points captured before then as being in the previous bucket
    (`agent_sandbox_checkpoints` does not record the bucket). Until its next clean
    stop, such a group cannot move to another host. To list them, with the end of

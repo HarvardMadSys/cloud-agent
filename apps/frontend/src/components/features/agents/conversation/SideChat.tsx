@@ -533,9 +533,7 @@ function SideChatContent({
                   </span>
                 )}
                 {running ? (
-                  <span className="text-xs text-gray-400 dark:text-gray-500">
-                    {t('sideChat.queued')}
-                  </span>
+                  <span className="text-xs text-muted">{t('sideChat.queued')}</span>
                 ) : null}
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {running ? (

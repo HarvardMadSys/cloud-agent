@@ -19,16 +19,19 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from cloud_agent_shared.shared_protocol import HOST_REQUEST_BODY_MAX_BYTES
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from fastapi import Request, Response
 
-#: The largest body a host request may carry. The public edge allows 8 MiB to
-#: its largest route, an upload; no host request comes near that. Events are
-#: bounded to 256 KiB before a runner sends them, and a heartbeat describing
-#: hundreds of retained sandboxes is a few hundred KiB.
-MAX_HOST_REQUEST_BODY_BYTES = 8 * 1024 * 1024
+#: The largest body a host request may carry: the public edge's limit for its
+#: largest route, an upload. Events are bounded to 256 KiB before a runner
+#: sends them. A heartbeat lists every retained group its host holds, about
+#: 2 KB each, and a host fits as many as this allows into each beat, listing
+#: the rest on the beats that follow.
+MAX_HOST_REQUEST_BODY_BYTES = HOST_REQUEST_BODY_MAX_BYTES
 
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 

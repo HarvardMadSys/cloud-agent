@@ -380,6 +380,56 @@ def test_a_url_policy_is_declared_only_on_url_settings():
     assert misdeclared == []
 
 
+@pytest.mark.parametrize(
+    "key", [definition.key for definition in settings.SETTINGS if definition.url]
+)
+def test_a_refused_link_names_its_setting_and_says_what_would_save(key):
+    """The editor marks the field a refusal names, and shows what a valid link looks like."""
+    definition = settings.SETTINGS_BY_KEY[key]
+    with pytest.raises(settings.InvalidSetting) as cause:
+        settings.encode_changes({key: "status page please"})
+    assert cause.value.key == key
+    assert str(cause.value).startswith(f"Invalid value for {definition.label} ({key}). ")
+    assert "status page please" not in str(cause.value)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "hint"),
+    [
+        (
+            "site.status_url",
+            "status page please",
+            "Use an http:// or https:// address without a fragment.",
+        ),
+        (
+            "site.docs_url",
+            "mailto:docs@example.com",
+            "Use an http:// or https:// address without a fragment.",
+        ),
+        (
+            "site.contact_url",
+            "contact us",
+            "Use an http:// or https:// address without a fragment, or mailto: and one address.",
+        ),
+        (
+            "compute.cloudlab_api_url",
+            "http://boss.emulab.net:43794",
+            "Use an https:// address without a query or fragment.",
+        ),
+        (
+            "github_app_install_url",
+            "https://example.com/apps",
+            "Use an https://github.com address.",
+        ),
+    ],
+)
+def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
+    label = settings.SETTINGS_BY_KEY[key].label
+    with pytest.raises(ValueError) as cause:
+        settings.encode_changes({key: value})
+    assert str(cause.value) == f"Invalid value for {label} ({key}). {hint}"
+
+
 def test_what_an_operator_reads_names_no_one_deployment():
     """Labels, descriptions and hints describe the product, not a deployment of it."""
     read = ("label", "description", "hint", "apply_description")

@@ -139,6 +139,10 @@ class _ClaimConnection:
     async def transaction(self):
         yield
 
+    async def execute(self, sql: str, *_args: Any) -> None:
+        """Take the policy lock, which nothing else contends for here."""
+        assert "pg_advisory_xact_lock_shared" in sql
+
     async def fetchrow(self, sql: str, *_args: Any) -> dict[str, Any] | None:
         # First: the queue's query names the other two tables in its fragments.
         if "FROM agent_jobs j" in sql:
@@ -245,6 +249,7 @@ async def test_queue_health_counts_a_host_only_under_a_policy_it_can_read(
 ) -> None:
     connection = SimpleNamespace(
         transaction=_transaction,
+        execute=AsyncMock(),
         fetchrow=AsyncMock(side_effect=[stored.row, {"queued": 1, "unavailable": 1, "running": 0}]),
     )
 
