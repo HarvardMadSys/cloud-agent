@@ -332,7 +332,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
             )
         if not binding_id:
             return {
-                "legacy": True,
                 "binding_id": None,
                 "variables": [],
                 "setup_script": thread["setup_script"],
@@ -379,7 +378,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
             )
         return {
             **view,
-            "legacy": False,
             "required": bound.required,
             "environment_name": current["name"] if current else None,
             "team": (

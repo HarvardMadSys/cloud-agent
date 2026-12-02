@@ -83,7 +83,6 @@ const binding: EnvironmentBinding = {
   environment_id: 'env',
   environment_name: 'Development',
   revision: 2,
-  legacy: false,
   required: true,
   runtime_revision: 3,
   variables: [],
@@ -144,6 +143,27 @@ it('says when preparation has not started yet', async () => {
   expect(screen.getByText('environment.pendingHint')).toBeInTheDocument();
 });
 
+it('shows a conversation without an environment binding as having none', async () => {
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    binding_id: null,
+    variables: [],
+    setup_script: 'make',
+    start_script: '',
+    actions: [],
+    action_runs: [],
+    steps: [],
+  });
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  expect(await screen.findByRole('heading', { name: 'environment.none' })).toBeInTheDocument();
+  expect(screen.getByText('environment.status.none')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('environment.configuration'));
+  expect(screen.getByText('make')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'environment.refreshRuntime' })).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'environment.createForRepository' }),
+  ).toBeInTheDocument();
+});
+
 it('opens the saved environment as it is now in the shared editor', async () => {
   vi.mocked(getWorkspaceEnvironment).mockResolvedValue(binding);
   vi.mocked(listEnvironments).mockResolvedValue({
@@ -185,7 +205,6 @@ it('clears a failed read of the environment once a later read succeeds', async (
       .mockRejectedValueOnce(new Error('Temporarily unavailable'))
       .mockResolvedValue({
         binding_id: 'b',
-        legacy: false,
         runtime_revision: 1,
         variables: [],
         setup_script: '',
