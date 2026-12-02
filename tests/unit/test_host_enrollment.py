@@ -31,6 +31,9 @@ from cloud_agent.schemas import HostHeartbeatRequest
 from cloud_agent_host.service import enrollment
 from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
 
+#: What every heartbeat answer carries for the agent-version downloader.
+_ANSWERED: dict[str, Any] = {"runtime_downloads": [], "runtime_registry_url": ""}
+
 
 class _Response:
     def __init__(self, payload: dict[str, Any]) -> None:
@@ -292,7 +295,7 @@ def test_an_overlong_launch_error_is_trimmed_to_what_the_control_plane_accepts(m
 
     def record(url, body, bearer=""):
         bodies.append(body)
-        return {"status": "online"}
+        return {**_ANSWERED, "status": "online"}
 
     monkeypatch.setattr(enrollment, "_post", record)
     identity = enrollment.HostIdentity(host="h1", credential="c")
@@ -319,8 +322,8 @@ def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeyp
     answers = iter(
         [
             {"host": "h1", "credential": "hc_secret", "status": "enrolling", "broker_error": "x"},
-            {"status": "online", "broker_error": "x"},
-            {"status": "online", "sandbox_manager_error": "unreachable from here"},
+            {**_ANSWERED, "status": "online", "broker_error": "x"},
+            {**_ANSWERED, "status": "online", "sandbox_manager_error": "unreachable from here"},
         ]
     )
 
@@ -409,7 +412,7 @@ def test_a_heartbeat_does_not_silence_a_healthy_host(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online"},
+        lambda url, body, bearer="": {**_ANSWERED, "status": "online"},
     )
     enrollment.heartbeat(base_url="http://cp", identity=identity)
 
@@ -432,7 +435,7 @@ def test_each_heartbeat_recomputes_dynamic_host_capabilities(monkeypatch) -> Non
             advertised.append("shared-sandbox-deployment:target")
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -524,7 +527,7 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
             threading.Timer(0.2, lambda: marker.write_text("target\n")).start()
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 5}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 5}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -610,7 +613,11 @@ def test_the_interval_follows_the_control_plane(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online", "heartbeat_interval_seconds": 7.5},
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "heartbeat_interval_seconds": 7.5,
+        },
     )
 
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -625,10 +632,10 @@ def test_the_heartbeat_reads_the_requested_executor_count_and_forgets_a_cleared_
     identity = enrollment.HostIdentity(host="h1", credential="c")
     answers = iter(
         [
-            {"status": "online", "slots_desired": 6},
-            {"status": "online", "slots_desired": None},
-            {"status": "online"},
-            {"status": "online", "slots_desired": True},
+            {**_ANSWERED, "status": "online", "slots_desired": 6},
+            {**_ANSWERED, "status": "online", "slots_desired": None},
+            {**_ANSWERED, "status": "online"},
+            {**_ANSWERED, "status": "online", "slots_desired": True},
         ]
     )
     monkeypatch.setattr(enrollment, "_post", lambda url, body, bearer="": next(answers))
@@ -652,9 +659,9 @@ def test_the_heartbeat_carries_the_settings_report_and_reads_the_admin_values(
     bodies: list[dict] = []
     answers = iter(
         [
-            {"status": "online", "settings": {"agent_timeout_s": 900, "unknown": 1}},
-            {"status": "online", "settings": {"terminal_max_sessions": 0}},
-            {"status": "online"},
+            {**_ANSWERED, "status": "online", "settings": {"agent_timeout_s": 900, "unknown": 1}},
+            {**_ANSWERED, "status": "online", "settings": {"terminal_max_sessions": 0}},
+            {**_ANSWERED, "status": "online"},
         ]
     )
 
@@ -706,6 +713,7 @@ def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypat
         if beats[0] == 2:
             beat._stop.set()
         return {
+            **_ANSWERED,
             "status": "online",
             "settings": {"agent_timeout_s": 900},
             # Short, so the test does not wait out a real interval between beats.
@@ -734,7 +742,7 @@ def test_a_callable_slot_count_is_read_fresh_on_every_beat(monkeypatch) -> None:
             live[0] = 5
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -754,7 +762,7 @@ def test_wake_sends_the_next_beat_without_waiting_for_the_interval(monkeypatch) 
         if count[0] == 2:
             beat._stop.set()
         beats.release()
-        return {"status": "online", "heartbeat_interval_seconds": 60}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 60}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat.start()
@@ -773,7 +781,7 @@ def test_heartbeat_carries_retained_sandbox_observations_without_inferring_absen
 
     def answer(url, body, bearer=""):
         sent.append(body)
-        return {"status": "online"}
+        return {**_ANSWERED, "status": "online"}
 
     monkeypatch.setattr(enrollment, "_post", answer)
     rows = [
@@ -806,6 +814,7 @@ def test_heartbeat_delivers_fenced_idle_stop_commands(monkeypatch) -> None:
         enrollment,
         "_post",
         lambda *_args, **_kwargs: {
+            **_ANSWERED,
             "status": "online",
             "retained_sandboxes_stop": commands,
         },
@@ -827,7 +836,11 @@ def test_a_nonsense_interval_is_ignored(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online", "heartbeat_interval_seconds": 0},
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "heartbeat_interval_seconds": 0,
+        },
     )
 
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -891,7 +904,9 @@ def test_physical_server_is_reported_separately_from_enrolled_identity(monkeypat
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": calls.append((body, bearer)) or {"status": "online"},
+        lambda url, body, bearer="": (
+            calls.append((body, bearer)) or {**_ANSWERED, "status": "online"}
+        ),
     )
     identity = enrollment.HostIdentity(host="gpu-box-kata", credential="kata-only")
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -923,7 +938,7 @@ def test_capacity_is_read_fresh_on_every_beat(monkeypatch) -> None:
         bodies.append(body)
         if len(bodies) == 2:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -944,7 +959,7 @@ def test_a_host_with_no_sample_sends_no_capacity_at_all(monkeypatch) -> None:
     def record(url, body, bearer=""):
         bodies.append(body)
         beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -962,7 +977,7 @@ def test_a_host_without_a_collector_sends_an_absent_block(monkeypatch) -> None:
     def record(url, body, bearer=""):
         bodies.append(body)
         beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -979,7 +994,7 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
         {"claude-code": {"version": "2.1.300", "state": "ready", "progress": 100}},
     ]
     target = {"runtime": "claude-code", "version": "2.1.300", "before": "x", "nonce": "n"}
-    handed: list[list[dict] | None] = []
+    handed: list[list[dict]] = []
     bodies: list[dict] = []
     beat = enrollment.HostHeartbeat(
         base_url="http://cp",
@@ -994,9 +1009,10 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
         bodies.append(body)
         if len(bodies) == 2:
             beat._stop.set()
-            # A control plane from before this feature sends no targets.
-            return {"status": "online", "heartbeat_interval_seconds": 0.001}
+            # The admin withdrew the target meanwhile.
+            return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
         return {
+            **_ANSWERED,
             "status": "online",
             "heartbeat_interval_seconds": 0.001,
             "runtime_downloads": [target, "not a target"],
@@ -1007,6 +1023,22 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
 
     assert [body["runtime_versions_available"] for body in bodies] == menus
     assert [body["runtime_downloads"] for body in bodies] == reports
-    # Only the first answer had targets. The second is handed on as ``None``:
-    # downloads stay as they are, and nothing is removed on its word.
-    assert handed == [[target], None]
+    # Every answer's targets are handed on, what is not a target left out.
+    assert handed == [[target], []]
+
+
+def test_an_answer_without_the_downloader_fields_is_refused() -> None:
+    """The control plane always sends both; an answer without them is not applied."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    for missing in _ANSWERED:
+        answer = {key: value for key, value in _ANSWERED.items() if key != missing}
+
+        def post(url, body, bearer="", answer=answer):
+            return {**answer, "status": "online"}
+
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(enrollment, "_post", post)
+            with pytest.raises(enrollment.EnrollmentError, match="targets or registry"):
+                enrollment.heartbeat(base_url="http://cp", identity=identity)
+        assert identity.runtime_downloads is None
+        assert identity.runtime_registry_url is None

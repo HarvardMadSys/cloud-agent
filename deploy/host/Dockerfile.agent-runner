@@ -69,11 +69,6 @@ ENV PATH="/app/.venv/bin:$PATH"
 # from /app, so the in-image layout is what the imports expect.
 COPY apps/backend/cloud_agent_shared/ cloud_agent_shared/
 COPY apps/backend/cloud_agent_host/ cloud_agent_host/
-# A new runner may adopt retained containers created from the previous image.
-# Keep the reviewed helper on the trusted side so it can atomically upgrade
-# those containers before their first post-deploy activation.
-COPY deploy/sandbox/member-process-reaper /usr/local/libexec/member-process-reaper
-RUN chmod 0555 /usr/local/libexec/member-process-reaper
 COPY deploy/sandbox/pi-freeinference deploy/sandbox/pi-mcp-bridge.ts \
      deploy/sandbox/opencode-freeinference deploy/sandbox/kilo-freeinference \
      deploy/sandbox/http-agent-live-bridge /usr/local/libexec/mcp-runtime/

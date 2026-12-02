@@ -129,7 +129,6 @@ function inventory(over: Record<string, unknown> = {}) {
     stopped: 7,
     other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
     reason: null,
-    unscoped_legacy_containers: 0,
     duplicate_sandbox_id: false,
     ...over,
   };

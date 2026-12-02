@@ -15292,20 +15292,6 @@
               }
             ],
             "title": "Stopped"
-          },
-          "unscoped_legacy_containers": {
-            "anyOf": [
-              {
-                "maximum": 1000000.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Chat containers carrying no namespace label. They cannot be attributed to a deployment, so they are counted in no total.",
-            "title": "Unscoped Legacy Containers"
           }
         },
         "required": [

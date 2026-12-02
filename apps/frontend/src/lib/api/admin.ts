@@ -77,10 +77,8 @@ export interface AgentHostCapacityInventory {
   stopped: number | null;
   /** Fixed keys: created, paused, restarting, removing, dead. */
   other_states: Record<string, number | null> | null;
-  /** Bounded identifier, e.g. 'unscoped_legacy_containers' or 'docker_timeout'. */
+  /** Bounded identifier, e.g. 'unknown_state' or 'docker_timeout'. */
   reason: string | null;
-  /** Chat containers carrying no namespace label; counted in no total. */
-  unscoped_legacy_containers: number | null;
   /** One sandbox id was seen on more than one container. */
   duplicate_sandbox_id: boolean;
 }

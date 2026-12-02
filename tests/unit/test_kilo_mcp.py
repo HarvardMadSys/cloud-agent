@@ -9,7 +9,7 @@ import pytest
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup import tree_copy
-from cloud_agent_host.runtime_images import SOURCE_LABEL, WORK_LABEL
+from cloud_agent_host.runtime_images import SOURCE_LABEL
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import (
     KILO_MCP_PATCH_SHA256,
     KILO_MCP_VERSION,
@@ -110,15 +110,13 @@ def test_the_patched_build_streams_in_from_a_networkless_source_and_is_activated
     ensure_kilo_runtime(manager, None, KILO_MCP_VERSION)
 
     # A stopped container of the deployment's image, with no network, marked
-    # as a copy source and never as install work.
+    # as a copy source.
     assert manager.runs[0] == (
         [
             "docker",
             "create",
             "--network",
             "none",
-            "--label",
-            f"{WORK_LABEL}=",
             "--label",
             f"{SOURCE_LABEL}={NAMESPACE}",
             "--entrypoint",

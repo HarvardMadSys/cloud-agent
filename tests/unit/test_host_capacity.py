@@ -63,7 +63,6 @@ from cloud_agent_host.observe.sandbox_inventory import (
     REASON_DOCKER_UNAVAILABLE,
     REASON_NAMESPACE_UNSET,
     REASON_UNKNOWN_STATE,
-    REASON_UNSCOPED_LEGACY_CONTAINERS,
     CommandResult,
     CommandStatus,
     build_inventory,
@@ -391,21 +390,23 @@ def test_a_foreign_namespace_is_not_this_deployments_business() -> None:
     assert inventory.status == INVENTORY_AVAILABLE
 
 
-def test_an_unscoped_container_makes_the_count_a_lower_bound() -> None:
+@pytest.mark.parametrize("label", [None, ""])
+def test_a_container_without_a_namespace_is_not_this_deployments(label: str | None) -> None:
+    """Every chat container this deployment creates carries its namespace label."""
     rows = parse_docker_rows(
         "\n".join(
             [
-                listing_row("a" * 64, namespace=None),
+                listing_row("a" * 64, namespace=label),
                 listing_row("b" * 64, namespace=NAMESPACE, state="exited"),
             ]
         )
     )
     inventory = build_inventory(rows, namespace=NAMESPACE)
-    assert inventory.status == INVENTORY_PARTIAL
-    assert inventory.reason == REASON_UNSCOPED_LEGACY_CONTAINERS
+    assert inventory.status == INVENTORY_AVAILABLE
+    assert inventory.reason is None
     assert inventory.running == 0
     assert inventory.stopped == 1
-    assert inventory.unscoped_legacy_containers == 1
+    assert "unscoped_legacy_containers" not in inventory.as_payload()
 
 
 def test_paused_is_not_folded_into_stopped() -> None:

@@ -56,11 +56,6 @@ ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S = ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
-#: The member-created, group-writable collections earlier releases used. A
-#: member moves its own home out of one once; nothing is ever started from it.
-LEGACY_MEMBER_HOME_COLLECTIONS = tuple(
-    f"{CHAT_STATE_DIR}/{runtime}-members" for runtime in ("codex", "opencode", "kilo")
-)
 #: Opens a new chat's imported tree to the shared group, run as the sandbox
 #: user before its first turn. Only the sandbox user's own files change. A
 #: workspace started from an installation snapshot already holds the
@@ -169,9 +164,9 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # its config and plugins run as that member, with that member's
         # credentials, at every process start. Fork copies a child's home
         # through a pipe between the two UIDs, so no sibling needs to read it.
-        # Claude now loads settings and its sessions/ process registry from
-        # /home/agent-member-N/.claude-members, outside this traversal. Only projects/
-        # remains shared; never widen other legacy shared Claude files.
+        # Claude loads settings and its sessions/ process registry from
+        # /home/agent-member-N/.claude-members, outside this traversal; of
+        # /agent-state/claude, only projects/ is shared, so only it is opened.
         # Normalize shared roots while pruning every private-home collection.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.
@@ -183,9 +178,6 @@ class WorkspaceFilesMixin(MemberExecMixin):
             f"find {CHAT_STATE_DIR} -xdev "
             f"\\( -path {CHAT_STATE_DIR}/.platform "
             f"-o -path {CHAT_STATE_DIR}/claude "
-            f"-o -path {CHAT_STATE_DIR}/codex-members "
-            f"-o -path {CHAT_STATE_DIR}/opencode-members "
-            f"-o -path {CHAT_STATE_DIR}/kilo-members "
             f"{trusted_prunes}\\) -prune -o "
             f'-uid "$uid" {_OPEN_TO_GROUP}; '
             f"if test -d {CLAUDE_SHARED_PROJECTS_DIR}; then "
@@ -223,7 +215,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         those owners before it deletes anything, has each member remove its
         own homes, and only then clears both roots.
         """
-        collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS + LEGACY_MEMBER_HOME_COLLECTIONS)
+        collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
             "set -eu; "
             f"owners=$(for collection in {collections}; do "
@@ -261,7 +253,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             if not MEMBER_UID_BASE <= uid < MEMBER_UID_BASE + spec.resident_slot_capacity:
                 raise SandboxError(f"private member home is owned by unexpected uid {uid}")
             uids.add(uid)
-        collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS + LEGACY_MEMBER_HOME_COLLECTIONS)
+        collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
             "set -eu; uid=$(id -u); "
             f"for collection in {collections}; do "
@@ -460,7 +452,6 @@ class WorkspaceFilesMixin(MemberExecMixin):
 __all__ = [
     "ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S",
     "ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S",
-    "LEGACY_MEMBER_HOME_COLLECTIONS",
     "PRIVATE_MEMBER_HOME_COLLECTIONS",
     "SHARED_WORKSPACE_PERMISSIONS_SCRIPT",
     "WorkspaceFilesMixin",

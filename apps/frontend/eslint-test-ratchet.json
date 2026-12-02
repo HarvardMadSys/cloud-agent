@@ -34,7 +34,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1855 }] }
+      "rules": { "max-lines": ["error", { "max": 1854 }] }
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
@@ -58,7 +58,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/capacity.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1331 }] }
+      "rules": { "max-lines": ["error", { "max": 1314 }] }
     },
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],

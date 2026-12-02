@@ -102,15 +102,6 @@ def repository(namespace: str) -> str:
     return f"{_readable(namespace)}-agent-runtime-{digest}"
 
 
-def legacy_repository(namespace: str) -> str:
-    """Where earlier releases kept downloads, shared by every namespace that reads the same.
-
-    Hosts still hold versions there. They are offered, used and removed as
-    before; nothing new is kept there.
-    """
-    return f"{_readable(namespace)}-agent-runtime"
-
-
 def short_id(image_id: str) -> str:
     """``sha256:abcdef…`` → ``abcdef012345``: what tags and labels carry."""
     return image_id.removeprefix("sha256:")[:12]
@@ -127,9 +118,7 @@ def image_ref(namespace: str, runtime: str, version: str, base: str) -> str:
 
 def _parse(ref: str, namespace: str) -> RuntimeImage | None:
     repo, _, tag = ref.rpartition(":")
-    # The old name is shared, but the listing holds only images labelled with
-    # this exact namespace: under either name, they are this deployment's.
-    if repo not in (repository(namespace), legacy_repository(namespace)):
+    if repo != repository(namespace):
         return None
     parts = tag.split("_")
     if len(parts) != 3:
