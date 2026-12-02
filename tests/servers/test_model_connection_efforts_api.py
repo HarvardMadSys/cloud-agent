@@ -42,6 +42,7 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.domain.model_efforts import OPENAI_LISTING_PROTOCOLS
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -226,21 +227,65 @@ async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listin
     assert _KEY not in refused.text
 
 
+#: What the save read: both listings; only the OpenAI-style one, as at
+#: OpenAI's own Base URL, which refuses the Anthropic-style request whatever
+#: the key, or at an endpoint with no Anthropic listing; only the Anthropic
+#: one, as at an Anthropic-native endpoint, which refuses the OpenAI-style
+#: request whatever the key; or neither.
+_BOTH_READ = _DECLARED
+_OPENAI_READ = {**_DECLARED, "anthropic_messages": _UNREAD}
+_ANTHROPIC_READ = {**_DECLARED, **dict.fromkeys(OPENAI_LISTING_PROTOCOLS, _UNREAD)}
+_NONE_READ = dict.fromkeys(PROTOCOLS, _UNREAD)
+_KEY_REFUSED = ("model_connection_key_refused", "update the key")
+_UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
+
+
 @pytest.mark.parametrize(
-    ("failures", "kind", "advice"),
+    ("saved", "failures", "answer"),
     [
-        # A revoked key: both listings refuse it, and every retry would too.
-        (("auth", "auth"), "model_connection_key_refused", "update the key"),
+        # A revoked key: both listings refuse it, and every retry would too,
+        (_BOTH_READ, (401, 401), _KEY_REFUSED),
+        # whether with 401 or, as some providers answer, 403.
+        (_BOTH_READ, (403, 401), _KEY_REFUSED),
+        # A listing that answered this key here before refuses it now (401):
+        # the key was revoked, whether the other listing is one this endpoint
+        # does not serve (404) ...
+        (_OPENAI_READ, (401, 404), _KEY_REFUSED),
+        # ... or one failing for a while (503).
+        (_BOTH_READ, (503, 401), _KEY_REFUSED),
+        # A 403 from one listing alone may be a firewall's or a region block's,
+        # even from one that answered before.
+        (_BOTH_READ, (503, 403), _UNAVAILABLE),
+        (_OPENAI_READ, (403, 404), _UNAVAILABLE),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
-        # the key; beside a 503 the key is not the cause.
-        (("upstream_error", "auth"), "model_connection_listing_unavailable", "try again later"),
-        (("unreachable", "unreachable"), "model_connection_listing_unavailable", "try again later"),
+        # the key, so that listing never answered: beside a 503 the key is not
+        # the cause ...
+        (_OPENAI_READ, (503, 401), _UNAVAILABLE),
+        # ... nor at an Anthropic-native endpoint, where the OpenAI-style
+        # listing never answered.
+        (_ANTHROPIC_READ, (401, 503), _UNAVAILABLE),
+        # Nothing answered this key before: one refusal says nothing about it.
+        (_NONE_READ, (401, 404), _UNAVAILABLE),
+        (_BOTH_READ, ("unreachable", "unreachable"), _UNAVAILABLE),
+    ],
+    ids=[
+        "both-refuse",
+        "both-refuse-one-with-403",
+        "answered-before-beside-404",
+        "answered-before-beside-503",
+        "403-beside-503",
+        "403-beside-404",
+        "openai-native-beside-503",
+        "anthropic-native-beside-503",
+        "nothing-answered-before",
+        "unreachable",
     ],
 )
 async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
-    listings, failures, kind, advice
+    listings, saved, failures, answer
 ):
-    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    kind, advice = answer
+    listings.answers["gpt-4.1"] = copy.deepcopy(saved)
     store = _Store()
     view = await _create(store)
     before = copy.deepcopy(store.model_connections.rows[view["id"]])
