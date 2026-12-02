@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 
 from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
-from cloud_agent.schemas import RetainedSandboxStop
+from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
@@ -3326,6 +3326,10 @@ def test_build_turn_resources_adopts_late_announced_guest_marks_and_logs_them(ca
     assert "thread=athr_late" in line
     assert "applied=1" in line
     assert "1:Read:applied:lag=+50/+99:msg=70ms:exact=21ms" in line
+    # The worker route refuses a field it does not know, and the runner drops
+    # a refused report without a word: the report must be one it accepts.
+    accepted = WorkerResourcesRequest.model_validate(resources)
+    assert accepted.tool_calls[0].process_cpu_usec == 1_200
 
 
 @pytest.mark.asyncio
