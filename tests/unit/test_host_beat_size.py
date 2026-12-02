@@ -359,6 +359,7 @@ def test_a_groups_incidents_are_confirmed_only_by_the_beat_that_carried_them(mon
             "incidents": INCIDENTS_ACCEPTED,
             "runtime_downloads": [],
             "runtime_registry_url": "",
+            "sandbox_archive_settings": {"enabled": False},
         }
 
     monkeypatch.setattr(enrollment, "_post", answer)

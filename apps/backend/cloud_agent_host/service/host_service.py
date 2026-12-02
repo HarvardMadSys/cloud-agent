@@ -738,14 +738,11 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
 
     retained_stop_worker = _RetainedSandboxStopWorker(_stop_retained_sandboxes)
 
-    def apply_archive_settings(settings: dict[str, Any] | None) -> None:
+    def apply_archive_settings(settings: dict[str, Any]) -> None:
         """Relay policy and immediately report loss or gain of confirmation."""
         before = archive_settings.report()
         try:
-            if settings is None:
-                archive_settings.invalidate()
-            else:
-                archive_settings.apply(settings)
+            archive_settings.apply(settings)
         finally:
             if archive_settings.report() != before:
                 pool.wake()

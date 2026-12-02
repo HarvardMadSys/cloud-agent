@@ -32,7 +32,11 @@ from cloud_agent_host.service import enrollment
 from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
 
 #: What every heartbeat answer carries for the agent-version downloader.
-_ANSWERED: dict[str, Any] = {"runtime_downloads": [], "runtime_registry_url": ""}
+_ANSWERED: dict[str, Any] = {
+    "runtime_downloads": [],
+    "runtime_registry_url": "",
+    "sandbox_archive_settings": {"enabled": False},
+}
 
 
 class _Response:
@@ -1030,7 +1034,7 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
 def test_an_answer_without_the_downloader_fields_is_refused() -> None:
     """The control plane always sends both; an answer without them is not applied."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
-    for missing in _ANSWERED:
+    for missing in ("runtime_downloads", "runtime_registry_url"):
         answer = {key: value for key, value in _ANSWERED.items() if key != missing}
 
         def post(url, body, bearer="", answer=answer):
@@ -1042,3 +1046,16 @@ def test_an_answer_without_the_downloader_fields_is_refused() -> None:
                 enrollment.heartbeat(base_url="http://cp", identity=identity)
         assert identity.runtime_downloads is None
         assert identity.runtime_registry_url is None
+
+
+def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:
+    """The control plane always sends the archive policy; none is not "no policy"."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    answer = {key: value for key, value in _ANSWERED.items() if key != "sandbox_archive_settings"}
+    monkeypatch.setattr(
+        enrollment, "_post", lambda url, body, bearer="": {**answer, "status": "online"}
+    )
+
+    with pytest.raises(enrollment.EnrollmentError, match="sandbox archive settings"):
+        enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.sandbox_archive_settings is None

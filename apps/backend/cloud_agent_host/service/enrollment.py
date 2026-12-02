@@ -143,8 +143,8 @@ class HostIdentity:
     #: through a failed beat, so an outage does not revert anything.
     settings: dict[str, int] = field(default_factory=dict)
     #: Complete database-owned archive policy returned by the last answered
-    #: heartbeat. ``None`` means the control plane did not provide the contract,
-    #: which is distinct from an explicit policy whose ``enabled`` is false.
+    #: heartbeat; ``None`` until the first answer. A policy whose ``enabled`` is
+    #: false is still a policy.
     sandbox_archive_settings: dict[str, Any] | None = None
     #: The agent CLI versions the control plane wants this host to hold, as the
     #: last answered heartbeat carried them (``runtime_downloads`` targets).
@@ -526,19 +526,16 @@ def heartbeat(
     if stop_retained and on_retained_sandboxes_stop is not None:
         on_retained_sandboxes_stop([item for item in stop_retained if isinstance(item, dict)])
     raw_archive_settings = answer.get("sandbox_archive_settings")
-    if raw_archive_settings is None:
-        archive_settings: dict[str, Any] | None = None
-    elif not isinstance(raw_archive_settings, dict):
+    if not isinstance(raw_archive_settings, dict):
         raise EnrollmentError("heartbeat returned invalid sandbox archive settings")
-    else:
-        try:
-            archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
-        except SandboxArchivePolicyError as exc:
-            raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
-        archive_settings = archive_policy.as_sandbox_manager_dict()
-        updated_at = raw_archive_settings.get("updated_at")
-        if isinstance(updated_at, str):
-            archive_settings["updated_at"] = updated_at
+    try:
+        archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
+    except SandboxArchivePolicyError as exc:
+        raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
+    archive_settings = archive_policy.as_sandbox_manager_dict()
+    updated_at = raw_archive_settings.get("updated_at")
+    if isinstance(updated_at, str):
+        archive_settings["updated_at"] = updated_at
     targets = answer.get("runtime_downloads")
     registry = answer.get("runtime_registry_url")
     if not isinstance(targets, list) or not isinstance(registry, str):
@@ -555,8 +552,7 @@ def heartbeat(
         int(desired) if isinstance(desired, int) and not isinstance(desired, bool) else None
     )
     # Checked again here against the bounds this host was built with: what the
-    # host applies is never wider than what it knows. An answer without
-    # settings leaves every setting on the host's own .env.
+    # host applies is never wider than what it knows.
     identity.settings = admin_values(answer.get("settings"))
     identity.sandbox_archive_settings = archive_settings
     identity.runtime_downloads = [item for item in targets if isinstance(item, dict)]
@@ -689,7 +685,7 @@ class HostHeartbeat:
         ) = None,
         on_settings: Callable[[dict[str, int]], None] | None = None,
         sandbox_archive_settings_report: Callable[[], int | None] | None = None,
-        on_sandbox_archive_settings: Callable[[dict[str, Any] | None], None] | None = None,
+        on_sandbox_archive_settings: Callable[[dict[str, Any]], None] | None = None,
         runtime_downloads_report: Callable[[], list[dict[str, Any]]] | None = None,
         on_runtime_downloads: Callable[[list[dict[str, Any]]], None] | None = None,
         config_reports: Callable[[], dict[str, str]] | None = None,
@@ -924,11 +920,11 @@ class HostHeartbeat:
 
     def _apply_sandbox_archive_settings(self) -> None:
         """Relay the answered DB policy without letting a failure stop heartbeats."""
-        if self._on_sandbox_archive_settings is None:
-            return
         settings = self._identity.sandbox_archive_settings
+        if self._on_sandbox_archive_settings is None or settings is None:
+            return
         try:
-            self._on_sandbox_archive_settings(None if settings is None else dict(settings))
+            self._on_sandbox_archive_settings(dict(settings))
         except Exception:
             logger.exception(
                 "agent_sandbox_archive_settings_apply_failed",

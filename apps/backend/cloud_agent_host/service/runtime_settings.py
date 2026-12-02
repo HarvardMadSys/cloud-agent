@@ -200,7 +200,7 @@ class SandboxArchiveRuntimeSettings:
         return before != applied
 
     def invalidate(self) -> int | None:
-        """Forget confirmation when a beat omits policy or a re-offer begins."""
+        """Forget confirmation when a re-offer begins."""
         with self._lock:
             before = self._applied_revision
             # Re-offering is also the sandbox manager liveness check. A confirmation
