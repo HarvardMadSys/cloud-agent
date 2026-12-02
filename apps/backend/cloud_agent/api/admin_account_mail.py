@@ -86,8 +86,15 @@ def _require_to_come(scheduled_at: datetime | None) -> None:
     """Refuse a time already past: the next pass would send it at once, not then."""
     if scheduled_at is None:
         return
-    # A time without an offset is this server's local time, as the store reads it.
-    if scheduled_at.astimezone(UTC) < datetime.now(UTC) - SCHEDULE_GRACE:
+    try:
+        # A time without an offset is this server's local time, as the store reads it.
+        passed = scheduled_at.astimezone(UTC) < datetime.now(UTC) - SCHEDULE_GRACE
+    except (OverflowError, ValueError):
+        # Too near an end of what a datetime holds to convert. The request
+        # refuses one at the far end (CreateBroadcastRequest), so this one is
+        # in the year 1: long past.
+        passed = True
+    if passed:
         raise typed_error(
             422,
             "scheduled_in_past",

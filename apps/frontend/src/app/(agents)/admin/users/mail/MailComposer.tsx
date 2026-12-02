@@ -59,14 +59,16 @@ function Choices<T extends string>({
   all,
   chosen,
   onChange,
+  disabled,
 }: {
   legend: string;
   all: T[];
   chosen: T[];
   onChange: (value: T[]) => void;
+  disabled: boolean;
 }) {
   return (
-    <fieldset className="flex flex-wrap gap-3 text-sm">
+    <fieldset className="flex flex-wrap gap-3 text-sm" disabled={disabled}>
       <legend className="mb-1 w-full font-medium">{legend}</legend>
       {all.map((value) => (
         <label key={value} className="flex items-center gap-1">
@@ -85,9 +87,12 @@ function Choices<T extends string>({
 function MessageFields({
   message,
   onMessage,
+  disabled,
 }: {
   message: MailMessage;
   onMessage: (change: Partial<MailMessage>) => void;
+  /** While a request is on its way: an edit then would not be what is sent. */
+  disabled: boolean;
 }) {
   const t = useT();
   const template = message.template_key;
@@ -98,6 +103,7 @@ function MessageFields({
       </label>
       <Select
         id="mail-template"
+        disabled={disabled}
         value={template ?? ''}
         onValueChange={(value) =>
           onMessage({
@@ -119,6 +125,7 @@ function MessageFields({
             aria-label={field.replaceAll('_', ' ')}
             placeholder={field.replaceAll('_', ' ')}
             value={message.template_vars[field] ?? ''}
+            disabled={disabled}
             onChange={(e) =>
               onMessage({ template_vars: { ...message.template_vars, [field]: e.target.value } })
             }
@@ -132,6 +139,7 @@ function MessageFields({
             placeholder={t('adminAccounts.mail.subject')}
             maxLength={300}
             value={message.subject}
+            disabled={disabled}
             onChange={(e) => onMessage({ subject: e.target.value })}
           />
           <textarea
@@ -141,6 +149,7 @@ function MessageFields({
             rows={8}
             maxLength={100000}
             value={message.body_markdown}
+            disabled={disabled}
             onChange={(e) => onMessage({ body_markdown: e.target.value })}
           />
         </>
@@ -150,12 +159,14 @@ function MessageFields({
         all={STATUSES}
         chosen={message.target_statuses}
         onChange={(target_statuses) => onMessage({ target_statuses })}
+        disabled={disabled}
       />
       <Choices
         legend={t('adminAccounts.mail.applicationState')}
         all={ADMISSIONS}
         chosen={message.target_admissions}
         onChange={(target_admissions) => onMessage({ target_admissions })}
+        disabled={disabled}
       />
     </>
   );
@@ -317,6 +328,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
       <MessageFields
         message={message}
         onMessage={(change) => setMessage((previous) => ({ ...previous, ...change }))}
+        disabled={busy}
       />
       <label className="block text-sm" htmlFor="mail-when">
         {t('adminAccounts.mail.when')}
@@ -327,6 +339,9 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         type="datetime-local"
         min={localMinute(thisMinute())}
         value={when}
+        // Held while a request is on its way: a time changed then would close
+        // the confirmation, while the message goes ahead at the time it was sent.
+        disabled={busy}
         onChange={(e) => {
           setWhen(e.target.value);
           // A new time is confirmed afresh, and answers "That time has passed".

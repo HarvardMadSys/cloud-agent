@@ -72,7 +72,15 @@ def _at(when: str | timedelta | None) -> str | None:
 
 
 @pytest.mark.parametrize(
-    "when", ["2020-01-01T10:00:00Z", "2020-01-01T10:00:00", timedelta(minutes=-2)]
+    "when",
+    [
+        "2020-01-01T10:00:00Z",
+        "2020-01-01T10:00:00",
+        timedelta(minutes=-2),
+        # Too early to convert to UTC: before the year 1 there, or local on its first day.
+        "0001-01-01T00:30:00+05:00",
+        "0001-01-01T00:00:00",
+    ],
 )
 async def test_a_time_already_past_is_refused_and_nothing_is_created(mail, when) -> None:
     """The next pass would send it at once, while the administrator was told it was scheduled."""
@@ -92,7 +100,44 @@ async def test_a_time_already_past_is_refused_and_nothing_is_created(mail, when)
     assert accounts.created == []
 
 
-@pytest.mark.parametrize("when", [None, timedelta(hours=1), timedelta(seconds=-20)])
+@pytest.mark.parametrize(
+    "when",
+    [
+        # After the year 9999 in UTC, or local on its last day: neither converts to UTC.
+        "9999-12-31T23:00:00-05:00",
+        "9999-12-31T23:59:59",
+    ],
+)
+async def test_a_time_too_late_to_store_is_refused_before_the_store(mail, when) -> None:
+    """The store converts each time to UTC, which would fail on this one with a 500."""
+    client, accounts = mail
+    response = await client.post(
+        "/v1/admin/account-mail", headers=ADMIN, json={**MESSAGE, "scheduled_at": when}
+    )
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": [
+            {
+                "loc": ["body", "scheduled_at"],
+                "msg": "Value error, Choose an earlier time: "
+                "this one is later than the server can store.",
+                "type": "value_error",
+            }
+        ]
+    }
+    assert accounts.created == []
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        None,
+        timedelta(hours=1),
+        timedelta(seconds=-20),
+        # The last day of the year 9999, still within it in UTC.
+        "9999-12-31T18:00:00-05:00",
+    ],
+)
 async def test_now_a_time_to_come_or_one_just_confirmed_is_created(mail, when) -> None:
     """A minute's grace covers the clocks' skew and the time spent confirming."""
     client, accounts = mail
