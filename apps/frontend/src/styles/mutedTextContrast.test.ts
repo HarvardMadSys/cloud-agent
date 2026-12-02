@@ -10,10 +10,15 @@ import { describe, expect, it } from 'vitest';
  * Nothing about writing the pair warns you, so this walks the source for it,
  * one class expression at a time: a class list that `cn()` or Prettier spreads
  * over lines is still one list, and two lists on one line are still two.
+ *
+ * A base `text-gray-400` is under AA in light mode whatever its dark half: the
+ * turn footer's "not measured" dash paired it with `dark:text-gray-600`, 2.5:1
+ * and 2.3:1. Nothing in `src` sets it any more, so this fails on any that does.
  */
 
 const SRC = resolve(__dirname, '..');
-const PAIR = ['text-gray-400', 'dark:text-gray-500'];
+const LIGHT = 'text-gray-400';
+const PAIR = [LIGHT, 'dark:text-gray-500'];
 
 /** A quoted string on one line, or a template literal with its `${...}` holes. */
 const LITERAL = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
@@ -37,13 +42,13 @@ function closing(code: string, open: number): number {
 }
 
 /**
- * The line of each class expression in `source` that sets both classes of the
- * pair. A class expression is a quoted string, a template literal (with the
- * strings in its holes), or a whole `className={...}` expression or `cn(...)`
- * or `clsx(...)` call; comments are none. Classes are the words between
- * spaces and quotes, so `hover:text-gray-400` is not `text-gray-400`.
+ * The line of each class expression in `source` whose classes `match`. A class
+ * expression is a quoted string, a template literal (with the strings in its
+ * holes), or a whole `className={...}` expression or `cn(...)` or `clsx(...)`
+ * call; comments are none. Classes are the words between spaces and quotes,
+ * so `hover:text-gray-400` is not `text-gray-400`.
  */
-function pairedLines(source: string): number[] {
+function classLines(source: string, match: (classes: string[]) => boolean): number[] {
   const code = source.replace(LITERAL_OR_COMMENT, (found) =>
     found.startsWith('/') ? blank(found) : found,
   );
@@ -58,12 +63,17 @@ function pairedLines(source: string): number[] {
   const lines = new Set<number>();
   for (const [start, end] of spans) {
     const classes = code.slice(start, end).split(/[\s'"`]+/);
-    if (PAIR.every((name) => classes.includes(name))) {
-      lines.add(code.slice(0, start).split('\n').length);
-    }
+    if (match(classes)) lines.add(code.slice(0, start).split('\n').length);
   }
   return [...lines].sort((a, b) => a - b);
 }
+
+/** The line of each class expression in `source` that sets both classes of the pair. */
+const pairedLines = (source: string) =>
+  classLines(source, (classes) => PAIR.every((name) => classes.includes(name)));
+
+/** The line of each class expression in `source` that sets a base `text-gray-400`. */
+const lightLines = (source: string) => classLines(source, (classes) => classes.includes(LIGHT));
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -73,12 +83,33 @@ function sources(dir: string): string[] {
   });
 }
 
+/** Where in `src` the class expressions `lines` finds are, as `path:line`. */
+function offenders(lines: (source: string) => number[]): string[] {
+  return sources(SRC).flatMap((path) =>
+    lines(readFileSync(path, 'utf8')).map((line) => `${relative(SRC, path)}:${line}`),
+  );
+}
+
 describe('muted text contrast', () => {
   it('uses text-muted, not text-gray-400 with dark:text-gray-500', () => {
-    const offenders = sources(SRC).flatMap((path) =>
-      pairedLines(readFileSync(path, 'utf8')).map((line) => `${relative(SRC, path)}:${line}`),
-    );
-    expect(offenders).toEqual([]);
+    expect(offenders(pairedLines)).toEqual([]);
+  });
+
+  it('uses no base text-gray-400, whatever its dark half', () => {
+    expect(offenders(lightLines)).toEqual([]);
+  });
+
+  it('finds a base text-gray-400 whatever its dark half, or with none', () => {
+    // The turn footer's dash as it was, which the pair does not match.
+    const dash = '<span className="text-gray-400 dark:text-gray-600">—</span>';
+    expect(pairedLines(dash)).toEqual([]);
+    expect(lightLines(dash)).toEqual([1]);
+    expect(lightLines("const base = 'text-gray-400';")).toEqual([1]);
+    // Its variants are other classes, and a comment sets none.
+    expect(
+      lightLines("'hover:text-gray-400 dark:text-gray-400 group-hover:text-gray-400'"),
+    ).toEqual([]);
+    expect(lightLines("// It was 'text-gray-400'; use `text-muted`.")).toEqual([]);
   });
 
   it('finds the pair in one class list spread over lines', () => {
