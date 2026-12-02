@@ -3,7 +3,8 @@
 The network guard and the lost-turn pass keep their cadence while a final
 uploads, groups that expire together all stop before the first final is
 stored, and a handed final keeps its group stopping until it is stored, once,
-whether it fails, the supervisor quiesces, or the sandbox manager restarts.
+whether it fails, the worker cannot take it, the host rules fail meanwhile,
+the supervisor quiesces, or the sandbox manager restarts.
 """
 
 from __future__ import annotations
@@ -17,12 +18,16 @@ import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
 
 #: The background passes run this often here, so a test sees many at once.
 _INTERVAL_S = 0.01
 #: Only a guard against a hang: what a test waits for comes far sooner.
 _WAIT_S = 10.0
+_GUARD_THREAD = "shared-chat-sandbox-network-guard"
+_WORKER_THREAD = "shared-sandbox-final-archive"
 
 
 def _wait_until(condition) -> bool:
@@ -48,6 +53,24 @@ class _GuardedManager(_Manager):
     def renew_host_rules(self) -> None:
         self.guard_passes += 1
         super().renew_host_rules()
+
+
+class _StopLog(_Manager):
+    """Record each Docker stop: the thread that asked, the group, and whether it released the bridge."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stops: list[tuple[str, str, bool]] = []
+
+    def stop(self, spec, **kwargs):
+        stopped = super().stop(spec, **kwargs)
+        self.stops.append(
+            (threading.current_thread().name, spec.sandbox_id, kwargs.get("release_networks", True))
+        )
+        return stopped
+
+    def guard_stops(self) -> list[tuple[str, bool]]:
+        return [(group, released) for name, group, released in self.stops if name == _GUARD_THREAD]
 
 
 class _MarkedManager(_Manager):
@@ -87,13 +110,20 @@ def _groups(count: int):
 
 
 def _idle_groups(manager, supervisor, specs) -> None:
-    """Register each group running, with its inactivity deadline armed at 130."""
+    """Register each group running, with its inactivity deadline armed at 130.
+
+    Each container has its own id, as Docker gives it: the guard tells
+    workloads apart by container id.
+    """
     for spec in specs:
-        manager.items[spec.container_name] = manager._inspection(spec, running=True)
+        container_id = f"container-{spec.sandbox_id}"
+        manager.items[spec.container_name] = replace(
+            manager._inspection(spec, running=True), container_id=container_id
+        )
         supervisor.register_manifest(
             spec,
             [replace(_members()[0], thread_id=spec.thread_id, resident_slot_id=0)],
-            expected_container_id="container-shared",
+            expected_container_id=container_id,
         )
         token, _ = supervisor.operation_opened(spec.thread_id)
         supervisor.operation_closed(spec.thread_id, token)
@@ -391,3 +421,187 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
         exited.set()
         first.close()
     assert stored == [spec.sandbox_id]
+
+
+def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A hand-off that raises leaves the final, its stop and its check with the stop.
+
+    The stop uploads the final itself, as one that hands nothing on does, so
+    the group is not left stopping, and the sweep logs why the hand-off failed.
+    """
+    manager = _Manager()
+    now = [100.0]
+    stored: list[str] = []
+    supervisor = _sweeping(manager, lambda spec, *_args: stored.append(spec.sandbox_id), now)
+    (spec,) = _groups(1)
+    _idle_groups(manager, supervisor, [spec])
+
+    def refuse(_final) -> None:
+        raise RuntimeError("cannot schedule new futures after interpreter shutdown")
+
+    monkeypatch.setattr(supervisor._finals, "hand_off", refuse)
+    now[0] = 1000.0
+    with caplog.at_level(logging.ERROR):
+        assert supervisor.sweep(background=True) == []
+
+    group = supervisor.state.groups[spec.sandbox_id]
+    assert stored == [spec.sandbox_id]
+    assert manager.items[spec.container_name].running is False
+    assert manager.items[spec.container_name].networks == ()
+    assert group.life.final_archive_pending is False
+    assert group.life.stop is None
+    assert group.life.check is None
+    assert any(
+        getattr(record, "event", None) == "shared_chat_idle_stop_failed"
+        and getattr(record, "error_type", None) == "RuntimeError"
+        for record in caplog.records
+    )
+    supervisor.close()
+
+
+def test_the_archive_worker_runs_finals_in_order_on_a_daemon_thread() -> None:
+    """In the order handed, all drained by quiesce, on the caller's thread once closed.
+
+    Its thread is a daemon, as the sweep's is: an exit without quiesce does not
+    wait for the uploads still queued, which a restart finishes from their
+    markers.
+    """
+    ran: list[tuple[str, str]] = []
+    release = threading.Event()
+
+    def finish(final) -> None:
+        if final == "first":
+            assert release.wait(timeout=_WAIT_S)
+        ran.append((final, threading.current_thread().name))
+
+    worker = FinalArchiveWorker(finish)
+    worker.hand_off("first")
+    worker.hand_off("second")
+    thread = worker._thread
+    assert thread is not None
+    assert thread.daemon is True
+    quiescing = threading.Thread(target=worker.quiesce)
+    quiescing.start()
+    try:
+        quiescing.join(timeout=0.2)
+        # The held final, and the one queued behind it, are still to run.
+        assert quiescing.is_alive()
+    finally:
+        release.set()
+        quiescing.join(timeout=_WAIT_S)
+    assert not quiescing.is_alive()
+    assert not thread.is_alive()
+    assert ran == [("first", _WORKER_THREAD), ("second", _WORKER_THREAD)]
+
+    worker.hand_off("closed")
+    assert ran[-1] == ("closed", threading.current_thread().name)
+    worker.start()
+    worker.hand_off("restarted")
+    worker.quiesce()
+    assert ran[-1] == ("restarted", _WORKER_THREAD)
+
+
+def test_rules_that_fail_while_finals_upload_or_wait_leave_each_stored_once() -> None:
+    """The guard exact-stops a group whose stop is held; it never takes that stop's final.
+
+    One group's final is uploading and the next one's waits behind it. Both
+    groups' stops are held, so the guard's fail-stop takes the exact-stop path
+    for each: a stop of a container that is already stopped, keeping its
+    bridge. Each final is then stored once, in order, and only then is its
+    bridge released and its stop and check ended.
+    """
+    manager = _StopLog()
+    now = [100.0]
+    uploads = _Uploads()
+    supervisor = _sweeping(manager, uploads, now)
+    specs = _groups(2)
+    _idle_groups(manager, supervisor, specs)
+    groups = [supervisor.state.groups[spec.sandbox_id] for spec in specs]
+    supervisor.start()
+    try:
+        now[0] = 1000.0
+        assert _wait_until(lambda: uploads.entered)
+        assert _wait_until(
+            lambda: all(
+                group.life.stop is not None and not group.inspection.running for group in groups
+            )
+        )
+        manager.host_rule_failures = 2
+        assert _wait_until(lambda: len(manager.guard_stops()) == len(specs)), (
+            "the guard did not fail-stop the groups"
+        )
+        assert sorted(manager.guard_stops()) == [(spec.sandbox_id, False) for spec in specs]
+        assert {manager.items[spec.container_name].networks for spec in specs} == {("agent-net",)}
+        assert uploads.stored == []
+    finally:
+        uploads.release.set()
+        assert _wait_until(lambda: len(uploads.stored) == len(specs))
+        supervisor.close()
+
+    assert uploads.entered == uploads.stored == [spec.sandbox_id for spec in specs]
+    for spec, group in zip(specs, groups, strict=True):
+        assert manager.items[spec.container_name].running is False
+        assert manager.items[spec.container_name].networks == ()
+        assert group.life.final_archive_pending is False
+        assert group.life.stop is None
+        assert group.life.check is None
+
+
+def test_rules_that_fail_during_a_sweep_stop_leave_its_final_owed_with_the_bridge() -> None:
+    """The guard exact-stops the container under the sweep's own stop, before its marker.
+
+    The marker cannot be written into a stopped container, so the idle stop
+    fails closed as any failed preparation does: its stop and check end, and
+    the final stays owed with the bridge kept, for reconciliation to retry.
+    """
+    manager = _StopLog()
+    now = [100.0]
+    preparing, prepared = threading.Event(), threading.Event()
+    stored: list[str] = []
+
+    def prepare(spec, _inspection) -> None:
+        preparing.set()
+        assert prepared.wait(timeout=_WAIT_S)
+        if not manager.items[spec.container_name].running:
+            raise SandboxError("the container stopped before its final marker was written")
+
+    supervisor = hooked_supervisor(
+        manager,
+        prepare_final=prepare,
+        stopped=lambda spec, *_args: stored.append(spec.sandbox_id),
+        idle_timeout_s=30,
+        sweep_interval_s=_INTERVAL_S,
+        clock=lambda: now[0],
+    )
+    (spec,) = _groups(1)
+    _idle_groups(manager, supervisor, [spec])
+    group = supervisor.state.groups[spec.sandbox_id]
+    supervisor.start()
+    try:
+        now[0] = 1000.0
+        assert preparing.wait(timeout=_WAIT_S)
+        assert group.life.stop is not None
+        manager.host_rule_failures = 2
+        assert _wait_until(lambda: manager.guard_stops() == [(spec.sandbox_id, False)]), (
+            "the guard did not fail-stop the group"
+        )
+        assert manager.items[spec.container_name].running is False
+    finally:
+        prepared.set()
+        # Joins the sweep, and with it the failed stop's own cleanup.
+        supervisor.quiesce()
+
+    assert manager.items[spec.container_name].running is False
+    assert manager.items[spec.container_name].networks == ("agent-net",)
+    assert group.life.final_archive_pending is True
+    assert group.life.stop is None
+    assert group.life.check is None
+    assert stored == []
+
+    supervisor.reconcile()
+    assert stored == [spec.sandbox_id]
+    assert manager.items[spec.container_name].networks == ()
+    assert group.life.final_archive_pending is False
+    supervisor.close()

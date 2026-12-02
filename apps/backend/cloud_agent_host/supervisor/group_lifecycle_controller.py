@@ -680,8 +680,15 @@ class GroupLifecycleController:
             assert hand_off is not None
             with self._state.lock:
                 result = self._state.descriptor(group, requested)
-            # The final, and the stop and check it holds, are the receiver's now.
-            hand_off(stopped)
+            try:
+                # The final, and the stop and check it holds, are the receiver's now.
+                hand_off(stopped)
+            except BaseException:
+                # Not taken, so they are still this call's: upload the final
+                # here, as a stop that hands nothing on does, which ends both,
+                # and let the caller see why the hand-off failed.
+                self.finish_stopped_final(stopped)
+                raise
             return result
         with self._state.lock:
             self._state.end_lifecycle_check_locked(check)
@@ -1032,6 +1039,9 @@ class GroupLifecycleController:
         finally:
             with self._state.lock:
                 try:
+                    # Again, as intended: it ran before the hand-off and is
+                    # idempotent. After a failed upload it re-accepts the
+                    # stopped inspection the upload started from.
                     self._stopped_locked(group, inspection, final.reason)
                 finally:
                     group.life.end_stop_locked(final.stop)
