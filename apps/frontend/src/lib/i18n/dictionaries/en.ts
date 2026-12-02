@@ -1,3 +1,4 @@
+import { integrationsEn } from './integrations';
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
@@ -542,10 +543,7 @@ export const en = {
   'settings.ssh': 'SSH connections',
   'settings.integrationsDescription':
     'Connect your source control accounts and manage repository access.',
-  'integrations.disconnectConfirm':
-    'Disconnect {name}? Agents can no longer use it until you connect it again.',
-  'integrations.disconnect': 'Disconnect',
-  'integrations.cancel': 'Cancel',
+  ...integrationsEn,
   'settings.environments': 'Environments',
   'settings.environmentsDescription':
     'Manage repository environments, setup scripts, and personal variables.',
