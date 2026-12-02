@@ -11,17 +11,17 @@ reviewers. Both facts are worth pinning, because the failure modes are quiet:
   disaster; it is a sign nobody is checking, so this checks.
 
 * **An orphaned table** is a table the chain creates and nothing ever reads.
-  ``agent_pr_archive_checks`` belongs to a feature deleted in #736 and the
-  table stayed. It is harmless in production and it is a lie in the schema: a
-  reader of the baseline sees a feature that no longer exists.
+  ``agent_pr_archive_checks`` belonged to a feature deleted in #736, and the
+  table stayed until ``0132``. It is harmless in production and it is a lie in
+  the schema: a reader of the baseline sees a feature that no longer exists.
 
 The distinction this file cares about is *live* versus *created*. Several
 tables are created and dropped inside the chain -- ``agent_thread_residencies``
-(created in the baseline, dropped by ``0004``), and the whole
-``agent_mcp_legacy_bindings`` family (created and dropped by ``0008``). Those
-are history, correct and finished. Only a table that is still standing after
-the last revision can be an orphan, so the set is computed by replaying the
-chain rather than by scanning for ``CREATE TABLE``.
+(created in the baseline, dropped by ``0004``) and ``agent_mcp_legacy_bindings``
+(created by ``0008``, dropped by ``0132``). Those are history, correct and
+finished. Only a table that is still standing after the last revision can be
+an orphan, so the set is computed by replaying the chain rather than by
+scanning for ``CREATE TABLE``.
 
 Deliberately not asserted: that the chain has no churn at all. Rewriting the
 history to squash ``0008``'s create-then-drop into the baseline would change
@@ -51,29 +51,7 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {
-    "agent_user_model_preferences": (
-        "held the Gateway catalog's model pin; the remembered default is derived from "
-        "an owner's newest turn now. Dropping it is a one-line migration."
-    ),
-    "agent_pr_archive_checks": (
-        "created by 0040_pr_merge_archive; the feature was removed in #736 and "
-        "the table was left behind. Dropping it is a one-line migration."
-    ),
-    "agent_sandbox_snapshots": (
-        "the platform publisher was removed in #1103; dropped by a migration in the "
-        "release after it"
-    ),
-    "agent_snapshot_jobs": (
-        "the platform publisher was removed in #1103; dropped by a migration in the "
-        "release after it"
-    ),
-    "agent_mcp_catalog_cache": (
-        "created by 0014_mcp_catalog_cache and written by 0061 in SQL only; the "
-        "runtime reads agent_mcp_catalog_snapshots instead, so no Python reader "
-        "exists. Removing it needs the 0061 writer removed first."
-    ),
-}
+KNOWN_ORPHANS: dict[str, str] = {}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -103,23 +81,48 @@ def _chain() -> dict[str, tuple[Path, tuple[str, ...]]]:
 
 
 def _upgrade_text(path: Path) -> str:
-    """The string literals an ``upgrade()`` body runs, and nothing from ``downgrade()``.
+    """The string literals an ``upgrade()`` runs, in order, and nothing from ``downgrade()``.
 
     See ``test_lifecycle_vocabulary`` for why the split matters: several
     migrations re-create in ``downgrade()`` what ``upgrade()`` removed, so a
-    whole-file scan reads the reverse migration as the forward one.
+    whole-file scan reads the reverse migration as the forward one. What
+    ``upgrade()`` calls runs with it: a module-level helper is read where it is
+    called (``0008`` creates its tables in helpers), and so is a module-level
+    string it names.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "upgrade":
-            literals = [
-                (child.lineno, child.value)
-                for child in ast.walk(node)
-                if isinstance(child, ast.Constant) and isinstance(child.value, str)
-            ]
-            literals.sort(key=lambda item: item[0])
-            return "\n".join(value for _, value in literals)
-    return ""
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    strings = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+    literals: list[str] = []
+
+    def read(node: ast.AST, calling: frozenset[str]) -> None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            literals.append(node.value)
+            return
+        if isinstance(node, ast.Name) and node.id in strings:
+            literals.append(strings[node.id])
+            return
+        for child in ast.iter_child_nodes(node):
+            read(child, calling)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            helper = functions.get(node.func.id)
+            if helper is not None and helper.name not in calling:
+                for statement in helper.body:
+                    read(statement, calling | {helper.name})
+
+    upgrade = functions.get("upgrade")
+    if upgrade is None:
+        return ""
+    for statement in upgrade.body:
+        read(statement, frozenset({"upgrade"}))
+    return "\n".join(literals)
 
 
 def _live_tables() -> set[str]:
@@ -147,8 +150,9 @@ def _live_tables() -> set[str]:
         )
         for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
             live.add(match.group(1))
-        for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+)", body):
-            live.discard(match.group(1))
+        # One DROP may name several tables, as tables that reference each other must.
+        for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
+            live.difference_update(re.split(r"\s*,\s*", match.group(1)))
     return live
 
 
@@ -283,10 +287,19 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
     live = _live_tables()
     retired_in_chain = {
         "agent_thread_residencies",  # 0001 -> dropped by 0004
-        "agent_mcp_legacy_bindings",  # created and dropped by 0008
-        "agent_mcp_transport_sessions",  # created and dropped by 0008
+        "agent_mcp_legacy_bindings",  # created by 0008's helpers -> dropped by 0132
+        "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (
         f"tables the chain retires are standing again: {sorted(still_standing)}"
     )
+
+
+def test_the_replay_reads_what_upgrade_calls() -> None:
+    """``0008`` creates its tables in helpers; reading only ``upgrade()``'s body misses them.
+
+    Missed, a table can stand unread with nothing noticing, as
+    ``agent_mcp_legacy_bindings`` did until ``0132``.
+    """
+    assert "agent_mcp_transport_sessions" in _live_tables()

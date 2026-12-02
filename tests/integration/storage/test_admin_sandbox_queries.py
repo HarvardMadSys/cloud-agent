@@ -323,7 +323,7 @@ async def test_stale_host_removal_keeps_operation_and_deletion_fences(db, store,
 async def test_stale_host_removal_keeps_claimed_job_and_active_membership_fences(db, store):
     origin = await seed(db, store, "asbx_stale_claimed")
     await member(db, "asbx_stale_claimed", origin, 0)
-    _, attempt_id, _ = await _seed_attempt(db, store, job=origin, grant_id=None)
+    _, attempt_id = await _seed_attempt(db, store, job=origin)
     async with db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state='running' WHERE id=$1", origin["id"])
     assert await archive_request(store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
@@ -391,7 +391,7 @@ async def test_inventory_removal_refuses_live_or_busy_groups(db, store, change, 
 async def test_inventory_removal_refuses_claimed_work_before_member_reservation(db, store):
     origin = await seed(db, store, "asbx_claimed", state="stopped")
     await member(db, "asbx_claimed", origin, 0)
-    await _seed_attempt(db, store, job=origin, grant_id=None)
+    await _seed_attempt(db, store, job=origin)
     async with db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state='running' WHERE id=$1", origin["id"])
     assert await archive_request(store, "asbx_claimed") == "busy"
@@ -768,13 +768,8 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         from_states=("running",),
         to_state="succeeded",
     )
-    # This test starts after the completed publication pipeline. Unfinished
-    # snapshots are a separate stop blocker and must not wake the group later.
+    # The workspace is quiescent, as it is before a group can stop.
     async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandbox_snapshots SET state='failed' WHERE sandbox_id=$1",
-            sandbox["sandbox_id"],
-        )
         await conn.execute(
             "UPDATE agent_sandboxes SET snapshot_state='quiescent' WHERE id=$1",
             sandbox["sandbox_id"],
@@ -848,7 +843,7 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
 async def test_running_idle_groups_include_all_owners_and_missing_hosts(db, store):
     idle = await seed(db, store, "asbx_idle", host="forgotten-host", user_id="owner-one")
     busy = await seed(db, store, "asbx_busy", host="known-host", user_id="owner-two")
-    _, attempt, _ = await _seed_attempt(db, store, job=busy, grant_id=None)
+    _, attempt = await _seed_attempt(db, store, job=busy)
     await member(db, "asbx_idle", idle, 0)
     await member(db, "asbx_busy", busy, 0, attempt=attempt)
     async with db.acquire() as conn:
@@ -986,8 +981,8 @@ async def test_forks_share_one_row_and_counts_use_current_reserved_slots(db, sto
     origin = await seed(db, store, "asbx_group")
     fork = await _create_job(store)
     historical = await _create_job(store)
-    _, origin_attempt, _ = await _seed_attempt(db, store, job=origin, grant_id=None)
-    _, fork_attempt, _ = await _seed_attempt(db, store, job=fork, grant_id=None)
+    _, origin_attempt = await _seed_attempt(db, store, job=origin)
+    _, fork_attempt = await _seed_attempt(db, store, job=fork)
     await member(db, "asbx_group", origin, 0, attempt=origin_attempt)
     await member(db, "asbx_group", fork, 1, attempt=fork_attempt, fork_from=origin)
     await member(db, "asbx_group", historical, None, fork_from=origin)

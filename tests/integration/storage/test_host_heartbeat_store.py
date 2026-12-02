@@ -54,7 +54,6 @@ async def _member(db, sandbox_id: str, job: dict, *, slot: int = 0, **columns: A
         "residency_generation": 1,
         "residency_status": "none",
         "residency_lease_expires_at": None,
-        "residency_grant_id": None,
         **columns,
     }
     names = ", ".join(values)
@@ -72,13 +71,12 @@ async def _member(db, sandbox_id: str, job: dict, *, slot: int = 0, **columns: A
         )
 
 
-def _hot(grant_id: str | None = None, *, lease_s: float = 60, **columns: Any) -> dict[str, Any]:
+def _hot(*, lease_s: float = 60, **columns: Any) -> dict[str, Any]:
     """A live member whose residency is held, for ``lease_s`` more seconds."""
     return {
         "resident_state": "live",
         "residency_status": "hot",
         "residency_lease_expires_at": datetime.now(UTC) + timedelta(seconds=lease_s),
-        "residency_grant_id": grant_id,
         **columns,
     }
 
@@ -400,7 +398,7 @@ async def test_every_running_observation_refreshes_the_terminal_census(db, store
     ``updated_at``, not its member.
     """
     job = await seed(db, store, "asbx_busy")
-    await _member(db, "asbx_busy", job, **_hot("agr-busy"))
+    await _member(db, "asbx_busy", job, **_hot())
     observed = _observed(job, "asbx_busy", running=True, terminal_count=0)
     await store.sandbox.reconcile_thread_sandbox_observations(host=HOST, observations=[observed])
     first = await _group(db, "asbx_busy")
@@ -775,13 +773,13 @@ async def test_a_changed_observation_still_takes_members_before_their_group(db, 
 
 async def test_live_residencies_are_extended_together(db, store):
     origin = await seed(db, store, "asbx_live")
-    grantless, expired, rotated = [await _create_job(store) for _ in range(3)]
+    sibling, expired, rotated = [await _create_job(store) for _ in range(3)]
     elsewhere = await seed(db, store, "asbx_elsewhere", host="runner-two")
-    await _member(db, "asbx_live", origin, slot=0, **_hot("agr-origin"))
-    await _member(db, "asbx_live", grantless, slot=1, **_hot())
-    await _member(db, "asbx_live", expired, slot=2, **_hot("agr-expired", lease_s=-1))
-    await _member(db, "asbx_live", rotated, slot=3, **_hot("agr-rotated", residency_generation=2))
-    await _member(db, "asbx_elsewhere", elsewhere, **_hot("agr-elsewhere"))
+    await _member(db, "asbx_live", origin, slot=0, **_hot())
+    await _member(db, "asbx_live", sibling, slot=1, **_hot())
+    await _member(db, "asbx_live", expired, slot=2, **_hot(lease_s=-1))
+    await _member(db, "asbx_live", rotated, slot=3, **_hot(residency_generation=2))
+    await _member(db, "asbx_elsewhere", elsewhere, **_hot())
     before = {
         job["thread_id"]: await _membership(db, job["thread_id"])
         for job in (expired, rotated, elsewhere)
@@ -790,7 +788,7 @@ async def test_live_residencies_are_extended_together(db, store):
     extended = await store.residency.heartbeat_residencies(
         residencies=[
             (origin["thread_id"], 1),
-            (grantless["thread_id"], 1),
+            (sibling["thread_id"], 1),
             (expired["thread_id"], 1),
             (rotated["thread_id"], 1),
             (elsewhere["thread_id"], 1),
@@ -800,9 +798,9 @@ async def test_live_residencies_are_extended_together(db, store):
         host=HOST,
     )
 
-    assert extended == {(origin["thread_id"], 1): "agr-origin", (grantless["thread_id"], 1): ""}
+    assert extended == {(origin["thread_id"], 1), (sibling["thread_id"], 1)}
     soon = datetime.now(UTC) + timedelta(seconds=1700)
-    for job in (origin, grantless):
+    for job in (origin, sibling):
         assert (await _membership(db, job["thread_id"]))["residency_lease_expires_at"] > soon
     for thread_id, row in before.items():
         assert (await _membership(db, thread_id))["version"] == row["version"]
@@ -872,7 +870,7 @@ async def test_a_repeated_beat_rewrites_only_the_running_group(db, store):
     await _enrolled(store)
     quiet = await _stopped_group(db, store, "asbx_quiet")
     busy = await seed(db, store, "asbx_busy")
-    await _member(db, "asbx_busy", busy, **_hot("agr-busy"))
+    await _member(db, "asbx_busy", busy, **_hot())
     retained = [
         _retained(quiet, "asbx_quiet", running=False, checkpoint=_checkpoint("asbx_quiet")),
         _retained(
@@ -1001,7 +999,7 @@ async def test_a_beat_releases_only_the_residencies_still_open(db, store, monkey
     await _enrolled(store)
     origin = await _stopped_group(db, store, "asbx_release")
     held = await _create_job(store)
-    await _member(db, "asbx_release", held, slot=1, **_hot("agr-held", resident_state="stopped"))
+    await _member(db, "asbx_release", held, slot=1, **_hot(resident_state="stopped"))
     released: list[str] = []
     release = store.residency.release_shared_residency_if_quiescent
 
@@ -1063,7 +1061,7 @@ async def test_a_database_failure_is_raised_and_never_answered_as_a_lost_residen
     """The host tears a sandbox down when told its residency is lost."""
     await _enrolled(store)
     job = await seed(db, store, "asbx_live")
-    await _member(db, "asbx_live", job, **_hot("agr-live"))
+    await _member(db, "asbx_live", job, **_hot())
     before = await _membership(db, job["thread_id"])
 
     with pytest.raises(asyncpg.exceptions.RaiseError, match="lease extension refused"):
@@ -1077,7 +1075,7 @@ async def test_a_database_failure_is_raised_and_never_answered_as_a_lost_residen
 async def test_a_residency_beat_picked_as_a_deadlock_victim_is_tried_again(db, store):
     await _enrolled(store)
     job = await seed(db, store, "asbx_live")
-    await _member(db, "asbx_live", job, **_hot("agr-live"))
+    await _member(db, "asbx_live", job, **_hot())
     before = await _membership(db, job["thread_id"])
     async with db.acquire() as conn:
         # A sequence, unlike a row, keeps its count when the victim rolls back.

@@ -707,8 +707,7 @@ REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL = """
                         WHERE m.thread_id = $1 AND m.residency_generation = $2
                           AND g.id = m.sandbox_id AND g.host = $3
                           AND m.residency_status <> 'none'
-                        RETURNING m.thread_id, m.residency_generation AS generation,
-                                  m.residency_grant_id AS grant_id
+                        RETURNING m.thread_id, m.residency_generation AS generation
                         """
 
 #: Executed by ``reap_stalled_session_forks``.
@@ -895,7 +894,7 @@ REAP_ATTEMPT_MEMBERS_2_SQL = """
                           AND g.id = m.sandbox_id
                         RETURNING m.thread_id,
                                   m.residency_generation AS generation,
-                                  g.host, m.residency_grant_id AS grant_id
+                                  g.host
                         """
 
 #: Executed by ``_reap_attempt``.
@@ -942,8 +941,6 @@ ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                           m.residency_generation AS generation,
                           m.residency_status AS status,
                           m.residency_lease_expires_at AS lease_expires_at,
-                          m.residency_grant_id AS grant_id,
-                          m.residency_binding_id AS ledger_binding_id,
                           m.residency_established_at AS established_at,
                           m.residency_last_active_at AS last_active_at
                 """
@@ -962,8 +959,7 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
                       AND NOT {_OWNER_ACCESS_ENDED}
-                    RETURNING m.thread_id, m.residency_generation,
-                              COALESCE(m.residency_grant_id, '') AS grant_id
+                    RETURNING m.thread_id, m.residency_generation
                     """
 
 #: Executed by ``release_residency``.
@@ -974,7 +970,7 @@ RELEASE_RESIDENCY_MEMBERS_SQL = """
                 WHERE m.thread_id = $1 AND m.residency_generation = $2
                   AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id AND ($3::text IS NULL OR g.host = $3)
-                RETURNING COALESCE(m.residency_grant_id, '')
+                RETURNING m.thread_id
                 """
 
 #: Executed by ``release_shared_residency_if_quiescent``.
@@ -989,7 +985,7 @@ RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL = """
                   AND m.resident_state IN ('stopped', 'lost')
                   AND m.active_attempt_id IS NULL
                   AND g.active_operation_count = 0
-                RETURNING COALESCE(m.residency_grant_id, '')
+                RETURNING m.thread_id
                 """
 
 #: Executed by ``reap_expired_residencies``.
@@ -1017,8 +1013,7 @@ REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 FROM expired
                 JOIN agent_sandboxes g ON g.id = expired.sandbox_id
                 WHERE m.thread_id = expired.thread_id
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          m.residency_grant_id AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 
@@ -1046,8 +1041,7 @@ RELEASE_THREADS_RESIDENCIES_SQL = """
                 FROM agent_sandboxes g
                 WHERE m.thread_id = ANY($1::text[]) AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 
@@ -1065,8 +1059,7 @@ RELEASE_STALE_RESIDENCIES_MEMBERS_SQL = f"""
                   AND g.id = m.sandbox_id
                   AND t.id = m.thread_id AND t.user_id = $2
                   AND NOT {_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 # -- repositories/operator_models.py ------------------------------------------
@@ -1091,8 +1084,7 @@ RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL = f"""
                   AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id
                   AND NOT {_OPERATOR_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 

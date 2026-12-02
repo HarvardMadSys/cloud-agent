@@ -8319,34 +8319,6 @@
             ],
             "title": "Next Cursor"
           },
-          "pending_messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentPendingMessageResponse"
-            },
-            "title": "Pending Messages",
-            "type": "array"
-          },
-          "pending_messages_complete": {
-            "default": true,
-            "title": "Pending Messages Complete",
-            "type": "boolean"
-          },
-          "queue_paused_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stopped",
-                  "failed",
-                  "archived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Paused Reason"
-          },
           "repo": {
             "anyOf": [
               {
@@ -19207,7 +19179,7 @@
       },
       "OwnerResourceHistory": {
         "additionalProperties": false,
-        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` keeps its name for older clients; with a long range each entry is\na week or a month, which ``period.bucket`` names.",
+        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` holds one entry per bucket; with a long range each entry is a\nweek or a month, which ``period.bucket`` names.",
         "properties": {
           "day_timezone": {
             "const": "UTC",
@@ -49854,7 +49826,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/turn-resources": {
       "post": {
-        "description": "Record one cumulative whole-turn member execution window.\n\nA separate report from the legacy resource rollup, with its own semantics:\nit is cumulative rather than a closed window, so the same snapshot can\narrive more than once while ``report_seq`` stays the only thing that\norders it. ``stored`` and ``duplicate`` are both success — an acknowledged\ncheckpoint whose response was lost must be safe to resend unchanged.\n\nThe body is bounded before it is parsed. The contract caps one summary at\n16 KiB of UTF-8, and a rejected oversize report has to be cheap to reject;\nletting the model build first would let an unbounded body allocate before\nthe bound is ever checked. Measuring the raw body is also the only check\nthat counts what actually crossed the wire rather than what survived\nparsing.\n\nIdentity comes from the signed claims only. The body cannot name an\nattempt, a lease, or a job, so a snapshot can never be filed against\nanything but the caller's own fenced attempt.",
+        "description": "Record one cumulative whole-turn member execution window.\n\nA separate report from the attempt's resource rollup, with its own semantics:\nit is cumulative rather than a closed window, so the same snapshot can\narrive more than once while ``report_seq`` stays the only thing that\norders it. ``stored`` and ``duplicate`` are both success — an acknowledged\ncheckpoint whose response was lost must be safe to resend unchanged.\n\nThe body is bounded before it is parsed. The contract caps one summary at\n16 KiB of UTF-8, and a rejected oversize report has to be cheap to reject;\nletting the model build first would let an unbounded body allocate before\nthe bound is ever checked. Measuring the raw body is also the only check\nthat counts what actually crossed the wire rather than what survived\nparsing.\n\nIdentity comes from the signed claims only. The body cannot name an\nattempt, a lease, or a job, so a snapshot can never be filed against\nanything but the caller's own fenced attempt.",
         "operationId": "worker_report_turn_resources_v1_agent_worker_jobs__job_id__turn_resources_post",
         "parameters": [
           {

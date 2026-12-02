@@ -1496,7 +1496,6 @@ async def settled_group(db, store):
         to_state="succeeded",
     )
     async with db.acquire() as conn:
-        await conn.execute("UPDATE agent_sandbox_snapshots SET state='failed'")
         await conn.execute("UPDATE agent_sandboxes SET state='stopped', snapshot_state='quiescent'")
     return job, sandbox
 

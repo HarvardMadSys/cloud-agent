@@ -167,7 +167,8 @@ async def test_large_history_bounds_queries_bytes_and_allocations(store, db, cap
         assert "idx_agent_thread_messages_job_order" in plan
         assert json.loads(plan)[0]["Plan"]["Actual Rows"] == 51
     selects = [r for r in logs if r.query.lstrip().startswith(("SELECT", "WITH"))]
-    assert len(selects) == 5
+    # The thread, its entries, their jobs and the sandbox; the queue is not read.
+    assert len(selects) == 4
     assert len(page.jobs) <= 50 and len(page.messages) <= 50
     assert page.next_cursor is not None
     size = len(page.model_dump_json().encode())

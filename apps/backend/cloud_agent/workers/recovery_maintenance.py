@@ -37,7 +37,7 @@ PENDING_MESSAGE_DEADLINE_S = 90.0
 
 
 class _FollowUpMaintenanceStore(Protocol):
-    """The capability used to settle legacy queued follow-ups."""
+    """The capability used to settle queued follow-ups whose chat lost its sandbox."""
 
     attempt_commands: AttemptCommands
 
@@ -86,7 +86,7 @@ async def run_queued_follow_up_maintenance(
     interval_seconds: float = REAP_INTERVAL_S,
     deadline_seconds: float = QUEUED_FOLLOW_UP_DEADLINE_S,
 ) -> None:
-    """Fail discontinuous legacy follow-ups without delaying lease recovery."""
+    """Fail the queued follow-ups of lost sandboxes without delaying lease recovery."""
     await _run_periodic_loop(
         "queued_follow_up_maintenance",
         store.attempt_commands.sweep_queued_follow_ups,

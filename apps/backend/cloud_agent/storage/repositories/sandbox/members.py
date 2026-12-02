@@ -7,7 +7,7 @@ settle or abandon that closes the turn.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -37,9 +37,6 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SETTLE_THREAD_SANDBOX_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
-
-if TYPE_CHECKING:
-    import asyncpg
 
 
 class MemberLifecycleMixin(SandboxRepositoryBase):
@@ -289,10 +286,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
                 sandbox_id,
                 residency_generation,
             )
-            if shared is None:
-                return False
-            await self._capture_attempt_ledger(conn, thread_id=thread_id, attempt_id=attempt_id)
-            return True
+            return shared is not None
 
     async def admit_thread_sandbox_turn(
         self,
@@ -349,7 +343,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
             )
             if shared is None:
                 return False
-            await self._capture_attempt_ledger(conn, thread_id=thread_id, attempt_id=attempt_id)
             await conn.execute(
                 ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL,
                 thread_id,
@@ -798,34 +791,3 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
             thread_id,
         )
         return None if row is None else sandbox_row_to_dict(row)
-
-    @staticmethod
-    async def _capture_attempt_ledger(
-        conn: asyncpg.Connection, *, thread_id: str, attempt_id: int
-    ) -> None:
-        """Copy the exact residency grant inside a fenced admission transaction.
-
-        The per-attempt grant is a separate, disposable credential. A NULL
-        residency binding means an older writer never recorded its Gateway,
-        so it deliberately leaves this attempt untracked. Re-admission keeps
-        the first reference; rotation preserves an additional distinct grant.
-        """
-        await conn.execute(
-            """
-            INSERT INTO agent_attempt_ledger (
-                attempt_id, grant_id, residency_generation, binding_id, window_since
-            )
-            SELECT a.id, m.residency_grant_id, m.residency_generation,
-                   m.residency_binding_id, a.started_at
-            FROM agent_thread_sandbox_memberships m
-            JOIN agent_attempts a ON a.id = m.active_attempt_id
-            JOIN agent_jobs j ON j.id = a.job_id AND j.thread_id = m.thread_id
-            WHERE m.thread_id = $1 AND a.id = $2
-              AND m.residency_generation > 0
-              AND m.residency_grant_id IS NOT NULL AND m.residency_grant_id <> ''
-              AND m.residency_binding_id IS NOT NULL AND m.residency_binding_id <> ''
-            ON CONFLICT (attempt_id, grant_id) DO NOTHING
-            """,
-            thread_id,
-            attempt_id,
-        )

@@ -47,6 +47,7 @@ from tests.support.owners import (
     use_session_secret,
 )
 from tests.support.storage import AllCapabilities, EmptyAttachments, EmptySkillLibrary, NoAccounts
+from tests.support.thread_pages import whole_page
 
 from cloud_agent.api import routes as agent_jobs_router, worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -1438,25 +1439,18 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             ),
             key=lambda item: item["turn_no"],
         )
-        return {
-            "id": thread_id,
-            "repo": job["repo"],
-            "title": jobs[0].get("title") or jobs[0]["task_prompt"].splitlines()[0],
-            "archived_at": self.archived_threads.get(thread_id),
-            "created_at": None,
-            "updated_at": None,
-            "messages": sorted(
-                (m for m in self.messages if m["thread_id"] == thread_id),
-                key=lambda m: (
-                    self.jobs[m["job_id"]]["turn_no"],
-                    0 if m["role"] == "user" else 1,
-                    m["id"],
-                ),
-            ),
-            "jobs": jobs,
-            "pending_messages": [dict(row) for row in self._waiting(thread_id)],
-            "queue_paused_reason": self.queue_paused.get(thread_id),
-        }
+        return whole_page(
+            {
+                "id": thread_id,
+                "repo": job["repo"],
+                "title": jobs[0].get("title") or jobs[0]["task_prompt"].splitlines()[0],
+                "archived_at": self.archived_threads.get(thread_id),
+                "created_at": None,
+                "updated_at": None,
+            },
+            jobs,
+            [m for m in self.messages if m["thread_id"] == thread_id],
+        )
 
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
         job = self.jobs.get(job_id)
@@ -2833,7 +2827,9 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     thread = await client.get(f"/v1/agent/jobs/{parent_id}/thread")
     assert thread.status_code == 200
     assert [message["content"] for message in thread.json()["messages"]] == ["fix it"]
-    assert [row["id"] for row in thread.json()["pending_messages"]] == [waiting["id"]]
+    thread_id = thread.json()["thread_id"]
+    queue = (await client.get(f"/v1/agent/threads/{thread_id}/messages")).json()
+    assert [row["id"] for row in queue["pending_messages"]] == [waiting["id"]]
 
     claim = (
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
@@ -2858,7 +2854,8 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert finished.status_code == 200
 
     thread = (await client.get(f"/v1/agent/jobs/{parent_id}/thread")).json()
-    assert thread["pending_messages"] == []
+    queue = (await client.get(f"/v1/agent/threads/{thread_id}/messages")).json()
+    assert queue["pending_messages"] == []
     child = next(job for job in thread["jobs"] if job["id"] != parent_id)
     assert child["state"] == "queued"
     assert child["parent_job_id"] == parent_id

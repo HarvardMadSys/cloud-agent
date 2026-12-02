@@ -77,10 +77,8 @@ def _revocation_error(refused: str) -> str:
 def _member_refusal(row: Any) -> str | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
-        # Existing retained v1 containers remain valid for follow-up
-        # turns.  Their bundled helpers do not understand historical
-        # anchors, however, so never degrade an at-anchor fork into a
-        # latest-session fork during a rolling upgrade.
+        # The group's host cannot drive a fork at this anchor the way it was
+        # tested; never degrade it into a fork of the latest session.
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"
@@ -268,7 +266,7 @@ class PostgresSessionForkRepository:
             # UID: it may serve a new child only once the old member can no
             # longer act. Stopped/lost is the durable observation that its
             # process is gone, and nothing restarts a deleted chat; a released
-            # residency means no grant still speaks for it. SKIP LOCKED keeps
+            # residency means no credential still speaks for it. SKIP LOCKED keeps
             # this transaction, which already holds the sandbox row, from
             # waiting on a membership and inverting the membership -> sandbox
             # order every other writer takes. A member skipped now is
@@ -466,14 +464,13 @@ class PostgresSessionForkRepository:
             if source_job is None:
                 return None
             generations: dict[str, int] = {}
-            previous: dict[str, str | None] = {}
             thread_ids = {
                 "source": str(operation["source_thread_id"]),
                 "target": str(operation["target_thread_id"]),
             }
-            # The group's machine must still be enrolled: the two grants minted
-            # from this answer are handed to processes on that host, and a host
-            # whose credential was revoked must not be given fresh ones.
+            # The group's machine must still be enrolled: the credentials minted
+            # for the two residencies are handed to processes on that host, and
+            # a host whose own credential was revoked must not be given fresh ones.
             sandbox_host = await conn.fetchval(
                 """
                 SELECT g.host FROM agent_sandboxes g
@@ -491,9 +488,9 @@ class PostgresSessionForkRepository:
             # extending both takes them in that order.
             await lock_memberships(conn, list(thread_ids.values()))
             for role, thread_id in thread_ids.items():
-                current = await conn.fetchrow(
+                current = await conn.fetchval(
                     """
-                    SELECT residency_grant_id FROM agent_thread_sandbox_memberships
+                    SELECT thread_id FROM agent_thread_sandbox_memberships
                     WHERE thread_id = $1 AND sandbox_id = $2
                     FOR UPDATE
                     """,
@@ -502,16 +499,12 @@ class PostgresSessionForkRepository:
                 )
                 if current is None:
                     return None
-                # The grant token itself is deliberately never stored.  A
-                # retried HTTP fork therefore cannot safely reuse a residency
-                # whose token may already be inside an unacknowledged host
+                # A retried HTTP fork cannot safely reuse a residency whose
+                # credentials may already be inside an unacknowledged host
                 # process: minting over the same generation would relabel that
-                # old-token process as current.  Rotate the generation on every
-                # PREPARING attempt, revoke the prior linked grant, and make the
-                # supervisor restart only these two member processes.
-                previous[role] = (
-                    current["residency_grant_id"] or operation[f"previous_{role}_grant_id"]
-                )
+                # old process as current. Rotate the generation on every
+                # PREPARING attempt, and make the supervisor restart only these
+                # two member processes.
                 created = await conn.fetchrow(
                     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
                     thread_id,
@@ -528,16 +521,12 @@ class PostgresSessionForkRepository:
                 UPDATE agent_session_forks
                 SET source_residency_generation = $2,
                     target_residency_generation = $3,
-                    previous_source_grant_id = $4,
-                    previous_target_grant_id = $5,
                     updated_at = NOW()
                 WHERE id = $1
                 """,
                 operation_id,
                 generations["source"],
                 generations["target"],
-                previous["source"],
-                previous["target"],
             )
             await conn.execute(
                 ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL,
@@ -554,14 +543,12 @@ class PostgresSessionForkRepository:
                     **common,
                     "thread_id": thread_ids["source"],
                     "generation": generations["source"],
-                    "previous_grant_id": previous["source"],
                     "establishing_attempt_id": f"fork-source:{operation_id}",
                 },
                 "target": {
                     **common,
                     "thread_id": thread_ids["target"],
                     "generation": generations["target"],
-                    "previous_grant_id": previous["target"],
                     "establishing_attempt_id": f"fork-target:{operation_id}",
                 },
             }
@@ -961,7 +948,7 @@ class PostgresSessionForkRepository:
         A stale ``preparing`` operation has no receipt the control plane can
         trust, so it is failed without exposing its hidden target. Its exact
         source/target residency generations are lapsed for member-scoped host
-        cleanup and grant revocation; siblings are never touched.
+        cleanup and credential revocation; siblings are never touched.
         """
         actions: list[dict[str, Any]] = []
         async with self._pool.acquire() as conn, conn.transaction():

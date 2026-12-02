@@ -1,13 +1,11 @@
-"""Usage, queue, approval and publication hints, and the workers' wake-ups, on Postgres.
+"""Usage, queue and approval hints, and the relay's wake-up, on Postgres.
 
 Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
-the message queue, a tool approval or publication progress changed; the
-control plane's workers are told when there may be work for them. The
-snapshot and publish workers are gone with the platform publisher (#1103); the
-schema's triggers for them stay until a later release drops their tables, and
-are asserted here while they stand. Negative answers are made exact with a sentinel:
-Postgres delivers notifications in commit order, so if the sentinel sent
-afterwards is the next one heard, nothing was sent before it.
+the message queue or a tool approval changed. Its publication hints and the
+wake-ups of the snapshot and publish workers went with the platform publisher
+(#1103), and ``0132`` dropped their triggers. Negative answers are made exact
+with a sentinel: Postgres delivers notifications in commit order, so if the
+sentinel sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ import pytest
 from tests.integration.storage.test_agent_job_store import (
     _claim,
     _create_job,
-    _reserve_shared_chat,
     pool as pool,
     store as store,
 )
@@ -35,10 +32,6 @@ from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
-#: The channel ``0032``'s triggers wake the control plane's workers on. The
-#: snapshot and publish workers that listened are gone with the platform
-#: publisher (#1103); the triggers stay until the release that drops them.
-BACKGROUND = "agent_background_work"
 
 
 class Heard:
@@ -228,90 +221,7 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
         await decisions.connection.close()
 
 
-async def test_publication_progress_tells_every_conversation_in_the_workspace_and_wakes_workers(
-    store, pool
-):
-    job, _claim_row, sandbox = await _reserve_shared_chat(store)
-    owner = await _listen(OWNER)
-    background = await _listen(BACKGROUND)
-    try:
-        async with pool.acquire() as conn, conn.transaction():
-            snapshot_id = await conn.fetchval(
-                "INSERT INTO agent_sandbox_snapshots "
-                "(sandbox_id, workspace_epoch, anchor_job_id, base_sha) "
-                "VALUES ($1, 1, $2, $3) RETURNING id",
-                sandbox["sandbox_id"],
-                job["id"],
-                "a" * 40,
-            )
-            await conn.execute(
-                "INSERT INTO agent_snapshot_jobs (snapshot_id, job_id) VALUES ($1, $2)",
-                snapshot_id,
-                job["id"],
-            )
-        assert _owner_hints(await owner.until_quiet(pool), "publication") == [
-            (job["user_id"], job["thread_id"])
-        ]
-        assert await background.until_quiet(pool) == ["snapshot"]
-
-        async def state(new: str) -> list[str]:
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE agent_sandbox_snapshots SET state = $2 WHERE id = $1",
-                    snapshot_id,
-                    new,
-                )
-            return await background.until_quiet(pool)
-
-        assert await state("capturing") == []
-        # A deferred capture is retried on the coordinator's clock, not woken.
-        assert await state("pending") == [], "a deferral must not wake the coordinator"
-        assert await state("capturing") == []
-        assert await state("captured") == ["publish"]
-        assert await state("publishing") == []
-        assert sorted(await state("published")) == ["publish", "snapshot"]
-        # One per change of state: capturing, pending, capturing, captured,
-        # publishing, published.
-        assert len(_owner_hints(await owner.until_quiet(pool), "publication")) == 6
-    finally:
-        await owner.connection.close()
-        await background.connection.close()
-
-
-async def test_a_quiet_workspace_and_an_ended_turn_wake_the_snapshot_coordinator(store, pool):
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    background = await _listen(BACKGROUND)
-    try:
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_sandboxes SET active_operation_count = 1 WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == []
-            await conn.execute(
-                "UPDATE agent_sandboxes SET active_operation_count = 0 WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == ["snapshot"]
-            await conn.execute(
-                "UPDATE agent_sandboxes SET snapshot_state = 'importing' WHERE id = $1",
-                sandbox["sandbox_id"],
-            )
-            assert await background.until_quiet(pool) == ["publish"]
-        assert await store.attempt_commands.transition(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            from_states=("running",),
-            to_state="failed",
-            detail="the agent exited",
-        )
-        assert "snapshot" in await background.until_quiet(pool)
-    finally:
-        await background.connection.close()
-
-
-async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
+async def test_the_hints_go_with_a_downgrade_and_come_back(store, pool):
     config = _db_config()
 
     async def functions() -> set[str]:
@@ -326,22 +236,18 @@ async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, p
             )
         return {row["proname"] for row in rows}
 
-    assert len(await functions()) == 9
-    # Seed with the current writer before restoring the historical schema:
-    # newer thread columns need not exist at the revision under test.
-    job = await _create_job(store)
+    standing = {
+        "agent_notify_owner",
+        "agent_notify_queue_changed",
+        "agent_notify_mcp_changed",
+        "agent_notify_mcp_decided",
+    }
+    assert await functions() == standing
     try:
+        # Through 0132's downgrade, which restores the five it dropped, to
+        # before 0032, whose downgrade drops all nine.
         downgrade_to(config, "0031_owner_change_notify")
         assert await functions() == set()
-        background = await _listen(BACKGROUND)
-        try:
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"]
-                )
-            assert await background.until_quiet(pool) == []
-        finally:
-            await background.connection.close()
     finally:
         apply_migrations(config)
-    assert len(await functions()) == 9
+    assert await functions() == standing

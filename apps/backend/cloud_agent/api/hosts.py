@@ -423,7 +423,7 @@ async def _extend_residencies(
     )
     lost: list[ResidencyBeat] = []
     for thread_id, generation in residencies:
-        if extended.get((thread_id, generation)) is None:
+        if (thread_id, generation) not in extended:
             lost.append(ResidencyBeat(thread_id=thread_id, generation=generation))
     return lost
 

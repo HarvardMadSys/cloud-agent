@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.api._job_views import _iso, _job_response, _pending_response
+from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.domain.thread_history import THREAD_PAGE_BYTES, entry_key, history_cursor
 from cloud_agent.schemas import AgentJobResponse, AgentThreadMessageResponse, AgentThreadResponse
 
@@ -58,20 +58,9 @@ def thread_response(thread: dict[str, Any]) -> AgentThreadResponse:
         jobs=[],
         created_at=_iso(thread["created_at"]),
         updated_at=_iso(thread["updated_at"]),
-        archived_at=_iso(thread.get("archived_at")),
-        pending_messages=[_pending_response(row) for row in thread.get("pending_messages") or []],
-        pending_messages_complete=thread.get("pending_messages_complete", True),
-        queue_paused_reason=thread.get("queue_paused_reason"),
-        current_job_id=thread.get("current_job_id"),
+        archived_at=_iso(thread["archived_at"]),
+        current_job_id=thread["current_job_id"],
     )
-    if len(response.model_dump_json().encode()) > THREAD_PAGE_BYTES // 4:
-        response.pending_messages = []
-        response.pending_messages_complete = False
-    # Small legacy/fake stores keep their shape while the additive contract rolls out.
-    if "_entries" not in thread:
-        response.jobs = [_job_response(job) for job in thread["jobs"]]
-        response.messages = [message_response(message) for message in thread["messages"]]
-        return response
     return _fill_page(response, thread)
 
 

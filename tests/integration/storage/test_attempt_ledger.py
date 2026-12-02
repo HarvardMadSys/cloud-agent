@@ -113,11 +113,10 @@ async def _seed_attempt(
     *,
     job: dict | None = None,
     attempt_no: int = 1,
-    grant_id: str | None = None,
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
-) -> tuple[dict, int, int | None]:
-    """Seed an attempt; ``grant_id`` also stores the ledger reference an earlier release kept."""
+) -> tuple[dict, int]:
+    """Seed an attempt of ``job`` (a new job when none is given)."""
     job = await _create_job(store) if job is None else job
     started_at = started_at or datetime.now(UTC) - timedelta(seconds=10)
     async with db.acquire() as conn:
@@ -136,19 +135,7 @@ async def _seed_attempt(
             "running" if finished_at is None else "finished",
             job["thread_id"],
         )
-        ledger_id = None
-        if grant_id is not None:
-            ledger_id = await conn.fetchval(
-                """
-                INSERT INTO agent_attempt_ledger (
-                    attempt_id, grant_id, residency_generation, binding_id, window_since
-                ) VALUES ($1, $2, 1, 'gateway-binding-one', $3) RETURNING id
-                """,
-                attempt_id,
-                grant_id,
-                started_at,
-            )
-    return job, attempt_id, ledger_id
+    return job, attempt_id
 
 
 async def test_a_stale_residency_generation_is_refused_at_record(store):
@@ -162,15 +149,15 @@ async def test_a_stale_residency_generation_is_refused_at_record(store):
 
 async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(db, store):
     """Comparison data retains usage identities and output detection without transcript text."""
-    job, first, _ = await _seed_attempt(db, store, grant_id=None)
-    _, retry, _ = await _seed_attempt(db, store, job=job, attempt_no=2, grant_id=None)
+    job, first = await _seed_attempt(db, store)
+    _, retry = await _seed_attempt(db, store, job=job, attempt_no=2)
     # A real second turn of the same thread: the schema ties a job's messages
     # and parent to its thread, so a job cannot simply be re-pointed.
     sibling = await append_follow_up(
         db, parent_job_id=job["id"], user_id=job["user_id"], prompt="a sibling turn"
     )
     assert sibling is not None and sibling.get("error") is None
-    _, sibling_attempt, _ = await _seed_attempt(db, store, job=sibling, grant_id=None)
+    _, sibling_attempt = await _seed_attempt(db, store, job=sibling)
     async with db.acquire() as conn:
         for event_job, attempt_id, tokens, text in [
             (job["id"], first, 10, " \n\t"),
@@ -219,11 +206,11 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
     long turn's read moved megabytes to add up a few token counts.
     """
     base = datetime.now(UTC) - timedelta(minutes=10)
-    job, first, _ = await _seed_attempt(
-        db, store, grant_id=None, started_at=base, finished_at=base + timedelta(seconds=60)
+    job, first = await _seed_attempt(
+        db, store, started_at=base, finished_at=base + timedelta(seconds=60)
     )
-    _, retry, _ = await _seed_attempt(
-        db, store, job=job, attempt_no=2, grant_id=None, started_at=base + timedelta(seconds=90)
+    _, retry = await _seed_attempt(
+        db, store, job=job, attempt_no=2, started_at=base + timedelta(seconds=90)
     )
     output = "x = 1\n" * 5000
     # Usage in each place a runtime puts it, tool calls with large results,

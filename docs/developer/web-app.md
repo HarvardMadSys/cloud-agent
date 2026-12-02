@@ -90,9 +90,8 @@ A message longer than 4,096 Unicode characters carries `content_truncated` and
 `GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
 16,384 characters per request, with offsets in Unicode characters rather than
 UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
-fields need the single-job detail read. A false `pending_messages_complete`
-means read the queue from `GET /v1/agent/threads/{thread_id}/messages`; an
-omitted queue snapshot is not an empty queue.
+fields need the single-job detail read. The page carries no queue: read it from
+`GET /v1/agent/threads/{thread_id}/messages`.
 
 ## Conversation view
 

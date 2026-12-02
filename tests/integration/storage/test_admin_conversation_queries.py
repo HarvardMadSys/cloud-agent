@@ -170,9 +170,9 @@ async def test_missing_empty_and_title_provenance(db, store):
 async def test_host_and_model_must_match_the_same_turn_without_attempt_duplicates(db, store):
     job = await seed(db, store, model="model-a")
     sibling = await turn(db, job, 2, model="model-b")
-    _, first, _ = await _seed_attempt(db, store, job=job, grant_id=None)
-    _, retry, _ = await _seed_attempt(db, store, job=job, attempt_no=2, grant_id=None)
-    _, other, _ = await _seed_attempt(db, store, job={**job, "id": sibling}, grant_id=None)
+    _, first = await _seed_attempt(db, store, job=job)
+    _, retry = await _seed_attempt(db, store, job=job, attempt_no=2)
+    _, other = await _seed_attempt(db, store, job={**job, "id": sibling})
     async with db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_runner_hosts (host, first_seen_at, last_seen_at)
