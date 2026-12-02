@@ -14,8 +14,8 @@ This drops the column with its check. The lifecycle trigger
 ``snapshot_state_changed`` event or a ``snapshot_state`` in a new group's
 ``created`` event, and the trigger no longer fires on the column. Events
 already recorded are kept as they are. A control plane from before this
-revision reads the column in the Admin sandbox views: while one still serves,
-those views fail.
+revision reads the column in the Admin sandbox views and in its database
+browser's ``agent_sandboxes``: while one still serves, those fail.
 
 The trigger and the column change only the catalog, under
 ``agent_sandboxes``'s ``ACCESS EXCLUSIVE`` lock, which the revision waits at
