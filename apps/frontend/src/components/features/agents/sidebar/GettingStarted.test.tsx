@@ -3,8 +3,9 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   getAgentConfig,
   listAgentConversations,
@@ -12,6 +13,8 @@ import {
   type AgentConversationApi,
   type AgentJobApi,
 } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
@@ -26,11 +29,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push }),
 }));
 
+// The real translator alone: English outside a LocaleProvider, the reader's
+// language inside one.
 vi.mock('@/components/providers', async () => {
-  const { translate } = await import('@/lib/i18n/translate');
-  const t = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
-    translate('en', key, vars);
-  return { useT: () => t };
+  const { useT } = await import('@/components/providers/LocaleProvider');
+  return { useT };
 });
 
 vi.mock('@/lib/api/agents', () => ({
@@ -162,6 +165,65 @@ describe('GettingStarted', () => {
       '/settings/models#settings-connections',
     );
     expect(screen.queryByText('Run your first task')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    // A connection of theirs could run once enabled: they have one already.
+    [1, 'Enable your model connection'],
+    // None of theirs could run even enabled: one is still to be added.
+    [0, 'Connect a model'],
+  ])(
+    'with %i runnable disabled connections, says "%s" and goes to model connections',
+    async (disabled, label) => {
+      newcomer({
+        model_connections_enabled: true,
+        model_connection_required: true,
+        disabled_model_connections: disabled,
+      });
+
+      sidebar();
+
+      expect(await screen.findByRole('region', { name: 'Getting started' })).toHaveTextContent(
+        '0/4',
+      );
+      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        '/settings/models#settings-connections',
+      );
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+    },
+  );
+
+  describe('in Chinese', () => {
+    beforeAll(async () => {
+      await loadDictionary('zh-CN');
+    });
+
+    it.each([
+      [1, '启用模型连接'],
+      [0, '连接模型'],
+    ])('with %i runnable disabled connections, says %s', async (disabled, label) => {
+      newcomer({
+        model_connections_enabled: true,
+        model_connection_required: true,
+        disabled_model_connections: disabled,
+      });
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+
+      render(
+        <LocaleProvider>
+          <FirstRunProvider userId="alice">
+            <GettingStarted />
+          </FirstRunProvider>
+        </LocaleProvider>,
+      );
+
+      expect(await screen.findByRole('region', { name: '新手指引' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        '/settings/models#settings-connections',
+      );
+    });
   });
 
   it('never sends someone with a provided model to set up a connection', async () => {

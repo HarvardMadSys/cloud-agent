@@ -39,6 +39,19 @@ export interface FirstRunStep {
   next: FirstRunStepId;
   done: number;
   total: number;
+  /** The model step is one Enable away; absent otherwise. See `FirstRunItem`. */
+  enable?: true;
+}
+
+/** One step between this owner and a first task, and whether it is behind them. */
+export interface FirstRunItem {
+  id: FirstRunStepId;
+  done: boolean;
+  /**
+   * Only on a model step not yet done: a connection the owner has could run
+   * once enabled, so the step asks for that rather than a new connection.
+   */
+  enable?: true;
 }
 
 /**
@@ -46,15 +59,18 @@ export interface FirstRunStep {
  * it is behind them. A step nobody can take here is left out; with nothing to
  * set up, there is no list, and the new-task page is the whole story.
  */
-export function firstRunSteps(config: AgentConfigApi): { id: FirstRunStepId; done: boolean }[] {
-  const steps: { id: FirstRunStepId; done: boolean }[] = [];
+export function firstRunSteps(config: AgentConfigApi): FirstRunItem[] {
+  const steps: FirstRunItem[] = [];
   // Every task runs on a model connection, so this comes first. It is behind
   // an owner who has one of their own that can run, and equally behind one the
   // deployment provides a model to: there is nothing for them to add. Where the
   // deployment does not let owners add one, the new-task page says so, and
-  // there is nothing to do here.
+  // there is nothing to do here. An owner whose connection could run but is
+  // disabled has one already, and is asked to enable it, as the composer asks.
   if (config.model_connections_enabled === true) {
-    steps.push({ id: 'model', done: !modelSetupRequired(config) });
+    const done = !modelSetupRequired(config);
+    const enable = !done && (config.disabled_model_connections ?? 0) > 0;
+    steps.push(enable ? { id: 'model', done, enable: true } : { id: 'model', done });
   }
   // Nobody can connect while the deployment's App is down or absent. The
   // new-task page says which; a step that cannot be taken is left out.
@@ -227,6 +243,7 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       next: next.id,
       done: steps.filter((item) => item.done).length,
       total: steps.length,
+      enable: next.enable,
     };
   }, [newcomer, skipped, config]);
 

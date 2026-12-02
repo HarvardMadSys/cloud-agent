@@ -14,6 +14,7 @@ export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.connectionOffDescription':
     '你已有可以运行模型的连接，但它已停用。请在模型连接中启用它，无需重新设置。',
   'modelSource.connectionOffAction': '打开模型连接',
+  'gettingStarted.enableModel': '启用模型连接',
   'modelSource.disabledTitle': '模型连接暂不可用',
   'modelSource.disabledDescription':
     '运营方已关闭此部署的个人模型连接功能。请联系运营方开启后再开始任务。',

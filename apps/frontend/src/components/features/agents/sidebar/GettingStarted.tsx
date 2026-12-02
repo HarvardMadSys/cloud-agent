@@ -177,7 +177,8 @@ export function GettingStarted() {
 
   if (!step) return null;
 
-  const label = t(STEP_LABELS[step.next]);
+  // The owner has a connection, disabled: enabling it is the step, not adding one.
+  const label = t(step.enable ? 'gettingStarted.enableModel' : STEP_LABELS[step.next]);
 
   async function goToGitHub(kind: 'connect' | 'manage') {
     // The new-task box holds the draft: when it is on screen, it makes the trip.
