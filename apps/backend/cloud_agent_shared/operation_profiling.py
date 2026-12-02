@@ -67,7 +67,6 @@ from .profiling.policy import (
 )
 from .profiling.runs import (
     manifest_for_measurement as manifest_for_measurement,
-    manifest_for_run as manifest_for_run,
     parse_run as parse_run,
 )
 from .profiling.schema import (
@@ -241,7 +240,6 @@ __all__ = [
     "handoff_context",
     "install_policy_provider",
     "manifest_for_measurement",
-    "manifest_for_run",
     "mark",
     "measurement_context",
     "parse_context",

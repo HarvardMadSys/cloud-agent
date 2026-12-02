@@ -11,7 +11,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
+from cloud_agent.domain.accounts import (
+    MAX_PURPOSE_CHARS,
+    MAX_REASON_CHARS,
+    AdminAction,
+)
 
 #: Longer than any address RFC 5321 allows; the validator decides the rest.
 _EMAIL_MAX_CHARS = 320
@@ -308,17 +312,7 @@ class AdminAccountsResponse(BaseModel):
 class AccountActionRequest(_Request):
     """One administrator action, at the version the administrator read."""
 
-    action: Literal[
-        "approve",
-        "reject",
-        "revoke",
-        "suspend",
-        "restore",
-        "grant_admin",
-        "revoke_admin",
-        "delete",
-        "resume",
-    ]
+    action: AdminAction
     reason: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 

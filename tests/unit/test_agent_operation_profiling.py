@@ -1205,7 +1205,7 @@ def test_the_parsed_run_preserves_manifest_identity_and_its_local_budget(monkeyp
     """Storage sees the same config version and budget the selector enforced."""
     _enable(monkeypatch, config_version=2, max_operations=77)
 
-    manifest = profiling.manifest_for_run(profiling.active_run())
+    manifest = profiling.active_run().manifest.to_catalogue_payload()
 
     assert manifest is not None
     assert manifest["config_version"] == 2
@@ -1226,7 +1226,7 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
 
     assert measurement is not None
     assert measurement.run_manifest is run.manifest
-    assert profiling.manifest_for_measurement(measurement) == profiling.manifest_for_run(run)
+    assert profiling.manifest_for_measurement(measurement) == run.manifest.to_catalogue_payload()
     admission = measurement.run_manifest.admission_instances[0]
     assert admission is run.admission_instances[0]
     assert isinstance(admission, Mapping)
