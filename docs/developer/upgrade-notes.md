@@ -172,6 +172,73 @@ serving; while both serve, each treats the other's rows as stale and reduces
 them again, and every answer stays exact. The downgrade drops the column, and
 an earlier release reduces the rows this one wrote once more.
 
+### Hosts no longer import settings registered later
+
+`0133_drop_host_late_settings` drops `settings_late_imported` from
+`agent_runner_hosts`. It listed the settings registered after a host's first
+import that the host had already been offered, so each was imported once. A
+host's first complete heartbeat now waits for a report that carries every
+setting the host applies, as every host of this release sends, and nothing is
+imported after it. The control plane being replaced writes and returns the
+column in every host heartbeat, so until its replacement serves, every
+heartbeat fails: a host silent for 90 seconds shows offline and takes no new
+turns until a heartbeat reaches the new control plane, while its running turns
+continue. Apply the migration with the writers stopped, or accept that window.
+The drop takes `agent_runner_hosts`'s lock for a catalog change only and
+rewrites no row. The downgrade adds the column back, empty for every host.
+
+## Deploy hosts, the control plane and the web app together
+
+Each now reads the others' answers only as this release sends them:
+
+- A host refuses a heartbeat answer that carries no `runtime_downloads` or
+  `runtime_registry_url`, so its heartbeats fail until its control plane runs
+  this release.
+- The control plane refuses a terminal listing from a sandbox manager that does
+  not state its session and input limits.
+- The web app requires the job, terminal and usage shapes this control plane
+  sends. Open tabs need a reload.
+
+## Retained chats on older images are refused
+
+Hosts no longer migrate or repair a retained chat container an older release
+created:
+
+- A Codex, OpenCode or Kilo chat whose provider home is still in the shared
+  `/agent-state/<cli>-members` collections, the layout before 2026-10-12, is no
+  longer moved into its member's private home. Its native session is lost, and
+  its next turn is refused.
+- A container whose image lacks `member-process-reaper` (images from before
+  2026-09-08) is refused instead of having the helper copied in. The runner
+  image no longer carries that copy and no longer reads
+  `AGENT_MEMBER_PROCESS_REAPER_SOURCE`: delete it from a host's `.env`.
+- Agent versions downloaded under the former `<namespace>-agent-runtime`
+  repository name are no longer listed, used or removed. Remove them with
+  `docker rmi`.
+- A chat container without this deployment's namespace label is skipped, like
+  another deployment's, and **Admin → Servers** no longer counts it or warns
+  about it. Capacity snapshots stored earlier still load.
+
+## Usage reads take only a range
+
+`GET /v1/agent/usage/tokens` and `GET /v1/agent/usage/resources` take only
+`range`: `today`, `7d`, `30d` or `all`, and `7d` when it is omitted. `days` and
+`all` are ignored, and the reported `period` no longer carries `days`. A script
+that reads either endpoint must send `range` instead.
+
+## Sessions from before multi-account browsers end
+
+A session cookie set before a browser could hold several accounts no longer
+signs anyone in, and signing in or out no longer ends it. Its browser shows the
+sign-in page: sign in again.
+
+## A local stack needs an exact deployment SHA
+
+`deploy/local/dev.sh` no longer turns an `AGENT_DEPLOYMENT_SHA` of the form
+`local-…` in `deploy/local/.env.local` into `unknown`: it stops and asks for
+`unknown` or an exact 40-character commit. Set it to `unknown`, or regenerate
+the file.
+
 ## The bundled Postgres runs with production settings
 
 The control plane's `postgres` service no longer runs on PostgreSQL's stock
