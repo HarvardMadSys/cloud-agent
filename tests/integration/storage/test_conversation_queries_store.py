@@ -27,7 +27,6 @@ that has already served one five times still plans it for the owner it reads.
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import asyncpg
@@ -35,8 +34,7 @@ import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _create_job
 from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db as db
 
 from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is
 from cloud_agent.storage.assembly import Storage
@@ -44,50 +42,8 @@ from cloud_agent.storage.repositories.conversation_queries import PostgresConver
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-1"
 _OTHER = "user-2"
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean database over the shared test database."""
-    import asyncpg
-
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        # The shared helper owns the order; a hand-written list of tables
-        # misses whichever child was added last, and the failure is a foreign
-        # key violation in a fixture rather than in the test.
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
 
 
 @pytest_asyncio.fixture

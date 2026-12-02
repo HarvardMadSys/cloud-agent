@@ -24,7 +24,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.sandbox_manager.sandbox_manager_routing import SandboxManagerUrlRefused
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 from cloud_agent.schemas.admin_sandboxes import (
-    SANDBOX_CURSOR_SCOPE,
     SandboxCursor,
     SandboxTrajectoryCursor,
     sandbox_cursor_scope,
@@ -333,7 +332,7 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
 
 async def test_valid_cursor_and_page_limit_are_forwarded(setup):
     app, queries, _ = setup
-    parsed = SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="asbx_previous")
+    parsed = SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_previous")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
             PREFIX, headers=ADMIN, params={"cursor": encode_cursor(parsed), "limit": 200}
@@ -400,7 +399,9 @@ async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):
             headers=ADMIN,
             params={
                 "state": "all",
-                "cursor": encode_cursor(SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="one")),
+                "cursor": encode_cursor(
+                    SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="one")
+                ),
             },
         )
         invalid = await client.get(PREFIX, headers=ADMIN, params={"state": "deleted"})
@@ -1619,9 +1620,9 @@ async def test_the_stop_control_still_names_the_reviewed_container(setup):
         {"cursor": encode_cursor(SandboxCursor(scope="another-surface", after_id="asbx_one"))},
         {
             "cursor": encode_cursor(
-                SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="asbx_one").model_copy(
-                    update={"version": 2}
-                )
+                SandboxCursor(
+                    scope=sandbox_cursor_scope("running"), after_id="asbx_one"
+                ).model_copy(update={"version": 2})
             )
         },
     ],

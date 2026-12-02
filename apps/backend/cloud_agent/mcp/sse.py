@@ -25,10 +25,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 #: The largest single event this reader will assemble. An unbounded event is
 #: how one hostile upstream turns a relay into a memory leak, so exceeding it
@@ -253,18 +249,9 @@ def _text(value: bytes) -> str:
     return value.decode("utf-8", errors="replace")
 
 
-def iter_events(chunks: Iterator[bytes]) -> Iterator[SseEvent]:
-    """Decode a whole stream lazily, for callers that are not incremental."""
-    decoder = SseDecoder()
-    for chunk in chunks:
-        yield from decoder.feed(chunk)
-    yield from decoder.close()
-
-
 __all__ = [
     "MAX_EVENT_BYTES",
     "SseDecoder",
     "SseError",
     "SseEvent",
-    "iter_events",
 ]

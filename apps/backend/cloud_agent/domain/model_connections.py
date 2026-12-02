@@ -283,11 +283,6 @@ def verified_protocols(connection: dict[str, Any], model: str) -> list[str]:
     return supported_protocols(current_check(connection, model))
 
 
-def usable_runtimes(result: dict[str, Any]) -> list[str]:
-    """The agents one verification result lets run its model; empty refuses the save."""
-    return sorted(runtime_plans(supported_protocols(result)))
-
-
 def model_paths(connection: dict[str, Any], model: str) -> dict[str, ProtocolPlan]:
     """Every runtime ``model`` can run on through ``connection``, with its plan.
 
@@ -378,6 +373,5 @@ __all__ = [
     "require_usable",
     "supported_protocols",
     "taken_model",
-    "usable_runtimes",
     "verified_protocols",
 ]

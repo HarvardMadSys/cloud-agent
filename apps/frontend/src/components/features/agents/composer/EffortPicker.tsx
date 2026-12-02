@@ -4,19 +4,24 @@ import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
 import { AUTO_EFFORT } from './effort';
 import { Picker } from './Picker';
+import { isProvidedId } from './providedModels';
 
 /**
  * The reasoning control: Auto, then the levels the model's provider declares
  * for this agent. Auto is the provider's default and is always there. When the
  * provider declares nothing, or nothing this agent can send, Auto is all that
- * is offered and a short note says which; a level the owner had picked that
- * the newly chosen model does not offer is named once (`dropped`). Nothing
- * renders while there is no runnable model to ask about.
+ * is offered and a short note says which. Levels the provider has yet to declare
+ * are read again in Settings for the owner's own connection, and by the
+ * administrator for a model the deployment provides, so the note names whichever
+ * `connectionId` is. A level the owner had picked that the newly chosen model
+ * does not offer is named once (`dropped`). Nothing renders while there is no
+ * runnable model to ask about.
  */
 export function EffortPicker({
   label,
   value,
   offer,
+  connectionId,
   onChange,
   dropped = '',
   compact = true,
@@ -25,6 +30,8 @@ export function EffortPicker({
   /** `''` is Auto. */
   value: string;
   offer: ModelEffortOfferApi | null;
+  /** The source the model runs on: the owner's own connection, or a provided one. */
+  connectionId: string | null;
   onChange: (next: string) => void;
   dropped?: string;
   compact?: boolean;
@@ -34,7 +41,7 @@ export function EffortPicker({
   const levels = offer.status === 'supported' ? offer.levels : [];
   const note =
     offer.status === 'unknown'
-      ? t('effort.unknown')
+      ? t(isProvidedId(connectionId) ? 'effort.unknownProvided' : 'effort.unknown')
       : offer.status === 'unsupported'
         ? t('effort.unsupported')
         : '';

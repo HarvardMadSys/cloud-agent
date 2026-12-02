@@ -13,6 +13,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.process_state import flush_profiling_sink
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _configure_host,
     _enable_profiling,
@@ -153,7 +154,7 @@ def test_a_refused_probe_records_why_the_live_process_was_not_reused(
 
     assert result == 0
     assert supervisor.ensure_shared_resident.call_count == 2
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     facts = record["facts"]
     assert facts["startup_path"] == "resume_running"
@@ -191,7 +192,7 @@ def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     facts = json.loads(sink.read_text().splitlines()[0])["facts"]
     assert facts["resident_probe"] == "accepted"
     assert "resident_probe_differs" not in facts

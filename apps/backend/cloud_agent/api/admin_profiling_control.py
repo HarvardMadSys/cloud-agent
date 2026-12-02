@@ -38,6 +38,8 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.profiling_control import (
+    STATUS_UNAVAILABLE,
+    STATUS_UNMANAGED,
     ProfilingControlService,
     Refusal,
 )
@@ -153,7 +155,7 @@ async def get_profiling_control(
             "configured": False,
             "revision": 0,
             "server_time": now,
-            "status": "unmanaged" if mode == MODE_ENVIRONMENT else "unavailable",
+            "status": STATUS_UNMANAGED if mode == MODE_ENVIRONMENT else STATUS_UNAVAILABLE,
             "run": None,
             "run_active": False,
             "last_stopped_run": None,

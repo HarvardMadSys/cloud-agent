@@ -14,7 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from tests.support.group_lifecycle import new_state
+from tests.support.group_lifecycle import new_state, set_strict_checks
 
 from cloud_agent_host.session_lifecycle import StaleStartFence
 from cloud_agent_host.supervisor.group_lifecycle_state import (
@@ -29,7 +29,6 @@ from cloud_agent_host.supervisor.group_lifecycle_state import (
     RunLabel,
     StartOutcome,
     StopHolder,
-    set_strict_checks,
 )
 
 if TYPE_CHECKING:

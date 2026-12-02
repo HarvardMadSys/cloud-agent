@@ -96,10 +96,6 @@ class NotifyOutbox:
         for channel, payload in zip(channels, payloads, strict=True):
             self.add(channel, payload)
 
-    def held(self) -> int:
-        """How many notifications wait to be sent; for tests and diagnostics."""
-        return len(self._pending)
-
 
 class ProcessWakes:
     """This process's :class:`~cloud_agent.ports.change_wakes.ChangeWakes`."""

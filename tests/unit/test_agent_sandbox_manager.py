@@ -2066,10 +2066,8 @@ def test_lower_terminal_output_limits_apply_to_existing_terminals():
         limits=_TerminalLimits(buffer_bytes=100, buffer_events=2, output_bytes=150, streams=1),
     )
 
-    assert [(event.kind, event.data) for event in session.events_after(0, wait_s=0)] == [
-        ("reset", b""),
-        ("output", b"b" * 100),
-    ]
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
+    assert [(e.kind, e.data) for e in events] == [("reset", b""), ("output", b"b" * 100)]
     with pytest.raises(HTTPException) as refused:
         session.open_stream()
     assert refused.value.status_code == 429
@@ -2489,7 +2487,7 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     session._pump()
 
     assert process.killed
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert any(b"output limit exceeded" in event.data for event in events)
     assert events[-1].kind == "exit"
 
@@ -2622,7 +2620,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     caller.join(5)
 
     assert not stuck, f"a blocked {blocked} held the session's viewers"
-    assert [event.data for event in session.events_after(0, wait_s=0)] == [b"output"]
+    assert [e.data for e in asyncio.run(session.events_after_async(0, wait_s=0))] == [b"output"]
 
 
 @pytest.mark.parametrize(
@@ -2896,7 +2894,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
     for _ in range(MAX_TERMINAL_BUFFER_EVENTS + 1):
         session._append_output(b"x")
 
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert len(events) == MAX_TERMINAL_BUFFER_EVENTS
     assert events[0].kind == "reset"
     assert events[0].reason == "output_truncated"
@@ -2911,7 +2909,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
         now=0,
     )
     session._append_output(b"a" + b"b" * MAX_TERMINAL_BUFFER_BYTES)
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert [(event.kind, len(event.data)) for event in events] == [
         ("reset", 0),
         ("output", MAX_TERMINAL_BUFFER_BYTES),

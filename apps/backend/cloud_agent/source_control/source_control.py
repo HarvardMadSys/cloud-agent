@@ -280,11 +280,6 @@ class GitLabOAuthClient:
             return self._timeout_override
         return number_setting("gitlab_request_timeout_s")
 
-    @property
-    def refresh_lease_seconds(self) -> int:
-        """Lease long enough for provider I/O plus the fenced database write."""
-        return _refresh_lease_seconds(self.request_timeout_s)
-
     @staticmethod
     def _require_success(response: httpx.Response, operation: str) -> dict[str, Any]:
         if response.status_code >= 400:

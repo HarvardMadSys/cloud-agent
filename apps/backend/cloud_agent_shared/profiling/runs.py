@@ -278,11 +278,6 @@ def inherited_admissions(
         return None
 
 
-def manifest_for_run(run: ProfilingRun | None) -> dict[str, Any] | None:
-    """Return the immutable catalogue projection for one parsed run."""
-    return None if run is None else run.manifest.to_catalogue_payload()
-
-
 def manifest_for_measurement(measurement: Measurement | None) -> dict[str, Any] | None:
     """Return the retained run snapshot this measurement was selected under."""
     return None if measurement is None else measurement.run_manifest.to_catalogue_payload()

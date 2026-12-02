@@ -36,7 +36,7 @@ def test_seal_round_trips_and_hides_the_secret(monkeypatch: pytest.MonkeyPatch) 
     assert set(sealed["aws_secret_access_key"]) == {"ciphertext"}
     policy = stored_archive_policy(_row({**sealed, "enabled": True}, revision=4))
     assert policy.aws_secret_access_key == _SECRET
-    assert policy.uses_access_key is True
+    assert policy.access_key_auth is True
     assert policy.revision == 4
 
 

@@ -53,13 +53,17 @@ import pytest_asyncio
 from tests.support.db import reset_agent_tables
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.migrations import apply_migrations
-from tests.support.process_state import forget_measurement_deliveries
+from tests.support.process_state import (
+    forget_measured_interactions,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.accounts.session_cookie import LOCAL_SESSION_COOKIE, LOCAL_SESSION_COOKIE_INSECURE
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.app import create_app
-from cloud_agent.measurement import measurement_writer, operation_measurement
+from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import INTERACTION_HEADER
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -522,8 +526,8 @@ async def _running_chain(
     else:
         monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
         monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
-    operation_profiling.reset_cache()
-    operation_measurement.reset()
+    forget_profiling()
+    forget_measured_interactions()
     # This process remembers which measurements it delivered, and which
     # interactions it minted; a test must not inherit the previous one's.
     forget_measurement_deliveries()
@@ -558,8 +562,8 @@ async def _running_chain(
         measurement_writer.reset_writer(None)
         await _reset(pool)
         await pool.close()
-        operation_profiling.reset_cache()
-        operation_measurement.reset()
+        forget_profiling()
+        forget_measured_interactions()
         forget_measurement_deliveries()
 
 

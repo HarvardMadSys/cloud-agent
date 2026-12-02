@@ -60,10 +60,6 @@ OIDC_METADATA_WELL_KNOWN = "/.well-known/openid-configuration"
 #: second factor, short enough that an abandoned flow is not a standing offer.
 FLOW_LIFETIME = timedelta(minutes=15)
 
-#: Refresh this long before the access token actually expires, so a call that
-#: starts just before the boundary does not fail just after it.
-REFRESH_MARGIN = timedelta(seconds=120)
-
 #: The registration mechanisms, in the order they are attempted.
 RegistrationKind = Literal["preregistered", "cimd", "dcr"]
 
@@ -609,27 +605,13 @@ class TokenRequest:
 
 @dataclass(frozen=True)
 class TokenSet:
-    """What a token response gave us, and what it implies for the next refresh."""
+    """What a token response gave us."""
 
     access_token: str
     refresh_token: str | None = None
     expires_at: datetime | None = None
     scopes: tuple[str, ...] = ()
     token_type: str = "Bearer"
-
-    @property
-    def expires_soon(self) -> bool:
-        """Whether the token is inside the refresh margin."""
-        return self.needs_refresh()
-
-    def needs_refresh(
-        self, *, margin: timedelta = REFRESH_MARGIN, now: datetime | None = None
-    ) -> bool:
-        """Whether this token should be refreshed before the next use."""
-        if self.expires_at is None:
-            return False
-        current = now or datetime.now(UTC)
-        return self.expires_at - margin <= current
 
 
 def parse_token_response(payload: Mapping[str, Any], *, now: datetime | None = None) -> TokenSet:
@@ -843,7 +825,6 @@ __all__ = [
     "FLOW_LIFETIME",
     "OIDC_METADATA_WELL_KNOWN",
     "PROTECTED_RESOURCE_WELL_KNOWN",
-    "REFRESH_MARGIN",
     "AuthorizationServerMetadata",
     "ClientIdentity",
     "FlowVersions",

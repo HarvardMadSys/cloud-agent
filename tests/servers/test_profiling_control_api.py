@@ -22,7 +22,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.support.process_state import forget_applied_profiling_policy
+from tests.support.process_state import forget_applied_profiling_policy, forget_profiling
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import ProfilingControlService
@@ -269,10 +269,10 @@ def _default_admin_mode(monkeypatch):
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
     yield
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
 
 
@@ -651,7 +651,7 @@ def test_a_deployment_without_admin_control_says_so() -> None:
 def test_environment_mode_reports_itself_as_unmanaged(monkeypatch) -> None:
     """The page must not offer a Stop that has nothing to stop."""
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    operation_profiling.reset_cache()
+    forget_profiling()
     storage = _FakeStorage()
     with _client(storage) as client:
         snapshot = client.get("/admin/agent/profiling-control")

@@ -506,8 +506,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // Defaults are resolved by the server. Only an explicit picker change
       // belongs in the request, so retries are independent of library edits.
       ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
-      // Staged uploads, named by id. Omitted when nothing is attached so the
-      // request keeps the shape it had before this feature existed.
+      // Staged uploads, named by id; none attached sends none.
       ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
       // Omitted gives the task no servers at all, which is the right default:
       // connecting a server and letting a task call it are separate choices.
@@ -519,7 +518,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // is already working toward it rather than learning about it later.
       ...(goal ? { goal } : {}),
       runtime,
-      // The model with its source, when that is the owner's own connection.
+      // The model with its source: the owner's own connection or a provided one.
       ...requestFields,
       // Sent as a ref; the platform pins it to a commit at creation, because
       // a branch moves and the publisher applies onto a fixed one.
@@ -831,6 +830,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               label={t('composer.reasoning')}
               value={effort}
               offer={effortChoice.offer}
+              connectionId={connectionId}
               dropped={effortChoice.dropped}
               onChange={effortChoice.choose}
             />

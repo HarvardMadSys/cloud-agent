@@ -229,11 +229,6 @@ class SandboxArchivePolicy:
         """Whether enabled archives explicitly skip checkpoints."""
         return self.enabled and not self.checkpoints_enabled
 
-    @property
-    def uses_access_key(self) -> bool:
-        """Whether uploads authenticate with a saved access key."""
-        return self.access_key_auth
-
     def equivalent(self, other: SandboxArchivePolicy) -> bool:
         """Compare archive identity and credentials.
 
