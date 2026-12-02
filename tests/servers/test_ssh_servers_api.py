@@ -344,6 +344,9 @@ async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_sa
         "127.0.1",
         "0X7F.1",
         "127.1.",
+        # All digits, though inet_aton refuses an 8 in octal: no top-level
+        # domain is a number either.
+        "127.08",
     ],
 )
 async def test_an_ipv4_address_not_written_as_four_numbers_is_refused(app, address):
@@ -361,7 +364,13 @@ async def test_an_ipv4_address_not_written_as_four_numbers_is_refused(app, addre
         )
     for response in (created, changed):
         assert response.status_code == 422, response.text
-        assert "Enter a host name or an IPv4 address" in response.text
+        # Whoever typed one did enter an IPv4 address: say how to write it.
+        [refusal] = response.json()["detail"]
+        assert refusal["loc"] == ["body", "address"]
+        assert refusal["type"] == "value_error"
+        assert refusal["msg"] == (
+            "Value error, Write an IPv4 address as four decimal numbers, such as 203.0.113.7"
+        )
 
 
 async def test_a_public_address_and_a_host_name_still_save(app):
@@ -374,8 +383,11 @@ async def test_a_public_address_and_a_host_name_still_save(app):
             ("ntp", "0.pool.ntp.org"),
             ("hex", "0x7f.example.org"),
             ("web", "1e100.net"),
-            # Hex is a number only with its 0x.
+            # Hex is a number only with its 0x,
             ("box", "a9fea9fe"),
+            # and only with a digit after it: glibc's inet_aton refuses a bare
+            # 0x, so this is a name to resolve.
+            ("odd", "127.0x"),
         ):
             response = await http.post(
                 PATH, json={"name": name, "address": address, "username": "u"}, headers=headers()
