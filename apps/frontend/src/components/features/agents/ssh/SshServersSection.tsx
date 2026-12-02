@@ -170,11 +170,14 @@ export function SshServersSection() {
       return found.servers;
     } catch (cause) {
       if (request === latest.current) {
-        // With neither a known code nor words of its own, an error gets only
-        // getErrorMessage's generic English sentence: say the section's own.
+        // With neither a known code nor words of its own, an error gets
+        // getErrorMessage's generic English sentence, or keeps a message of
+        // only spaces: say the section's own.
         const said = getErrorMessage(cause);
         setError(
-          said === ERROR_MESSAGES.UNKNOWN_ERROR ? { key: 'ssh.loadFailed' } : { text: said },
+          !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR
+            ? { key: 'ssh.loadFailed' }
+            : { text: said },
         );
       }
       return undefined;
