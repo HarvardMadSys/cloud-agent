@@ -40,6 +40,17 @@ def listed(row: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows[:MAX_INCIDENTS_PER_BEAT]
 
 
+def reset_carried() -> None:
+    """Forget what earlier beats carried, as a new beat is built.
+
+    Only the answer to the beat being sent may confirm incidents, and only
+    those that beat carries: one an earlier beat carried but was never
+    answered for goes again with its group.
+    """
+    with _lock:
+        _carried.clear()
+
+
 def carry(row: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The incident rows a beat carries for one group, remembered for :func:`settle`."""
     rows = listed(row)
@@ -74,4 +85,4 @@ def confirm(client: SandboxManagerClient) -> None:
                 _confirmed.setdefault(sandbox_id, []).extend(ids)
 
 
-__all__ = ["carry", "confirm", "listed", "settle"]
+__all__ = ["carry", "confirm", "listed", "reset_carried", "settle"]
