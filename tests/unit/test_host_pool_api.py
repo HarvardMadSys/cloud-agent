@@ -614,8 +614,8 @@ class FakeHostPoolStore(AllCapabilities):
         self.checkpoints.append(dict(kwargs))
         return True
 
-    async def due_thread_sandbox_stop(self, **_kwargs: Any) -> dict[str, Any] | None:
-        return self.sandbox_stop_due
+    async def due_thread_sandbox_stops(self, **kwargs: Any) -> list[dict[str, Any] | None]:
+        return [self.sandbox_stop_due for _ in kwargs["observations"]]
 
 
 def _build_app(store: FakeHostPoolStore) -> FastAPI:

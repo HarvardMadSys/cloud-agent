@@ -20,9 +20,6 @@ from cloud_agent.schemas.archive_settings import (
     HostSandboxArchiveSettings,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.capacity_protocol import HostCapacityReport, parse_capacity_block
-from cloud_agent.schemas.workers import (
-    WorkerSandboxMember,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent_shared.host_settings import MAX_SETTINGS_KEYS
 
 #: The configuration reports a host may make about itself on the heartbeat.
@@ -30,6 +27,9 @@ HOST_CONFIG_REPORT_NAMES = frozenset({"runtime_registry_url"})
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import read_reports
 from cloud_agent_shared.sandbox_incidents import SandboxIncident, parse_incidents
+from cloud_agent_shared.sandbox_manager_wire import (
+    HeartbeatMember,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent_shared.sandbox_resources import (
     SandboxResourceSample,
     parse_sandbox_resource_sample,
@@ -38,7 +38,10 @@ from cloud_agent_shared.sandbox_restore import (
     SandboxCheckpointMember as SandboxCheckpointMember,
     SandboxCheckpointReceipt,
 )
-from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
+from cloud_agent_shared.shared_protocol import (
+    HEARTBEAT_RETAINED_MAX_ITEMS,
+    HOST_LAUNCH_ERROR_MAX_CHARS,
+)
 
 # The host name is charset-checked in the same shape and for the same reason
 # as ``WorkerClaimRequest.host``: it is a primary key an operator reads off a
@@ -203,7 +206,7 @@ class RetainedSandboxBeat(BaseModel):
         ),
     )
     shared_live: Literal[True] = True
-    members: list[WorkerSandboxMember] = Field(default_factory=list, max_length=128)
+    members: list[HeartbeatMember] = Field(default_factory=list, max_length=128)
     resource_usage: SandboxResourceSample | None = None
     terminal_count: StrictInt | None = Field(None, ge=0, le=4096)
     checkpoint: SandboxCheckpointBeat | None = None
@@ -342,11 +345,13 @@ class HostHeartbeatRequest(BaseModel):
     )
     retained_sandboxes: list[RetainedSandboxBeat] | None = Field(
         None,
-        max_length=4096,
+        max_length=HEARTBEAT_RETAINED_MAX_ITEMS,
         description=(
             "Exact Docker observations for restartable chat containers. The "
             "control plane reconciles only matching host/sandbox/container "
-            "generations and never treats an omitted row as deletion."
+            "generations and never treats an omitted row as deletion. A host "
+            "whose groups do not all fit in one beat, by count or within the "
+            "host request body limit, lists the rest on the beats that follow."
         ),
     )
     settings_applied: dict[str, int | float] | None = Field(

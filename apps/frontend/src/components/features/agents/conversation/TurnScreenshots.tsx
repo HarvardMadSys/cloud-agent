@@ -97,7 +97,7 @@ export function TurnScreenshots({ job }: { job: ScreenshotTurn }) {
   const shown = images.slice(-SHOWN);
   return (
     <section aria-label={t('turnScreenshots.title')} className="mt-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 dark:text-gray-500">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
         {t('turnScreenshots.title')}
       </h3>
       {images.length > SHOWN ? (
@@ -143,7 +143,7 @@ function Thumbnail({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="h-full w-full object-cover object-top" />
       ) : (
-        <span className="flex h-full items-center justify-center px-2 text-center text-[11px] text-gray-400 dark:text-gray-500">
+        <span className="flex h-full items-center justify-center px-2 text-center text-[11px] text-muted">
           {failed ? t('turnScreenshots.failed') : t('workspaceFiles.loadingImage')}
         </span>
       )}

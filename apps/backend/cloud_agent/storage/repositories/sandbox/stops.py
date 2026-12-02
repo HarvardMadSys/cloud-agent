@@ -30,6 +30,7 @@ from cloud_agent.storage.repositories.sandbox._common import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from datetime import datetime
 
 #: True when sandbox ``g`` has members and its owner deleted every one of
@@ -41,6 +42,61 @@ AND NOT EXISTS (
     JOIN agent_threads t ON t.id = m.thread_id
     WHERE m.sandbox_id = g.id AND t.deleted_at IS NULL
 )
+"""
+
+#: The stop fence of every listed group whose retained stop is due: idle past
+#: its deadline, or stopping, dirty or lost, with no operation open and no
+#: member turn running. ``$1``..``$4`` are the listed groups' origin threads,
+#: ids, containers and generations, and ``$5`` the host listing them. A group
+#: answers only for a listing naming exactly its origin thread, host, container
+#: and generation, and each answer carries the position of that listing.
+_DUE_STOPS_SQL = f"""
+SELECT beat.position, g.origin_thread_id AS thread_id, g.generation,
+       CASE
+           WHEN (g.state = {GroupState.STOPPING.sql} AND g.stop_requested_at IS NULL)
+             OR origin.activation_generation = 0 THEN 0::bigint
+           ELSE origin.activation_generation
+       END AS activation_generation,
+       CASE
+           WHEN EXISTS (
+               SELECT 1 FROM agent_thread_sandbox_memberships m
+               WHERE m.sandbox_id = g.id
+           ) AND NOT EXISTS (
+               SELECT 1 FROM agent_thread_sandbox_memberships m
+               WHERE m.sandbox_id = g.id
+                 AND COALESCE(m.context_status, '') <> 'lost'
+                 AND COALESCE(m.native_state, '') <> 'lost'
+           ) THEN 'lost'
+           WHEN g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)} THEN 'lost'
+           WHEN origin.activation_generation = 0 THEN 'orphaned_attempt'
+           WHEN g.state = {GroupState.STOPPING.sql} AND g.stop_requested_at IS NULL
+               THEN 'orphaned_attempt'
+           ELSE 'idle'
+       END AS reason,
+       TRUE AS shared_live,
+       (
+           SELECT COALESCE(
+               jsonb_object_agg(m.thread_id, m.activation_generation),
+               '{{}}'::jsonb
+           )
+           FROM agent_thread_sandbox_memberships m
+           WHERE m.sandbox_id = g.id
+       ) AS member_activation_generations
+FROM unnest($1::text[], $2::text[], $3::text[], $4::bigint[])
+    WITH ORDINALITY AS beat(thread_id, sandbox_id, container_id, generation, position)
+JOIN agent_sandboxes g
+  ON g.id = beat.sandbox_id AND g.origin_thread_id = beat.thread_id
+ AND g.container_id = beat.container_id AND g.generation = beat.generation
+JOIN agent_thread_sandbox_memberships origin
+  ON origin.sandbox_id = g.id AND origin.thread_id = g.origin_thread_id
+WHERE g.host = $5
+  AND g.active_operation_count = 0
+  AND NOT {member_turn_running("g")}
+  AND (
+        (g.state = {GroupState.RUNNING.sql} AND g.idle_deadline IS NOT NULL
+            AND g.idle_deadline <= clock_timestamp())
+        OR g.state IN {sql_list(GroupState.STOPPING, GroupState.STOPPED_DIRTY, GroupState.LOST)}
+  )
 """
 
 
@@ -306,71 +362,35 @@ class GroupStopMixin(SandboxRepositoryBase):
             )
             return await release_covered_sandboxes(conn, hosts, live_host=True)
 
-    async def due_thread_sandbox_stop(
-        self,
-        *,
-        thread_id: str,
-        host: str,
-        sandbox_id: str,
-        container_id: str,
-        sandbox_generation: int,
-    ) -> dict[str, Any] | None:
-        """Return the exact shared-group fence for a due retained stop."""
+    async def due_thread_sandbox_stops(
+        self, *, host: str, observations: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any] | None]:
+        """Return the exact shared-group fence of each listed group whose stop is due.
+
+        Each observation names a group as ``host`` lists it (``thread_id``,
+        ``sandbox_id``, ``container_id`` and ``sandbox_generation``) and gets
+        its answer, in order: the fence for its due retained stop, or ``None``.
+        One statement checks them all, each against exactly the conditions it
+        would meet alone, so a host beat listing thousands of groups costs one
+        round trip rather than one per group.
+        """
+        if not observations:
+            return []
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                f"""
-                SELECT g.origin_thread_id AS thread_id, g.generation,
-                       CASE
-                           WHEN (g.state = {GroupState.STOPPING.sql} AND g.stop_requested_at IS NULL)
-                             OR origin.activation_generation = 0 THEN 0::bigint
-                           ELSE origin.activation_generation
-                       END AS activation_generation,
-                       CASE
-                           WHEN EXISTS (
-                               SELECT 1 FROM agent_thread_sandbox_memberships m
-                               WHERE m.sandbox_id = g.id
-                           ) AND NOT EXISTS (
-                               SELECT 1 FROM agent_thread_sandbox_memberships m
-                               WHERE m.sandbox_id = g.id
-                                 AND COALESCE(m.context_status, '') <> 'lost'
-                                 AND COALESCE(m.native_state, '') <> 'lost'
-                           ) THEN 'lost'
-                           WHEN g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)} THEN 'lost'
-                           WHEN origin.activation_generation = 0 THEN 'orphaned_attempt'
-                           WHEN g.state = {GroupState.STOPPING.sql} AND g.stop_requested_at IS NULL
-                               THEN 'orphaned_attempt'
-                           ELSE 'idle'
-                       END AS reason,
-                       TRUE AS shared_live,
-                       (
-                           SELECT COALESCE(
-                               jsonb_object_agg(m.thread_id, m.activation_generation),
-                               '{{}}'::jsonb
-                           )
-                           FROM agent_thread_sandbox_memberships m
-                           WHERE m.sandbox_id = g.id
-                       ) AS member_activation_generations
-                FROM agent_sandboxes g
-                JOIN agent_thread_sandbox_memberships origin
-                  ON origin.sandbox_id = g.id AND origin.thread_id = g.origin_thread_id
-                WHERE g.id = $1 AND g.origin_thread_id = $2 AND g.host = $3
-                  AND g.container_id = $4 AND g.generation = $5
-                  AND g.active_operation_count = 0
-                  AND NOT {member_turn_running("g")}
-                  AND (
-                        (state = {GroupState.RUNNING.sql} AND idle_deadline IS NOT NULL
-                            AND idle_deadline <= clock_timestamp())
-                        OR state IN {sql_list(GroupState.STOPPING, GroupState.STOPPED_DIRTY, GroupState.LOST)}
-                  )
-                """,
-                sandbox_id,
-                thread_id,
+            rows = await conn.fetch(
+                _DUE_STOPS_SQL,
+                [str(observation["thread_id"]) for observation in observations],
+                [str(observation["sandbox_id"]) for observation in observations],
+                [str(observation["container_id"]) for observation in observations],
+                [int(observation["sandbox_generation"]) for observation in observations],
                 host,
-                container_id,
-                sandbox_generation,
             )
-        if row is None:
-            return None
-        result = dict(row)
-        result["member_activation_generations"] = load_json(result["member_activation_generations"])
-        return result
+        answers: list[dict[str, Any] | None] = [None] * len(observations)
+        for row in rows:
+            result = dict(row)
+            position = int(result.pop("position"))
+            result["member_activation_generations"] = load_json(
+                result["member_activation_generations"]
+            )
+            answers[position - 1] = result
+        return answers

@@ -519,13 +519,13 @@ function ConversationsTable({
                   </Link>
                   {/* The repository gives way first, so a narrow table keeps titles. */}
                   <span
-                    className="min-w-0 shrink-[4] truncate text-xs text-gray-400 dark:text-gray-500"
+                    className="min-w-0 shrink-[4] truncate text-xs text-muted"
                     title={conversation.repo ?? 'Start from scratch'}
                   >
                     {repoName(conversation.repo)}
                   </span>
                   {(conversation.deleted_at || conversation.archived_at) && (
-                    <span className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+                    <span className="shrink-0 text-xs text-muted">
                       {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
                     </span>
                   )}

@@ -101,7 +101,7 @@ export function AssistantStepDetails({
             <ToolCallList tools={tools} onSelectStep={onSelectStep} />
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           This is the content the platform stored. A runtime may keep only some of the response
           blocks, so this is not a claim to reproduce the complete model output.
         </p>
@@ -140,7 +140,7 @@ export function AssistantStepDetails({
             />
           ))}
         </div>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           These are the events the control plane stored after the runtime normalized them. When the
           raw provider response was not kept, this cannot show it.
         </p>
@@ -155,7 +155,7 @@ export function AssistantStepDetails({
           {step.nativeMessageId || step.nativeItemId ? (
             <span className="font-mono">{step.nativeMessageId ?? step.nativeItemId}</span>
           ) : (
-            <span className="text-gray-400 dark:text-gray-500">Not recorded</span>
+            <span className="text-muted">Not recorded</span>
           )}
         </DetailRow>
         <DetailRow
@@ -185,7 +185,7 @@ export function AssistantStepDetails({
           <EmptyNote>No message content was recorded.</EmptyNote>
         ) : null}
         {blocks.some((block) => block.type === 'thinking') ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="text-[11px] text-muted">
             {blocks.filter((block) => block.type === 'thinking').length} recorded thinking block
             {blocks.filter((block) => block.type === 'thinking').length === 1 ? '' : 's'} — open
             Preview to read them.

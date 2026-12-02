@@ -54,7 +54,7 @@ function ResultState({ step }: { step: TrajectoryStep }) {
       <>
         <TextBlock text={text} what="Result" maxHeight="max-h-40" />
         {stripped ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="text-[11px] text-muted">
             Terminal control sequences were removed; the text is what the tool printed.
           </p>
         ) : null}
@@ -161,7 +161,7 @@ export function ToolStepDetails({
         ) : step.payloadPreview ? (
           <>
             <TextBlock text={step.payloadPreview} what="Preview" />
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">
+            <p className="text-[11px] text-muted">
               Only a one-line preview of the arguments was stored for this call; the complete
               argument object was not recorded.
             </p>
@@ -202,7 +202,7 @@ export function ToolStepDetails({
           <>
             <ResultState step={step} />
             {resultEvents.length === 0 ? (
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              <p className="text-[11px] text-muted">
                 {step.status === 'waiting'
                   ? 'This call was issued on an attempt that is still running.'
                   : 'The attempt that issued this call has ended without storing a result.'}
@@ -223,7 +223,7 @@ export function ToolStepDetails({
           </DetailRow>
         </DetailRows>
         <EmptyNote>Tool schema was not recorded for this call.</EmptyNote>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-muted">
           The definition the model received is not stored with the call, so it is not reconstructed
           from the arguments or from the tool that happens to carry this name today.
         </p>
@@ -235,9 +235,7 @@ export function ToolStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
         {timingRows}
-        {timingNote ? (
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">{timingNote}</p>
-        ) : null}
+        {timingNote ? <p className="text-[11px] text-muted">{timingNote}</p> : null}
       </TabPanel>
     );
   }
@@ -280,7 +278,7 @@ export function ToolStepDetails({
               Assistant message ›
             </button>
           ) : (
-            <span className="text-gray-400 dark:text-gray-500">Not recorded</span>
+            <span className="text-muted">Not recorded</span>
           )}
         </DetailRow>
         <DetailRow
@@ -362,7 +360,7 @@ export function ToolStepDetails({
       <DetailSection title="Schema" onOpen={() => onSelectTab('schema')}>
         <p className="text-[12px] text-gray-800 dark:text-gray-200">
           <span className="font-mono">{step.toolName ?? step.label}</span>
-          <span className="text-gray-400 dark:text-gray-500"> · description not recorded</span>
+          <span className="text-muted"> · description not recorded</span>
         </p>
         <EmptyNote>Tool schema was not recorded for this call.</EmptyNote>
       </DetailSection>

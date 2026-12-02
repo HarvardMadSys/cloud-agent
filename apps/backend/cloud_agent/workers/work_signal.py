@@ -7,9 +7,29 @@ queued, requeued or ends (migration ``0029``), and the host claims again. The
 connection that hears it is the process's shared listener (``notifications``).
 
 A notification names the host when only that host can take the work: a
-retained conversation's turn runs where its group lives (migration ``0092``).
-Then only that host is woken, and every other host keeps waiting instead of
-spending a claim on work it cannot take. An empty one wakes every host.
+retained conversation's turn runs where its group lives (migration ``0092``),
+and while an operator pins new chats to one host, a conversation with no group
+yet runs there (``0129``). Then only that host is woken, and every other host
+keeps waiting instead of spending a claim on work it cannot take.
+
+Otherwise the work is a turn any host may take, such as every new
+conversation's, and the notification names the turn (``:`` and its job id,
+``0129``). It wakes one waiting host rather than all of them: woken together, a
+thousand idle hosts spent a thousand claims and two thousand credential reads
+on one turn, and held the whole pool for a second. The one woken is the host
+whose own wait ends soonest, so its claim is one it was about to make anyway.
+
+Every claim's answer comes back here with the turn it took
+(:meth:`WorkSignal.claim_answered`), and a turn taken closes the change that
+announced it, whoever took it. A woken host that found nothing wakes the next
+waiting host that has not claimed since its change, and so on until a claim
+takes that turn or every waiting host has tried, so a host that cannot take
+the work does not leave it to the others' timeouts. A woken host that has not
+answered within :data:`CLAIM_ANSWER_S` counts as having found nothing. That is
+checked lazily, whenever the signal is next used (a notification, a wait or a
+claim's answer), not on a timer of its own; with hosts waiting, waits arrive
+all the time. Every host that is not woken still claims when its own wait times
+out, as before.
 
 The token a host passes back is this process's own, so it assumes what the
 lifespan already does: one main API process. Its reaper and maintenance loops
@@ -20,9 +40,44 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import heapq
 import secrets
+import time
 
 CHANNEL = "agent_work_available"
+
+#: Hosts woken at once for a change any host may take. When the woken host can
+#: take the work, its claim is the only one the change costs; when it cannot,
+#: its empty claim wakes the next. So this bounds the claims a change costs, not
+#: how many hosts it can reach.
+WAKE_HOSTS = 1
+
+#: How long a woken host has to answer with a claim before the next host is
+#: woken anyway. A host can be woken and not claim: it stopped, an environment
+#: test took the slot it had, or it is refreshing its runtime qualification.
+#: Checked lazily (``WorkSignal._expire``).
+CLAIM_ANSWER_S = 1.0
+
+#: What starts a payload that names a turn rather than a host (``0129``). No host
+#: name can start with it (``HOST_NAME_PATTERN``).
+TURN_PREFIX = ":"
+
+#: The most changes kept open at once. A change is open until a claim takes its
+#: turn or every waiting host has tried; past this the oldest is forgotten, and
+#: its turn is left to the hosts' timeouts.
+OPEN_CHANGES = 4096
+
+
+class _Wait:
+    """One parked wait: when it ends, what its host has seen, and its wake-up."""
+
+    __slots__ = ("deadline", "seen", "woken")
+
+    def __init__(self, deadline: float, seen: int) -> None:
+        self.deadline = deadline
+        #: The generation of host-less changes its host's last claim came after.
+        self.seen = seen
+        self.woken = asyncio.Event()
 
 
 class WorkSignal:
@@ -41,7 +96,17 @@ class WorkSignal:
         #: Changes only one host can take, by host. ``None`` counts every one of
         #: them, for a wait that names no host.
         self._host_generation: dict[str | None, int] = {}
-        self._changed: dict[str | None, asyncio.Event] = {}
+        self._waits: dict[str | None, set[_Wait]] = {}
+        #: Hosts woken for a change any host may take whose claim has not
+        #: answered yet: the generation they were woken for, and when.
+        self._woken: dict[str, tuple[int, float]] = {}
+        #: Wake-ups a change found no parked host for. The next host that waits
+        #: with a token from before that change claims at once instead.
+        self._spare = 0
+        #: Changes any host may take whose turn no claim has taken yet, oldest
+        #: first: by generation, the turn each announced, or ``None`` for a
+        #: notification that named none.
+        self._open: dict[int, str | None] = {}
 
     def token_for(self, host: str | None) -> str:
         """The token ``host`` passes back to wait for a newer one."""
@@ -52,52 +117,188 @@ class WorkSignal:
         """The current token of a wait that names no host."""
         return self.token_for(None)
 
-    def notify(self, host: str | None = None) -> None:
-        """Advance the tokens a change concerns and release the waits on them.
+    def notify(self, host: str | None = None, *, turn: str | None = None) -> None:
+        """Advance the tokens a change concerns and wake the waits it is for.
 
-        Without ``host`` the change may be any host's work, and every wait is
-        released. With one it is work only that host can take: its token and the
-        host-less one advance, and only those waits are released.
+        Without ``host`` the change may be any host's work, ``turn`` when the
+        notification named it: every token advances, the change stays open
+        until a claim takes that turn, and :data:`WAKE_HOSTS` waiting hosts are
+        woken, with every wait that names no host. With ``host`` it is work only
+        that host can take: its token and the host-less one advance, and only
+        those waits are released.
         """
+        self._expire()
         if host is None:
             self._generation += 1
-            released = list(self._changed.values())
-            self._changed.clear()
-        else:
-            released = []
-            for key in (host, None):
-                self._host_generation[key] = self._host_generation.get(key, 0) + 1
-                changed = self._changed.pop(key, None)
-                if changed is not None:
-                    released.append(changed)
-        for changed in released:
-            changed.set()
+            self._open[self._generation] = turn
+            while len(self._open) > OPEN_CHANGES:
+                del self._open[next(iter(self._open))]
+            self._release(None)
+            woken = self._wake(self._generation, WAKE_HOSTS)
+            self._spare = min(WAKE_HOSTS, self._spare + WAKE_HOSTS - woken)
+            return
+        for key in (host, None):
+            self._host_generation[key] = self._host_generation.get(key, 0) + 1
+            self._release(key)
 
     async def wait(self, since: str | None, timeout_s: float, *, host: str | None = None) -> str:
-        """Return ``host``'s token once it differs from ``since``, or after ``timeout_s``.
+        """Return ``host``'s token once its wait is woken, or after ``timeout_s``.
 
-        A host passes the token it held *before* its last claim, so a change
-        that claim may have missed has already advanced it and this answers at
-        once. So does no token, or one from an earlier process: what changed
-        since is unknown, and claiming again costs one query. A change only
-        another host can take does neither.
+        A host passes the token it held *before* its last claim. One from an
+        earlier process, none at all, or one behind on work only this host can
+        take answers at once: what changed since is unknown, or is this host's
+        alone, and claiming again costs one query. One behind only on work any
+        host may take answers at once while that change has woken fewer hosts
+        than :data:`WAKE_HOSTS`; otherwise the wait parks as one whose host has
+        not claimed since the change, which the next empty claim may wake.
         """
+        self._expire()
         current = self.token_for(host)
+        seen = self._generation
         if since != current:
-            return current
-        changed = self._changed.setdefault(host, asyncio.Event())
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(changed.wait(), timeout_s)
+            behind = self._seen(since, host)
+            if behind is None or host is None:
+                return current
+            if self._spare:
+                self._spare -= 1
+                self._woken[host] = (self._generation, time.monotonic())
+                return current
+            seen = behind
+        parked = _Wait(time.monotonic() + timeout_s, seen)
+        waits = self._waits.setdefault(host, set())
+        waits.add(parked)
+        try:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(parked.woken.wait(), timeout_s)
+        finally:
+            waits.discard(parked)
+            if not waits and self._waits.get(host) is waits:
+                del self._waits[host]
         return self.token_for(host)
 
+    def claim_answered(self, host: str, *, claimed: str | None) -> None:
+        """A claim by ``host`` answered, with the turn it took or with nothing.
+
+        A turn taken closes every change that announced it, whoever took it: a
+        host woken for that change that then finds nothing wakes no one, and no
+        chain walks the waiting hosts for a turn a timeout's claim already took.
+        It closes nothing else, so a turn only this host could take (a retained
+        group's, or a pinned new chat's) settles no change any host may take,
+        and neither does another change's turn. A woken host whose change is
+        still open owes an answer for it, which its next claim gives. A woken
+        host that found nothing wakes the next waiting host that has not
+        claimed since its change.
+        """
+        woken = self._woken.pop(host, None)
+        if claimed is not None:
+            for generation in [g for g, turn in self._open.items() if turn == claimed]:
+                del self._open[generation]
+        if woken is None:
+            self._expire()
+            return
+        generation = woken[0]
+        if claimed is None:
+            self._pass_on(generation)
+        elif generation in self._open:
+            if self._open[generation] is None:
+                # A notification that named no turn (one not from the trigger):
+                # nothing says which turn it was, so the host it woke settles it
+                # by taking any turn, as every success did before turns were named.
+                del self._open[generation]
+            else:
+                self._woken[host] = (generation, time.monotonic())
+        self._expire()
+
+    def outstanding(self) -> int:
+        """How many changes any host may take are still open; for tests and diagnostics."""
+        return len(self._open)
+
+    def waiting(self, host: str | None) -> int:
+        """How many waits of ``host`` are parked; for tests and diagnostics."""
+        return len(self._waits.get(host, ()))
+
     def notified(self, payload: str) -> None:
-        """Work may have appeared, for the host the payload names or for any host."""
-        self.notify(payload or None)
+        """Work may have appeared: for the host the payload names, or the turn any host may take."""
+        if payload.startswith(TURN_PREFIX):
+            self.notify(turn=payload.removeprefix(TURN_PREFIX) or None)
+        else:
+            self.notify(payload or None)
 
     def reset(self, *, listening: bool) -> None:
         """A notification sent while nothing listened is gone: claim to find out.
 
-        That costs every waiting host a query, where missing it costs a wait.
+        It may have been any host's, so every parked wait is released, and a new
+        instance makes every token in flight answer its next wait at once. That
+        costs every waiting host a query, where missing it costs a wait.
         """
         _ = listening
-        self.notify()
+        self._instance = secrets.token_hex(6)
+        self._woken.clear()
+        self._open.clear()
+        self._spare = 0
+        for key in list(self._waits):
+            self._release(key)
+
+    def _seen(self, since: str | None, host: str | None) -> int | None:
+        """The host-less generation ``since`` names, when that is all it is behind on."""
+        instance, _, rest = (since or "").partition(":")
+        generation, _, host_generation = rest.partition(":")
+        if instance != self._instance or host_generation != str(self._host_generation.get(host, 0)):
+            return None
+        with contextlib.suppress(ValueError):
+            seen = int(generation)
+            if 0 <= seen < self._generation:
+                return seen
+        return None
+
+    def _release(self, key: str | None) -> None:
+        """Release every wait parked under ``key``."""
+        for parked in self._waits.get(key, ()):
+            parked.woken.set()
+
+    def _wake(self, generation: int, count: int) -> int:
+        """Wake up to ``count`` hosts that have not claimed since ``generation``.
+
+        The waits that end soonest go first. Returns how many hosts were woken.
+        """
+        candidates = [
+            (host, parked)
+            for host, waits in self._waits.items()
+            if host is not None and host not in self._woken
+            for parked in waits
+            if parked.seen < generation and not parked.woken.is_set()
+        ]
+        now = time.monotonic()
+        woken = 0
+        for host, parked in heapq.nsmallest(count, candidates, key=lambda pair: pair[1].deadline):
+            if host in self._woken:
+                continue
+            parked.woken.set()
+            self._woken[host] = (generation, now)
+            woken += 1
+        return woken
+
+    def _pass_on(self, generation: int) -> None:
+        """Hand a woken host's wake-up on, unless the change's turn has been taken.
+
+        With no waiting host left that has not claimed since, the change closes:
+        its turn is left to the hosts' timeouts, and to a spare wake-up for a
+        host whose claim was in flight.
+        """
+        if generation not in self._open:
+            return
+        if not self._wake(generation, 1):
+            del self._open[generation]
+            self._spare = min(WAKE_HOSTS, self._spare + 1)
+
+    def _expire(self) -> None:
+        """Count a woken host that has not answered in time as having found nothing."""
+        now = time.monotonic()
+        late = [
+            (host, generation)
+            for host, (generation, woken_at) in self._woken.items()
+            if now - woken_at >= CLAIM_ANSWER_S
+        ]
+        for host, generation in late:
+            del self._woken[host]
+            self._pass_on(generation)

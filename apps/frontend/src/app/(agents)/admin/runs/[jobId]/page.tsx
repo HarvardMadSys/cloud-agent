@@ -213,9 +213,7 @@ function RunDetails({ jobId }: { jobId: string }) {
             {detail.run.state === 'queued' && (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Waiting to start</p>
             )}
-            <p className="mt-2 break-all font-mono text-xs text-gray-400 dark:text-gray-500">
-              {detail.run.id}
-            </p>
+            <p className="mt-2 break-all font-mono text-xs text-muted">{detail.run.id}</p>
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
               {(
                 [

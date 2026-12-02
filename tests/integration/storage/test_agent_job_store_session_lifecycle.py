@@ -20,7 +20,7 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
-from tests.support.db import heartbeat_one
+from tests.support.db import due_stop, heartbeat_one
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -174,7 +174,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     stopping = await group()
     assert stopping["state"] == "stopping" and stopping["stop_requested_at"] is not None
     assert stopping["deletion_state"] == "none"
-    due = await store.sandbox.due_thread_sandbox_stop(
+    due = await due_stop(store.sandbox)(
         thread_id=source["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],

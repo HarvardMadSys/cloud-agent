@@ -116,6 +116,12 @@ async def update_settings(
                 "current values, and review the changes again."
             ),
         ) from None
+    except settings.InvalidSetting as exc:
+        # Names the setting it refused, so the editor can mark that field.
+        raise HTTPException(
+            status_code=422,
+            detail={"error": {"type": "invalid_setting", "setting": exc.key, "message": str(exc)}},
+        ) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except settings.SettingsEncryptionError:

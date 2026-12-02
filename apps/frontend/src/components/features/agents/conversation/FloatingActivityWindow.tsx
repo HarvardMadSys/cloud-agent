@@ -271,7 +271,7 @@ export function FloatingActivityWindow({
             ))}
             <svg
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-1 right-1 h-3 w-3 text-gray-400 dark:text-gray-500"
+              className="pointer-events-none absolute bottom-1 right-1 h-3 w-3 text-muted"
               viewBox="0 0 12 12"
               fill="none"
               stroke="currentColor"

@@ -171,6 +171,7 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.accountState': '账号状态',
   'adminAccounts.mail.applicationState': '申请状态',
   'adminAccounts.mail.when': '发送时间（留空则立即发送）',
+  'adminAccounts.mail.whenPast': '这个时间已经过去。请选择将来的时间，或把发送时间留空以立即发送。',
   'adminAccounts.mail.preview': '预览',
   'adminAccounts.mail.test': '给我发一封测试邮件',
   'adminAccounts.mail.testSent': '测试邮件已发送到你自己的已验证邮箱。',
