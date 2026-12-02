@@ -570,15 +570,17 @@ def get_client_ip(request: Request) -> str:
     verbatim, so the leftmost entry is whatever the caller typed. Repeated
     header lines count as one list in order: HAProxy appends a line of its own
     rather than editing the caller's, and the first line is then all theirs.
+
+    ``X-Real-IP`` is never read. The setting says which header the proxy
+    writes; falling back to another one would believe a header the proxy may
+    pass through untouched, so a request without ``X-Forwarded-For`` records
+    the socket peer.
     """
     if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
         forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
         nearest_hop = forwarded.split(",")[-1].strip()
         if nearest_hop:
             return nearest_hop
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
     client = getattr(request, "client", None)
     return getattr(client, "host", None) or "unknown"
 
