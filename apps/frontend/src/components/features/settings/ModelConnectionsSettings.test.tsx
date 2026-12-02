@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -523,6 +523,9 @@ describe('reasoning levels', () => {
       anthropic_messages: { status: 'unknown', levels: [], reason: 'listing_unavailable' },
     },
   };
+  // The server stamps every refresh it commits, so its answer is a newer
+  // version of the connection and the page draws that card anew.
+  const refreshedAt = '2026-11-30T00:00:00Z';
 
   it('says what the provider declares, and that a model verified earlier is unknown', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue({
@@ -546,6 +549,7 @@ describe('reasoning levels', () => {
     vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
       ...connection,
       model_status: [declared, ready('another-model')],
+      updated_at: refreshedAt,
     });
     renderSettings();
     fireEvent.click(
@@ -554,8 +558,78 @@ describe('reasoning levels', () => {
     expect(
       await within(region()).findByText('Reasoning levels the provider declares: high, max'),
     ).toBeVisible();
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Reasoning levels updated from the provider.',
+    );
     expect(api.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
     expect(api.updateModelConnection).not.toHaveBeenCalled();
+  });
+
+  it('says while it refreshes, and when the provider declares the same levels', async () => {
+    let answer!: (value: api.ModelConnection) => void;
+    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    expect(within(region()).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    // Only when the levels were read differs: nothing on the card changes.
+    await act(async () =>
+      answer({
+        ...connection,
+        model_status: connection.model_status.map((status) => ({
+          ...status,
+          efforts_checked_at: refreshedAt,
+        })),
+        updated_at: refreshedAt,
+      }),
+    );
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Checked again: the provider declares the same reasoning levels.',
+    );
+    expect(
+      within(region()).getByRole('button', { name: 'Refresh reasoning levels' }),
+    ).toBeEnabled();
+  });
+
+  it('keeps the line only while the card shows the answer it describes', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts)
+      .mockResolvedValueOnce({ ...connection, updated_at: refreshedAt })
+      .mockRejectedValueOnce(new Error('limit'))
+      .mockResolvedValueOnce({ ...connection, updated_at: 'refreshed again' });
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'renamed',
+    });
+    renderSettings();
+    const refresh = async () =>
+      fireEvent.click(
+        await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+      );
+    const same = 'Checked again: the provider declares the same reasoning levels.';
+
+    await refresh();
+    expect(await within(region()).findByRole('status')).toHaveTextContent(same);
+    // The next action starts afresh: a failed refresh says only that it failed.
+    await refresh();
+    expect(await within(region()).findByRole('alert')).toHaveTextContent(
+      'Could not refresh the reasoning levels.',
+    );
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
+
+    await refresh();
+    expect(await within(region()).findByRole('status')).toHaveTextContent(same);
+    // An edit is a newer version still, which the line does not describe.
+    fireEvent.click(within(region()).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('keeps the card as it was when a refresh fails', async () => {
