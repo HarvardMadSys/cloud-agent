@@ -257,7 +257,7 @@ describe('where nothing is provided', () => {
     await unfolded();
   });
 
-  it('is the same on a control plane that predates provided models', async () => {
+  it('is the same when no model is provided', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     await unfolded();
   });

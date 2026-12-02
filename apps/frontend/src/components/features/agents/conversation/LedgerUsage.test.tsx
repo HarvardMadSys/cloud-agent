@@ -134,7 +134,7 @@ describe('LedgerUsage', () => {
   });
 
   it('never substitutes a conversation total for the current run', async () => {
-    // An older server's response, still carrying a conversation's sum.
+    // A response that also carries a conversation's sum.
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       ...usage(),
       conversation: { totals: { tokens_in: 2800, tokens_out: 900 }, turn_count: 3 },

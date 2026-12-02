@@ -550,7 +550,7 @@ describe('per-call resources, through both real adapters', () => {
     expect(screen.getByText('4.4s')).toBeInTheDocument();
     expect(screen.getByText('270MB')).toBeInTheDocument();
     // CPU and memory are unmeasured; process counts are also unknown because
-    // this fixture predates the guest observer. None of those is a measured 0.
+    // this fixture has no guest observer. None of those is a measured 0.
     expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.getAllByTitle('Not available').length).toBeGreaterThan(0);
     expect(screen.queryByText('0s')).toBeNull();
