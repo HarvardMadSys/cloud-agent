@@ -13,7 +13,7 @@ import type { AgentJob } from '../types';
 export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo: number }) {
   const t = useT();
   const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
-  const enabled = job.attemptTelemetryAvailable === true && attemptId !== undefined;
+  const enabled = attemptId !== undefined;
   const [retry, setRetry] = useState(0);
   const key = enabled ? `${job.id}:${attemptId}:${job.state}:${retry}` : null;
   const [loaded, setLoaded] = useState<{

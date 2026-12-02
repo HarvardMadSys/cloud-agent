@@ -20,9 +20,8 @@ function fixture(turns = 3, eventsPerTurn = 3) {
     metadata: null,
     created_at: null,
     updated_at: null,
-    spent_usd: null,
-    tokens_in: null,
-    tokens_out: null,
+    revision: 1,
+    thread_revision: 1,
     model_calls: null,
   }));
   let payloadReads = 0;

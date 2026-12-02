@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -80,7 +81,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue([]),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn(),
   getAgentJobGit: vi.fn(),
 }));

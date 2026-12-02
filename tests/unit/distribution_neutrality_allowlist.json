@@ -34,8 +34,6 @@
     "apps/backend/cloud_agent_shared/environment.py": 1,
     "apps/backend/cloud_agent_shared/environment_snapshots.py": 2,
     "apps/backend/cloud_agent_shared/sandbox_archive_settings.py": 2,
-    "apps/frontend/src/app/(agents)/admin/settings/SandboxArchiveSettings.test.tsx": 6,
-    "apps/frontend/src/app/(agents)/admin/settings/page.test.tsx": 1,
     "apps/frontend/src/lib/api/adminArchiveSettings.test.ts": 1,
     "deploy/control-plane/deploy.sh": 2,
     "deploy/host/Dockerfile.agent-runner": 3,

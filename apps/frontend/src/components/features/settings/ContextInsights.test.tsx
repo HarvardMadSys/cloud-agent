@@ -21,7 +21,6 @@ vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
 
 const ALL = {
   preset: 'all' as const,
-  days: null,
   since: '2023-01-02T00:00:00Z',
   until: '2026-10-15T12:00:00Z',
   day_timezone: 'UTC' as const,
