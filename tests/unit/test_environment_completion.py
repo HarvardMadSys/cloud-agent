@@ -16,6 +16,7 @@ import fcntl
 import os
 import queue
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -776,8 +777,36 @@ def local(tmp_path):
     made.reap()
 
 
-def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local):
-    script = "(while :; do echo svc; sleep 0.02; done) & sleep 0.3; echo last-line"
+def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_path, monkeypatch):
+    taken = tmp_path / "taken"
+    poll = EnvironmentProcess.poll
+
+    def poll_and_mark(process):
+        code = poll(process)
+        if code is not None:
+            taken.touch()
+        return code
+
+    # Marks when the host has taken the script's end from its receipt.
+    monkeypatch.setattr(EnvironmentProcess, "poll", poll_and_mark)
+    stop, stopped, took = (
+        shlex.quote(str(path)) for path in (tmp_path / "stop", tmp_path / "stopped", taken)
+    )
+    # A service that prints every 20 ms while the script runs, is silent from
+    # just before the script's last line until the host has taken the receipt,
+    # then prints on. What arrives before the host takes the receipt is shown
+    # with the script's output, so a service printing through that wait would
+    # put lines after the last one, more the later a busy machine ran the
+    # guest wait (20 were seen under `make check`).
+    service = (
+        f"while [ ! -e {stop} ]; do echo svc; sleep 0.02; done; touch {stopped}; "
+        f"while [ ! -e {took} ]; do sleep 0.01; done; "
+        "while :; do echo svc; sleep 0.02; done"
+    )
+    script = (
+        f"({service}) & sleep 0.3; touch {stop}; "
+        f"while [ ! -e {stopped} ]; do sleep 0.01; done; echo last-line"
+    )
     output = []
 
     result = run_setup(
@@ -793,14 +822,11 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local):
     assert result.exit_code == 0
     shown = "".join(output)
     # The service's lines written while the script ran are counted with it;
-    # what it writes after the end is drained, but what arrived before the
-    # receipt did. Those are the lines of the moments until the helper
-    # measures the pipe, which on a busy machine can be a few hundred
-    # milliseconds (20 lines were seen under `make check`). At one line per
-    # 20 ms, 25 lines are the half second the hand-over itself may take;
-    # reading until the stream went quiet kept a second's, about 50.
+    # what it writes once the host has the receipt is drained. Reading on
+    # until the stream went quiet would show those too.
+    assert "svc\n" in shown.split("last-line\n", 1)[0]
     assert "last-line\n" in shown
-    assert shown.split("last-line\n", 1)[1].count("svc\n") <= 25
+    assert shown.split("last-line\n", 1)[1].count("svc\n") == 0
     assert returned - local.status.stat().st_mtime < 0.5
 
 
