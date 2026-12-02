@@ -321,7 +321,6 @@ class _SharedLiveAttempt:
         settings: Mapping[str, float],
     ) -> None:
         job = plan.job
-        seed_spec = plan.seed_spec
         self.job = job
         self.runtime = runtime
         self.control = control
@@ -340,11 +339,11 @@ class _SharedLiveAttempt:
             runtime_id=str(reservation["runtime_id"]),
             runtime_version=reservation.get("runtime_version"),
             sandbox_image_digest=reservation.get("sandbox_image_digest"),
-            resident_slot_capacity=int(reservation.get("resident_slot_capacity") or plan.capacity),
-            memory_limit=str(reservation.get("memory_limit") or seed_spec.memory_limit),
-            cpu_limit=str(reservation.get("cpu_limit") or seed_spec.cpu_limit),
-            disk_limit_mib=int(reservation.get("disk_limit_mib", seed_spec.disk_limit_mib)),
-            stop_timeout_s=int(reservation.get("stop_timeout_seconds") or seed_spec.stop_timeout_s),
+            resident_slot_capacity=int(reservation["resident_slot_capacity"]),
+            memory_limit=str(reservation["memory_limit"]),
+            cpu_limit=str(reservation["cpu_limit"]),
+            disk_limit_mib=int(reservation["disk_limit_mib"]),
+            stop_timeout_s=int(reservation["stop_timeout_seconds"]),
         )
         self.activation_generation = int(reservation["activation_generation"])
         # A group the control plane moved here is recreated from its checkpoint,

@@ -196,21 +196,8 @@ _DECLARED: tuple[AuditAction, ...] = (
             "enable",
             "disable",
             "delete",
-            # No longer written: written while an administrator set a model's
-            # prices (``set_terms``) or its daily request limit (``set_limit``),
-            # and each account's budget and models (below). Rows remain, so
-            # they still read as what they were.
-            "set_terms",
-            "set_limit",
         )
     ),
-    AuditAction("agent.operator_model_user_budget.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_budget.clear", "accounts", "account"),
-    AuditAction("agent.operator_model_user_access.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_access.clear", "accounts", "account"),
-    # An account's own request limit on one model, from the same time.
-    AuditAction("agent.operator_model_user_limit.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_limit.clear", "accounts", "account"),
     # Servers in the pool.
     # Placement: no host named means "any available server".
     AuditAction("agent.runner_host.set_active", "servers", "host", "new_host", fixed_target="any"),

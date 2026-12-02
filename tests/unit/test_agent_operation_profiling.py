@@ -11,7 +11,6 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Mapping
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -1236,17 +1235,11 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
     assert profiling.manifest_for_measurement(measurement) == run.manifest.to_catalogue_payload()
     admission = measurement.run_manifest.admission_instances[0]
     assert admission is run.admission_instances[0]
-    assert isinstance(admission, Mapping)
-    assert admission["instance"] == PRODUCER_INSTANCE_ID
-    assert admission["max_operations"] == 7
-    assert tuple(admission) == ("instance", "max_operations")
-    assert len(admission) == 2
-    assert dict(admission) == {
+    assert admission == AdmissionInstance(instance=PRODUCER_INSTANCE_ID, max_operations=7)
+    assert admission.to_payload() == {
         "instance": PRODUCER_INSTANCE_ID,
         "max_operations": 7,
     }
-    with pytest.raises(KeyError):
-        admission["unknown"]
     flattened = {
         "run_id",
         "run_operations",
@@ -1265,11 +1258,11 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
         measurement.run_manifest.admission_instances[0].max_operations = 99
 
 
-def test_direct_run_manifest_freezes_legacy_admission_mappings():
-    """Direct callers cannot retain mutable admission aliases."""
-    admission = {"instance": "runner-a", "max_operations": 7}
+def test_direct_run_manifest_freezes_its_admissions():
+    """Direct callers cannot retain a mutable alias of the admission list."""
+    runner = AdmissionInstance(instance="runner-a", max_operations=7)
     existing = AdmissionInstance(instance="manager-a", max_operations=11)
-    admissions = [admission, existing]
+    admissions = [runner, existing]
     manifest = RunManifest(
         run_id="run-1",
         operations=frozenset({"attempt.startup"}),
@@ -1279,13 +1272,9 @@ def test_direct_run_manifest_freezes_legacy_admission_mappings():
     )
     projection = manifest.to_catalogue_payload()
 
-    admission["max_operations"] = 99
     admissions.clear()
 
-    assert manifest.admission_instances == (
-        AdmissionInstance(instance="runner-a", max_operations=7),
-        existing,
-    )
+    assert manifest.admission_instances == (runner, existing)
     assert manifest.admission_instances[1] is existing
     assert projection == {
         "run_id": "run-1",
@@ -1302,15 +1291,16 @@ def test_direct_run_manifest_freezes_legacy_admission_mappings():
     assert manifest.to_catalogue_payload() == projection
 
 
-def test_direct_run_manifest_rejects_non_mapping_admission_entries():
-    """Only the legacy mapping shape is accepted beside frozen entries."""
-    with pytest.raises(TypeError, match="admission_instances entries must be mappings"):
+@pytest.mark.parametrize("entry", [("runner-a", 7), {"instance": "runner-a", "max_operations": 7}])
+def test_direct_run_manifest_rejects_admission_entries_of_another_type(entry):
+    """Only frozen admission entries are accepted, never a mapping or a tuple."""
+    with pytest.raises(TypeError, match="admission_instances entries must be AdmissionInstance"):
         RunManifest(
             run_id="run-1",
             operations=frozenset({"attempt.startup"}),
             expires_at=datetime(2030, 1, 1, tzinfo=UTC),
             max_operations=7,
-            admission_instances=[("runner-a", 7)],
+            admission_instances=(entry,),
         )
 
 
