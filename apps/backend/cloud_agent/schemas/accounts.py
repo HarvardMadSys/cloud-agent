@@ -498,17 +498,23 @@ class LocaleRequest(_Request):
     @field_validator("chosen_at")
     @classmethod
     def _has_utc_time(cls, chosen_at: datetime | None) -> datetime | None:
-        """Refuse a time with no UTC equivalent: the route compares the choice in UTC.
+        """Read a time without an offset as UTC, and refuse one UTC cannot hold.
 
-        Only a time within a day of either end of what a ``datetime`` holds can
-        fail to convert, whether it has an offset or (read as this server's
-        local time) has none.
+        The route compares the choice in UTC. Read as this server's local time,
+        a time without an offset would be kept at an instant that depends on
+        the host's time zone (in the year 1, on its local mean time), so it is
+        read as UTC, the zone the page writes every time in. Then only a time
+        with an offset within a day of either end of what a ``datetime`` holds
+        can fail to convert.
         """
-        if chosen_at is not None:
-            try:
-                chosen_at.astimezone(UTC)
-            except (OverflowError, ValueError):
-                raise ValueError("This time is out of range.") from None
+        if chosen_at is None:
+            return None
+        if chosen_at.tzinfo is None:
+            return chosen_at.replace(tzinfo=UTC)
+        try:
+            chosen_at.astimezone(UTC)
+        except OverflowError:
+            raise ValueError("This time is out of range.") from None
         return chosen_at
 
 
