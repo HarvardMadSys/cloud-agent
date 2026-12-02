@@ -353,7 +353,7 @@ describe('TerminalWorkspace', () => {
   it('shows its empty state in Chinese', async () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     try {
       render(
         <LocaleProvider>
@@ -373,10 +373,9 @@ describe('TerminalWorkspace', () => {
   it('names an open terminal and its controls in Chinese', async () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue({
-      terminals: [terminal('term-1')],
-      max_sessions: 1,
-    });
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([terminal('term-1')], { max_sessions: 1 }),
+    );
     try {
       render(
         <LocaleProvider>
