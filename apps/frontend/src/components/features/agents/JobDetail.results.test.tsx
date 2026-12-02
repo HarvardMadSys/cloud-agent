@@ -102,6 +102,7 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
     conversation_state: 'idle',
     cancel_requested: false,
     current_attempt_id: turn * 100,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,

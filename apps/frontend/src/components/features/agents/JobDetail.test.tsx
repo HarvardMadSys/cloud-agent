@@ -76,6 +76,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/questions', () => ({
   listThreadQuestions: vi
@@ -276,7 +277,7 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 
 /** A later turn of the conversation, as the thread read returns it. */
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
+  return jobRow({
     id: 'ajob_later',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
@@ -296,7 +297,7 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     model: 'qwen-test',
     model_connection_id: TEST_CONNECTION,
     ...overrides,
-  };
+  });
 }
 
 function openWorkspace() {
@@ -309,7 +310,7 @@ function addSideChat() {
 
 function sideChatFixture() {
   installSideChatLocks();
-  const source = {
+  const source = jobRow({
     id: 'tabs-main',
     thread_id: 'tabs-main-thread',
     sandbox_id: 'tabs-group',
@@ -327,7 +328,7 @@ function sideChatFixture() {
     model_connection_id: TEST_CONNECTION,
     repo: 'owner/repository',
     current_attempt_id: null,
-  } as AgentJobApi;
+  });
   const jobs = new Map([[source.id, source]]);
   let forks = 0;
   vi.mocked(getAgentJob).mockImplementation(async (id) => jobs.get(id)!);
@@ -407,7 +408,7 @@ describe('JobDetail', () => {
       threadId: 'thread-questions',
       currentAttemptId: 1,
     });
-    const latest = {
+    const latest = jobRow({
       id: 'newer-live-job',
       thread_id: 'thread-questions',
       turn_no: 2,
@@ -416,7 +417,7 @@ describe('JobDetail', () => {
       cancel_requested: false,
       native_state: 'ready',
       task_prompt: 'Next task',
-    } as AgentJobApi;
+    });
     vi.mocked(listThreadQuestions).mockResolvedValue({
       job_id: latest.id,
       attempt_id: 2,
@@ -1227,7 +1228,7 @@ describe('JobDetail', () => {
 
   it('lazily prepares a real side session and isolates Escape on the tab button', async () => {
     installSideChatLocks();
-    const source = {
+    const source = jobRow({
       id: 'real-main',
       thread_id: 'main-contract',
       sandbox_id: 'group',
@@ -1243,7 +1244,7 @@ describe('JobDetail', () => {
       model_connection_id: TEST_CONNECTION,
       repo: 'owner/repository',
       current_attempt_id: null,
-    } as AgentJobApi;
+    });
     const child = {
       ...source,
       id: 'real-side',
@@ -3702,12 +3703,10 @@ describe('JobDetail', () => {
               },
             ],
           })}
-          threadJobs={
-            [
-              { id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 },
-              { id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 },
-            ] as AgentJobApi[]
-          }
+          threadJobs={[
+            jobRow({ id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 }),
+            jobRow({ id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 }),
+          ]}
           events={
             [
               record(501, 'ajob_0', 1, 'tool_use', launch),
@@ -3790,23 +3789,22 @@ describe('JobDetail', () => {
       resources: null,
     });
     const historicalJobs = Array.from({ length: 50 }, (_, index) => ({
+      ...jobRow({ state: 'succeeded', published_pr_url: null }),
       id: `past-${index}`,
-      state: 'succeeded',
       turn_no: index + 1,
       current_attempt_id: index + 1,
       task_prompt: `Completed task ${index}`,
-      published_pr_url: null,
-    })) as AgentJobApi[];
+    }));
     const threadJobs = [
       ...historicalJobs,
-      {
+      jobRow({
         id: 'ajob_1',
         state: 'running',
         turn_no: 51,
         current_attempt_id: 51,
         task_prompt: 'Current task',
         published_pr_url: null,
-      } as AgentJobApi,
+      }),
     ];
     const historicalEvents: AgentThreadEventApi[] = historicalJobs.flatMap((turn, index) =>
       Array.from({ length: 100 }, (_, offset) => ({

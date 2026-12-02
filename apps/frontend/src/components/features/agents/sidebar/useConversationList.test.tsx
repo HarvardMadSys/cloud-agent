@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
+import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { jobRow } from '@/test/agentJobs';
 const api = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/api/agents', () => ({ listAgentConversations: api.list }));
 import {
@@ -13,14 +14,14 @@ import {
 } from './useConversationList';
 function row(id: string, title = id): AgentConversationApi {
   return {
-    job: {
+    job: jobRow({
       id,
       thread_id: id,
       turn_no: 1,
       repo: 'owner/repo',
       task_prompt: 'latest follow-up',
       state: 'succeeded',
-    } as AgentJobApi,
+    }),
     title,
     archived: false,
     last_activity_at: '2026-09-01T10:00:00Z',

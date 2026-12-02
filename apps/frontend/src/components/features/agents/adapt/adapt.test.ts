@@ -6,13 +6,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobEventApi } from '@/lib/api/agents';
 import { getConversationState, toConversationState } from '../sidebar/conversationState';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, subagentDisplayEvents, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails, toDiffFiles } from './diff';
+import { RUNNING_JOB as JOB } from '@/test/agentJobs';
 
 describe('owner failure wording', () => {
   it.each([
@@ -131,26 +132,6 @@ describe('owner failure wording', () => {
     );
   });
 });
-
-const JOB: AgentJobApi = {
-  id: 'ajob_1',
-  repo: 'o/n',
-  task_prompt: 'fix the flaky test\nmore detail',
-  runtime: 'claude-code',
-  model: 'glm-5.1',
-  base_sha: 'abcdef1234567890',
-  state: 'running',
-  cancel_requested: false,
-  current_attempt_id: 1,
-  published_pr_url: null,
-  detail: null,
-  metadata: null,
-  created_at: null,
-  updated_at: null,
-  turn_no: 1,
-  revision: 1,
-  thread_revision: 1,
-};
 
 function event(
   id: number,

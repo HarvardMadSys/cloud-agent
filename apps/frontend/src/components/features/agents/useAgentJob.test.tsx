@@ -27,6 +27,7 @@ import {
 import { buildTrajectorySteps, turnContextFromJobs } from './trajectory/trajectorySteps';
 import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
 import { AgentReadProvider } from './AgentReadProvider';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -76,7 +77,7 @@ describe('useAgentJob history-to-stream handoff', () => {
   afterEach(() => resetAgentPush());
 
   function running(id = 'live-job'): AgentJobApi {
-    return {
+    return jobRow({
       id,
       thread_id: 'live-thread',
       state: 'running',
@@ -88,7 +89,7 @@ describe('useAgentJob history-to-stream handoff', () => {
       runtime: 'codex',
       model: 'test',
       revision: 1,
-    } as AgentJobApi;
+    });
   }
 
   function serve(job: AgentJobApi, history: AgentThreadEventApi[]) {
@@ -298,12 +299,7 @@ describe('useAgentJob history-to-stream handoff', () => {
 
   it('keeps older transcript activity on refresh when the selected turn has no events', async () => {
     const previous = { ...running('previous-job'), state: 'succeeded', turn_no: 1 } as AgentJobApi;
-    const current = {
-      ...running(),
-      state: 'queued',
-      turn_no: 2,
-      current_attempt_id: null,
-    } as AgentJobApi;
+    const current = jobRow({ ...running(), state: 'queued', turn_no: 2, current_attempt_id: null });
     const first = { ...event(1, 'message', { text: 'Older first' }), job_id: previous.id };
     const second = { ...event(2, 'message', { text: 'Older second' }), job_id: previous.id };
     serve(current, [first, second]);
@@ -355,12 +351,12 @@ describe('useAgentJob history-to-stream handoff', () => {
 
   it('keeps the previous live replies while the next turn metadata is pending', async () => {
     const first = { ...running(), turn_no: 1 } as AgentJobApi;
-    const next = {
+    const next = jobRow({
       ...running('next-job'),
       state: 'queued',
       turn_no: 2,
       current_attempt_id: null,
-    } as AgentJobApi;
+    });
     const before = event(1, 'message', { text: 'Saved first reply' });
     const live = event(2, 'message', { text: 'Streamed after the durable snapshot' });
     const thread = {
@@ -581,7 +577,7 @@ describe('useAgentJob history-to-stream handoff', () => {
 
 describe('useAgentJob live turn rows', () => {
   it('preserves and deduplicates streamed events while a history reload is pending', async () => {
-    const job = {
+    const job = jobRow({
       id: 'live-job',
       state: 'queued',
       conversation_state: 'queued',
@@ -593,7 +589,7 @@ describe('useAgentJob live turn rows', () => {
       model: 'test',
       title: 'Title',
       title_source: 'generated',
-    } as AgentJobApi;
+    });
     const before = event(1, 'message', { text: 'Before reload' });
     const during = event(2, 'message', { text: 'During reload' });
     const started = event(3, 'lifecycle', { phase: 'started' });
@@ -639,7 +635,7 @@ describe('useAgentJob live turn rows', () => {
   });
 
   it('retains live content after a failed read and merges it into the retry snapshot', async () => {
-    const job = {
+    const job = jobRow({
       id: 'live-job',
       state: 'running',
       conversation_state: 'running',
@@ -651,7 +647,7 @@ describe('useAgentJob live turn rows', () => {
       model: 'test',
       title: 'Title',
       title_source: 'generated',
-    } as AgentJobApi;
+    });
     const before = event(1, 'message', { text: 'Before reload' });
     const during = event(2, 'message', { text: 'During failed reload' });
     const publishing = event(3, 'lifecycle', { phase: 'publishing' });
@@ -692,7 +688,7 @@ describe('useAgentJob live turn rows', () => {
   });
 
   it('keeps the previous transcript while loading a follow-up without mixing their streams', async () => {
-    const first = {
+    const first = jobRow({
       id: 'live-job',
       state: 'running',
       current_attempt_id: 10,
@@ -702,7 +698,7 @@ describe('useAgentJob live turn rows', () => {
       runtime: 'codex',
       model: 'test',
       title_source: 'generated',
-    } as AgentJobApi;
+    });
     const next: AgentJobApi = {
       ...first,
       id: 'next-job',
@@ -752,8 +748,8 @@ describe('useAgentJob live turn rows', () => {
   });
 
   describe('when the conversation is read again', () => {
-    function turn(id: string, turn_no: number, state = 'succeeded'): AgentJobApi {
-      return {
+    function turn(id: string, turn_no: number, state: AgentJobApi['state'] = 'succeeded') {
+      return jobRow({
         id,
         thread_id: 'live-thread',
         state,
@@ -763,7 +759,7 @@ describe('useAgentJob live turn rows', () => {
         runtime: 'codex',
         model: 'test',
         title_source: 'generated',
-      } as AgentJobApi;
+      });
     }
 
     function stored(id: number, job: AgentJobApi): AgentThreadEventApi {
@@ -933,7 +929,7 @@ describe('useAgentJob live turn rows', () => {
 
   it('refreshes shared activity while the selected follow-up waits and hands off to its stream', async () => {
     vi.useFakeTimers();
-    const initial = {
+    const initial = jobRow({
       id: 'queued-followup',
       state: 'queued',
       conversation_state: 'running',
@@ -943,7 +939,7 @@ describe('useAgentJob live turn rows', () => {
       runtime: 'codex',
       model: 'test',
       title_source: 'generated',
-    } as AgentJobApi;
+    });
     vi.mocked(getAgentJob)
       .mockResolvedValueOnce(initial)
       .mockResolvedValueOnce({ ...initial, conversation_state: 'queued' })
@@ -984,7 +980,7 @@ describe('useAgentJob live turn rows', () => {
     'refreshes a %s turn while its conversation is %s and stops once idle',
     async (state, conversation_state) => {
       vi.useFakeTimers();
-      const initial = {
+      const initial = jobRow({
         id: 'old-job',
         state,
         conversation_state,
@@ -993,7 +989,7 @@ describe('useAgentJob live turn rows', () => {
         runtime: 'codex',
         model: 'test',
         title_source: 'generated',
-      } as AgentJobApi;
+      });
       vi.mocked(getAgentJob)
         .mockResolvedValueOnce(initial)
         .mockResolvedValue({ ...initial, conversation_state: 'idle' });
@@ -1023,7 +1019,7 @@ describe('useAgentJob live turn rows', () => {
     // The round on screen has settled and the next one has not been queued yet,
     // so the conversation reads idle while the platform still owes this goal a
     // round. The goal row is the only thing that says so.
-    const initial = {
+    const initial = jobRow({
       id: 'settled-round',
       state: 'succeeded',
       conversation_state: 'idle',
@@ -1047,7 +1043,7 @@ describe('useAgentJob live turn rows', () => {
         created_at: null,
         updated_at: null,
       },
-    } as AgentJobApi;
+    });
     vi.mocked(getAgentJob)
       .mockResolvedValueOnce(initial)
       .mockResolvedValue({
@@ -1076,7 +1072,7 @@ describe('useAgentJob live turn rows', () => {
 
   it('stops observing once the goal is no longer active', async () => {
     vi.useFakeTimers();
-    const initial = {
+    const initial = jobRow({
       id: 'finished-goal',
       state: 'succeeded',
       conversation_state: 'idle',
@@ -1100,7 +1096,7 @@ describe('useAgentJob live turn rows', () => {
         created_at: null,
         updated_at: null,
       },
-    } as AgentJobApi;
+    });
     vi.mocked(getAgentJob).mockResolvedValue(initial);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: 'live-thread',
@@ -1117,7 +1113,7 @@ describe('useAgentJob live turn rows', () => {
   });
 
   it('carries a replaced attempt into the rows that scope the inspector', async () => {
-    const initial = {
+    const initial = jobRow({
       id: 'live-job',
       state: 'running',
       current_attempt_id: 10,
@@ -1128,7 +1124,7 @@ describe('useAgentJob live turn rows', () => {
       model: 'test',
       created_at: '2026-09-11T10:00:00.000Z',
       title_source: 'generated',
-    } as AgentJobApi;
+    });
     vi.mocked(getAgentJob).mockResolvedValue(initial);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: 'live-thread',
@@ -1172,7 +1168,7 @@ describe('useAgentJob live turn rows', () => {
 describe('useAgentJob with the owner change stream', () => {
   afterEach(() => resetAgentPush());
 
-  const settled = {
+  const settled = jobRow({
     id: 'settled-job',
     state: 'succeeded',
     conversation_state: 'idle',
@@ -1186,7 +1182,7 @@ describe('useAgentJob with the owner change stream', () => {
     published_pr_url: null,
     revision: 2,
     thread_revision: 3,
-  } as AgentJobApi;
+  });
 
   function serve(job: AgentJobApi): void {
     vi.mocked(getAgentJob).mockResolvedValue(job);

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentJobApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
 const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn() }));
 // The account menu loads the profile and has its own tests.
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-menu" /> }));
@@ -45,14 +45,14 @@ import { AgentsSidebar } from './AgentsSidebar';
 import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences';
 function row(id: string, repo = 'owner/repo', pinned = false) {
   return {
-    job: {
+    job: jobRow({
       id,
       thread_id: id,
       repo,
       state: 'succeeded',
       task_prompt: id,
       pinned_at: pinned ? '2026-09-01' : null,
-    } as AgentJobApi,
+    }),
     title: id,
     archived: false,
     last_activity_at: '2026-09-01T00:00:00Z',

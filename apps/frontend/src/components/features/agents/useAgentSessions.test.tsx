@@ -11,6 +11,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { useAgentJob, useAgentProjects } from './useAgentJobs';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   listAgentProjects: vi.fn(),
@@ -21,13 +22,13 @@ vi.mock('@/lib/api/agents', () => ({
 }));
 
 function job(id: string): AgentJobApi {
-  return {
+  return jobRow({
     id,
     thread_id: `thread-${id}`,
     task_prompt: id,
     repo: 'owner/repo',
     state: 'succeeded',
-  } as AgentJobApi;
+  });
 }
 
 function pending<T>() {

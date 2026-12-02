@@ -26,6 +26,7 @@ const job = {
   state: 'running',
   cancel_requested: false,
   current_attempt_id: 1,
+  attempt_telemetry: [],
   published_pr_url: null,
   detail: null,
   metadata: null,

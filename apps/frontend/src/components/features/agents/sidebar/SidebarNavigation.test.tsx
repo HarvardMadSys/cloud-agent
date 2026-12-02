@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from '@/lib/api/agents';
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { jobRow } from '@/test/agentJobs';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
@@ -105,7 +106,7 @@ import {
 } from '../agentPush';
 function conversation(id: string, repo = 'owner/repo'): AgentConversationApi {
   return {
-    job: {
+    job: jobRow({
       id,
       thread_id: `thread-${id}`,
       turn_no: 1,
@@ -113,7 +114,7 @@ function conversation(id: string, repo = 'owner/repo'): AgentConversationApi {
       state: 'succeeded',
       task_prompt: 'Follow-up',
       created_at: '2026-09-01T00:00:00Z',
-    } as AgentJobApi,
+    }),
     title: `Task ${id}`,
     archived: false,
     last_activity_at: '2026-09-01T00:00:00Z',
@@ -438,7 +439,7 @@ describe('sidebar navigation interactions', () => {
 
   it('shares startup and navigation metadata while preserving the initial owner resync', async () => {
     api.pathname = '/a';
-    const job = { ...base[0].job, title_source: 'manual' };
+    const job: AgentJobApi = { ...base[0].job, title_source: 'manual' };
     let resolveJob!: (job: AgentJobApi) => void;
     let resolveThread!: (thread: { thread_id: string; title: string; jobs: AgentJobApi[] }) => void;
     api.get.mockReturnValueOnce(
@@ -461,11 +462,9 @@ describe('sidebar navigation interactions', () => {
     expect(api.get).toHaveBeenCalledOnce();
     expect(api.thread).toHaveBeenCalledOnce();
     expect(api.events).not.toHaveBeenCalled();
-    await act(async () => resolveJob(job as AgentJobApi));
+    await act(async () => resolveJob(job));
     expect(api.events).not.toHaveBeenCalled();
-    await act(async () =>
-      resolveThread({ thread_id: 'thread-a', title: 'Task a', jobs: [job as AgentJobApi] }),
-    );
+    await act(async () => resolveThread({ thread_id: 'thread-a', title: 'Task a', jobs: [job] }));
     await waitFor(() => expect(screen.getByTestId('detail-request-reader')).toHaveTextContent('a'));
     expect(api.events).toHaveBeenCalledOnce();
     expect(api.list).toHaveBeenCalledTimes(2);

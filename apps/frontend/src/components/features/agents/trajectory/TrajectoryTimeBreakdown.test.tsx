@@ -101,7 +101,7 @@ describe('TrajectoryTimeBreakdown', () => {
           job_id: first.id,
           attempts: [
             {
-              ...first.attempt_telemetry![0],
+              ...first.attempt_telemetry[0],
               tool_time_ms: 15_000,
               tool_calls_truncated: false,
               tool_timing_exact: false,
@@ -112,7 +112,7 @@ describe('TrajectoryTimeBreakdown', () => {
           job_id: second.id,
           attempts: [
             {
-              ...second.attempt_telemetry![0],
+              ...second.attempt_telemetry[0],
               tool_time_ms: 15_000,
               tool_calls_truncated: true,
               tool_timing_exact: true,
@@ -140,7 +140,7 @@ describe('TrajectoryTimeBreakdown', () => {
 
   it('includes retry execution without assigning selected resources to the earlier attempt', () => {
     const retry = job();
-    retry.attempt_telemetry!.unshift({
+    retry.attempt_telemetry.unshift({
       attempt_id: 1,
       attempt_no: 0,
       duration_ms: 30_000,

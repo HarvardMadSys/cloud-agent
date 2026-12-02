@@ -12,6 +12,7 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJobs';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -27,7 +28,7 @@ afterEach(() => {
 });
 
 const job = (turn: number) =>
-  ({
+  jobRow({
     id: `job-${turn}`,
     thread_id: 'thread',
     turn_no: turn,
@@ -41,7 +42,7 @@ const job = (turn: number) =>
     state: 'succeeded',
     current_attempt_id: null,
     repo: 'owner/repo',
-  }) as AgentJobApi;
+  });
 function page(turns: number[], next: string | null): AgentThreadApi {
   return {
     thread_id: 'thread',
