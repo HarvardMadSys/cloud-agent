@@ -403,7 +403,13 @@ class BroadcastPreviewResponse(BaseModel):
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
-    scheduled_at: UtcDatetime | None = None
+    scheduled_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When to send. Leave it out to send within the next pass. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class BroadcastEntry(BaseModel):
@@ -490,7 +496,14 @@ class LocaleRequest(_Request):
     """The interface language the owner chose, and when (a choice made signed out)."""
 
     locale: Literal["en", "zh-CN"]
-    chosen_at: UtcDatetime | None = None
+    chosen_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When the language was chosen, for a choice made signed out: the latest choice "
+            "wins. Leave it out for now; a later time counts as now. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class LocaleResponse(BaseModel):

@@ -12710,6 +12710,7 @@
                 "type": "null"
               }
             ],
+            "description": "When to send. Leave it out to send within the next pass. A time without an offset is read as UTC.",
             "title": "Scheduled At"
           },
           "subject": {
@@ -17184,6 +17185,7 @@
                 "type": "null"
               }
             ],
+            "description": "When the language was chosen, for a choice made signed out: the latest choice wins. Leave it out for now; a later time counts as now. A time without an offset is read as UTC.",
             "title": "Chosen At"
           },
           "locale": {

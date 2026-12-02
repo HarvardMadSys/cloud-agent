@@ -82,11 +82,13 @@ def _require_deliverable(rendered: RenderedBroadcast) -> None:
 SCHEDULE_GRACE = timedelta(minutes=1)
 
 
-def _require_to_come(scheduled_at: datetime | None) -> None:
+def _require_to_come(body: CreateBroadcastRequest) -> None:
     """Refuse a time already past: the next pass would send it at once, not then.
 
-    ``scheduled_at`` is in UTC: CreateBroadcastRequest's type holds it converted.
+    It takes the validated request, whose type holds ``scheduled_at`` in UTC,
+    so the comparison never meets a time without an offset.
     """
+    scheduled_at = body.scheduled_at
     if scheduled_at is not None and scheduled_at < datetime.now(UTC) - SCHEDULE_GRACE:
         raise typed_error(
             422,
@@ -158,7 +160,7 @@ async def create(
     _require_mail(request)
     rendered = _render(body)
     _require_deliverable(rendered)
-    _require_to_come(body.scheduled_at)
+    _require_to_come(body)
     accounts = local_accounts(request)
     broadcast_id = secrets.token_hex(16)
     await accounts.create_broadcast(
