@@ -1579,9 +1579,7 @@ async def test_a_residency_whose_connection_changed_is_released_and_ends_the_tur
 
 async def test_invalidation_releases_and_reports_every_stale_residency():
     store = _Store()
-    store.model_connections.stale = [
-        {"thread_id": "athr_1", "generation": 2, "host": "gone-host", "grant_id": ""}
-    ]
+    store.model_connections.stale = [{"thread_id": "athr_1", "generation": 2, "host": "gone-host"}]
     released = await invalidate_connection(
         store, user_id="owner-1", connection_id="mconn_" + "a" * 32
     )

@@ -36,6 +36,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.job_reads import read_job
 from tests.support.narrow_fakes import newest_turn_preferences
 from tests.support.owners import (
     CONNECTION_ID,
@@ -679,7 +680,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 "created_at": None,
             }
         )
-        return job
+        return self._read(job)
 
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
@@ -697,7 +698,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 continue
             if job.get("client_request_fingerprint") != fingerprint:
                 return {"error": "client_request_conflict"}
-            return job
+            return self._read(job)
         return None
 
     async def insert_follow_up(
@@ -822,7 +823,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 "created_at": None,
             }
         )
-        return job
+        return self._read(job)
 
     async def create_goal_round(
         self,
@@ -896,7 +897,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 "created_at": None,
             }
         )
-        return job
+        return self._read(job)
 
     # -- Pending messages --
     #
@@ -1338,7 +1339,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "source": {
                 "thread_id": operation["source_thread_id"],
                 "generation": 11,
-                "previous_grant_id": None,
                 "establishing_attempt_id": f"fork-source:{operation_id}",
                 "user_id": source["user_id"],
                 "model": source["model"],
@@ -1346,7 +1346,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "target": {
                 "thread_id": operation["target_thread_id"],
                 "generation": 12,
-                "previous_grant_id": None,
                 "establishing_attempt_id": f"fork-target:{operation_id}",
                 "user_id": source["user_id"],
                 "model": source["model"],
@@ -1385,7 +1384,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if operation is None or operation["state"] not in {"materialized", "ready"}:
             return None
         if operation["state"] == "ready":
-            return self.jobs.get(operation["target_anchor_job_id"])
+            return self._read(self.jobs[operation["target_anchor_job_id"]])
         copied = await self._copy_fork_history(
             source_job_id=operation["source_job_id"],
             user_id=operation["user_id"],
@@ -1415,7 +1414,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                     "group_members": shared_members,
                 }
         operation.update(state="ready", target_anchor_job_id=copied["id"])
-        return copied
+        return self._read(self.jobs[copied["id"]])
 
     async def get_thread_for_job(
         self,
@@ -1434,7 +1433,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         thread_id = job["thread_id"]
         jobs = sorted(
             (
-                {**item, "pinned_at": self.pinned_threads.get(thread_id)}
+                {**self._read(item), "pinned_at": self.pinned_threads.get(thread_id)}
                 for item in self.jobs.values()
                 if item["thread_id"] == thread_id
             ),
@@ -1474,12 +1473,15 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "stats": summarize_thread(job_ids=job_ids, attempts=attempts, events=events),
         }
 
+    def _read(self, job: dict[str, Any]) -> dict[str, Any]:
+        return read_job(job, self.jobs.values())
+
     async def get_job(self, job_id: str) -> dict[str, Any] | None:
         job = self.jobs.get(job_id)
         if job is None:
             return None
         return {
-            **job,
+            **self._read(job),
             "pinned_at": self.pinned_threads.get(job["thread_id"]),
             "archived_at": self.archived_threads.get(job["thread_id"]),
             # The live goal, under the job's keys — the shape ``JOB_SELECT``
@@ -1700,7 +1702,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         temporary: bool = False,
     ) -> list[dict[str, Any]]:
         jobs = [
-            {**job, "pinned_at": self.pinned_threads.get(job["thread_id"])}
+            {**self._read(job), "pinned_at": self.pinned_threads.get(job["thread_id"])}
             for job in self.jobs.values()
             if job["user_id"] == user_id
             and (job["thread_id"] in self.archived_threads) is archived
@@ -1740,7 +1742,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             )
             project["_threads"].add(job["thread_id"])
             project["task_count"] = len(project["_threads"])
-            if job["state"] in {"queued", "running", "publishing"}:
+            if job["state"] in {"queued", "running"}:
                 project["active_count"] += 1
             pinned_at = self.pinned_threads.get(job["thread_id"])
             if pinned_at is not None:
@@ -2375,7 +2377,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
         return_value={
             "conversations": [
                 {
-                    "job": job,
+                    "job": await store.get_job(job_id),
                     "title": "Original conversation title",
                     "archived": True,
                     "last_activity_at": job["updated_at"],
@@ -4958,7 +4960,6 @@ async def test_worker_residency_establish_uses_the_token_attempt_fence(
             "thread_id": store.jobs[job_id]["thread_id"],
             "sandbox_id": "asbx_test",
             "generation": 7,
-            "previous_grant_id": None,
             "establishing_attempt_id": kwargs["attempt_id"],
             "user_id": _OWNER,
             "model": store.jobs[job_id]["model"],
@@ -5871,14 +5872,9 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
 
 
 async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):
-    """Publishing is the platform's, not the sandbox runner's.
+    """A worker token cannot write a job's publish record: those routes are gone.
 
-    These endpoints had no production caller — the runner leaves publishing to
-    the platform and the publisher uses its own claim path — while letting a
-    worker token write `published_pr_url` from an arbitrary string. That marked
-    the job succeeded, showed the owner that URL, and made the real publisher
-    skip the job forever (it only claims rows where the URL is null), so the
-    patch was never gated or pushed.
+    One could set `published_pr_url` to any string and show the owner that URL.
     """
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))

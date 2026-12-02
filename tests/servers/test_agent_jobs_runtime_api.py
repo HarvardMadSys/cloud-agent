@@ -985,8 +985,8 @@ async def test_session_delete_revokes_and_closes_released_residencies(
 ):
     """A deleted chat's credential ends now; its host is told to close the process."""
     released = [
-        {"thread_id": "athr_1", "generation": 4, "host": "runner-a", "grant_id": "agr_1"},
-        {"thread_id": "athr_2", "generation": 2, "host": "runner-a", "grant_id": ""},
+        {"thread_id": "athr_1", "generation": 4, "host": "runner-a"},
+        {"thread_id": "athr_2", "generation": 2, "host": "runner-a"},
     ]
     delete = AsyncMock(
         return_value={"thread_ids": ["athr_1", "athr_2"], "released_residencies": released}
@@ -1031,7 +1031,6 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
             "thread_id": f"athr_{index}",
             "generation": 1,
             "host": "runner-a",
-            "grant_id": f"agr_{index}",
         }
         for index in range(20)
     ]
