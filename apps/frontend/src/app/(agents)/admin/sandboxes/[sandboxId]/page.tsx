@@ -260,9 +260,9 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const idleBlocked = sandbox
     ? sandbox.active_attempt_count > 0
       ? 'Wait for all active turns to finish.'
-      : (sandbox.active_operation_count ?? 0) > 0
+      : sandbox.active_operation_count > 0
         ? 'Wait for active workspace operations to finish.'
-        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state ?? '')
+        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state)
           ? 'Wait for the workspace snapshot to finish.'
           : null
     : null;
@@ -271,7 +271,6 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     sandbox.state === 'running' &&
     !deletionPending &&
     !deletionComplete &&
-    sandbox.generation != null &&
     sandbox.container_id,
   );
   const deleteBlocked = !sandbox
@@ -285,9 +284,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
         : sandbox.state !== 'stopped' && sandbox.state !== 'running'
           ? notStoppedReason(sandbox, 'deleting', serverNow)
           : (idleBlocked ??
-            (sandbox.generation == null || !sandbox.container_id
-              ? 'The retained container identity is unavailable.'
-              : null));
+            (!sandbox.container_id ? 'The retained container identity is unavailable.' : null));
   const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
 
   async function requestDeletion(discard = false) {
@@ -308,7 +305,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     setActionError(null);
     try {
       const reviewed = {
-        generation: sandbox.generation!,
+        generation: sandbox.generation,
         container_id: sandbox.container_id,
         last_activity_at: sandbox.last_activity_at,
       };
@@ -705,7 +702,7 @@ function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
         Source: {event.source}
         {event.actor_id ? ` · Actor: ${event.actor_id}` : ''}
-        {event.generation !== undefined && <> · Generation {event.generation}</>}
+        {` · Generation ${event.generation}`}
         {' · '}Event #{event.id}
       </p>
       {details.length > 0 && (

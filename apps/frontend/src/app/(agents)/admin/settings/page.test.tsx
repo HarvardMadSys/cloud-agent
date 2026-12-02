@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool, HostSettingDefinition } from '@/lib/api/admin';
-import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -79,7 +78,7 @@ import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
-import { applicationSnapshot, upgrades } from './settingsTestFixtures';
+import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -99,20 +98,7 @@ const cloudLabDefaults = {
 const getArchiveSettings = vi.mocked(getSandboxArchiveSettings);
 const updateArchiveSettings = vi.mocked(updateSandboxArchiveSettings);
 
-const archiveSettings: SandboxArchiveSettings = {
-  enabled: false,
-  s3_uri: 's3://freeinference/cloud-agent/sandbox',
-  region: 'us-east-1',
-  kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
-  expected_bucket_owner: '123456789012',
-  aws_access_key_id: '',
-  aws_secret_access_key_configured: false,
-  max_archive_bytes: 2_147_483_648,
-  multipart_threshold_bytes: 8_388_608,
-  multipart_part_bytes: 8_388_608,
-  revision: 1,
-  updated_at: null,
-};
+const archiveSettings = sandboxArchiveSettings();
 
 function organizedApplicationSnapshot(): AgentAdminSettings {
   const fields = [
@@ -610,33 +596,29 @@ describe('application category tabs', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   });
 
-  it.each([
-    ['Sign-in', 'General', 'Sign-in authorization URL'],
-    ['Appearance', 'General', 'Application name'],
-  ])(
-    'resolves an existing %s category URL to %s after definitions load',
-    async (legacy, merged, label) => {
-      const pending = deferred<AgentAdminSettings>();
-      vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-      window.history.replaceState(
-        null,
-        '',
-        `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId(legacy))}`,
-      );
-      const query = window.location.search;
-      renderSettings();
-      expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-      await act(async () => pending.resolve(organizedApplicationSnapshot()));
-      expect(screen.getByRole('tab', { name: merged })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tabpanel', { name: merged })).toBeVisible();
-      expect(screen.getByLabelText(label)).toBeVisible();
-      expect(screen.queryByRole('tab', { name: legacy })).not.toBeInTheDocument();
-      expect(window.location.search).toBe(query);
-    },
-  );
+  it('resolves a category URL after definitions load', async () => {
+    const pending = deferred<AgentAdminSettings>();
+    vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
+    window.history.replaceState(
+      null,
+      '',
+      `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId('Source control'))}`,
+    );
+    const query = window.location.search;
+    renderSettings();
+    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await act(async () => pending.resolve(organizedApplicationSnapshot()));
+    expect(screen.getByRole('tab', { name: 'Source control' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tabpanel', { name: 'Source control' })).toBeVisible();
+    expect(screen.getByLabelText('GitHub App ID')).toBeVisible();
+    expect(window.location.search).toBe(query);
+  });
 
   it('focuses a linked Source control field beside the other GitHub settings', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(organizedApplicationSnapshot());
@@ -812,7 +794,7 @@ describe('application category tabs', () => {
   });
 
   it.each(['', '?tab=application', '?tab=unknown', '?tab=application-missing'])(
-    'opens the first API category for the default or legacy URL %s',
+    'opens the first API category for the default or an unknown URL %s',
     async (query) => {
       window.history.replaceState(null, '', `/admin/settings${query}`);
       renderSettings();
@@ -941,7 +923,7 @@ describe('application category tabs', () => {
     });
     submit(registration);
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Identity & access settings saved.'),
+      expect(screen.getByRole('status')).toHaveTextContent('Accounts settings saved.'),
     );
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(setAgentAdminSettings).toHaveBeenNthCalledWith(
@@ -1005,7 +987,7 @@ describe('application category tabs', () => {
     selectSettingsTab('Accounts');
     expect(screen.getByLabelText('Registration enabled')).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Review Identity & access changes', hidden: true }),
+      screen.getByRole('button', { name: 'Review Accounts changes', hidden: true }),
     ).toBeDisabled();
     // The action menu is closed and its trigger is the locked control.
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -1023,7 +1005,7 @@ describe('application category tabs', () => {
     expect(screen.getByRole('combobox', { name: 'Registration enabled' })).toHaveTextContent(
       'Disabled',
     );
-    expect(screen.getByRole('button', { name: 'Review Identity & access changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Review Accounts changes' })).toBeEnabled();
   });
 
   it('removes every settings panel when the application API revokes access', async () => {
@@ -1346,7 +1328,12 @@ describe('global limits', () => {
   });
 
   it('saves archive policy atomically and waits for sandbox manager rollout', async () => {
-    updateArchiveSettings.mockResolvedValue({ ...archiveSettings, enabled: true, revision: 2 });
+    updateArchiveSettings.mockResolvedValue({
+      ...archiveSettings,
+      enabled: true,
+      checkpoints_enabled: true,
+      revision: 2,
+    });
     renderSettings('Sandbox');
 
     fireEvent.click(await screen.findByLabelText('Enable sandbox archives'));

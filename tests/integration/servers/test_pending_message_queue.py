@@ -565,7 +565,6 @@ async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api
     assert stopped.json()["cancel_requested"] is True
     # Paused in the cancel's own commit, before the turn has even ended.
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
-    assert (await api.thread(job["id"]))["queue_paused_reason"] == "stopped"
 
     # The runner ends the turn cancelled; its finish settles, and sends nothing.
     await api.finish(running, "cancelled")
@@ -1908,8 +1907,6 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert "not listed on its connection" in queue["messages"][0]["last_error"]
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
-    thread = await api.thread(job["id"])
-    assert thread["pending_messages"][0]["last_error"] == queue["messages"][0]["last_error"]
 
 
 # -- 10.1: the owner's message before the goal's next round -------------------------

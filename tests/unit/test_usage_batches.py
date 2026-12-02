@@ -15,7 +15,6 @@ from cloud_agent.usage.usage_range import (
     bucket_key,
     bucket_size,
     buckets,
-    day_range,
     resolve_range,
 )
 
@@ -163,6 +162,3 @@ def test_presets_and_buckets():
     assert (
         resolve_range("all", first_record_at=now + timedelta(days=2), now=now).since == today.since
     )
-    assert day_range(7, max_days=90, now=now).since == week.since
-    with pytest.raises(ValueError):
-        day_range(91, max_days=90, now=now)

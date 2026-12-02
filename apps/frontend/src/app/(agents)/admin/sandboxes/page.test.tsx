@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 // Setup notices have their own tests; this page uses a configured deployment.
@@ -16,7 +17,11 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AdminSandbox, AdminSandboxResourceUsage } from '@/lib/api/adminSandboxes';
+import type {
+  AdminSandbox,
+  AdminSandboxDetail,
+  AdminSandboxResourceUsage,
+} from '@/lib/api/adminSandboxes';
 import {
   archiveAdminSandbox,
   deleteAdminSandbox,
@@ -51,6 +56,7 @@ type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
 const observedAt = '2026-10-10T10:00:00Z';
 function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: 'sandbox-one',
     state: 'running',
     origin_thread_id: 'thread/one',
@@ -109,7 +115,16 @@ function statValue(label: string, scope: HTMLElement = document.body): HTMLEleme
 }
 
 function page(rows = [sandbox()], next: string | null = null, total = rows.length): InventoryPage {
-  return { sandboxes: rows, next_cursor: next, total_count: total, observed_at: observedAt };
+  return {
+    sandboxes: rows,
+    next_cursor: next,
+    total_count: total,
+    observed_at: observedAt,
+  };
+}
+/** A sandbox's detail as the control plane answers it, with no members or deletion attempts. */
+function detail(value: AdminSandbox): AdminSandboxDetail {
+  return { sandbox: value, members: [], observed_at: observedAt, deletion_attempts: [] };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -130,11 +145,7 @@ beforeEach(() => {
   auth.id = 'admin-one';
   auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   vi.mocked(getAdminSandboxes).mockResolvedValue(page());
-  vi.mocked(getAdminSandbox).mockResolvedValue({
-    sandbox: sandbox(),
-    members: [],
-    observed_at: observedAt,
-  });
+  vi.mocked(getAdminSandbox).mockResolvedValue(detail(sandbox()));
 });
 afterEach(() => {
   cleanup();
@@ -157,16 +168,12 @@ describe('running sandbox inventory', () => {
       }),
     );
     vi.mocked(getAdminSandboxes).mockResolvedValue(page(rows));
-    vi.mocked(getAdminSandbox).mockImplementation(async (id) => ({
-      sandbox: rows.find((row) => row.id === id)!,
-      members: [],
-      observed_at: observedAt,
-    }));
-    vi.mocked(stopAdminSandbox).mockImplementation(async (id) => ({
-      sandbox: { ...rows.find((row) => row.id === id)!, state: 'stopping' },
-      members: [],
-      observed_at: observedAt,
-    }));
+    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
+      detail(rows.find((row) => row.id === id)!),
+    );
+    vi.mocked(stopAdminSandbox).mockImplementation(async (id) =>
+      detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' }),
+    );
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }));
@@ -224,13 +231,7 @@ describe('running sandbox inventory', () => {
       expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeDisabled(),
     );
     expect(screen.getByRole('checkbox', { name: 'Select all visible sandboxes' })).toBeDisabled();
-    await act(async () =>
-      pending.resolve({
-        sandbox: sandbox(),
-        members: [],
-        observed_at: observedAt,
-      }),
-    );
+    await act(async () => pending.resolve(detail(sandbox())));
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeEnabled(),
     );
@@ -256,21 +257,15 @@ describe('running sandbox inventory', () => {
       }),
     );
     vi.mocked(getAdminSandboxes).mockResolvedValue(page(rows));
-    vi.mocked(getAdminSandbox).mockImplementation(async (id) => ({
-      sandbox: {
+    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
+      detail({
         ...rows.find((row) => row.id === id)!,
         active_attempt_count: id === 'busy' ? 1 : 0,
-      },
-      members: [],
-      observed_at: observedAt,
-    }));
+      }),
+    );
     vi.mocked(stopAdminSandbox).mockImplementation(async (id) => {
       if (id === 'refused') throw new APIError('CONFLICT', 'Sandbox activity changed', 409);
-      return {
-        sandbox: { ...rows.find((row) => row.id === id)!, state: 'stopping' },
-        members: [],
-        observed_at: observedAt,
-      };
+      return detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' });
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
@@ -336,16 +331,10 @@ describe('running sandbox inventory', () => {
       terminal_count: 0,
       terminal_count_observed_at: observedAt,
     });
-    vi.mocked(getAdminSandbox).mockResolvedValue({
-      sandbox: idle,
-      members: [],
-      observed_at: observedAt,
-    });
-    vi.mocked(stopAdminSandbox).mockResolvedValue({
-      sandbox: { ...idle, state: 'stopping', stop_requested_at: observedAt },
-      members: [],
-      observed_at: observedAt,
-    });
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
+    vi.mocked(stopAdminSandbox).mockResolvedValue(
+      detail({ ...idle, state: 'stopping', stop_requested_at: observedAt }),
+    );
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
@@ -375,16 +364,8 @@ describe('running sandbox inventory', () => {
       .mockResolvedValueOnce(page([idle]))
       .mockReturnValueOnce(oldRead.promise)
       .mockResolvedValue(page([stopping]));
-    vi.mocked(getAdminSandbox).mockResolvedValue({
-      sandbox: idle,
-      members: [],
-      observed_at: observedAt,
-    });
-    vi.mocked(stopAdminSandbox).mockResolvedValue({
-      sandbox: stopping,
-      members: [],
-      observed_at: observedAt,
-    });
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
+    vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
@@ -852,7 +833,7 @@ describe('running sandbox inventory', () => {
     expect(secondRow).not.toHaveTextContent('Stale sample');
   });
 
-  it('keeps older host responses usable and displays missing telemetry as unavailable', async () => {
+  it('displays missing telemetry as unavailable', async () => {
     render(<AdminSandboxesPage />);
     const button = await screen.findByRole('button', { name: 'Show details for Fix login' });
     expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
@@ -870,8 +851,6 @@ describe('running sandbox inventory', () => {
       expect(statValue(label, stats)).toHaveTextContent('Unavailable');
     }
     expect(statValue('Terminals', stats)).toHaveTextContent('Unknown');
-    expect(statValue('Active operations', stats)).toHaveTextContent('Unavailable');
-    expect(statValue('Snapshot', stats)).toHaveTextContent('Unavailable');
   });
 
   it('marks an older terminal count stale even when the host heartbeat and resource sample are fresh', async () => {

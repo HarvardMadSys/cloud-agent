@@ -6,10 +6,39 @@ and never replays transcripts, rewrites JSONL or adds a continuation reminder.
 
 When an answer seems to forget earlier turns, ask two separate questions: did
 the same native session survive, and did the model answer correctly from the
-history it was sent? An investigation in September 2026 found both kinds of
-failure: bugs in native session persistence, and models claiming history was
-missing when the request carried all of it. The session architecture is in the
-[native Fork and shared workspace design](../agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md).
+history it was sent? Both kinds of failure occur: bugs in native session
+persistence, and models claiming history was missing when the request carried
+all of it.
+
+## Sandbox groups and Fork
+
+Every chat belongs to a sandbox group: one retained container with one
+`/workspace`. The chat is a member of its group, with its own native session
+and its own CLI process, which stays alive between turns. A follow-up goes to
+that process. If the process is gone but the native session is intact, a
+replacement process resumes the same session first.
+
+Fork adds a member to the same group. It runs the CLI's own fork at a settled
+turn of the source chat before the API returns the new chat, which then has
+its own native session, process and credentials in the same container. Fork
+copies no container, workspace or transcript, and makes no model request.
+**Edit & rewind** is the same operation started from a user message: it forks
+at the nearest earlier settled turn and puts the edited text in the composer.
+
+After a Fork the histories diverge but the files do not. Parent and child can
+run turns at the same time on the one workspace, with no lock between them:
+each sees the other's changes at once, partial edits included; Git commands
+can contend for `.git/index.lock` and move the shared HEAD and index; and
+cancelling a turn stops only that member's turn and rolls no files back.
+Members cannot read each other's credentials, but code one of them writes into
+the workspace runs as whichever member executes it next
+([AGENTS.md §7](../../AGENTS.md#credentials-in-the-sandbox)).
+
+The container's writable layer holds the workspace and the members' native
+sessions; nothing is mounted from the host. When an idle group stops and how
+it wakes are in [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs),
+and which hosts may fork it in
+[Fork compatibility](operations.md#fork-compatibility-and-turn-ordering).
 
 ## Context status
 

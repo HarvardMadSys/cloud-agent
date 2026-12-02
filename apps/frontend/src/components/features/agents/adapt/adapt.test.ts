@@ -64,11 +64,6 @@ describe('owner failure wording', () => {
         "source archive exceeds this host's 1.00 GiB retained import size limit",
         'This repository is larger than this server allows (the limit is 1.00 GiB).',
       ],
-      // A host older than the size report names neither.
-      [
-        'source checkout exceeds the retained import size limit',
-        'This repository is larger than this server allows.',
-      ],
     ];
     for (const [detail, expected] of cases) {
       expect(ownerFailureMessage(detail)).toBe(expected);
@@ -152,6 +147,9 @@ const JOB: AgentJobApi = {
   metadata: null,
   created_at: null,
   updated_at: null,
+  turn_no: 1,
+  revision: 1,
+  thread_revision: 1,
 };
 
 function event(
@@ -226,16 +224,6 @@ describe('toDisplayEvent', () => {
         }),
       ),
     ).toBeNull();
-  });
-
-  it('reads an older host-only failure as a connection that failed, not a block', () => {
-    // Earlier runs recorded failed connections with only the host. The network
-    // is open to the public internet, so the row must not claim a policy did it.
-    expect(toDisplayEvent(event(1, 'error', { host: 'example.com', attempts: 3 }))).toEqual({
-      kind: 'lifecycle',
-      text: 'Could not reach example.com',
-      sourceEventId: 1,
-    });
   });
 
   it('keeps the MCP server a Codex call went to, and names none for other calls', () => {
@@ -925,7 +913,6 @@ describe('toDisplayJob', () => {
     });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
     expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
-    expect(job.attemptTelemetryAvailable).toBe(true);
   });
 
   it('does not assign a cached snapshot to a new attempt missing from the summary', () => {
@@ -1618,20 +1605,11 @@ describe('lifecycle noise', () => {
   });
 
   const job = {
-    id: 'ajob_1',
+    ...JOB,
     repo: 'owner/repo',
     task_prompt: 'walk through this repo',
-    runtime: 'claude-code',
-    model: 'glm-5.1',
     base_sha: null,
     state: 'succeeded' as const,
-    cancel_requested: false,
-    current_attempt_id: 1,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
   };
 
   it('does not render an unknown phase as a completed milestone', () => {
