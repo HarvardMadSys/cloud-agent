@@ -20,35 +20,46 @@ once per message, not once per upload.
 
 Dropping the trigger takes ``agent_job_events``'s ``ACCESS EXCLUSIVE`` lock
 just for that: it waits for the reads and appends already running on the table,
-and those that arrive meanwhile wait behind it. Nothing is rewritten. The
-control plane being replaced keeps serving, and still pushes usage from its
-own transactions, but nothing tells its open event streams of a new event
-until it is replaced: they read on their 15-second backstop.
+and those that arrive meanwhile wait behind it. It waits at most
+``lock_timeout`` (five seconds), so a long read that holds the table fails the
+migration instead of stalling every upload behind it; the revision's
+transaction rolls back with nothing changed, and can be applied again. Nothing
+is rewritten. The control plane being replaced keeps serving, and still pushes
+usage from its own transactions, but nothing tells its open event streams of a
+new event until it is replaced: they read on their 15-second backstop.
 
-The downgrade puts the trigger and its function back as 0030 made them.
+The downgrade puts the trigger and its function back as 0030 made them, under
+the same bound: creating the trigger waits for the uploads running on the table
+and holds back new ones.
 
-Revision ID: 0128_drop_event_notify_trigger
-Revises: 0127_drop_operator_allowances
+Revision ID: 0130_drop_event_notify_trigger
+Revises: 0129_work_wake_targets
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0128_drop_event_notify_trigger"
-down_revision = "0127_drop_operator_allowances"
+revision = "0130_drop_event_notify_trigger"
+down_revision = "0129_work_wake_targets"
 branch_labels = None
 depends_on = None
+
+#: The longest either direction waits for ``agent_job_events``'s lock. ``LOCAL``:
+#: it ends with the revision's own transaction (``transaction_per_migration``).
+_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
 
 
 def upgrade() -> None:
     """Drop the per-event notification trigger and its function."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute("DROP TRIGGER agent_job_events_stored ON agent_job_events")
     op.execute("DROP FUNCTION agent_notify_job_event_stored()")
 
 
 def downgrade() -> None:
     """Notify ``agent_job_events`` with the job id on every stored event again, as 0030 did."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
         """
         CREATE FUNCTION agent_notify_job_event_stored() RETURNS trigger

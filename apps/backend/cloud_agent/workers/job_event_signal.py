@@ -5,7 +5,7 @@ by a trigger (migration ``0030``), and the process's shared listener
 (``notifications``) hands it here. A stored event is not: the store hands the
 job to this process's :class:`~cloud_agent.workers.change_wakes.ProcessWakes`
 once the upload has committed, which wakes these streams at once and notifies
-the other processes on the same channel (migration ``0128``). Only streams of
+the other processes on the same channel (migration ``0130``). Only streams of
 that job are woken; each then reads the events table from its own cursor.
 """
 

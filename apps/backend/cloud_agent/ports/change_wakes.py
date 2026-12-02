@@ -7,7 +7,7 @@ inside the writing transaction. Every transaction that notifies takes
 Postgres's single notify lock at commit and holds it through its WAL flush, so
 no two of them commit together, and a streaming turn uploads its events
 several times a second. The writers of job events now name what they changed
-here instead, after their own commit (migration ``0128_drop_event_notify_trigger``).
+here instead, after their own commit (migration ``0130_drop_event_notify_trigger``).
 
 A wake is only a hint to read again: the rows stay the record, and a reader
 that misses one reads on its own backstop clock.

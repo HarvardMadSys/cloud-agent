@@ -1,7 +1,7 @@
 """Waking an owner's event streams and change streams, against Postgres.
 
 A job's change of state is notified on ``agent_job_events`` by a trigger, as
-the transaction commits (migration ``0030``). A stored event is not (``0128``):
+the transaction commits (migration ``0030``). A stored event is not (``0130``):
 the transaction that stores it notifies nothing, so it commits without
 Postgres's notify lock. Once it has committed, the store wakes the job's
 streams in its own process at once, and the listening connection of that
@@ -334,7 +334,7 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool
 
 
 async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, pool):
-    """``0128`` drops the event trigger and keeps the state one; ``0030`` made both."""
+    """``0130`` drops the event trigger and keeps the state one; ``0030`` made both."""
     config = _db_config()
 
     async def installed() -> set[str]:
@@ -376,7 +376,7 @@ async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, 
     assert states <= found and not events & found
     assert not await an_event_row_notifies(1)
     try:
-        downgrade_to(config, "0127_drop_operator_allowances")
+        downgrade_to(config, "0129_work_wake_targets")
         assert events | states <= await installed()
         assert await an_event_row_notifies(2)
 
