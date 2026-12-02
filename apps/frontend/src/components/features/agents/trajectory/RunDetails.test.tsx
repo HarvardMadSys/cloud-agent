@@ -13,6 +13,7 @@ import {
   type AgentJobUsageApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 
@@ -499,8 +500,27 @@ describe('RunDetails', () => {
     );
 
     expect(screen.getByText('2 stored events for Turn 2, grouped by attempt.')).toBeInTheDocument();
-    expect(screen.getByText('Attempt 4 · 2 events')).toBeInTheDocument();
+    // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
+    expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
+  it('says one event, not 1 events', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={HISTORY_JOB}
+        // Attempt 4 is the turn's first; attempt 9 has no number in its record.
+        events={[event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 9 })]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 
   it('reuses a settled snapshot when the same account reopens the panel', async () => {
@@ -694,5 +714,84 @@ describe('RunDetails across a change of language', () => {
     expect(screen.getByRole('heading', { name: '第 2 轮用量' })).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a failed restart again in the new language', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    // Not an Error, so the panel words it.
+    vi.mocked(createAgentJob).mockRejectedValue('offline');
+    render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="overview"
+            job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Restart in a new session' }));
+    expect(await screen.findByText('Could not restart in a new session')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法在新会话中重新开始')).toBeInTheDocument();
+    expect(screen.queryByText('Could not restart in a new session')).not.toBeInTheDocument();
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RunDetails in Chinese', () => {
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  beforeEach(() => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+  });
+
+  afterEach(() => localStorage.clear());
+
+  function renderTab(tab: 'overview' | 'raw', job: AgentJobApi, events: AgentThreadEventApi[]) {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab={tab}
+            job={job}
+            events={events}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  it('numbers an attempt in its Raw events as Overview numbers it', () => {
+    // HISTORY_JOB's one attempt is the turn's first; 4 is its id.
+    const events = [event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 4 })];
+    renderTab('overview', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
+    cleanup();
+
+    renderTab('raw', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行 · 2 个事件')).toBeInTheDocument();
+  });
+
+  it('calls an attempt the turn has no number for by its id, not an ordinal', () => {
+    renderTab('raw', { ...HISTORY_JOB, attempt_telemetry: [] }, [
+      event({ id: 1, attempt_id: 48213 }),
+    ]);
+
+    expect(screen.getByText('运行 ID 48213 · 1 个事件')).toBeInTheDocument();
+    expect(screen.queryByText(/第 48213 次/)).not.toBeInTheDocument();
   });
 });
