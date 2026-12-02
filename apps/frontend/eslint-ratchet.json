@@ -119,7 +119,8 @@
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
-        "src/lib/api/agents/terminals.ts"
+        "src/lib/api/agents/terminals.ts",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -151,7 +152,7 @@
         "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/lib/api/agentChanges.ts",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
+        "src/components/features/agents/job-detail/GitPanel.tsx"
       ],
       "rules": {
         "complexity": ["error", 26]
@@ -164,10 +165,7 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/conversation/ChatMessages.tsx",
-        "src/components/features/agents/job-detail/GitPanel.tsx"
-      ],
+      "files": ["src/components/features/agents/conversation/ChatMessages.tsx"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -185,7 +183,8 @@
     {
       "files": [
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
+        "src/app/(agents)/admin/hosts/capacity.ts"
       ],
       "rules": {
         "complexity": ["error", 31]
@@ -208,12 +207,17 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
         "src/app/(agents)/admin/hosts/page.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
       ],
       "rules": {
         "complexity": ["error", 34]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
+      "rules": {
+        "complexity": ["error", 35]
       }
     },
     {
@@ -257,8 +261,7 @@
         "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
         "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/conversation/useSideChatSession.ts"
+        "src/components/features/agents/job-detail/JobComposer.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
