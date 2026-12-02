@@ -18,7 +18,7 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 6038 }] }
+      "rules": { "max-lines": ["error", { "max": 6032 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
@@ -38,7 +38,7 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1845 }] }
+      "rules": { "max-lines": ["error", { "max": 1839 }] }
     },
     {
       "files": ["src/components/features/agents/conversation/ChatMessages.test.tsx"],

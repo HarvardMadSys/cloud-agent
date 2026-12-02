@@ -147,6 +147,9 @@ const JOB: AgentJobApi = {
   metadata: null,
   created_at: null,
   updated_at: null,
+  turn_no: 1,
+  revision: 1,
+  thread_revision: 1,
 };
 
 function event(
@@ -1603,20 +1606,11 @@ describe('lifecycle noise', () => {
   });
 
   const job = {
-    id: 'ajob_1',
+    ...JOB,
     repo: 'owner/repo',
     task_prompt: 'walk through this repo',
-    runtime: 'claude-code',
-    model: 'glm-5.1',
     base_sha: null,
     state: 'succeeded' as const,
-    cancel_requested: false,
-    current_attempt_id: 1,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
   };
 
   it('does not render an unknown phase as a completed milestone', () => {

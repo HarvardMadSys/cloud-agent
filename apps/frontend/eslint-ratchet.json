@@ -49,7 +49,8 @@
         "src/components/features/agents/job-detail/JobDetailHeader.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
-        "src/app/(agents)/admin/conversations/page.tsx"
+        "src/app/(agents)/admin/conversations/page.tsx",
+        "src/components/features/agents/conversation/conversationTurnNavigation.ts"
       ],
       "rules": {
         "complexity": ["error", 17]
@@ -73,7 +74,6 @@
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/sidebar/AddWorkspace.tsx",
-        "src/components/features/agents/agentPush.ts",
         "src/lib/workspaceLink.ts",
         "src/lib/api/client.ts"
       ],
@@ -128,7 +128,6 @@
     {
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
@@ -151,17 +150,15 @@
       "files": [
         "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
-        "src/lib/api/agentChanges.ts"
+        "src/lib/api/agentChanges.ts",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {
         "complexity": ["error", 26]
       }
     },
     {
-      "files": [
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
-        "src/components/features/agents/mcp/McpAddDialog.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpAddDialog.tsx"],
       "rules": {
         "complexity": ["error", 27]
       }
@@ -340,6 +337,12 @@
       }
     },
     {
+      "files": ["src/components/features/agents/JobDetail.tsx"],
+      "rules": {
+        "complexity": ["error", 78]
+      }
+    },
+    {
       "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
       "rules": {
         "complexity": ["error", 79]
@@ -355,12 +358,6 @@
       "files": ["src/components/features/agents/conversation/activityOverview.ts"],
       "rules": {
         "complexity": ["error", 81]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/JobDetail.tsx"],
-      "rules": {
-        "complexity": ["error", 83]
       }
     },
     {
@@ -452,7 +449,7 @@
         "max-lines": [
           "error",
           {
-            "max": 878
+            "max": 877
           }
         ]
       }

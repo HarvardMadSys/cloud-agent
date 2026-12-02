@@ -74,6 +74,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 
 const job: AgentJob = {
   id: 'job-running',
+  turnNo: 1,
   threadId: 'thread-running',
   title: 'Current task',
   prompt: 'Fix the issue',

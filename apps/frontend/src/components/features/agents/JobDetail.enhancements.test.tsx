@@ -74,6 +74,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 function job(threadId = 'thread-first', overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: `job-${threadId}`,
+    turnNo: 1,
     threadId,
     title: 'Current task',
     prompt: 'Fix the issue',

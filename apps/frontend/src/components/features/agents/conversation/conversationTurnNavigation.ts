@@ -31,10 +31,8 @@ export interface ConversationTurnDescription {
   /** Stable identity inside this conversation: the job that produced the turn. */
   key: string;
   jobId: string;
-  /** Number the transcript shows beside this turn. */
+  /** The turn's server turn number, which the transcript shows beside it. */
   displayNo: number;
-  /** Server turn number, absent on rows that predate it. */
-  turnNo?: number;
   /** Durable messages the transcript renders for this turn, in order. */
   messages: AgentThreadMessage[];
   /** Activity rows the transcript renders for this turn, in order. */
@@ -82,7 +80,6 @@ export interface ConversationTurnNavigationEntry {
   key: string;
   jobId: string;
   displayNo: number;
-  turnNo?: number;
   promptPreview: string;
   /** Empty while the turn has no terminal reply to show. */
   responsePreview: string;
@@ -298,13 +295,12 @@ function historyTurnDescription(
   // that is not — the previous turn can still be running behind a queued one —
   // gets the same treatment as the newest turn: what it has produced so far is
   // not what it will say.
-  const unfinished = turn.state !== undefined && !isTerminal(turn.state);
+  const unfinished = !isTerminal(turn.state);
   return {
     key: turn.jobId,
     jobId: turn.jobId,
     displayNo,
-    turnNo: turn.turnNo,
-    ...(turn.state === undefined ? {} : { state: turn.state }),
+    state: turn.state,
     ...(turn.goalTurn ? { goalTurn: turn.goalTurn } : {}),
     messages: turn.messages,
     events: chatEvents(turn.events, displayNo),
@@ -338,11 +334,7 @@ export function describeHistoryTurns(
 ): ConversationTurnDescription[] {
   const historyTurns = job.historyTurns;
   if (historyTurns === undefined) return [];
-  return historyTurns.map((turn, index) =>
-    // A stored turn number leads; the position is the honest fallback for rows
-    // old enough to predate it.
-    historyTurnDescription(turn, turn.turnNo > 0 ? turn.turnNo : index + 1),
-  );
+  return historyTurns.map((turn) => historyTurnDescription(turn, turn.turnNo));
 }
 
 /**
@@ -359,7 +351,7 @@ export function describeCurrentTurn(
   const attemptNo = options.attemptNo ?? 0;
   const events = chatEvents(
     job.events.filter((event) => visibleForAttempt(event, attemptNo)),
-    job.turnNo ?? (job.historyTurns?.length ?? 0) + 1,
+    job.turnNo,
   );
 
   if (job.historyTurns === undefined) {
@@ -369,8 +361,7 @@ export function describeCurrentTurn(
     return {
       key: job.id,
       jobId: job.id,
-      displayNo: job.turnNo ?? 1,
-      ...(job.turnNo === undefined ? {} : { turnNo: job.turnNo }),
+      displayNo: job.turnNo,
       messages,
       events,
       fallbackResponses: fallbackRows(messages, events),
@@ -404,8 +395,7 @@ export function describeCurrentTurn(
   return {
     key: job.id,
     jobId: job.id,
-    displayNo: job.turnNo ?? (job.historyTurns?.length ?? 0) + 1,
-    ...(job.turnNo === undefined ? {} : { turnNo: job.turnNo }),
+    displayNo: job.turnNo,
     messages,
     events,
     fallbackResponses: fallbackRows(messages, events),
@@ -443,7 +433,6 @@ export function toNavigationEntry(
     key: turn.key,
     jobId: turn.jobId,
     displayNo: turn.displayNo,
-    ...(turn.turnNo === undefined ? {} : { turnNo: turn.turnNo }),
     promptPreview: previewText(turn.prompt, PROMPT_PREVIEW_LIMIT),
     responsePreview: previewText(turn.lastResponse, RESPONSE_PREVIEW_LIMIT),
     ...(turn.state === undefined ? {} : { state: turn.state }),
@@ -473,7 +462,6 @@ export function sameNavigationEntries(
     if (
       one.key !== other.key ||
       one.displayNo !== other.displayNo ||
-      one.turnNo !== other.turnNo ||
       one.promptPreview !== other.promptPreview ||
       one.responsePreview !== other.responsePreview ||
       one.state !== other.state ||

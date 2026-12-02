@@ -59,7 +59,7 @@ export function turnImages(
 }
 
 type ScreenshotTurn = Pick<AgentJob, 'id' | 'threadId' | 'startedAt' | 'finishedAt'> & {
-  /** Absent on an older stored turn, which then shows nothing. */
+  /** Only a settled turn shows what its tools saved. */
   state?: AgentJob['state'];
 };
 

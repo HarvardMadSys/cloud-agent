@@ -31,6 +31,7 @@ const RESOURCES: TurnResources = {
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    turnNo: 1,
     title: 'a turn',
     state: 'done',
     repo: 'o/r',

@@ -211,7 +211,7 @@ export function TrajectoryInspector({
 
   if (selection.kind === 'run') {
     const threadJob = jobs.find((item) => item.id === selection.jobId);
-    const turnNo = selection.turnNo || threadJob?.turn_no || currentJob.turnNo || 1;
+    const turnNo = selection.turnNo || threadJob?.turn_no || currentJob.turnNo;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
