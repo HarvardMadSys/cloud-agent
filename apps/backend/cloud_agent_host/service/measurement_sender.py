@@ -294,16 +294,3 @@ _DELIVERY_DRAIN_TIMEOUTS = 0
 
 
 _DELIVERY_PENDING_BYTES = 0
-
-
-def reset_delivery_state() -> None:
-    """Forget what this process delivered and queued. Tests call this."""
-    global _DELIVERY_DROPPED_COUNT, _DELIVERY_DRAIN_TIMEOUTS, _DELIVERY_PENDING_BYTES
-    with _DELIVERY_STATE_LOCK:
-        _DELIVERED_MEASUREMENT_IDS.clear()
-        _IN_FLIGHT_DELIVERIES.clear()
-        _STARTING_DELIVERIES.clear()
-        _DELIVERY_SIZES.clear()
-        _DELIVERY_DROPPED_COUNT = 0
-        _DELIVERY_DRAIN_TIMEOUTS = 0
-        _DELIVERY_PENDING_BYTES = 0

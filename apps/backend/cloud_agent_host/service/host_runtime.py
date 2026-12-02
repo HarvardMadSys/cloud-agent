@@ -241,10 +241,6 @@ class TurnHandle(Protocol):
         """Return the exit status, or ``None`` while the child runs."""
         ...
 
-    def terminate(self) -> None:
-        """Ask the child to finish its turn and exit (SIGTERM)."""
-        ...
-
     def kill(self) -> None:
         """Stop the child now (SIGKILL)."""
         ...

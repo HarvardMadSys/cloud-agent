@@ -21,7 +21,6 @@ describe('administrator setup notification', () => {
       definitions: [],
       values: {},
       secret_configured: {},
-      bootstrap: [],
       setup: {
         required: true,
         bootstrap_missing: [],

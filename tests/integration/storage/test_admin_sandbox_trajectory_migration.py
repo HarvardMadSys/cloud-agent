@@ -11,7 +11,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -68,7 +68,7 @@ async def test_sandbox_events_reject_every_destructive_table_mutation(pool, stor
 @pytest.mark.parametrize(("prior_head", "events_present"), _COMMITTED_HEADS)
 async def test_merge_upgrades_from_each_committed_prior_head(pool, prior_head, events_present):
     """A deployment stamped on either committed branch reaches the sole head."""
-    config = _db_config()
+    config = db_config()
     expected_head = _migration_head()
     try:
         downgrade_to(config, _BRANCH_POINT)
@@ -110,7 +110,7 @@ async def test_merge_upgrades_from_each_committed_prior_head(pool, prior_head, e
 
 async def test_merge_downgrade_preserves_historical_branch_and_reupgrades(pool):
     """Unmerging drops only the new guard; the committed trajectory survives."""
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         async with pool.acquire() as conn:

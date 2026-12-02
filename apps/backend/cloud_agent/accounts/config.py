@@ -22,10 +22,6 @@ from cloud_agent.settings import setting_env
 #: encrypted settings, so neither key's material can stand in for the other's.
 ENV_LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
 
-#: Public sign-up's initial value (now the ``accounts.signup_enabled`` admin
-#: setting). On by default; signing up never grants Agent use.
-ENV_SIGNUP_ENABLED = "AGENT_LOCAL_SIGNUP_ENABLED"
-
 #: The web app's public origin and base path. Mail links are built from this
 #: alone, never from a request's ``Host`` or forwarding headers.
 ENV_WEB_BASE_URL = "AGENT_WEB_BASE_URL"
@@ -215,7 +211,6 @@ __all__ = [
     "CUTOVER_RUNBOOK",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
-    "ENV_SIGNUP_ENABLED",
     "ENV_WEB_BASE_URL",
     "LOCAL_SESSION_COOKIE",
     "LOCAL_SESSION_COOKIE_INSECURE",

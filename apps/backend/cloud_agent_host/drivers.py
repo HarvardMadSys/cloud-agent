@@ -1,7 +1,7 @@
 """Driver → Session → Turn: the platform's handle on an Agent CLI.
 
 This is the object model used by the retained native-session design
-(``docs/developer/context-recall.md``),
+("Sandbox groups and Fork" in ``docs/developer/context-recall.md``),
 layered over the dialect adapters in :mod:`cloud_agent_host.runtimes`:
 
 - each CLI's package under **runtimes/** is its *dialect* layer — how the CLI
@@ -109,11 +109,10 @@ _LiveRuntimeT = TypeVar("_LiveRuntimeT", bound=ResidentLiveRuntime)
 # Floor events: the minimum any driver must yield around a turn,
 # synthesized here so a dialect adapter cannot forget them. They are the
 # runner's control-flow signal, not stream rows — the platform's stored
-# vocabulary stays the runtimes.py kinds.
+# vocabulary stays the runtimes/events.py kinds.
 TURN_STARTED = "turn_started"
 TURN_COMPLETED = "turn_completed"
 TURN_FAILED = "turn_failed"
-FLOOR_EVENT_TYPES = frozenset({TURN_STARTED, TURN_COMPLETED, TURN_FAILED})
 
 
 class DriverError(Exception):
@@ -466,6 +465,10 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Whatever the harness wrote to stderr, once it has exited."""
         return self._process.stderr_text()
 
+    def request_prefixes(self) -> list[dict[str, Any]]:
+        """The member request meter's records this turn's process read since the last call."""
+        return self._process.request_prefixes()
+
     def cancel(self) -> None:
         """Stop this turn now."""
         raise NotImplementedError
@@ -542,8 +545,8 @@ class HarnessSession(Generic[_RuntimeT]):
         raise NotImplementedError
 
     def process_alive(self) -> bool:
-        """Whether the resident process still runs."""
-        raise NotImplementedError
+        """Whether a resident process this session owns still runs."""
+        return False
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""

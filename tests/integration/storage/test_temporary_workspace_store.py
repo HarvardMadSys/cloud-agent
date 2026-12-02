@@ -17,8 +17,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.agent_memory import MemoryTask
@@ -132,11 +131,9 @@ async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, p
     assert settled is not None
     async with pool.acquire() as conn:
         group = await conn.fetchrow(
-            "SELECT snapshot_state, published_base_sha, workspace_epoch FROM agent_sandboxes "
-            "WHERE id = $1",
+            "SELECT published_base_sha, workspace_epoch FROM agent_sandboxes WHERE id = $1",
             sandbox["sandbox_id"],
         )
-    assert group["snapshot_state"] == "quiescent"
     assert group["published_base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
     assert group["workspace_epoch"] == 1
 
@@ -187,7 +184,7 @@ async def test_a_title_search_still_finds_a_temporary_workspace(store):
 
 async def test_the_migration_refuses_to_go_back_while_a_temporary_workspace_exists(store, pool):
     """0071's downgrade would have to delete owners' conversations, so it refuses."""
-    config = _db_config()
+    config = db_config()
     await _temporary(store)
     try:
         with pytest.raises(Exception, match="Delete temporary workspace conversations"):

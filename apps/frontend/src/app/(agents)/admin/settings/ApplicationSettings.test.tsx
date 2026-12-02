@@ -96,13 +96,6 @@ function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
       token: null,
     },
     secret_configured: { token: true },
-    bootstrap: [
-      {
-        key: 'DATABASE_URL',
-        label: 'Database connection',
-        description: 'Connection used to load the stored settings.',
-      },
-    ],
     ...over,
   };
 }
@@ -196,7 +189,6 @@ function organizedSnapshot(): AgentAdminSettings {
     definitions,
     values: Object.fromEntries(fields.map(([key, , , , value]) => [key, value])),
     secret_configured: {},
-    bootstrap: [],
   });
 }
 
@@ -419,7 +411,6 @@ describe('application settings', () => {
         })),
         values: Object.fromEntries(categoryFields.map(([key]) => [key, ''])),
         secret_configured: {},
-        bootstrap: [],
       }),
     );
     render(<ApplicationSettings />);
@@ -857,9 +848,6 @@ describe('application settings', () => {
     editField('Service token');
     expect(editField('Service token')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Review Connections changes' })).toBeDisabled();
-    expect(screen.queryByText('Deployment setup')).not.toBeInTheDocument();
-    expect(screen.queryByText('DATABASE_URL')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Database connection')).not.toBeInTheDocument();
   });
 
   it('writes false, fractional numbers, and strings without changing unrelated settings', async () => {

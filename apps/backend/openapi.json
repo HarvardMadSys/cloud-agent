@@ -1995,11 +1995,6 @@
             ],
             "title": "Runtime Version"
           },
-          "snapshot_state": {
-            "default": "none",
-            "title": "Snapshot State",
-            "type": "string"
-          },
           "state": {
             "default": "running",
             "enum": [
@@ -20813,12 +20808,6 @@
             "title": "Sandbox Id",
             "type": "string"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "terminal_count": {
             "anyOf": [
               {
@@ -20892,12 +20881,6 @@
             ],
             "title": "Reason",
             "type": "string"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "thread_id": {
             "maxLength": 128,
@@ -27137,99 +27120,9 @@
         "type": "object"
       },
       "WorkerResourcesRequest": {
-        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nHistorical sampled counters are cumulative deltas, not rates. Current\nshared-member reports intentionally omit them because a container delta\nincludes concurrent siblings. ``sampler_version`` identifies that semantic\nshape; ``coverage = 0`` and absent counters stay visibly unavailable while\ntool timing and guest process rows can still be present.",
+        "additionalProperties": false,
+        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nA member's turn shares its container with its siblings, so a container\ndelta is never one member's work: ``shared-member-v1``, the only shape a\nhost reports, carries no aggregate counters and no sampled tool rows, and\na report that carries any is refused. The stored row keeps them null with\n``coverage = 0``, visibly unavailable, while tool timing and guest process\nrows can still be present.",
         "properties": {
-          "coverage": {
-            "default": 0.0,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage",
-            "type": "number"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_avg_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Avg Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "net_rx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Rx Bytes"
-          },
-          "net_tx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Tx Bytes"
-          },
           "process_events_lost": {
             "default": 0,
             "minimum": 0.0,
@@ -27266,14 +27159,8 @@
             "title": "Processes Truncated",
             "type": "boolean"
           },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
           "sampler_version": {
-            "maxLength": 64,
+            "const": "shared-member-v1",
             "title": "Sampler Version",
             "type": "string"
           },
@@ -27659,12 +27546,6 @@
               }
             ],
             "title": "Sandbox Image Digest"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "stop_timeout_seconds": {
             "default": 10,
@@ -28129,12 +28010,6 @@
             ],
             "title": "Sandbox Image Digest"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "start_seq": {
             "default": 0,
             "minimum": 0.0,
@@ -28183,36 +28058,13 @@
         "type": "object"
       },
       "WorkerToolCallResources": {
-        "description": "One tool call's slice of a closed window, reported by the runner.\n\nExclusive and shared counters are mutually exclusive by construction, and\nthe store holds that as a constraint: a row carrying both has lost the\nonly distinction these two columns exist to preserve.",
+        "additionalProperties": false,
+        "description": "One tool call's window, and what the guest observer charged to it.\n\nA member's turn shares its container with its siblings, so no call is\nsampled from the container's counters: a row carrying any (a sample count,\na measured span, an exclusive or shared counter) is refused.",
         "properties": {
           "call_seq": {
             "minimum": 1.0,
             "title": "Call Seq",
             "type": "integer"
-          },
-          "cpu_usec_exclusive": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Exclusive"
-          },
-          "cpu_usec_shared": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Shared"
           },
           "duration_ms": {
             "anyOf": [
@@ -28225,48 +28077,6 @@
               }
             ],
             "title": "Duration Ms"
-          },
-          "measured_span_ms": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Span Ms"
-          },
-          "mem_peak_exclusive_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Exclusive Bytes"
-          },
-          "mem_peak_shared_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Shared Bytes"
-          },
-          "overlap_n": {
-            "default": 1,
-            "minimum": 1.0,
-            "title": "Overlap N",
-            "type": "integer"
           },
           "process_count": {
             "default": 0,
@@ -28326,12 +28136,6 @@
             "default": false,
             "title": "Process Resources Partial",
             "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
           },
           "timing_source": {
             "default": "message",

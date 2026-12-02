@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.observers import subscribers
 
 from cloud_agent.api import turns
 from cloud_agent.application import send_now as send_now_delivery
@@ -67,7 +68,7 @@ async def test_the_claim_hands_the_message_over_at_once(monkeypatch):
         "message_id": MESSAGE["id"],
         "revision": MESSAGE["revision"],
     }
-    assert signal.subscribers(JOB) == 0
+    assert subscribers(signal, JOB) == 0
 
 
 async def test_without_a_signal_it_still_looks_on_its_clock(monkeypatch):

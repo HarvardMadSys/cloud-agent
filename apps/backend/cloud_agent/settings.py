@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
-from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, bootstrap_snapshot
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
@@ -422,9 +421,6 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
     ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    # The longest an idle usage collector waits on its wake-up before looking
-    # anyway.
-    _numeric("ledger_idle_s", "Usage idle check interval (seconds)", "Operations", 30.0, 1, 300),
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
@@ -988,7 +984,6 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
         "secret_configured": {
             setting.key: bool(values[setting.key]) for setting in SETTINGS if setting.secret
         },
-        "bootstrap": bootstrap_snapshot(values),
         "setup": setup_status(values),
     }
 

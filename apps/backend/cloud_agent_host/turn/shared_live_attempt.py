@@ -106,15 +106,14 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     if not version:
         # No selection reached this attempt: the image default is exactly right.
         return None
-    stamper = getattr(backend, "version_stamp", None)
-    if stamper is None:
-        return None
-    available = (stamper(downloads="skip").get("runtime_versions_available") or {}).get(job.runtime)
+    available = (
+        backend.version_stamp(downloads="skip").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is not None and version in available:
         return None
-    available = (stamper(downloads="fresh").get("runtime_versions_available") or {}).get(
-        job.runtime
-    )
+    available = (
+        backend.version_stamp(downloads="fresh").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is None or version in available:
         return None
     return (
@@ -341,7 +340,6 @@ class _SharedLiveAttempt:
             runtime_id=str(reservation["runtime_id"]),
             runtime_version=reservation.get("runtime_version"),
             sandbox_image_digest=reservation.get("sandbox_image_digest"),
-            shared_live=True,
             resident_slot_capacity=int(reservation.get("resident_slot_capacity") or plan.capacity),
             memory_limit=str(reservation.get("memory_limit") or seed_spec.memory_limit),
             cpu_limit=str(reservation.get("cpu_limit") or seed_spec.cpu_limit),
@@ -1086,9 +1084,13 @@ class _SharedLiveAttempt:
         # died before a terminal frame, retain an explicit zero-coverage
         # row rather than inventing a share of the container total.
         with contextlib.suppress(Exception):
-            fallback = shared_member_resource_rollup()
             observed = result_frame.get("resources") if isinstance(result_frame, dict) else None
-            self.control.report_resources(observed if isinstance(observed, dict) else fallback)
+            # The turn summary in the same object goes to its own endpoint, below.
+            self.control.report_resources(
+                {key: value for key, value in observed.items() if key != "turn_resources"}
+                if isinstance(observed, dict)
+                else shared_member_resource_rollup()
+            )
         # The whole-turn member window travels with the same terminal
         # frame. It is posted here, before the terminal transition below,
         # because the report is fenced on this attempt's live lease -- the

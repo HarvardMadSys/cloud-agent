@@ -28,6 +28,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.observers import subscribers
 
 from cloud_agent.api import threads
 from cloud_agent.domain.execution import JobStreamState
@@ -201,7 +202,7 @@ async def test_a_job_that_ends_closes_its_stream_when_it_says_so(idle_read_never
     stream = await _open(queries, signal)
     frame = asyncio.create_task(anext(stream))
     await _settle()
-    assert signal.subscribers(JOB) == 1
+    assert subscribers(signal, JOB) == 1
 
     queries.store("last words")
     queries.job["state"] = "succeeded"
@@ -211,7 +212,7 @@ async def test_a_job_that_ends_closes_its_stream_when_it_says_so(idle_read_never
     assert "event: job_finished" in await asyncio.wait_for(anext(stream), AT_ONCE_S)
     with pytest.raises(StopAsyncIteration):
         await anext(stream)
-    assert signal.subscribers(JOB) == 0, "a finished stream leaves no subscription behind"
+    assert subscribers(signal, JOB) == 0, "a finished stream leaves no subscription behind"
 
 
 async def test_live_wakeups_reload_only_the_minimal_state_and_finish_with_the_current_url(
@@ -258,7 +259,7 @@ async def test_another_jobs_notification_costs_this_stream_nothing(idle_read_nev
     frame.cancel()
     with pytest.raises(asyncio.CancelledError):
         await frame
-    assert signal.subscribers(JOB) == 0
+    assert subscribers(signal, JOB) == 0
 
 
 async def test_a_reset_listener_makes_every_stream_read_once(idle_read_never):
@@ -331,7 +332,7 @@ async def test_a_running_jobs_stream_ends_at_the_cap_for_the_client_to_resume(
     assert [frame.split("\n")[0] for frame in frames] == ["id: 1"]
     assert queries.job["state"] == "running"
     if signal is not None:
-        assert signal.subscribers(JOB) == 0, "an ended stream leaves no subscription behind"
+        assert subscribers(signal, JOB) == 0, "an ended stream leaves no subscription behind"
 
 
 async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):

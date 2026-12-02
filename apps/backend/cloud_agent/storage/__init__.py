@@ -1,8 +1,6 @@
 """The control plane's own database: job, thread, attempt and host state.
 
-Owned outright by this service. The gateway holds none of it after the split —
-which is why the attempt fence lives here and grant renewal there consults no
-attempt state.
+Owned outright by this service, which is why the attempt fence lives here.
 
 **Lock order.** A transaction that locks more than one of these rows takes
 them in this order, skipping the ones it does not need. Two writers that take

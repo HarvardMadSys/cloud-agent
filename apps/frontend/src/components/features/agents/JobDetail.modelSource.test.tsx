@@ -111,6 +111,7 @@ function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     base_sha: 'abcdef1',
     cancel_requested: false,
     current_attempt_id: null,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,

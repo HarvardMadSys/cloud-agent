@@ -61,7 +61,6 @@ export interface AdminSandbox {
   resource_usage?: AdminSandboxResourceUsage | null;
   resident_slot_capacity: number;
   active_operation_count: number;
-  snapshot_state: string;
   terminal_count?: number | null;
   terminal_count_observed_at?: string | null;
   created_at: string;

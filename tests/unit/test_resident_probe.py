@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
+from tests.support.process_state import flush_profiling_sink
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _configure_host,
     _enable_profiling,
@@ -26,33 +26,15 @@ from tests.unit.test_shared_session_supervisor import (
     _Manager,
     _members,
     _spec,
-    _Transport,
     _TransportFactory,
 )
 
 from cloud_agent_host import resident_probe
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
-
-
-class _FieldNamingTransport(_Transport):
-    """The supervisor fake, naming differing fields the way ResidentTransport does."""
-
-    def incompatible_fields(self, launch: ResidentLaunch) -> tuple[str, ...]:
-        real = ResidentTransport(launch=self.launch, session=SimpleNamespace())
-        return real.incompatible_fields(launch)
-
-
-class _FieldNamingFactory(_TransportFactory):
-    def open(self, spec, launch: ResidentLaunch) -> _Transport:
-        self.opened.append(launch)
-        transport = _FieldNamingTransport(launch)
-        self.transports.append(transport)
-        return transport
 
 
 @pytest.mark.parametrize(
@@ -68,7 +50,7 @@ def test_a_refused_probe_names_what_differs_without_its_value(change, reason):
     The startup measurement records this reason, so it carries field names
     only: the model, keys and tokens a launch holds never reach the message.
     """
-    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_FieldNamingFactory())
+    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_TransportFactory())
     first = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -153,7 +135,7 @@ def test_a_refused_probe_records_why_the_live_process_was_not_reused(
 
     assert result == 0
     assert supervisor.ensure_shared_resident.call_count == 2
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     facts = record["facts"]
     assert facts["startup_path"] == "resume_running"
@@ -191,7 +173,7 @@ def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     facts = json.loads(sink.read_text().splitlines()[0])["facts"]
     assert facts["resident_probe"] == "accepted"
     assert "resident_probe_differs" not in facts

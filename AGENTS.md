@@ -123,9 +123,10 @@ Complexity and size limits only ratchet down (#771):
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record
   once its work ships or is superseded and no maintained guide cites it; git
-  history keeps it. Verification and review evidence goes in the pull request,
-  not the repository. Create no other top-level folder under `docs/`: tools
-  that default elsewhere, such as the superpowers plugin's
+  history keeps it, and `git log --all -- <path>` finds a deleted record that a
+  migration still cites. Verification and review evidence goes in the pull
+  request, not the repository. Create no other top-level folder under
+  `docs/`: tools that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
 - The product has not been released. Until the first release there is no
   previous release to support: hosts and the control plane are deployed

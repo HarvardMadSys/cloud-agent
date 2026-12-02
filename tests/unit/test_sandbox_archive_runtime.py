@@ -320,7 +320,7 @@ def test_revisions_are_monotonic_and_equal_revision_is_idempotent_only() -> None
         controller.apply(_policy(7, enabled=False))
     with pytest.raises(ValueError, match="stale"):
         controller.apply(_policy(6))
-    assert controller.applied_revision == 7
+    assert controller.apply(_policy(7))["applied_revision"] == 7
     controller.close()
 
 

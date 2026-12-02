@@ -196,8 +196,7 @@ def claim_attestation(
     ``host_settings`` are the settings a turn claimed now would be handed;
     absent ones are read from this process's environment, as the turn does.
     """
-    stamper = getattr(backend, "version_stamp", None)
-    stamp: dict[str, Any] = stamper() if stamper is not None else {}
+    stamp = backend.version_stamp()
     # ``version_stamp`` proves the immutable image. This separately proves the
     # polling process has the sandbox manager, slots and driver surfaces
     # needed to use it; a sibling replica's host heartbeat cannot stand in for

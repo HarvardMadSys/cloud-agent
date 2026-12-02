@@ -6,7 +6,8 @@ import json
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -17,7 +18,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def _imported(_store, host: str) -> bool:
-    conn = await asyncpg.connect(**_db_config())
+    conn = await asyncpg.connect(**db_config())
     try:
         return await conn.fetchval(
             "SELECT settings_imported FROM agent_runner_hosts WHERE host = $1", host
@@ -183,7 +184,7 @@ async def test_global_reset_protects_future_hosts_without_discarding_other_legac
     )
     assert row["settings_desired"] == {"source_import_max_mib": 4096}
     assert await _imported(store, "new-runner")
-    conn = await asyncpg.connect(**_db_config())
+    conn = await asyncpg.connect(**db_config())
     try:
         assert await conn.fetchval(
             "SELECT host_settings_import_excluded FROM agent_runner_policy WHERE id"
@@ -196,7 +197,7 @@ async def test_migration_backfills_valid_custom_values_and_keeps_admin_overrides
     hosts = store.host_pool
     await hosts.register_host(host="runner-a", credential_hash=hash_secret("a"))
     await hosts.register_host(host="runner-b", credential_hash=hash_secret("b"))
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, "0035_admin_settings")
     conn = await asyncpg.connect(**config)
     legacy = {

@@ -15,7 +15,7 @@ from typing import Any
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.mcp_connectors import insert_connector
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -94,7 +94,7 @@ def _json(value: Any) -> Any:
 
 @pytest.mark.asyncio
 async def test_dead_locations_become_programs_and_nothing_is_deleted(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         connector = await insert_connector(pool, user_id=_OWNER, name="Laptop")

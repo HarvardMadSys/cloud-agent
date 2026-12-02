@@ -23,6 +23,8 @@ export const modelSelectionZhCN = {
   'effort.autoOnly': '仅自动',
   'effort.unknown':
     '此模型的服务商没有声明支持哪些推理强度，因此按服务商默认值运行。服务商声明后，可在设置中刷新推理强度。',
+  'effort.unknownProvided':
+    '此模型的服务商没有声明支持哪些推理强度，因此按服务商默认值运行。此模型由本部署提供，服务商声明后，由本部署的管理员刷新推理强度。',
   'effort.unsupported': '此模型的服务商没有声明此 Agent 可发送的推理强度，因此按服务商默认值运行。',
   'effort.dropped': '此模型不提供 {level}，推理强度已改回自动。',
 } as const;

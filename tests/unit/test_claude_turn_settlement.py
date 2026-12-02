@@ -98,6 +98,10 @@ class _ResidentProcess:
     def stderr_text(self) -> str:
         return ""
 
+    def request_prefixes(self) -> list[dict]:
+        """No request meter runs beside this stand-in."""
+        return []
+
 
 @pytest.fixture
 def resident(tmp_path):

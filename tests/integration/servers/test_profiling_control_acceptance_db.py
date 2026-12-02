@@ -50,14 +50,20 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     HOST,
     REPO,
     _arrange_chain,
-    _db_config,
     _dsn,
     _reset,
     _SandboxManager,
     _serve,
     _signed_in_owner,
 )
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.process_state import (
+    forget_applied_profiling_policy,
+    forget_measured_interactions,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.api.deps import get_agent_app_credentials
@@ -140,7 +146,7 @@ class _ControlChain:
 @pytest_asyncio.fixture
 async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     """The whole control plane, in Admin control mode, over a real database."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -177,15 +183,13 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         ),
     )
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
 
-    from cloud_agent.measurement import operation_measurement
     from cloud_agent.sandbox_manager import sandbox_manager_routing
-    from cloud_agent_host.service import measurement_sender
 
-    operation_measurement.reset()
-    measurement_sender.reset_delivery_state()
+    forget_measured_interactions()
+    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -213,9 +217,8 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     # below is the real route with the real credential check in front of it.
     from cloud_agent_host.container.sandbox import ProcessBackend
     from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
-    from cloud_agent_host.sandbox_manager_profiling_policy import reset_applied_state
 
-    reset_applied_state()
+    forget_applied_profiling_policy()
     sandbox_manager_app = create_sandbox_manager_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="acceptance-sandbox-manager-token",
@@ -269,7 +272,7 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         measurement_writer.reset_writer(None)
         await _reset(pool)
         await pool.close()
-        operation_profiling.reset_cache()
+        forget_profiling()
         operation_profiling.reset_policy()
 
 

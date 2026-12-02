@@ -19,7 +19,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
@@ -49,7 +49,7 @@ async def _index(pool) -> asyncpg.Record | None:
 
 async def test_an_interrupted_concurrent_build_is_replaced_by_a_valid_index(store, pool):
     """A concurrent build that failed leaves an invalid index; the upgrade rebuilds it."""
-    config = _db_config()
+    config = db_config()
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade; newer source columns deliberately do not.
@@ -83,7 +83,7 @@ async def test_an_interrupted_concurrent_build_is_replaced_by_a_valid_index(stor
 
 async def test_head_index_covers_the_full_cursor_and_downgrade_restores_its_parent(pool):
     """The head and its parent each retain the access path their query expects."""
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _KEYSET_BEFORE)
         previous = await _index(pool)
@@ -150,7 +150,7 @@ async def test_the_resume_replay_reads_only_the_marked_turns(store, pool):
         conn.add_query_logger(captured.append)
 
     replay_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     try:
         sandbox = Storage(replay_pool).sandbox

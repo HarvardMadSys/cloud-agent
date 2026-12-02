@@ -262,9 +262,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
       ? 'Wait for all active turns to finish.'
       : sandbox.active_operation_count > 0
         ? 'Wait for active workspace operations to finish.'
-        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state)
-          ? 'Wait for the workspace snapshot to finish.'
-          : null
+        : null
     : null;
   const forceDelete = Boolean(
     sandbox &&

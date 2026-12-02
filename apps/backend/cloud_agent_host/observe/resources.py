@@ -6,7 +6,7 @@ the other's. Shared turns therefore start from
 ``shared_member_resource_rollup()`` and may add UID-filtered Kata guest process
 telemetry and per-tool timing. The empty top-level counters are an explicit
 unavailable result, never a measured zero. The sample primitives here serve
-the group-level collector and per-tool-call attribution.
+the group-level collector (``sandbox_resources``).
 
 **Why through the daemon, and not through cgroupfs.** The first version read
 ``/proc/<pid>/cgroup`` and ``/sys/fs/cgroup`` directly, having assumed the
@@ -58,14 +58,11 @@ def shared_member_resource_rollup() -> dict[str, object]:
     """Return the honest top-level base for one shared-member turn.
 
     The sandbox manager may add tool windows and UID-scoped guest observations to this
-    object. Keeping all aggregate counters absent prevents an unforked turn and
-    a forked turn from silently acquiring different accounting semantics.
+    object. It carries no aggregate counter, so an unforked turn and a forked
+    turn cannot acquire different accounting semantics; the control plane
+    stores them unavailable, with coverage zero.
     """
-    return {
-        "sample_count": 0,
-        "coverage": 0.0,
-        "sampler_version": SHARED_MEMBER_ACCOUNTING_VERSION,
-    }
+    return {"sampler_version": SHARED_MEMBER_ACCOUNTING_VERSION}
 
 
 _DEFAULT_SOCKET = "/var/run/docker.sock"
@@ -200,39 +197,3 @@ def daemon_client(*, timeout_s: float = 5.0) -> httpx.Client:
     socket = host[len("unix://") :] if host.startswith("unix://") else _DEFAULT_SOCKET
     transport = httpx.HTTPTransport(uds=socket)
     return httpx.Client(transport=transport, base_url="http://docker", timeout=timeout_s)
-
-
-def _delta(samples: list[Sample], field: str) -> int | None:
-    """Last minus first for one cumulative counter.
-
-    ``None`` when fewer than two samples carried it: one reading of a
-    cumulative counter says how much the container has ever used, which is
-    not what this window consumed. A counter that went backwards reports
-    ``None`` rather than a negative or a wildly large number.
-    """
-    values = [getattr(s, field) for s in samples if getattr(s, field) is not None]
-    if len(values) < 2:
-        return None
-    delta = values[-1] - values[0]
-    return delta if delta >= 0 else None
-
-
-def _readable(sample: Sample) -> bool:
-    """Whether this sample actually carried a counter.
-
-    A sample whose every counter is ``None`` is a heartbeat, not a reading.
-    Counting heartbeats as coverage is how a sampler watching a container
-    that died five seconds in would still claim to have measured the whole
-    turn — the precise failure this distinction exists to prevent.
-    """
-    return any(
-        getattr(sample, field) is not None
-        for field in (
-            "cpu_usec",
-            "mem_bytes",
-            "io_read_bytes",
-            "io_write_bytes",
-            "net_rx_bytes",
-            "net_tx_bytes",
-        )
-    )

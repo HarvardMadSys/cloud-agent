@@ -209,14 +209,6 @@ class WorkSignal:
                 self._woken[host] = (generation, time.monotonic())
         self._expire()
 
-    def outstanding(self) -> int:
-        """How many changes any host may take are still open; for tests and diagnostics."""
-        return len(self._open)
-
-    def waiting(self, host: str | None) -> int:
-        """How many waits of ``host`` are parked; for tests and diagnostics."""
-        return len(self._waits.get(host, ()))
-
     def notified(self, payload: str) -> None:
         """Work may have appeared: for the host the payload names, or the turn any host may take."""
         if payload.startswith(TURN_PREFIX):

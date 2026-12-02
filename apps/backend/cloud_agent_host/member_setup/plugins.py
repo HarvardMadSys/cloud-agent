@@ -47,7 +47,7 @@ def run_plugin_command(
         user_gid=manager.backend.gid,
         process_pidfile=f"{MEMBER_TMPFS_ROOT}/{slot_id}/resident-{secrets.token_hex(16)}.pid",
     )
-    output = OutputPump(getattr(process, "chunks", process.lines)(), name="plugin-install-output")
+    output = OutputPump(process.chunks(), name="plugin-install-output")
     receipt: Future[int] = Future()
 
     def wait_for_exit() -> None:
@@ -82,7 +82,7 @@ def run_plugin_command(
                 tail.append(chunk)
         completed = True
         if exit_code != 0:
-            stderr = str(getattr(process, "stderr_text", lambda: "")())
+            stderr = process.stderr_text()
             detail = (tail.text() + "\n" + stderr).strip()[-500:]
             raise DriverError(f"plugin installation failed ({exit_code}): {detail}")
     finally:

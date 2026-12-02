@@ -316,7 +316,6 @@ test.describe('verification without a protocol menu', () => {
           definitions: [],
           values: {},
           secret_configured: {},
-          bootstrap: [],
           setup: { required: false, groups: [], bootstrap_missing: [] },
         },
       }),

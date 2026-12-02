@@ -14,16 +14,15 @@ import asyncio
 
 import asyncpg
 import pytest
-import pytest_asyncio
 from tests.support.db import live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
-    close_pool,
     db_config,
     make_account,
-    open_pool,
+    pool as pool,
+    storage as storage,
 )
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -50,20 +49,6 @@ _ULID_B = "01ARZ3NDEKTSV4RRFFQ69G5FA2"
 def _secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     config._derived.cache_clear()
-
-
-@pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
-async def storage(pool):
-    return Storage(pool)
 
 
 async def _session(storage: Storage, account_id: str, **proof: str):
@@ -492,7 +477,12 @@ async def test_erasing_frees_the_identifiers_and_keeps_a_tombstone(storage, pool
 async def test_erasing_waits_while_a_turn_of_the_account_is_still_queued(storage, pool):
     account_id = await make_account(storage, "busy@example.edu", admission="approved")
     await storage.conversation_commands.create_job(
-        user_id=account_id, repo=None, task_prompt="p", runtime="codex", model="m"
+        user_id=account_id,
+        repo=None,
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
     )
     await act(storage, account_id, "delete")
     async with pool.acquire() as conn:
@@ -816,7 +806,12 @@ async def _finished_owner(storage: Storage, pool, email: str) -> tuple[str, str]
     """An approved account with one finished turn in a temporary chat."""
     account_id = await make_account(storage, email, admission="approved")
     job = await storage.conversation_commands.create_job(
-        user_id=account_id, repo=None, task_prompt="p", runtime="codex", model="m"
+        user_id=account_id,
+        repo=None,
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
     )
     async with pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])

@@ -22,6 +22,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.process_state import forget_applied_profiling_policy, forget_profiling
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import ProfilingControlService
@@ -268,10 +269,10 @@ def _default_admin_mode(monkeypatch):
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
     yield
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
 
 
@@ -650,7 +651,7 @@ def test_a_deployment_without_admin_control_says_so() -> None:
 def test_environment_mode_reports_itself_as_unmanaged(monkeypatch) -> None:
     """The page must not offer a Stop that has nothing to stop."""
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    operation_profiling.reset_cache()
+    forget_profiling()
     storage = _FakeStorage()
     with _client(storage) as client:
         snapshot = client.get("/admin/agent/profiling-control")
@@ -814,7 +815,6 @@ def test_a_stopped_deployment_hands_the_host_no_run() -> None:
 
 def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> None:
     """Reordered pushes cannot undo a Stop, and a repeat is idempotent."""
-    from cloud_agent_host import sandbox_manager_profiling_policy
     from cloud_agent_host.container.sandbox import ProcessBackend
     from cloud_agent_host.sandbox_manager import create_app
 
@@ -824,7 +824,7 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
         token=monkeypatch_token,
         shared_session_supervisor=_IdleSupervisor(),  # type: ignore[arg-type]
     )
-    sandbox_manager_profiling_policy.reset_applied_state()
+    forget_applied_profiling_policy()
     operation_profiling.reset_policy()
     headers = {"X-Agent-Workspace-Token": monkeypatch_token}
     run = {
@@ -868,9 +868,7 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
 
 def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
     """A policy message is the only thing that lets a sandbox manager collect."""
-    from cloud_agent_host import sandbox_manager_profiling_policy
-
-    sandbox_manager_profiling_policy.reset_applied_state()
+    forget_applied_profiling_policy()
     operation_profiling.reset_policy()
     context = {
         "run_id": "admin-a",

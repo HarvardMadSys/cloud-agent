@@ -145,7 +145,7 @@ def test_access_key_replaces_bucket_owner_and_kms_and_stays_out_of_markers() -> 
         }
     )
 
-    assert policy.uses_access_key is True
+    assert policy.access_key_auth is True
     assert "aws_access_key_id" not in policy.as_dict()
     assert "aws_secret_access_key" not in policy.as_dict()
     assert policy.as_sandbox_manager_dict()["aws_access_key_id"] == _ACCESS_KEY_ID

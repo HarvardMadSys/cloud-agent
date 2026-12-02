@@ -17,7 +17,7 @@ from tests.integration.storage.test_agent_job_store import (
     store as store,
 )
 from tests.integration.storage.test_push_usage_and_workers import _listen
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
@@ -58,7 +58,7 @@ async def _cancel(pool: asyncpg.Pool, job_id: str) -> None:
 
 
 async def test_a_finished_job_wakes_no_background_worker(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     job = await _create_job(store)
     downgrade_to(config, _BEFORE)
     try:
@@ -81,7 +81,7 @@ async def test_a_finished_job_wakes_no_background_worker(store, pool) -> None:
 
 
 async def test_a_downgrade_puts_the_wakeups_back(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     job = await _create_job(store)
     downgrade_to(config, _BEFORE)
     try:

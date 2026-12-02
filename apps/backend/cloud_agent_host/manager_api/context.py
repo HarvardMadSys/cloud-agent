@@ -110,7 +110,6 @@ def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
         cpu_limit=body.cpu_limit,
         disk_limit_mib=body.disk_limit_mib,
         stop_timeout_s=body.stop_timeout_s,
-        shared_live=True,
         resident_slot_capacity=body.resident_slot_capacity,
     )
 

@@ -11,7 +11,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -21,7 +21,7 @@ async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_
     store, pool
 ):
     job = await _create_job(store, user_id="alice", task_prompt="I prefer readable API tests.")
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, "0046_job_claim_retry")
         # Compare the source tables in the historical schema under test;
@@ -87,7 +87,7 @@ async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_
 
 async def test_memory_overrides_migration_preserves_reset_fence_and_source_history(store, pool):
     job = await _create_job(store, user_id="alice", task_prompt="I prefer readable API tests.")
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, "0049_host_drain_fence")
         async with pool.acquire() as conn:

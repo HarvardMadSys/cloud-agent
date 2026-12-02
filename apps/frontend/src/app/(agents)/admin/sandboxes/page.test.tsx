@@ -9,7 +9,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -714,7 +713,6 @@ describe('running sandbox inventory', () => {
           }),
           resident_slot_capacity: 6,
           active_operation_count: 0,
-          snapshot_state: 'ready',
           terminal_count: 0,
         }),
       ]),
@@ -745,7 +743,6 @@ describe('running sandbox inventory', () => {
     expect(statValue('Sessions / capacity', stats)).toHaveTextContent('3 / 6');
     expect(statValue('Terminals', stats)).toHaveTextContent('0');
     expect(statValue('Active operations', stats)).toHaveTextContent('0');
-    expect(statValue('Snapshot', stats)).toHaveTextContent('ready');
     expect(statValue('Configured limits', stats)).toHaveTextContent(
       '2 CPU · 4g memory · No disk quota',
     );

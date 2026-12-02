@@ -3,7 +3,7 @@
 Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
 the message queue or a tool approval changed. Its publication hints and the
 wake-ups of the snapshot, publish and ledger workers went with those workers:
-``0128`` and ``0129`` drop them. Negative answers are made exact with a
+``0132`` and ``0133`` drop them. Negative answers are made exact with a
 sentinel: Postgres delivers notifications in commit order, so if the sentinel
 sent afterwards is the next one heard, nothing was sent before it.
 """
@@ -22,7 +22,7 @@ from tests.integration.storage.test_agent_job_store import (
     store as store,
 )
 from tests.integration.storage.test_mcp_connection_store import _connect, _invocation
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
 #: The channel ``0032``'s triggers woke the control plane's background workers
-#: on, until ``0129`` dropped them with the workers.
+#: on, until ``0133`` dropped them with the workers.
 BACKGROUND = "agent_background_work"
 
 
@@ -59,7 +59,7 @@ class Heard:
 
 
 async def _listen(channel: str) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()), channel)
+    heard = Heard(await asyncpg.connect(**db_config()), channel)
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -225,11 +225,10 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(store, poo
 
 
 async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(store, pool):
-    config = _db_config()
-    # What 0032 made and stands at head: 0128 and 0129 dropped the rest.
+    config = db_config()
+    # What 0032 made and stands at head: 0132, 0133 and 0135 dropped the rest.
     standing = {
         "agent_notify_owner",
-        "agent_notify_usage_changed",
         "agent_notify_queue_changed",
         "agent_notify_mcp_changed",
         "agent_notify_mcp_decided",

@@ -15,6 +15,7 @@ function fixture(turns = 3, eventsPerTurn = 3) {
     state: index === turns - 1 ? 'running' : 'succeeded',
     cancel_requested: false,
     current_attempt_id: index + 1,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,
