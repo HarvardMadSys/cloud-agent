@@ -820,6 +820,10 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_pat
     returned = time.time()
 
     assert result.exit_code == 0
+    # The host took the end through EnvironmentProcess.poll. If it ever took it
+    # some other way, the service would stay silent and the count of lines
+    # after the last one would pass without testing anything.
+    assert taken.exists()
     shown = "".join(output)
     # The service's lines written while the script ran are counted with it;
     # what it writes once the host has the receipt is drained. Reading on
