@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import {
   createAgentTerminal,
@@ -384,6 +385,7 @@ describe('TerminalWorkspace', () => {
       );
 
       await screen.findByRole('application', { name: '终端 1' });
+      expect(screen.getByRole('region', { name: '终端 1 窗格' })).toBeInTheDocument();
       const tabs = screen.getByRole('tablist', { name: '窗格 1 中的终端' });
       // The shell's own name is what the sandbox reported.
       expect(within(tabs).getByRole('tab')).toHaveTextContent('终端 1 · zsh');
@@ -416,6 +418,25 @@ describe('TerminalWorkspace', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
       expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
       expect(listAgentTerminals).toHaveBeenCalledTimes(1);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('words a failed listing whose error came with no words of its own', async () => {
+    await loadDictionary('zh-CN');
+    // An error body without a message: the client's error has an empty one.
+    vi.mocked(listAgentTerminals).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+    try {
+      render(
+        <LocaleProvider>
+          <LanguageMenu />
+          <TerminalWorkspace jobId="job-1" active />
+        </LocaleProvider>,
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load terminals');
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
     } finally {
       localStorage.clear();
     }

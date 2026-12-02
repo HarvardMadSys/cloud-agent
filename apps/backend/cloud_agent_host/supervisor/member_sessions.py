@@ -622,17 +622,11 @@ class MemberSessions:
         if self._manager.backend.runtime == KATA_RUNTIME:
             try:
                 finished = self._manager.finish_guest_observation(group.spec, observer_cursor)
-                if isinstance(finished, GuestObservation):
-                    observation = (
-                        finished
-                        if finished.source is not None
-                        else replace(finished, source=GUEST_OBSERVER_SOURCE)
-                    )
-                else:
-                    observation = GuestObservation.unavailable(
-                        "sandbox manager returned invalid process telemetry",
-                        source=GUEST_OBSERVER_SOURCE,
-                    )
+                observation = (
+                    finished
+                    if finished.source is not None
+                    else replace(finished, source=GUEST_OBSERVER_SOURCE)
+                )
             except Exception as exc:
                 observation = GuestObservation.unavailable(
                     str(exc),

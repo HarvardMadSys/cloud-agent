@@ -4,10 +4,14 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   deleteModelConnection,
+  KEY_REFUSED,
+  LISTING_UNAVAILABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
+  type RefreshedConnection,
 } from '@/lib/api/modelConnections';
+import { APIError } from '@/lib/utils/errors';
 
 import { ModelStatusList } from './ModelStatusList';
 import type { Operate } from './connectionOps';
@@ -21,10 +25,44 @@ function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
   return levels(before) === levels(after);
 }
 
+type CardError =
+  | 'connections.error'
+  | 'connections.refreshEffortsFailed'
+  | 'connections.refreshEffortsUnreadable'
+  | 'connections.refreshEffortsKeyRefused';
+
+/**
+ * What a failed refresh says. When the provider's model list could not be
+ * read, the server keeps the levels it had: neither "updated" nor "the same"
+ * would be true. When it refused the key, trying again later cannot help, and
+ * a new key is read when it is saved.
+ */
+function refreshFailure(cause: unknown): CardError {
+  if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
+  if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
+  if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
+  return 'connections.refreshEffortsFailed';
+}
+
 /** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
 export interface Refreshed {
   version: string;
-  message: 'connections.refreshEffortsChanged' | 'connections.refreshEffortsSame';
+  message:
+    | 'connections.refreshEffortsChanged'
+    | 'connections.refreshEffortsSame'
+    | 'connections.refreshEffortsKept';
+}
+
+/**
+ * What a refresh says it found. When a model list the provider answered
+ * before could not be read, its levels were kept: "updated" or "the same"
+ * would speak for a list that was not read.
+ */
+function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
+  if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
+  return sameEfforts(before, after)
+    ? 'connections.refreshEffortsSame'
+    : 'connections.refreshEffortsChanged';
 }
 
 export function ModelConnectionCard({
@@ -49,9 +87,7 @@ export function ModelConnectionCard({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'' | 'connections.error' | 'connections.refreshEffortsFailed'>(
-    '',
-  );
+  const [error, setError] = useState<CardError | ''>('');
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
   // A refresh changes nothing visible when the provider declares the same
   // levels, so its answer is said, and so is the wait for it. The answer is
@@ -62,7 +98,7 @@ export function ModelConnectionCard({
 
   async function run(
     action: () => Promise<void>,
-    failure: 'connections.error' | 'connections.refreshEffortsFailed' = 'connections.error',
+    failure: (cause: unknown) => CardError = () => 'connections.error',
   ) {
     if (busy) return;
     setBusy(true);
@@ -70,8 +106,8 @@ export function ModelConnectionCard({
     onRefreshed(null);
     try {
       await action();
-    } catch {
-      setError(failure);
+    } catch (cause) {
+      setError(failure(cause));
     } finally {
       setBusy(false);
     }
@@ -86,12 +122,7 @@ export function ModelConnectionCard({
       );
       if (!answer) return;
       onChange(answer);
-      onRefreshed({
-        version: answer.updated_at,
-        message: sameEfforts(connection, answer)
-          ? 'connections.refreshEffortsSame'
-          : 'connections.refreshEffortsChanged',
-      });
+      onRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
     } finally {
       setRefreshing(false);
     }
@@ -151,7 +182,7 @@ export function ModelConnectionCard({
             className={buttonClass}
             disabled={busy || !available}
             title={t('connections.refreshEffortsHint')}
-            onClick={() => void run(refreshEfforts, 'connections.refreshEffortsFailed')}
+            onClick={() => void run(refreshEfforts, refreshFailure)}
           >
             {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
           </button>

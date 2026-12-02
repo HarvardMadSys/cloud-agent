@@ -1234,7 +1234,7 @@ def test_exec_names_member_credentials_without_putting_values_on_the_client_argv
         **_MEMBER_SECRETS,
         "PATH": "/sandbox/bin",
         "HOME": "/home/agent-member-0",
-        "XDG_CONFIG_HOME": "/agent-state/opencode-members/x/opencode/config",
+        "XDG_CONFIG_HOME": "/agent-state/opencode-homes/x/opencode/config",
         "https_proxy": "http://sandbox-proxy",
     }
 
@@ -1605,17 +1605,15 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
     assert script.count("-path /agent-state/claude ") == walks
     assert "normalize /agent-state/claude/projects" in script
     assert "/home/agent-member-" not in script
-    assert script.count("-path /agent-state/codex-members") == walks
-    assert script.count("-path /agent-state/opencode-members") == walks
-    assert script.count("-path /agent-state/kilo-members") == walks
-    # The trusted collections hold other members' 0700 homes; a traversal
-    # into them would fail on the first one it cannot open.
+    # The trusted collections, and those an earlier release kept the same homes
+    # in, hold other members' 0700 homes; a traversal into them would fail on
+    # the first one it cannot open.
     for runtime_id in ("codex", "opencode", "kilo"):
         assert script.count(f"-path /agent-state/{runtime_id}-homes ") == walks
+        assert script.count(f"-path /agent-state/{runtime_id}-members ") == walks
     # A member's provider home is never widened, not even by its owner: the
     # pass no longer enters the collections at all.
-    assert "-members/" not in script
-    assert "-homes/" not in script
+    assert "-homes/" not in script and "-members/" not in script
     assert '"$member"' not in script
     assert calls[0][1]["user_uid"] == MEMBER_UID_BASE
 
@@ -1734,7 +1732,7 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
 
     assert [kwargs.get("user_uid") for _argv, kwargs in calls] == [None, 11001, 11003, None]
     assert calls[0][0] == calls[3][0], "the roots are cleared only once no member home is left"
-    assert "-members" in calls[1][0][2] and '-uid "$uid"' in calls[1][0][2]
+    assert '-uid "$uid"' in calls[1][0][2]
     assert "/agent-state/codex-homes" in calls[0][0][2] and "-homes" in calls[1][0][2]
 
 

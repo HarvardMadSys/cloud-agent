@@ -44,10 +44,7 @@ BASE = "sha256:" + "ab12" * 16
 OLD_BASE = "sha256:" + "cd34" * 16
 NONCE = "0123456789abcdef0123456789abcdef"
 BEFORE = "2026-10-15T00:00:00Z"
-#: Where earlier releases kept this deployment's downloads: the namespace
-#: folded, and so shared with every namespace that folds the same, as this
-#: neighbour's does.
-LEGACY = f"{NAMESPACE}-agent-runtime"
+#: A namespace that reads the same as this one once folded.
 NEIGHBOUR = NAMESPACE.replace("-", "_")
 #: Docker's grammar for a repository name of one path component.
 DOCKER_REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*")
@@ -1041,11 +1038,9 @@ def test_image_names_are_this_deployments_and_parse_back():
         is None
     )
     assert runtime_images._parse(f"{repository(NAMESPACE)}:<none>", NAMESPACE) is None
-    # What earlier releases kept parses back too; a candidate never does.
+    # A candidate never parses back.
     tag = f"claude-code_2.1.300_{'ab12' * 3}"
-    assert runtime_images._parse(f"{LEGACY}:{tag}", NAMESPACE) is not None
     assert runtime_images._parse(f"{repository(NAMESPACE)}-candidate:{tag}", NAMESPACE) is None
-    assert runtime_images._parse(f"{LEGACY}-candidate:{tag}", NAMESPACE) is None
 
 
 def test_namespaces_that_read_the_same_get_repositories_of_their_own():
@@ -1254,13 +1249,11 @@ def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):
 
 
 def test_a_runner_restarting_mid_copy_leaves_the_copy_alone(downloaded):
-    """A version kept by an earlier release carries the install-work label.
+    """A runner restarting while a chat copies the CLI removes its install work.
 
-    Its source container would inherit it, and a runner restarting while a
-    chat copies the CLI removes every container that has it.
+    The source container inherits its labels from the kept version, whose
+    image empties the install-work label, so the copy is not among that work.
     """
-    final = image_ref(NAMESPACE, "claude-code", "2.1.300", BASE)
-    downloaded.labels[downloaded.images[final]][runtime_images.WORK_LABEL] = NAMESPACE
 
     class Manager(FakeManager):
         """Creates the source container through Docker."""
@@ -1382,83 +1375,3 @@ def test_the_activation_refuses_a_tree_root_does_not_own_outright(tmp_path):
     # Owned by the test runner's user and writable by anyone: both refuse it.
     assert "not protected" in result.stderr
     assert not target.exists()
-
-
-# ── what earlier releases kept ────────────────────────────────────────────
-
-
-def _kept_earlier(docker: FakeDocker, ref: str, version: str, namespace: str = NAMESPACE) -> str:
-    """``ref`` is claude-code ``version`` as an earlier release kept it for ``namespace``."""
-    docker.images[ref] = "sha256:" + f"{len(docker.images):064x}"
-    docker.labels[docker.images[ref]] = _kept_labels(version, namespace)
-    return ref
-
-
-def test_a_version_an_earlier_release_kept_is_still_offered_used_and_removed(docker):
-    """Hosts hold versions under the old name, and its label says whose each one is.
-
-    A chat starts on the image discovery returns, and a cleanup removes the
-    ones discovery returns, so neither needs the name to be this release's.
-    """
-    clock = Clock()
-    kept = _kept_earlier(docker, f"{LEGACY}:claude-code_2.1.300_{short_id(BASE)}", "2.1.300")
-    # The neighbour's, under the very same name, is never this deployment's.
-    theirs = _kept_earlier(
-        docker, f"{LEGACY}:claude-code_2.1.299_{short_id(BASE)}", "2.1.299", NEIGHBOUR
-    )
-    downloads = _downloads(clock=clock)
-    downloads.apply([_target()])
-
-    # Offered, and ready for its target without being downloaded again…
-    assert runtime_images.DownloadedVersions("docker", NAMESPACE).versions() == {
-        "claude-code": ["2.1.300"]
-    }
-    assert _run_once(downloads) is None
-    assert _reported(downloads)["state"] == "ready"
-    assert docker.ran("create") == []
-    # …copied into a chat from that very image…
-    manager = FakeManager()
-    runtime_install.ensure_downloaded_runtime(manager, None, "claude-code", "2.1.300")
-    assert manager.runs[0][-1] == kept
-    # …and removed once nothing needs it.
-    downloads.apply([])
-    _cleaned_up(downloads, clock)
-    assert kept not in docker.images
-    assert theirs in docker.images
-
-
-def test_a_new_download_is_kept_under_the_new_name_and_the_old_build_goes(docker):
-    """A new sandbox image downloads its targets again; nothing new goes under the old name."""
-    probe = Probe()
-    old = _kept_earlier(docker, f"{LEGACY}:claude-code_2.1.300_{short_id(OLD_BASE)}", "2.1.300")
-    downloads = _downloads(probe)
-    downloads.apply([_target()])
-
-    assert _run_once(downloads) is not None
-
-    (kept,) = discover("docker", NAMESPACE)
-    assert kept.ref == f"{repository(NAMESPACE)}:claude-code_2.1.300_{short_id(BASE)}"
-    assert not kept.ref.startswith(f"{LEGACY}:")
-    # Its candidate too: the old one is a name neighbours share.
-    (checked,) = probe.calls
-    assert checked["image"].startswith(f"{repository(NAMESPACE)}-candidate:")
-    assert not checked["image"].startswith(f"{LEGACY}-candidate:")
-    assert old not in docker.images
-
-
-def test_a_restarted_runner_removes_its_old_name_candidates_and_no_neighbours(docker):
-    """Earlier releases named candidates for the namespace folded, a name neighbours share.
-
-    Only this deployment's go: a neighbour's may still be under its check.
-    """
-    ours = _kept_earlier(
-        docker, f"{LEGACY}-candidate:claude-code_2.1.300_{short_id(BASE)}", "2.1.300"
-    )
-    theirs = _kept_earlier(
-        docker, f"{LEGACY}-candidate:claude-code_2.1.301_{short_id(BASE)}", "2.1.301", NEIGHBOUR
-    )
-
-    _downloads()._remove_leftovers()
-
-    assert ours not in docker.images
-    assert theirs in docker.images

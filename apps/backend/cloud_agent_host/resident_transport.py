@@ -467,8 +467,9 @@ class ResidentTransportFactory:
                 f"{runtime_id} member state could not be prepared: "
                 + stderr.decode("utf-8", "replace")[-300:]
             ),
-            # A group created by an earlier release, or a collection name a
-            # member squatted on before the sandbox user secured it.
+            # Untrusted collections are secured here: a new group's, which no
+            # member start has needed yet, or one whose name a member squatted
+            # on before the sandbox user secured it.
             retry_status=UNTRUSTED_COLLECTION_EXIT,
             before_retry=lambda: self._manager.ensure_private_member_collections(spec),
         )

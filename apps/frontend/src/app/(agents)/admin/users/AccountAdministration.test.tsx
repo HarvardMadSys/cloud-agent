@@ -399,6 +399,69 @@ describe('mail to accounts', () => {
     expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says a time later than the server can store instead of asking to schedule it', async () => {
+    // West of UTC, this is in the year 10000 there: it would be sent as
+    // `+010000-…Z`, which the server cannot read.
+    const when = await previewScheduled('9999-12-31T23:00');
+    // The picker offers nothing later than a day before the end of the year
+    // 9999, which is still in that year in UTC from any time zone.
+    expect(when).toHaveAttribute('max', '9999-12-30T00:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // Choosing another time answers it. A year past 9999, which a picker may
+    // take and `Date` cannot read, is refused too.
+    fireEvent.change(when, { target: { value: '10000-01-01T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // The latest time offered is confirmed as before.
+    fireEvent.change(when, { target: { value: '9999-12-30T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  /** A request still on its way, and the function that answers it. */
+  function onItsWay<T>() {
+    let answer!: (value: T) => void;
+    const request = new Promise<T>((resolve) => {
+      answer = resolve;
+    });
+    return { request, answer };
+  }
+  it('holds Send at while the message is being scheduled, at the time it was sent with', async () => {
+    const { request, answer } = onItsWay<never>();
+    vi.mocked(admin.createMail).mockReturnValue(request);
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(admin.createMail).toHaveBeenCalledOnce();
+    // A time changed now would close the confirmation as if cancelled, and the
+    // answer for the old time would then stand under the new one.
+    expect(when).toBeDisabled();
+    // So would an edit to the message or its audience, which was not what was sent.
+    expect(screen.getByLabelText('Subject')).toBeDisabled();
+    expect(screen.getByLabelText('Body (Markdown)')).toBeDisabled();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    answer({ recipient_count: 2 } as never);
+    expect(await screen.findByText('Queued for 2 accounts.')).toBeInTheDocument();
+    expect(when).toBeEnabled();
+    expect(screen.getByLabelText('Subject')).toBeEnabled();
+    expect(when).toHaveValue('2999-01-01T10:00');
+  });
+  it('holds Send at while a test is on its way', async () => {
+    const { request, answer } = onItsWay<{ ok: boolean }>();
+    vi.mocked(admin.testMail).mockReturnValue(request);
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Send me a test' }));
+    expect(when).toBeDisabled();
+    answer({ ok: true });
+    expect(await screen.findByText(/A test was sent/)).toBeInTheDocument();
+    expect(when).toBeEnabled();
+  });
   it('asks for a new preview once the message or its audience changes (review R2)', async () => {
     vi.mocked(admin.previewMail).mockResolvedValue({
       recipient_count: 4,

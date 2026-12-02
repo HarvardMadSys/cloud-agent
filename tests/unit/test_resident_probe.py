@@ -35,6 +35,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 
 @pytest.mark.parametrize(
@@ -101,7 +102,7 @@ def test_a_refused_probe_records_why_the_live_process_was_not_reused(
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -150,7 +151,7 @@ def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     measurement = _profiled_measurement()
     assert measurement is not None
 

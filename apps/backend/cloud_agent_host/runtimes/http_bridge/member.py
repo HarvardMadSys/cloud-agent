@@ -17,7 +17,6 @@ from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
-    legacy_member_state_dir,
     member_state_dir,
 )
 from cloud_agent_host.member_setup.other_plugins import install_other_runtime_plugins
@@ -98,7 +97,7 @@ def member_state_argv(
     if runtime_id not in {"opencode", "kilo"}:
         raise DriverError(f"runtime {runtime_id!r} has no private HTTP state home")
     script = (
-        'set -eu; target="$1"; runtime="$2"; legacy="$3"; trusted="$4"; '
+        'set -eu; target="$1"; runtime="$2"; trusted="$3"; '
         'marker="$target/.freeinference-member-state-v1"; '
         + PRIVATE_MEMBER_HOME_PROLOGUE
         + 'if test ! -e "$marker"; then '
@@ -113,7 +112,6 @@ def member_state_argv(
         "sh",
         state_dir,
         runtime_id,
-        legacy_member_state_dir(launch),
         str(manager.backend.uid),
     )
 
