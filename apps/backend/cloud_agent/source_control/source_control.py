@@ -155,7 +155,7 @@ def github_connect_configured(app_credentials: Any, env: dict[str, str] | None =
     return (
         app_credentials is not None
         and bool((source.get("AGENT_GITHUB_APP_INSTALL_URL") or "").strip())
-        and bool(getattr(app_credentials, "user_authorization_configured", True))
+        and bool(app_credentials.user_authorization_configured)
     )
 
 

@@ -42,10 +42,24 @@ def _connection(monkeypatch, *, failure: bool):
             raise httpx.ConnectError("provider diagnostics must stay private")
         return []
 
+    # Installation 1 covers the accessible repository; installation 2, whose
+    # lookups fail when ``failure`` is set, covers everything else.
+    async def installation_id_for(repo, *, fresh=False):
+        return 1 if repo == "owner/accessible" else 2
+
+    async def user_can_push_repository(token, repo):
+        return repo in await repositories(token, await installation_id_for(repo))
+
     app = SimpleNamespace(
         cached_user_repositories=lambda *args: None,
         writable_repositories_for_user=repositories,
         remember_user_repositories=lambda *args: None,
+        cached_user_installation_repositories=lambda *args: None,
+        remember_user_installation_repositories=lambda *args: None,
+        installation_id_for=installation_id_for,
+        user_can_push_repository=user_can_push_repository,
+        cached_user_repository_permission=lambda *args: None,
+        remember_user_repository_permission=lambda *args: None,
     )
     return store, app
 
@@ -101,8 +115,11 @@ def _targeted_connection(monkeypatch, installation_ids, *, target_installation=1
     )
     app = SimpleNamespace(
         cached_user_repositories=lambda *args: None,
+        cached_user_installation_repositories=lambda *args: None,
         installation_id_for=AsyncMock(return_value=target_installation),
+        cached_user_repository_permission=lambda *args: None,
         user_can_push_repository=AsyncMock(return_value=allowed),
+        remember_user_repository_permission=lambda *args: None,
     )
     return store, app
 

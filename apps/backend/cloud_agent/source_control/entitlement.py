@@ -114,20 +114,17 @@ async def _connected_repos(
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         return set(), True, True
-    cache_one = getattr(app_credentials, "cached_user_installation_repositories", None)
-    remember_one = getattr(app_credentials, "remember_user_installation_repositories", None)
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
     async def repositories(installation_id: int) -> list[str]:
-        cached_one = cache_one(user_id, installation_id) if callable(cache_one) else None
+        cached_one = app_credentials.cached_user_installation_repositories(user_id, installation_id)
         if cached_one is not None:
             return list(cached_one)
         async with semaphore:
             names = await app_credentials.writable_repositories_for_user(
                 token.value, installation_id
             )
-        if callable(remember_one):
-            remember_one(user_id, installation_id, names)
+        app_credentials.remember_user_installation_repositories(user_id, installation_id, names)
         return names
 
     results = await asyncio.gather(
@@ -136,9 +133,7 @@ async def _connected_repos(
     )
     if any(isinstance(result, UserAuthorizationRevoked) for result in results):
         await forget_revoked_token(user_id, token, store=store)
-        forget_user = getattr(app_credentials, "forget_user", None)
-        if callable(forget_user):
-            forget_user(user_id)
+        app_credentials.forget_user(user_id)
         return set(), True, True
     repos: set[str] = set()
     complete = True
@@ -196,17 +191,15 @@ async def _connected_repo(
     if installation_id not in installation_ids:
         return False, False, True
 
-    cache_installation = getattr(app_credentials, "cached_user_installation_repositories", None)
-    cached_installation = (
-        cache_installation(user_id, installation_id) if callable(cache_installation) else None
+    cached_installation = app_credentials.cached_user_installation_repositories(
+        user_id, installation_id
     )
     if cached_installation is not None and any(
         name.casefold() == repo.casefold() for name in cached_installation
     ):
         return True, False, True
-    cache_permission = getattr(app_credentials, "cached_user_repository_permission", None)
-    cached_permission = (
-        cache_permission(user_id, installation_id, repo) if callable(cache_permission) else None
+    cached_permission = app_credentials.cached_user_repository_permission(
+        user_id, installation_id, repo
     )
     if cached_permission is not None:
         return bool(cached_permission), False, True
@@ -214,15 +207,11 @@ async def _connected_repo(
         allowed = await app_credentials.user_can_push_repository(token.value, repo)
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
-        forget_user = getattr(app_credentials, "forget_user", None)
-        if callable(forget_user):
-            forget_user(user_id)
+        app_credentials.forget_user(user_id)
         return False, True, True
     except Exception:
         return False, False, False
-    remember_permission = getattr(app_credentials, "remember_user_repository_permission", None)
-    if callable(remember_permission):
-        remember_permission(user_id, installation_id, repo, allowed)
+    app_credentials.remember_user_repository_permission(user_id, installation_id, repo, allowed)
     return allowed, False, True
 
 
@@ -284,17 +273,9 @@ async def require_entitled_repo(
     complete = True
     if store is not None and app_credentials is not None:
         try:
-            if callable(getattr(app_credentials, "installation_id_for", None)) and callable(
-                getattr(app_credentials, "user_can_push_repository", None)
-            ):
-                authorized, reconnect, complete = await _connected_repo(
-                    repo, user_id, store=store, app_credentials=app_credentials
-                )
-            else:
-                connected, reconnect, complete = await _connected_repos(
-                    user_id, store=store, app_credentials=app_credentials
-                )
-                authorized = any(entry.casefold() == repo.casefold() for entry in connected)
+            authorized, reconnect, complete = await _connected_repo(
+                repo, user_id, store=store, app_credentials=app_credentials
+            )
         except Exception:
             raise RepoAccessUnavailable("Repository access is temporarily unavailable.") from None
     if authorized:
