@@ -855,7 +855,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-white/10 dark:text-gray-100 dark:placeholder:text-gray-500"
+          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-white/10 dark:text-gray-100"
         />
         <button
           type="submit"
