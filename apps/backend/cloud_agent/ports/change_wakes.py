@@ -27,6 +27,14 @@ JOB_EVENTS_CHANNEL = "agent_job_events"
 #: The channel an owner's change streams wait on; the payload is the JSON
 #: object ``{"user", "kind", "id"}``, as the owner triggers send it.
 OWNER_CHANGES_CHANNEL = "agent_owner_changes"
+#: Send many notifications in one statement, and so one transaction: ``$1`` the
+#: channels and ``$2`` the payloads, in matching order. The store's own notifier
+#: (``cloud_agent.storage``) and a process's listening connection
+#: (``cloud_agent.workers.notifications``) both send with it.
+NOTIFY_SQL = (
+    "SELECT pg_notify(n.channel, n.payload) "
+    "FROM unnest($1::text[], $2::text[]) AS n(channel, payload)"
+)
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.change_wakes import JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL
+from cloud_agent.ports.change_wakes import JOB_EVENTS_CHANNEL, NOTIFY_SQL, OWNER_CHANGES_CHANNEL
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -23,12 +23,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports.change_wakes import OwnerChange
 
 logger = get_logger(__name__)
-
-#: Every notification of one wake, in one statement and so one transaction.
-NOTIFY_SQL = (
-    "SELECT pg_notify(n.channel, n.payload) "
-    "FROM unnest($1::text[], $2::text[]) AS n(channel, payload)"
-)
 
 
 def notifications(

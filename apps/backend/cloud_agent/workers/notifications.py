@@ -23,6 +23,7 @@ import contextlib
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.change_wakes import NOTIFY_SQL
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -38,11 +39,6 @@ logger = get_logger(__name__)
 _PING_S = 30.0
 _PING_TIMEOUT_S = 10.0
 _RECONNECT_S = 5.0
-#: Every notification the outbox holds, in one statement and so one transaction.
-_NOTIFY_SQL = (
-    "SELECT pg_notify(n.channel, n.payload) "
-    "FROM unnest($1::text[], $2::text[]) AS n(channel, payload)"
-)
 
 
 class Receiver(Protocol):
@@ -201,7 +197,7 @@ async def _serve(
             channels, payloads = outbox.take()
             try:
                 await asyncio.wait_for(
-                    connection.execute(_NOTIFY_SQL, channels, payloads), _PING_TIMEOUT_S
+                    connection.execute(NOTIFY_SQL, channels, payloads), _PING_TIMEOUT_S
                 )
             except BaseException:
                 outbox.restore(channels, payloads)
