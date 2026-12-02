@@ -1,3 +1,4 @@
+import { integrationsZhCN } from './integrations.zh-CN';
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
@@ -389,9 +390,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.integrations': '集成',
   'settings.ssh': 'SSH 连接',
   'settings.integrationsDescription': '连接代码托管账号，管理仓库访问权限。',
-  'integrations.disconnectConfirm': '断开 {name}？重新连接之前，Agent 将无法使用它。',
-  'integrations.disconnect': '断开连接',
-  'integrations.cancel': '取消',
+  ...integrationsZhCN,
   'settings.environments': '环境',
   'settings.environmentsDescription': '管理仓库环境、初始化脚本和个人变量。',
   'settings.helpDescription': '连接模型和仓库、准备环境，然后开始你的第一个对话。',
