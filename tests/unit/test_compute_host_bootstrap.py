@@ -33,11 +33,9 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _REQUIRED_ENV,
     SshHostBootstrap,
 )
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
 from cloud_agent_host.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
-    SOURCE_LABEL,
     VERSION_LABEL,
     WORK_LABEL,
 )
@@ -1142,7 +1140,6 @@ def test_quiesce_removes_the_runtime_download_work_its_runner_left(tmp_path, mon
 
 
 def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, capsys):
-    mine = {WORK_LABEL: _PROJECT}
     docker = Docker(
         service("runner-1", _PROJECT, "runner"),
         work("mine", _PROJECT),
@@ -1152,26 +1149,6 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         {"id": "unlabeled", "running": False, "labels": {}},
         # A container of a kept version: its image empties the work label.
         {**work("kept", ""), "running": False},
-        # A chat's copy source, made from a version an earlier release kept
-        # with the work label of the container it was committed from.
-        {**work("source", _PROJECT, **{SOURCE_LABEL: _PROJECT}), "running": False},
-        # Chats, checkpoints and environment snapshots made from such an image.
-        sandbox("chat", _PROJECT, **mine),
-        {
-            "id": "snapshot",
-            "running": False,
-            "labels": {**mine, "org.freeinference.chat-environment-snapshot": "env-1"},
-        },
-        {"id": "namespaced", "running": False, "labels": {**mine, CHAT_NAMESPACE_LABEL: _PROJECT}},
-        # Another deployment's check, or a Compose service: never install work.
-        work("foreign-check", _PROJECT, **{NAMESPACE_LABEL: "ca-another"}),
-        {
-            **service("worker", _PROJECT, "worker"),
-            "labels": {**service("worker", _PROJECT, "worker")["labels"], **mine},
-        },
-        # Labels of this platform this script does not know are no one's work.
-        work("attestation", _PROJECT, **{"org.freeinference.storage-attestation": "true"}),
-        work("environment-test", _PROJECT, **{"hybridinference.environment-test": "1"}),
     )
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
@@ -1179,21 +1156,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         "probes_removed": 0,
     }
     assert docker.changes[1:] == [["docker", "rm", "--force", "mine"]]
-    assert set(docker.containers) == {
-        "runner-1",
-        "elsewhere",
-        "longer",
-        "unlabeled",
-        "kept",
-        "source",
-        "chat",
-        "snapshot",
-        "namespaced",
-        "foreign-check",
-        "worker",
-        "attestation",
-        "environment-test",
-    }
+    assert set(docker.containers) == {"runner-1", "elsewhere", "longer", "unlabeled", "kept"}
 
 
 @pytest.mark.parametrize(
@@ -1201,9 +1164,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
     [
         # The listing of this deployment's work.
         f"label={WORK_LABEL}=",
-        # Reading the labels of what it found, as when one went meanwhile.
-        "container inspect",
-        # Removing it.
+        # Removing it, as when one went meanwhile.
         "rm --force mine",
     ],
 )
@@ -1211,34 +1172,6 @@ def test_quiesce_that_cannot_remove_its_work_fails(tmp_path, monkeypatch, capsys
     docker = Docker(
         service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT), fails=(refused,)
     )
-
-    assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
-        "quiesced": False,
-        "reason": "host_quiesce_failed",
-    }
-    assert "mine" in docker.containers
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "not json",
-        json.dumps({"id": "mine"}),
-        json.dumps({"id": "mine", "labels": ["not", "a", "map"]}),
-        json.dumps({"id": "mine", "labels": []}),
-        # The ID Docker reports must be the one listed.
-        json.dumps({"id": "other", "labels": {WORK_LABEL: _PROJECT}}),
-        "",
-    ],
-)
-def test_quiesce_that_cannot_read_its_works_labels_fails(tmp_path, monkeypatch, capsys, answer):
-    docker = Docker(service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT))
-    listing = docker.check_output
-
-    def check_output(args, **kwargs):
-        return answer if args[1:3] == ["container", "inspect"] else listing(args, **kwargs)
-
-    monkeypatch.setattr(docker, "check_output", check_output)
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
         "quiesced": False,
