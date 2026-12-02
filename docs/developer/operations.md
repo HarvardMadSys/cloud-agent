@@ -596,15 +596,16 @@ resource history.
 ### The owner's Usage page
 
 **Settings → Usage** (`/settings/usage`) shows each owner their own containers,
-what the running ones use now, and what their work used over the last 7 or 30
-UTC days. It reads three owner-scoped routes, none of which names a host,
+what the running ones use now, and what their work used today, over the last 7
+or 30 UTC days, or since their first retained record. It reads three
+owner-scoped routes, none of which names a host,
 container ID, image or generation:
 
 | Route | What it reads |
 |---|---|
 | `GET /v1/agent/usage/containers` | Containers behind chats the owner has not deleted, active first, with limits and the latest sample of a running one. Fresh samples (90 seconds) are summed into current CPU and memory. |
-| `GET /v1/agent/usage/resources?days=` | Per UTC day: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
-| `GET /v1/agent/usage/tokens?days=` | The admin Usage aggregation, filtered to the owner's runs: reported tokens and turns by day and by model (see [Usage](#usage)). |
+| `GET /v1/agent/usage/resources?range=` | Per bucket of the range (`today`, `7d`, `30d` or `all`; `7d` when omitted): running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
+| `GET /v1/agent/usage/tokens?range=` | The admin Usage aggregation, filtered to the owner's runs: reported tokens and turns by bucket and by model (see [Usage](#usage)). |
 
 Running time counts the `starting`, `running` and `stopping` states. Each
 accepted sample adds the time since the

@@ -8,7 +8,6 @@ from cloud_agent.usage.owner_usage import (
     MAX_SAMPLE_GAP_SECONDS,
     container_state,
     cpu_limit_cores,
-    history_window,
     measured_interval,
     memory_limit_bytes,
     utc_day_shares,
@@ -131,16 +130,3 @@ def test_a_sample_without_a_usable_gap_stands_for_its_own_window(previous, windo
 )
 def test_the_time_a_sample_stands_for_is_split_at_utc_midnight(ended_at, seconds, expected):
     assert utc_day_shares(ended_at=ended_at, seconds=seconds) == expected
-
-
-def test_a_history_window_is_whole_utc_days_up_to_now():
-    since, until = history_window(7, now=NOW)
-    assert since == datetime(2026, 10, 9, tzinfo=UTC)
-    assert until == NOW
-    assert history_window(1, now=NOW) == (datetime(2026, 10, 15, tzinfo=UTC), NOW)
-
-
-@pytest.mark.parametrize("days", [0, -1, 91])
-def test_a_history_window_is_bounded(days):
-    with pytest.raises(ValueError, match="between 1 and 90"):
-        history_window(days, now=NOW)
