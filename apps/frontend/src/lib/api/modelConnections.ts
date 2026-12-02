@@ -54,6 +54,7 @@ export interface ModelStatus {
   checked_at: string | null;
   /** Per API. */
   efforts: Partial<Record<ModelProtocol, EffortFact>>;
+  /** When the listings were last asked; a level a refresh kept from an earlier read is older. */
   efforts_checked_at: string | null;
 }
 

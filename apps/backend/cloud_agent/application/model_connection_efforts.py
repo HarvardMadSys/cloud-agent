@@ -176,6 +176,12 @@ def refreshed_efforts(
     A kept fact that its listing gave when it was read (not one saying it
     could not be read) means that listing answered this key at this Base URL
     before and does not now, which the owner is told (``kept_previous``).
+
+    ``efforts_checked_at`` becomes this read's time for every model it read,
+    one whose facts for an API were kept from an earlier read included: it
+    says when the listings were last asked, not how old each fact is.
+    Nothing reads it for staleness (the settings page shows no time and
+    nothing refreshes by age); anything that did would need a time per API.
     """
     merged: dict[str, dict[str, Any]] = {}
     read = kept_previous = False

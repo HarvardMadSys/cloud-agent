@@ -259,6 +259,8 @@ class ModelStatusView(BaseModel):
     checked_at: str | None = None
     #: Per API, what the provider declared about reasoning levels.
     efforts: dict[str, EffortFactView] = Field(default_factory=dict)
+    #: When the listings were last asked. A fact a refresh kept because its
+    #: listing could not be read is older (``refreshed_efforts``).
     efforts_checked_at: str | None = None
 
 
