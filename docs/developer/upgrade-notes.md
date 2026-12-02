@@ -172,6 +172,34 @@ serving; while both serve, each treats the other's rows as stale and reduces
 them again, and every answer stays exact. The downgrade drops the column, and
 an earlier release reduces the rows this one wrote once more.
 
+### Retired schema is dropped
+
+`0132_drop_retired_schema` drops what nothing reads or writes any more: the
+platform publisher's `agent_sandbox_snapshots` and `agent_snapshot_jobs` with
+their triggers, and `agent_jobs.published_commit_sha`; `0032`'s wake-ups on
+`agent_background_work`, which no process listens on; the Gateway's grant
+columns (`agent_attempts.grant_id`, the memberships' `residency_grant_id` and
+`residency_binding_id`, and a Fork operation's `previous_source_grant_id` and
+`previous_target_grant_id`) and its `agent_attempt_ledger`; the user-run MCP
+connector tables and `agent_mcp_connections.connector_id`;
+`agent_mcp_legacy_bindings`; and `agent_user_model_preferences`,
+`agent_pr_archive_checks` and `agent_mcp_catalog_cache`. Their contents are
+lost. Before dropping, it fails each queued follow-up of a successful turn
+whose conversation has no sandbox membership, with the detail the periodic
+sweep gave it, and pauses that conversation's goal; and it retires every
+environment snapshot saved from a test run, whose object its host then deletes.
+
+It holds the exclusive locks of `agent_session_forks`, `agent_attempts`,
+`agent_threads`, `agent_jobs`, `agent_thread_sandbox_memberships` and
+`agent_sandboxes` for its few statements, waiting at most five seconds for
+each; on a timeout it changes nothing and can be applied again. The control
+plane being replaced still names the residency grant and the ledger: until its
+replacement serves, it cannot start, renew or release a residency, admit a turn
+or prepare a Fork. Running turns keep their residencies, whose leases last 30
+minutes by default, but turns that start in between fail. Apply it with the
+writers stopped, or replace the control plane promptly. The downgrade puts
+every object back, empty.
+
 ### Hosts no longer import settings registered later
 
 `0133_drop_host_late_settings` drops `settings_late_imported` from
@@ -196,8 +224,11 @@ Each now reads the others' answers only as this release sends them:
   this release.
 - The control plane refuses a terminal listing from a sandbox manager that does
   not state its session and input limits.
-- The web app requires the job, terminal and usage shapes this control plane
-  sends. Open tabs need a reload.
+- The web app requires the job, thread, terminal and usage shapes this control
+  plane sends. Open tabs need a reload.
+- `GET /v1/agent/threads/{thread_id}` no longer carries the queue
+  (`pending_messages`, `pending_messages_complete` and `queue_paused_reason`):
+  read it from `GET /v1/agent/threads/{thread_id}/messages`.
 
 ## Retained chats on older images are refused
 
