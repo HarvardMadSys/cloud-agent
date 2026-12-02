@@ -1065,6 +1065,13 @@ describe('application settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
+    // A review opened and left does not answer it. For another field's reset, see
+    // ApplicationSettings.saveRefusal.test.tsx.
+    fireEvent.click(reviewButton('Product name'));
+    const again = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(within(again).getByRole('button', { name: 'Back to editing' }));
+    expect(field).toHaveAttribute('aria-invalid', 'true');
     // The next edit answers it.
     fireEvent.change(field, { target: { value: 'Status' } });
     expect(field).toHaveAttribute('aria-invalid', 'false');
