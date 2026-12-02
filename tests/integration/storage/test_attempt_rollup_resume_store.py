@@ -9,12 +9,16 @@ batches of any size, a batch sent again whole when its response was lost (the
 same ``client_seq`` values, which store nothing twice), batches out of client
 order, and a retry's second attempt; every read, thread stats or the owner's
 usage, is held to the full reduction of everything stored so far. The others
-pin what a read costs: the events after the stored state, not the attempt.
+pin what a read costs: the events after the stored state, not the attempt;
+and what the upsert keeps: a state that covers a prefix of its row's rollup,
+and none that a read could not resume through.
 """
 
 from __future__ import annotations
 
+import logging
 import random
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -32,7 +36,7 @@ from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain import thread_stats
 from cloud_agent.domain.attempt_rollup_state import RECENT_RESPONSES
-from cloud_agent.domain.thread_stats import summarize_thread
+from cloud_agent.domain.thread_stats import AttemptStatsRollup, summarize_thread
 from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.storage._sql.attempt_rollups import STATE_REWRITE_EVENTS
 from cloud_agent.storage.assembly import Storage
@@ -358,3 +362,102 @@ async def test_a_reducer_version_bump_reduces_every_attempt_again(store, pool, m
 
     await _appended(store, fence, _calls(101, 1, client_seq=303))
     assert await _rows_read(counts, lambda: _thread_stats_hold(measured, pool, job)) == 3
+
+
+async def test_a_state_that_failed_is_cleared_when_the_rebuild_leaves_none(
+    store, pool, monkeypatch, caplog
+):
+    """Kept, the failed state would send every later read through it again."""
+    counts = _new_measurements()
+    measured = Storage(_MeasuredPool(pool, counts))
+    job, fence = await _claimed(store)
+    attempt_id = fence["attempt_id"]
+    await _appended(store, fence, _calls(0, 100, client_seq=0))
+    await _usage_holds(measured, pool, job)
+    assert await _stored_sequences(pool, attempt_id) == (300, 300)
+
+    # From here on a reduction with a call open stores no state, as one with
+    # more calls open than a state keeps.
+    monkeypatch.setattr(thread_stats, "MAX_OPEN_TOOLS", 0)
+    late = [
+        ("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 301),
+        ("tool_use", {"id": "toolu_open"}, 302),
+    ]
+    await _appended(store, fence, late)
+    with caplog.at_level(logging.DEBUG, logger=attempt_rollups.__name__):
+        # The stored state resumes, meets the folded call and starts over.
+        assert await _rows_read(counts, lambda: _usage_holds(measured, pool, job)) == 2 + 302
+    assert [
+        (record.cause, record.state_seq, record.event_seq)
+        for record in caplog.records
+        if record.getMessage() == "agent_thread_stats_rollup_rebuilt"
+    ] == [("response_folded", 300, 302)]
+    assert await _stored_sequences(pool, attempt_id) == (302, None)
+
+    # With no state left, the next read reduces from the first event once,
+    # instead of resuming into the same call and starting over again.
+    await _appended(store, fence, [("thinking", {"text": "..."}, 303)])
+    assert await _rows_read(counts, lambda: _usage_holds(measured, pool, job)) == 303
+
+
+async def _stored_row(pool, attempt_id: int) -> tuple[int, int, int | None]:
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT event_seq, (rollup->>'tool_calls')::integer AS tool_calls, "
+            "(state->>'event_seq')::integer AS state_seq "
+            "FROM agent_attempt_thread_stats WHERE attempt_id = $1",
+            attempt_id,
+        )
+    assert row is not None
+    return row["event_seq"], row["tool_calls"], row["state_seq"]
+
+
+async def _store(
+    pool, rollup: AttemptStatsRollup, *, event_seq: int, state_seq: int | None, clear=False
+) -> None:
+    """Store one refresh of the attempt, as a read that reached ``event_seq`` leaves it."""
+    target = {
+        "attempt_id": rollup.attempt_id,
+        "job_id": rollup.job_id,
+        "event_seq": event_seq,
+        "state": (
+            None
+            if state_seq is None
+            else {"reducer_version": thread_stats.ATTEMPT_ROLLUP_VERSION, "event_seq": state_seq}
+        ),
+        "replace_state": clear,
+    }
+    async with pool.acquire() as conn:
+        await attempt_rollups.store_attempt_rollups(conn, [target], [rollup])
+
+
+async def test_storing_keeps_a_state_that_covers_a_prefix_of_the_rollup(store, pool):
+    """A stored state never reaches past its row's rollup, whatever order refreshes land in."""
+    job, fence = await _claimed(store)
+    attempt_id = fence["attempt_id"]
+    await _appended(store, fence, _calls(0, 100, client_seq=0))
+    reads = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
+    assert reads is not None
+    [rollup] = reads["rollups"]
+    assert await _stored_row(pool, attempt_id) == (300, 100, 300)
+
+    # A refresh that resumed and wrote no state keeps the stored one, at the
+    # same sequence and at a higher one.
+    await _store(pool, rollup, event_seq=300, state_seq=None)
+    assert await _stored_row(pool, attempt_id) == (300, 100, 300)
+    await _store(pool, replace(rollup, tool_calls=101), event_seq=303, state_seq=None)
+    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
+
+    # A lagging refresh, from a read that began before the newer one, changes
+    # neither the rollup nor the state, whether it carries a state or clears it.
+    await _store(pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=200)
+    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
+    await _store(pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=None, clear=True)
+    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
+
+    # A newer state replaces the stored one, and a refresh that could not
+    # resume it replaces it even with none.
+    await _store(pool, replace(rollup, tool_calls=102), event_seq=306, state_seq=306)
+    assert await _stored_row(pool, attempt_id) == (306, 102, 306)
+    await _store(pool, replace(rollup, tool_calls=103), event_seq=306, state_seq=None, clear=True)
+    assert await _stored_row(pool, attempt_id) == (306, 103, None)

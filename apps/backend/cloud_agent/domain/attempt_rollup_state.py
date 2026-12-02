@@ -66,8 +66,22 @@ MAX_TOOL_INTERVALS = 256
 MAX_OPEN_TOOLS = 1_024
 
 
+#: The causes :class:`RollupRebuildRequired` names: a tool window reaching back
+#: into the folded tool time, and a model call reporting under an id whose
+#: fingerprint a folded call holds (that call again, or another sharing it).
+TOOL_WINDOW_FOLDED = "tool_window_folded"
+RESPONSE_FOLDED = "response_folded"
+
+
 class RollupRebuildRequired(Exception):
-    """A resumed reduction met an event its stored state cannot reduce exactly."""
+    """A resumed reduction met an event its stored state cannot reduce exactly.
+
+    ``cause`` says which part of the state could not take it.
+    """
+
+    def __init__(self, cause: str) -> None:
+        super().__init__(cause)
+        self.cause = cause
 
 
 def encode_time(value: datetime | None) -> str | None:
@@ -114,7 +128,7 @@ class ToolTime:
     def add(self, start: datetime, end: datetime) -> None:
         """Join one window, ``start <= end``, to the union."""
         if self.folded_end is not None and start <= self.folded_end:
-            raise RollupRebuildRequired
+            raise RollupRebuildRequired(TOOL_WINDOW_FOLDED)
         intervals = self.intervals
         if not intervals or start > intervals[-1][1]:
             intervals.append((start, end))
@@ -315,7 +329,7 @@ class ResponseUsage:
         if current is None:
             current = {}
             if self.fingerprints and _holds(self.fingerprints, fingerprint(response_id)):
-                raise RollupRebuildRequired
+                raise RollupRebuildRequired(RESPONSE_FOLDED)
         for key, value in usage.items():
             current[key] = max(current.get(key, 0), value)
         self.recent[response_id] = current

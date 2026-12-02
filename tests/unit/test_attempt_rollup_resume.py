@@ -15,6 +15,7 @@ and that a turn shaped like a real one never needs to.
 from __future__ import annotations
 
 import json
+import logging
 import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,6 +27,8 @@ from cloud_agent.domain.attempt_rollup_state import (
     MAX_OPEN_TOOLS,
     RECENT_RESPONSES,
     RECENT_TOOL_INTERVALS,
+    RESPONSE_FOLDED,
+    TOOL_WINDOW_FOLDED,
     RollupRebuildRequired,
 )
 from cloud_agent.domain.thread_stats import (
@@ -37,6 +40,7 @@ from cloud_agent.domain.thread_stats import (
     summarize_thread,
     summarize_thread_rollups,
 )
+from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
 
 _T0 = datetime(2026, 8, 19, 12, tzinfo=UTC)
@@ -223,6 +227,7 @@ class _Reads:
         self.stored: dict[str, Any] | None = None
         self.resumed = 0
         self.rebuilt = 0
+        self.causes: list[str] = []
 
     def read(self, events: list[dict[str, Any]]) -> AttemptStatsRollup:
         """The rollup through ``events``, which extend those of earlier reads."""
@@ -234,9 +239,10 @@ class _Reads:
             try:
                 accumulator.extend(events[event_seq:])
                 self.resumed += 1
-            except RollupRebuildRequired:
+            except RollupRebuildRequired as exc:
                 accumulator = None
                 self.rebuilt += 1
+                self.causes.append(exc.cause)
         if accumulator is None:
             accumulator = AttemptStatsAccumulator(attempt_id=self.attempt_id, job_id=self.job_id)
             accumulator.extend(events)
@@ -409,7 +415,7 @@ def test_a_folded_model_call_reporting_again_rebuilds_from_the_first_event() -> 
         "created_at": events[-1]["created_at"],
     }
     rollup = reads.read([*events, late])
-    assert reads.rebuilt == 1
+    assert reads.causes == [RESPONSE_FOLDED]
     assert rollup == _full([*events, late], job_id="job-1", attempt_id=1)
     assert rollup.output_tokens == 50 * (RECENT_RESPONSES + 7) + 900
 
@@ -422,7 +428,7 @@ def test_another_id_sharing_a_folded_fingerprint_also_rebuilds(monkeypatch) -> N
     reads = _Reads(job_id="job-1", attempt_id=1)
     reads.read(events)
     assert reads.read(events + more) == _full(events + more, job_id="job-1", attempt_id=1)
-    assert reads.rebuilt == 1
+    assert reads.causes == [RESPONSE_FOLDED]
 
 
 def test_a_window_reaching_into_folded_tool_time_rebuilds_from_the_first_event() -> None:
@@ -450,7 +456,7 @@ def test_a_window_reaching_into_folded_tool_time_rebuilds_from_the_first_event()
         },
     ]
     rollup = reads.read(events + late)
-    assert reads.rebuilt == 1
+    assert reads.causes == [TOOL_WINDOW_FOLDED]
     assert rollup == _full(events + late, job_id="job-1", attempt_id=1)
 
 
@@ -529,3 +535,32 @@ def test_a_malformed_or_older_state_is_refused() -> None:
     for corrupted in _corrupted(reads.stored):
         with pytest.raises(ValueError):
             AttemptStatsAccumulator.resume(attempt_id=1, job_id="job-1", state=corrupted)
+
+
+def test_a_stored_state_that_cannot_be_resumed_is_logged_with_its_cause(caplog) -> None:
+    """Each read that reduces from the first event despite a stored state says why."""
+    rng = random.Random(4)
+    events = _Stream(rng, job_id="job-1", attempt_id=1).events(200)
+    reads = _Reads(job_id="job-1", attempt_id=1)
+    reads.read(events)
+    state = reads.stored
+    assert state is not None
+    cases = [
+        (None, None),
+        (state, None),
+        ([state], "state_malformed"),
+        ({**state, "reducer_version": ATTEMPT_ROLLUP_VERSION - 1}, "state_reducer_version"),
+        ({**state, "tool_calls": True}, "state_malformed"),
+        ({**state, "event_seq": len(events) + 1}, "state_ahead"),
+    ]
+    for stored, cause in cases:
+        caplog.clear()
+        target = {"attempt_id": 1, "job_id": "job-1", "event_seq": len(events), "resume": stored}
+        with caplog.at_level(logging.DEBUG, logger=attempt_rollups.__name__):
+            resumed = attempt_rollups._resume(target)
+        assert (resumed is None) == (cause is not None or stored is None)
+        assert [
+            record.cause
+            for record in caplog.records
+            if record.getMessage() == "agent_thread_stats_rollup_rebuilt"
+        ] == ([] if cause is None else [cause])
