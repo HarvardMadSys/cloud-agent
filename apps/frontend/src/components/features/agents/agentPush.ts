@@ -160,9 +160,9 @@ export function overlayPushed(job: AgentJobApi): AgentJobApi {
   let result = job;
   const pushedJob = latestJobs.get(job.id);
   if (
-    pushedJob &&
+    pushedJob?.revision !== undefined &&
     !pushedJob.deleted &&
-    (pushedJob.revision ?? -1) > (job.revision ?? -1) &&
+    pushedJob.revision > job.revision &&
     pushedJob.state !== undefined &&
     !(isActiveJobState(job.state) && !isActiveJobState(pushedJob.state))
   ) {
@@ -176,9 +176,9 @@ export function overlayPushed(job: AgentJobApi): AgentJobApi {
   }
   const pushedThread = job.thread_id ? latestThreads.get(job.thread_id) : undefined;
   if (
-    pushedThread &&
+    pushedThread?.revision !== undefined &&
     !pushedThread.deleted &&
-    (pushedThread.revision ?? -1) > (job.thread_revision ?? -1) &&
+    pushedThread.revision > job.thread_revision &&
     pushedThread.title !== undefined
   ) {
     result = {

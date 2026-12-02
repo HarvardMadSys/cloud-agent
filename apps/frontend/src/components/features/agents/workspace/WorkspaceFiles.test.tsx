@@ -21,6 +21,7 @@ vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage
 
 const JOB: AgentJob = {
   id: 'ajob_workspace',
+  turnNo: 1,
   title: 'Generate artifacts',
   state: 'done',
   repo: 'owner/repo',

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.accounts import may_sign_in
-from cloud_agent.ports.accounts import BrowserAccount, BrowserFull, BrowserState, SessionOwner
+from cloud_agent.ports.accounts import BrowserAccount, BrowserFull, BrowserState
 from cloud_agent.storage._sql.local_accounts import (
     ACCOUNT_COLUMNS,
     ACCOUNT_FROM,
@@ -102,19 +102,6 @@ class SessionsMixin:
                 "UPDATE agent_local_accounts SET last_login_at = NOW() WHERE id = $1", account_id
             )
         return account
-
-    async def session_owner(self, token_hash: bytes) -> SessionOwner | None:
-        """Return a live session's account, or ``None``."""
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                f"SELECT s.id AS session_id, {ACCOUNT_COLUMNS} "
-                f"{ACCOUNT_FROM} JOIN agent_local_sessions s ON s.account_id = a.id "
-                f"WHERE s.token_hash = $1 AND {_SESSION_LIVE}",
-                token_hash,
-            )
-        if row is None:
-            return None
-        return SessionOwner(session_id=row["session_id"], account=record(row))
 
     async def revoke_session(self, token_hash: bytes, *, reason: str) -> None:
         """End one session."""

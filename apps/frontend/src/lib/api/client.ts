@@ -171,7 +171,6 @@ export async function jsonOrThrow<T>(resp: Response): Promise<T> {
   // { detail: "..." } for plain HTTPException/validation errors.
   let errorCode = 'UNKNOWN_ERROR';
   let errorMessage = '';
-  let errorDetails: Record<string, unknown> | undefined;
 
   if (errorData && typeof errorData === 'object') {
     const data = errorData as Record<string, unknown>;
@@ -213,17 +212,8 @@ export async function jsonOrThrow<T>(resp: Response): Promise<T> {
       // 401 is announced by fetchWithAuth (AUTH_EXPIRED_EVENT), not by string
       // matching.
       errorMessage = detailMessage(data.detail);
-    } else if (data.error_code && typeof data.error_code === 'string') {
-      // Legacy format
-      errorCode = data.error_code;
-      errorMessage = (data.message as string) || errorMessage;
-      // Carry the admin-authored suspension message (ACCOUNT_SUSPENDED) so the
-      // login page can show it in place of the generic suspended text.
-      if (typeof data.suspension_message === 'string' && data.suspension_message) {
-        errorDetails = { suspension_message: data.suspension_message };
-      }
     }
   }
 
-  throw new APIError(errorCode, errorMessage, resp.status, errorDetails);
+  throw new APIError(errorCode, errorMessage, resp.status);
 }

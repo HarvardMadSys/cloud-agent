@@ -342,7 +342,7 @@ class AttemptCommands(Protocol):
         """Fail queued follow-ups whose earlier native context is unavailable.
 
         Claiming already excludes these rows. This periodic safety net gives
-        legacy pending turns a terminal answer using the partial queued
-        indexes, without a cleanup scan on every claim poll.
+        them a terminal answer using the partial queued indexes, without a
+        cleanup scan on every claim poll.
         """
         ...

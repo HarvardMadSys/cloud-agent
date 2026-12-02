@@ -11,7 +11,7 @@ export function mergeThreadHistory(
   if (held?.thread_id !== page.thread_id) return page;
   const jobs = new Map(held.jobs.map((job) => [job.id, job]));
   for (const job of page.jobs) {
-    if ((jobs.get(job.id)?.revision ?? 0) <= (job.revision ?? 0)) jobs.set(job.id, job);
+    if ((jobs.get(job.id)?.revision ?? 0) <= job.revision) jobs.set(job.id, job);
   }
   const messages = new Map(held.messages.map((message) => [message.id, message]));
   for (const message of page.messages) {
@@ -19,10 +19,8 @@ export function mergeThreadHistory(
     if (!previous || previous.content.length <= message.content.length)
       messages.set(message.id, message);
   }
-  const orderedJobs = [...jobs.values()].sort(
-    (left, right) => (left.turn_no ?? 1) - (right.turn_no ?? 1),
-  );
-  const turns = new Map(orderedJobs.map((job) => [job.id, job.turn_no ?? 1]));
+  const orderedJobs = [...jobs.values()].sort((left, right) => left.turn_no - right.turn_no);
+  const turns = new Map(orderedJobs.map((job) => [job.id, job.turn_no]));
   const phase = (message: AgentThreadApi['messages'][number]) =>
     message.role === 'user' && !message.mid_turn ? 0 : 1;
   return {
@@ -51,7 +49,7 @@ async function withCurrent(reads: AgentReadScope, snapshot: AgentThreadApi | nul
   return {
     ...snapshot,
     jobs: [...snapshot.jobs.filter((job) => job.id !== currentId), current].sort(
-      (a, b) => (a.turn_no ?? 1) - (b.turn_no ?? 1),
+      (a, b) => a.turn_no - b.turn_no,
     ),
   };
 }

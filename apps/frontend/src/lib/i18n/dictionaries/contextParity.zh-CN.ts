@@ -118,7 +118,6 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.heatmap.cell':
     '{day}：{requests} 次请求共 {tokens} 输入 token，{conversations} 个会话共 {turns} 轮，{compactions} 次压缩',
   'contextInsights.heatmap.cellTokens': '{tokens} 个 token',
-  'contextInsights.heatmap.cellTokensUnknown': '没有采集到 token 总量',
   'contextInsights.heatmap.empty': '{day}：没有对话',
   'contextInsights.heatmap.less': '轮次少',
   'contextInsights.heatmap.more': '多',

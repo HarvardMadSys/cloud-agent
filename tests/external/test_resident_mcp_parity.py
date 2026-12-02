@@ -12,13 +12,12 @@ import asyncio
 import contextlib
 import json
 import os
-import pathlib
 import subprocess
 import threading
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import httpx
@@ -56,8 +55,10 @@ from cloud_agent_host.runtimes.codex.mcp import install_policy_argv
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_VERSION, ensure_kilo_runtime
 from cloud_agent_host.runtimes.live import get_driver
 
+if TYPE_CHECKING:
+    import pathlib
+
 pytestmark = [pytest.mark.external, pytest.mark.asyncio]
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class Gateway(_Recorder):
