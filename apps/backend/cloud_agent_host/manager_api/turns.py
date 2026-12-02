@@ -100,10 +100,10 @@ def build_turn_resources(
             "processes": processes,
         }
     )
-    # The whole-turn member execution window travels beside the legacy rollup
-    # rather than inside it: it is a different measurement with its own
-    # endpoint, and folding it into this dict would make the shared-member
-    # guard's terms ambiguous.
+    # The whole-turn member execution window travels beside the member
+    # resource rollup rather than inside it: it is a different measurement
+    # with its own endpoint, and folding it into this dict would make the
+    # shared-member guard's terms ambiguous.
     if telemetry.turn_resources is not None:
         resources["turn_resources"] = telemetry.turn_resources
     return resources

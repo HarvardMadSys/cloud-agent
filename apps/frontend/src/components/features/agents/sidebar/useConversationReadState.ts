@@ -5,7 +5,6 @@ import {
   type AgentReadReceiptApi,
 } from '@/lib/api/agents/readReceipts';
 import type { SidebarConversation } from './useConversationList';
-import { getConversationState } from './conversationState';
 
 const READ_RECEIPT_BATCH_SIZE = 200;
 const COMPLETED_STATES = new Set(['done', 'needs_review', 'failed', 'cancelled']);
@@ -34,7 +33,7 @@ const numberOrNull = (value: unknown): number | null =>
 
 /** Attempt identity is consistent between list and detail, unlike execution telemetry. */
 function completionReceipt(row: SidebarConversation): Receipt | null {
-  const state = getConversationState(row.job);
+  const state = row.job.conversationState;
   if (state === 'running' || state === 'queued') return null;
   if (!COMPLETED_STATES.has(row.job.state)) return null;
   return {

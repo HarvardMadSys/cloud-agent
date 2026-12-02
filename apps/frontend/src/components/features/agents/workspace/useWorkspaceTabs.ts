@@ -29,9 +29,7 @@ export function sideChatAnchor(
   jobs: AgentJobApi[],
 ) {
   const rows = jobs.filter((row) => row.thread_id === source.threadId);
-  const anchor =
-    latestJob(rows.filter((row) => ['running', 'publishing'].includes(row.state))) ??
-    latestJob(rows);
+  const anchor = latestJob(rows.filter((row) => row.state === 'running')) ?? latestJob(rows);
   return { jobId: anchor?.id ?? source.id, sandboxId: source.sandboxId ?? '' };
 }
 
@@ -80,7 +78,7 @@ export function useWorkspaceTabs(
   source: AgentJob,
   jobs: AgentJobApi[],
 ) {
-  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId ?? source.id)}`;
+  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
   const [stored, setStored] = useState(() => ({ key, state: read(key) }));
   // Reset before rendering children when navigating to another thread/account.
   if (stored.key !== key) setStored({ key, state: read(key) });

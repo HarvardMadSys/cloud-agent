@@ -50,7 +50,7 @@ async def rig(store, hosts, monkeypatch):
         source_bundle="/test/source.tar",
         source_sha256="a" * 64,
         deployment_sha="b" * 40,
-        environment_ref="deployment:env",
+        environment_ref="stored-profile:test:environment",
     )
     ref = ResourceRef(external_id=resource_id, config={"external_id": resource_id})
     node = NodeObservation(
@@ -92,8 +92,9 @@ async def rig(store, hosts, monkeypatch):
         repository=store.compute_resources,
         registry=registry,
         secrets=ComputeSecretStore(store.compute_resources, key="x" * 32),
-        configuration=ComputeConfiguration(profiles={profile.id: profile}),
+        configuration=ComputeConfiguration(),
     )
+    commands.deployment_profiles = AsyncMock(return_value={profile.id: profile})
     bootstrap = SimpleNamespace(
         inventory=AsyncMock(return_value=HostInventory(complete=True)),
         quiesce=AsyncMock(return_value=0),

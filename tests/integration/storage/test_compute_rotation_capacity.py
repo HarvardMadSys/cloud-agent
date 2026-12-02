@@ -178,9 +178,11 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
         configuration=ComputeConfiguration(
-            profiles={name: _profile(name) for name in ("slot-a", "slot-b")},
             registration_url="https://control.example.org/v1/compute/node-registrations",
         ),
+    )
+    commands.deployment_profiles = AsyncMock(
+        return_value={name: _profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = StatefulNodes(hosts)
     sandbox_manager = SimpleNamespace(

@@ -262,7 +262,8 @@ class GroupReconciler:
                     else:
                         # With a marker, its original policy and phase are
                         # authoritative even if an external actor removed the
-                        # bridge. Without archive hooks, retain legacy cleanup.
+                        # bridge. Without archive hooks, a group that still
+                        # runs or holds its bridge is finalized.
                         finalize = marker_present or (
                             not self._archives_finals
                             and (inspection.running or owned_bridge in inspection.networks)

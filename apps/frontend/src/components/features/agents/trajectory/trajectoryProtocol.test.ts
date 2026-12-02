@@ -34,7 +34,9 @@ function notification(id: number, method: string, params: Record<string, unknown
     attempt,
   );
 }
-const active = turnContextFromJobs([{ id: 'job', state: 'running', current_attempt_id: 1 }]);
+const active = turnContextFromJobs([
+  { id: 'job', state: 'running', current_attempt_id: 1, turn_no: 1 },
+]);
 
 function collabItem(overrides: Record<string, unknown> = {}) {
   return {

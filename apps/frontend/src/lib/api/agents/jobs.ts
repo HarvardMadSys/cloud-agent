@@ -8,13 +8,7 @@ import { responseErrorType, submitOnce } from './idempotency';
 const API_BASE = config.apiBase;
 
 /** Server-side job states. The UI maps these onto its own display states. */
-export type AgentJobApiState =
-  | 'queued'
-  | 'running'
-  | 'publishing'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled';
+export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */
@@ -55,11 +49,11 @@ export interface AgentJobApi {
   /** Requested branch/ref before the backend pinned it to base_sha. */
   base_ref?: string | null;
   base_sha: string | null;
-  /** Server-authoritative branch used by the publisher. */
-  output_branch?: string | null;
+  /** The conversation workspace's branch; null for a temporary workspace. */
+  output_branch: string | null;
   state: AgentJobApiState;
   /** Current activity across the conversation, independent of the viewed turn. */
-  conversation_state?: 'queued' | 'running' | 'idle' | 'failed' | null;
+  conversation_state: 'queued' | 'running' | 'idle' | 'failed';
   cancel_requested: boolean;
   current_attempt_id: number | null;
   /** The pull request the agent opened during this turn, if any. */
@@ -101,8 +95,9 @@ export interface AgentJobApi {
   resources?: AttemptResourcesApi | null;
   /** Lightweight retry summaries; resource detail is loaded only on selection. */
   attempt_telemetry: AgentAttemptSummaryApi[];
-  thread_id?: string | null;
-  parent_job_id?: string | null;
+  thread_id: string;
+  /** Null on a conversation's first turn. */
+  parent_job_id: string | null;
   turn_no: number;
   /** Set on turns created by a fork: the original turn this row copies. */
   forked_from_job_id?: string | null;

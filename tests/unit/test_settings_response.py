@@ -15,7 +15,6 @@ OTHER_ROOT = "sentinel-different-root-key-of-32-bytes"
 TOKEN = "sentinel-admin-token-of-at-least-32-bytes"
 INLINE_KEY = "sentinel-inline-github-private-key"
 MOUNT_PATH = "/sensitive/mounted/github-app.pem"
-COMPUTE_PATH = "/sensitive/compute/profiles.json"
 PGADMIN_URL = "not a url :: sentinel"
 
 _DEPLOYMENT_ENVS = (
@@ -23,7 +22,6 @@ _DEPLOYMENT_ENVS = (
     "AGENT_SESSION_SECRET",
     "ADMIN_TOKEN",
     "AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
-    "AGENT_COMPUTE_CONFIG",
     "AGENT_PGADMIN_BOOTSTRAP_URL",
     "AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL",
     "AGENT_PGADMIN_BOOTSTRAP_DIR",
@@ -54,25 +52,28 @@ def test_deployment_values_never_reach_the_settings_response(
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", ROOT)
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
     monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", MOUNT_PATH)
-    monkeypatch.setenv("AGENT_COMPUTE_CONFIG", COMPUTE_PATH)
     monkeypatch.setenv("AGENT_PGADMIN_BOOTSTRAP_URL", PGADMIN_URL)
     monkeypatch.setenv("AGENT_PGADMIN_BOOTSTRAP_DIR", "/sensitive/pgadmin/volume")
 
     serialized = json.dumps(settings.settings_response(1, {}))
-    for sentinel in (ROOT, TOKEN, MOUNT_PATH, COMPUTE_PATH, PGADMIN_URL, "/sensitive/pgadmin"):
+    for sentinel in (ROOT, TOKEN, MOUNT_PATH, PGADMIN_URL, "/sensitive/pgadmin"):
         assert sentinel not in serialized
 
 
-def test_fallback_ciphertext_survives_same_value_dedicated_root(
+def test_only_the_root_key_decrypts_and_the_retired_name_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("AGENT_SESSION_SECRET", FALLBACK)
-    encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
-
+    """The key is the value: moving it to the root key's name reads every setting."""
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", FALLBACK)
+    encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
     settings.validate_settings_update({}, encoded)
     response = settings.settings_response(1, encoded)
     assert response["secret_configured"]["github_app_private_key"] is True
+
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+    monkeypatch.setenv("AGENT_SESSION_SECRET", FALLBACK)
+    with pytest.raises(SettingsEncryptionError):
+        settings.validate_settings_update({}, encoded)
 
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", OTHER_ROOT)
     with pytest.raises(SettingsEncryptionError):

@@ -352,7 +352,7 @@ async def test_upstream_failure_finishes_approval_and_returns_a_protocol_error(
             raise failure
 
     async def connect(connection, *, secret):
-        return BrokenTransport(), Handshake(protocol_version="2025-11-25"), None
+        return BrokenTransport(), Handshake(protocol_version="2025-11-25")
 
     actual_host = McpHost()
     monkeypatch.setattr(actual_host, "_connect", connect)

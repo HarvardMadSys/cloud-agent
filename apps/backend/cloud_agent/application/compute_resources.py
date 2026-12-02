@@ -100,8 +100,8 @@ class ComputeCommands:
         }
 
     async def deployment_profiles(self) -> dict[str, DeploymentProfile]:
-        """Merge legacy operator files with profiles registered through Admin."""
-        profiles = dict(self.configuration.profiles)
+        """The profiles registered through Admin whose setup is ready."""
+        profiles: dict[str, DeploymentProfile] = {}
         for row in await self.repository.list_deployment_profiles():
             if not row["configuration"].get("automatic_setup", {}).get("ready", True):
                 continue

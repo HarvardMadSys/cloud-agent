@@ -126,7 +126,6 @@ export function useAgentNotifications(
           (job.state !== 'running' ||
             job.cancel_requested ||
             unconfirmedChanges.has(job.id) ||
-            !job.thread_id ||
             latestForThread(job.thread_id)?.id !== job.id)
         )
           return;
@@ -170,7 +169,7 @@ export function useAgentNotifications(
 
     function accept(job: WatchedJob): void {
       if (!current()) return;
-      if (deletedJobs.has(job.id) || (job.thread_id && deletedThreads.has(job.thread_id))) {
+      if (deletedJobs.has(job.id) || deletedThreads.has(job.thread_id)) {
         unconfirmedChanges.delete(job.id);
         return;
       }
@@ -189,9 +188,8 @@ export function useAgentNotifications(
             : null),
       });
       unconfirmedChanges.delete(job.id);
-      if (job.thread_id && job.title) acceptTitle(job.thread_id, job.title, job.thread_revision);
-      if (job.thread_id)
-        latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
+      if (job.title) acceptTitle(job.thread_id, job.title, job.thread_revision);
+      latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
       if (TERMINAL_STATES.has(job.state)) acceptTerminal(job, previous);
     }
 
@@ -223,7 +221,7 @@ export function useAgentNotifications(
         kind: job.state as AgentNotice['kind'],
         jobId: job.id,
         attemptId: job.current_attempt_id,
-        title: (job.thread_id && titles.get(job.thread_id)) || fallbackTitle(job),
+        title: titles.get(job.thread_id) || fallbackTitle(job),
       });
     }
 

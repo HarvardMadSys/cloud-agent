@@ -58,7 +58,6 @@ async def env(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(config.ENV_WEB_BASE_URL, _WEB)
     monkeypatch.setenv("ADMIN_TOKEN", _ADMIN["authorization"].removeprefix("Bearer "))
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     from cloud_agent.app import create_app
 
     app = create_app()

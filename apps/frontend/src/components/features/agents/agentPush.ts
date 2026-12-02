@@ -174,7 +174,7 @@ export function overlayPushed(job: AgentJobApi): AgentJobApi {
       published_pr_url: pushedJob.published_pr_url ?? null,
     };
   }
-  const pushedThread = job.thread_id ? latestThreads.get(job.thread_id) : undefined;
+  const pushedThread = latestThreads.get(job.thread_id);
   if (
     pushedThread?.revision !== undefined &&
     !pushedThread.deleted &&

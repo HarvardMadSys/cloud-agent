@@ -42,9 +42,9 @@ def window_boot_id(manager: GuestObserverMixin, spec: Any, cursor: Any) -> str:
     """The boot every instance key in one window is stamped with.
 
     The cursor carries it when the observer could report one. Falling back
-    to asking the manager keeps a window whose cursor predates that field --
-    or a guest that could not answer -- from keying every thread under an
-    empty boot, which would let two boots' task numbers collide.
+    to asking the manager keeps a window whose guest could not answer from
+    keying every thread under an empty boot, which would let two boots' task
+    numbers collide.
     """
     from_cursor = getattr(cursor, "guest_boot_id", "") or ""
     if from_cursor:

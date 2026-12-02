@@ -19,14 +19,17 @@ import {
   toNavigationEntry,
 } from './conversationTurnNavigation';
 import type { AgentEvent, AgentHistoryTurn, AgentJob, AgentThreadMessage } from '../types';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
     turnNo: 1,
     title: 'Current task',
     prompt: 'Current task',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseSha: 'abcdef1',
     branch: 'agent/ajob_1',

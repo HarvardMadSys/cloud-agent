@@ -87,6 +87,7 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   return {
     id,
     thread_id: 'results-thread',
+    parent_job_id: turn === 1 ? null : 'history-turn',
     turn_no: turn,
     revision: 1,
     thread_revision: 1,
@@ -98,6 +99,7 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
     model_connection_id: TEST_CONNECTION,
     base_ref: 'dev',
     base_sha: 'abcdef123',
+    output_branch: 'agent/results-thread',
     state: 'succeeded',
     conversation_state: 'idle',
     cancel_requested: false,

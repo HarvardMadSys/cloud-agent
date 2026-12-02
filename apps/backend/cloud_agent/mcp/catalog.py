@@ -175,9 +175,10 @@ def _header_value(header: dict[str, Any]) -> str | None:
 def _remote_options(label: str, remote: dict[str, Any]) -> list[dict[str, str]]:
     url = _https(remote.get("url"))
     transport = remote.get("type")
-    if not url or not isinstance(transport, str) or transport not in {"streamable-http", "sse"}:
+    # Streamable HTTP only: the platform does not speak the HTTP+SSE transport.
+    if not url or transport != "streamable-http":
         return []
-    body: dict[str, Any] = {"url": url, "type": "http" if transport == "streamable-http" else "sse"}
+    body: dict[str, Any] = {"url": url, "type": "http"}
     headers = remote.get("headers") or []
     if (
         not isinstance(headers, list)
