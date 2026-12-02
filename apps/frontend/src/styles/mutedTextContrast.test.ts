@@ -7,18 +7,22 @@ import { describe, expect, it } from 'vitest';
  * on white and 6.9:1 on the dark surface. The pair it replaced,
  * `text-gray-400` with `dark:text-gray-500`, measured 2.5:1 and 3.7:1, under
  * AA's 4.5:1 in both themes, and in light mode under the 3:1 an icon needs.
- * Nothing about writing the pair warns you, so this walks the source for it,
- * one class expression at a time: a class list that `cn()` or Prettier spreads
- * over lines is still one list, and two lists on one line are still two.
- *
  * A base `text-gray-400` is under AA in light mode whatever its dark half: the
  * turn footer's "not measured" dash paired it with `dark:text-gray-600`, 2.5:1
- * and 2.3:1. Nothing in `src` sets it any more, so this fails on any that does.
+ * and 2.3:1. Placeholder text is text, and `placeholder:text-gray-400` is as
+ * faint; `placeholder:text-muted` follows the theme with no `dark:` half.
+ *
+ * Nothing about writing these warns you, so this walks the source for a base
+ * `text-gray-400` or `placeholder:text-gray-400`, one class expression at a
+ * time: a class list that `cn()` or Prettier spreads over lines is still one
+ * list, and two lists on one line are still two. Nothing in `src` sets either
+ * any more, so this fails on any that does.
  */
 
 const SRC = resolve(__dirname, '..');
-const LIGHT = 'text-gray-400';
-const PAIR = [LIGHT, 'dark:text-gray-500'];
+/** The classes under AA in light mode, for text and for a placeholder. */
+const LIGHT = ['text-gray-400', 'placeholder:text-gray-400'];
+const PAIR = ['text-gray-400', 'dark:text-gray-500'];
 
 /** A quoted string on one line, or a template literal with its `${...}` holes. */
 const LITERAL = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
@@ -68,12 +72,17 @@ function classLines(source: string, match: (classes: string[]) => boolean): numb
   return [...lines].sort((a, b) => a - b);
 }
 
-/** The line of each class expression in `source` that sets both classes of the pair. */
+/**
+ * The line of each class expression in `source` that sets both classes of the
+ * pair. `lightLines` finds every one of these, so only the scanner's tests use
+ * it, as a match that needs two classes in one list.
+ */
 const pairedLines = (source: string) =>
   classLines(source, (classes) => PAIR.every((name) => classes.includes(name)));
 
-/** The line of each class expression in `source` that sets a base `text-gray-400`. */
-const lightLines = (source: string) => classLines(source, (classes) => classes.includes(LIGHT));
+/** The line of each class expression in `source` that sets a class of `LIGHT`. */
+const lightLines = (source: string) =>
+  classLines(source, (classes) => LIGHT.some((name) => classes.includes(name)));
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -91,11 +100,7 @@ function offenders(lines: (source: string) => number[]): string[] {
 }
 
 describe('muted text contrast', () => {
-  it('uses text-muted, not text-gray-400 with dark:text-gray-500', () => {
-    expect(offenders(pairedLines)).toEqual([]);
-  });
-
-  it('uses no base text-gray-400, whatever its dark half', () => {
+  it('uses no base text-gray-400, for text or a placeholder, whatever its dark half', () => {
     expect(offenders(lightLines)).toEqual([]);
   });
 
@@ -110,6 +115,16 @@ describe('muted text contrast', () => {
       lightLines("'hover:text-gray-400 dark:text-gray-400 group-hover:text-gray-400'"),
     ).toEqual([]);
     expect(lightLines("// It was 'text-gray-400'; use `text-muted`.")).toEqual([]);
+  });
+
+  it('finds a placeholder in text-gray-400, not one in text-muted', () => {
+    // The workspace path field as it was.
+    const field =
+      '<input className="text-gray-800 placeholder:text-gray-400 dark:placeholder:text-gray-500" />';
+    expect(lightLines(field)).toEqual([1]);
+    expect(lightLines("'placeholder:text-muted'")).toEqual([]);
+    // Dark mode's own placeholder is a variant, and reads at AA there.
+    expect(lightLines("'dark:placeholder:text-gray-400'")).toEqual([]);
   });
 
   it('finds the pair in one class list spread over lines', () => {
