@@ -226,7 +226,7 @@ def _upload(
 def test_enabled_policy_builds_config_for_the_default_destination() -> None:
     config = SandboxArchiveS3Config.from_policy(_policy())
 
-    assert config.uri == SANDBOX_ARCHIVE_S3_URI
+    assert config.policy.s3_uri == SANDBOX_ARCHIVE_S3_URI
     assert config.bucket == "freeinference"
     assert config.prefix == "cloud-agent/sandbox"
     assert config.max_archive_bytes == 2 * 1024 * 1024 * 1024
@@ -235,7 +235,7 @@ def test_enabled_policy_builds_config_for_the_default_destination() -> None:
 def test_a_policy_with_another_bucket_sends_every_request_there() -> None:
     """Same keys, same prefix: only the bucket the policy names changes."""
     config = SandboxArchiveS3Config.from_policy(_policy(bucket="example-archives"))
-    assert config.uri == "s3://example-archives/cloud-agent/sandbox"
+    assert config.policy.s3_uri == "s3://example-archives/cloud-agent/sandbox"
     assert config.prefix == "cloud-agent/sandbox"
 
     client = RecordingS3Client()
@@ -315,7 +315,7 @@ def test_a_config_given_no_credentials_keeps_the_policys_access_key(
     assert config == SandboxArchiveS3Config.from_policy(policy)
     assert config.aws_access_key_id == _ACCESS_KEY_ID
     assert config.aws_secret_access_key == _SECRET_ACCESS_KEY
-    assert config.as_policy().uses_access_key
+    assert config.as_policy().access_key_auth
     assert _SECRET_ACCESS_KEY not in repr(config)
 
 

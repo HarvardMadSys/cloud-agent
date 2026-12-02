@@ -232,7 +232,7 @@ def test_environment_mode_collects_for_its_static_run(monkeypatch):
 
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     assert measurement is not None
-    assert measurement.run_source == profiling.SOURCE_ENVIRONMENT
+    assert measurement.run_manifest.source == profiling.SOURCE_ENVIRONMENT
     # A static descriptor has no control source, so it carries no configuration
     # version: nothing published it and nothing can withdraw it.
     assert measurement.control_revision == 0
@@ -352,7 +352,7 @@ def test_an_admin_run_is_selected_through_the_published_snapshot(monkeypatch):
     assert manifest["run_id"] == RUN_A
     assert manifest["operations"] == ["terminal.open"]
     assert manifest["target"] == {"host": "host-a"}
-    assert manifest["expires_at"] == run.expires_at_utc.isoformat()
+    assert manifest["expires_at"] == run.manifest.expires_at.isoformat()
 
 
 def test_bind_applies_the_published_run_target(monkeypatch):
@@ -533,7 +533,7 @@ def test_a_measurement_keeps_the_experiment_that_selected_it(monkeypatch, caplog
     assert profiling.manifest_for_measurement(measurement_a) == manifest_a
     assert manifest_a["operations"] == ["terminal.open"]
     assert manifest_a["target"] == {"host": "host-a"}
-    assert manifest_a["expires_at"] == run_a.expires_at_utc.isoformat()
+    assert manifest_a["expires_at"] == run_a.manifest.expires_at.isoformat()
 
     profiling.finish(measurement_a, outcome="completed")
     assert _records(caplog)[0]["profiling_run_id"] == RUN_A
@@ -617,7 +617,7 @@ def _sync_with_sandbox_manager(monkeypatch, sandbox_manager) -> Any:
             "run_id": RUN_A,
             "operations": ["terminal.open"],
             "target": {},
-            "expires_at": run.expires_at_utc.isoformat(),
+            "expires_at": run.manifest.expires_at.isoformat(),
             "config_version": 1,
             "max_operations": 10,
         },
@@ -914,7 +914,7 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
     # And through the real parser a sandbox manager route uses, not just the helpers.
     from cloud_agent_host.operation_call import open_call
 
-    assert open_call(json.dumps(context), operations=("attempt.startup",)).recording is False
+    assert open_call(json.dumps(context), operations=("attempt.startup",)).recorder is None
 
 
 def test_default_admin_control_continues_selected_work_without_selecting_new_work(monkeypatch):
@@ -951,7 +951,7 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
     attached = profiling.attach_selection(context)
     assert attached is not None
     assert attached.run_id == RUN_A
-    assert attached.run_source == profiling.SOURCE_ENVIRONMENT
+    assert attached.run_manifest.source == profiling.SOURCE_ENVIRONMENT
 
 
 def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
@@ -968,7 +968,7 @@ def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
     assert profiling.start_stage_recording(stale, producer="broker") is None
     from cloud_agent_host.operation_call import open_call
 
-    assert open_call(json.dumps(stale), operations=("attempt.startup",)).recording is False
+    assert open_call(json.dumps(stale), operations=("attempt.startup",)).recorder is None
 
 
 def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
@@ -1134,19 +1134,19 @@ def test_handoff_carries_the_manifest_and_the_child_inherits_it(monkeypatch):
     assert context["run"]["config_version"] == 3
     assert context["run"]["max_operations"] == 7
     assert context["run"]["control_revision"] == 5
-    assert context["run"]["expires_at"] == run.expires_at_utc.isoformat()
+    assert context["run"]["expires_at"] == run.manifest.expires_at.isoformat()
 
     child = profiling.attach_selection(context, producer="runner")
     assert child is not None
     assert child.run_id == RUN_A
     assert child.measurement_id == measurement.measurement_id
-    assert child.run_operations == measurement.run_operations
-    assert child.run_target == measurement.run_target
-    assert child.run_source == measurement.run_source
-    assert child.run_source == profiling.SOURCE_ADMIN
-    assert child.run_config_version == 3
-    assert child.run_expires_at == run.expires_at_utc
-    assert child.run_admission_instances == measurement.run_admission_instances
+    assert child.run_manifest.operations == measurement.run_manifest.operations
+    assert child.run_manifest.target == measurement.run_manifest.target
+    assert child.run_manifest.source == measurement.run_manifest.source
+    assert child.run_manifest.source == profiling.SOURCE_ADMIN
+    assert child.run_manifest.config_version == 3
+    assert child.run_manifest.expires_at == run.manifest.expires_at
+    assert child.run_manifest.admission_instances == measurement.run_manifest.admission_instances
     assert child.run_manifest is not measurement.run_manifest
     context["run"]["target"]["host"] = "host-b"
     context["admission_instances"][0]["max_operations"] = 999
@@ -1187,7 +1187,7 @@ def test_a_child_continues_the_experiment_its_parent_selected(monkeypatch):
     child = profiling.attach_selection(context)
     assert child is not None
     assert child.run_id == RUN_A
-    assert child.run_target == {"host": "host-a"}
+    assert child.run_manifest.target == {"host": "host-a"}
     assert child.measurement_id == measurement.measurement_id
     assert child.started_mono_ns == measurement.started_mono_ns
     # The child may not adopt the experiment that replaced its parent's.
@@ -1217,9 +1217,9 @@ print(json.dumps({
     "run_id": measurement.run_id,
     "measurement_id": measurement.measurement_id,
     "started_mono_ns": measurement.started_mono_ns,
-    "run_source": measurement.run_source,
-    "operations": sorted(measurement.run_operations),
-    "target": dict(measurement.run_target),
+    "run_source": measurement.run_manifest.source,
+    "operations": sorted(measurement.run_manifest.operations),
+    "target": dict(measurement.run_manifest.target),
     "budget": operation_profiling.budget_state(measurement.run_id)["used"],
 }))
 """

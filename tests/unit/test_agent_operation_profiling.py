@@ -1227,7 +1227,7 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
     assert measurement is not None
     assert measurement.run_manifest is run.manifest
     assert profiling.manifest_for_measurement(measurement) == profiling.manifest_for_run(run)
-    admission = measurement.run_admission_instances[0]
+    admission = measurement.run_manifest.admission_instances[0]
     assert admission is run.admission_instances[0]
     assert isinstance(admission, Mapping)
     assert admission["instance"] == profiling.PRODUCER_INSTANCE_ID
@@ -1783,7 +1783,7 @@ def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypat
 
     active = profiling.active_run()
     assert active is not None
-    assert active.expires_at_utc == configured
+    assert active.manifest.expires_at == configured
 
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     assert measurement is not None
@@ -1791,7 +1791,7 @@ def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypat
     clock.advance(60_000_000)
     # Time passed, so the local deadline is closer -- and the configured
     # instant is unchanged, because it is not a measurement of anything.
-    assert measurement.run_expires_at == configured
+    assert measurement.run_manifest.expires_at == configured
     assert measurement.deadline_mono == before
 
 
@@ -1821,4 +1821,8 @@ def test_the_same_instant_written_two_ways_is_one_expiry():
 
     # Three strings that differ, one instant that does not.
     assert len({moment.isoformat(), moment.astimezone(beijing).isoformat()}) == 2
-    assert utc_run.expires_at_utc == offset_run.expires_at_utc == zulu_run.expires_at_utc
+    assert (
+        utc_run.manifest.expires_at
+        == offset_run.manifest.expires_at
+        == zulu_run.manifest.expires_at
+    )

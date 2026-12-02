@@ -234,7 +234,7 @@ def test_candidate_operations_survive_the_real_header_parser(monkeypatch):
         operations=("files.list", "files.open"),
     )
 
-    assert call.recording is True
+    assert call.recorder is not None
     assert call.call_id == "c1"
 
 
@@ -812,8 +812,8 @@ def test_a_sandbox_manager_refuses_a_selection_for_another_operation(monkeypatch
     _enable(monkeypatch)
     context = _context(operations=["terminal.open"])
 
-    assert operation_call.open_call(context, operations=("files.open",)).recording is False
-    assert operation_call.open_call(context, operations=("terminal.open",)).recording is True
+    assert operation_call.open_call(context, operations=("files.open",)).recorder is None
+    assert operation_call.open_call(context, operations=("terminal.open",)).recorder is not None
 
 
 def test_a_sandbox_manager_refuses_an_operation_its_own_run_does_not_select(monkeypatch):
@@ -823,8 +823,8 @@ def test_a_sandbox_manager_refuses_an_operation_its_own_run_does_not_select(monk
     assert (
         operation_call.open_call(
             _context(operations=["files.open"]), operations=("files.open",)
-        ).recording
-        is False
+        ).recorder
+        is None
     )
 
 
@@ -842,17 +842,17 @@ def test_a_sandbox_manager_drops_a_context_it_cannot_validate(monkeypatch):
     ]
     for context in undecodable:
         assert operation_profiling.parse_context(context) is None
-        assert operation_call.open_call(context, operations=("files.open",)).recording is False
+        assert operation_call.open_call(context, operations=("files.open",)).recorder is None
 
     # Decodable, and refused because the experiment it names has already lapsed.
     expired = json.dumps(_context(expires_at=1))
     assert operation_profiling.parse_context(expired) is not None
-    assert operation_call.open_call(expired, operations=("files.open",)).recording is False
+    assert operation_call.open_call(expired, operations=("files.open",)).recorder is None
 
     # Decodable, but scoped to an experiment this process is not running.
     foreign = json.dumps(_context(run_id="another-run"))
     assert operation_profiling.parse_context(foreign) is not None
-    assert operation_call.open_call(foreign, operations=("files.open",)).recording is False
+    assert operation_call.open_call(foreign, operations=("files.open",)).recorder is None
 
 
 def test_a_streaming_answer_round_trips_through_headers(monkeypatch):
@@ -891,7 +891,7 @@ def test_an_unselected_sandbox_manager_call_records_and_answers_nothing(monkeypa
     """Off means off on the sandbox manager too, down to the response headers."""
     call = operation_call.open_call(None, operations=("files.open",))
 
-    assert call.recording is False
+    assert call.recorder is None
     assert call.headers() == {}
     with call.stage("admission"):
         pass

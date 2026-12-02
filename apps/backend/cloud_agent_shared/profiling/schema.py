@@ -82,9 +82,6 @@ COVERAGE_HOST_STARTUP = "host_startup"
 COVERAGE_SERVER_REQUEST = "server_request"
 
 
-COVERAGE_BROWSER_INTERACTION = "browser_interaction"
-
-
 #: The coverage each root operation's boundaries actually reach. Filled in
 #: below, once the operation names themselves are declared.
 COVERAGE_BY_OPERATION: dict[str, str] = {}
