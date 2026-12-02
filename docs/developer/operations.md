@@ -585,7 +585,7 @@ and stay selected, and expired reviews and changed containers are refused.
 CPU is occupied cores between Docker samples, memory excludes inactive file
 cache, and network and block I/O show cumulative counters and rates, all for the
 whole shared container. The details also show process and terminal counts,
-session capacity, active operations, snapshot state and sandbox age (counted from
+session capacity, active operations and sandbox age (counted from
 group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
 original age. Readings older than 90 seconds are marked stale and left out of the
