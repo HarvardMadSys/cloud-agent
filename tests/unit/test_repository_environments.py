@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 from cloud_agent_host import environment_preparation
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_shared.environment import (
     ENVIRONMENT_DOMAIN,
@@ -154,7 +154,7 @@ def test_redaction_preserves_control_fields_and_masks_nested_list_strings():
     assert safe["nested"] == ["[secret:TOKEN]", {"text": "[secret:TOKEN]"}]
 
 
-class _Process:
+class _Process(SandboxProcess):
     def __init__(self, text="", code=0):
         self.text = text
         self.code = code

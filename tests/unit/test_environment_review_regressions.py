@@ -20,7 +20,7 @@ from tests.unit.test_agent_sandbox_manager import (
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host import environment_tests
 from cloud_agent_host.action_receipts import ActionReceipts
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_shared.environment import (
@@ -514,7 +514,7 @@ def test_closing_the_environment_worker_still_cancels_its_run(monkeypatch, tmp_p
     assert reports[-1]["state"] == "cancelled"
 
 
-class _Verification:
+class _Verification(SandboxProcess):
     """A verify script's process: it exits with ``exit_code``, or runs until killed."""
 
     def __init__(self, exit_code, *, until_killed):
@@ -573,7 +573,7 @@ def test_a_stopped_verification_is_recorded_as_cancelled_and_a_failed_one_as_fai
     assert reports[-1]["state"] == ("cancelled" if stopped else "failed")
 
 
-class _ChattyScript:
+class _ChattyScript(SandboxProcess):
     """A script's process that prints until it is killed."""
 
     def __init__(self):
