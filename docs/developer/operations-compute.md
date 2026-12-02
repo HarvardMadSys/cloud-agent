@@ -143,8 +143,8 @@ anything, and setup stops before changing anything when:
 
 Retained data with missing binds needs operator repair before a retry; bootstrap
 never deletes or moves sandbox data. After a reboot, the daemons start only once
-the disk and bind mounts are present. Older API clients that omit
-`sandbox_storage_path` use the profile's `data_mount`.
+the disk and bind mounts are present. A request that omits
+`sandbox_storage_path` uses the profile's `data_mount`.
 
 ## Prepare a trusted deployment profile
 
@@ -217,7 +217,7 @@ revision, plus the compute encryption key and the sandbox manager token, which a
 new deployment generates. The form shows missing prerequisites; update older
 images or use manual setup.
 
-### Manual and file-backed setup
+### Manual setup
 
 **Advanced manual setup** takes a reviewed source archive, its 40-character
 revision and installation directory, the Host environment, the two tunnel keys
@@ -226,42 +226,25 @@ encrypts every environment and credential value in Postgres; profile read APIs
 expose only IDs and labels. Create a new profile to change tunnel credentials,
 the install directory or the Host environment.
 
-File-backed configuration remains for existing deployments and recovery. Start
-from these templates:
-
-- [`compute.example.json`](../../deploy/control-plane/compute.example.json)
-- [`compute-host.env.example`](../../deploy/control-plane/compute-host.env.example)
-- [Host field descriptions](operations.md#host-configuration-reference)
-
-Copy them to a private directory outside Git and replace every example address,
-token, network and all-zero digest or revision. Secret files must be readable by
-the control-plane container's UID 10001 and not world-readable; mount the
-directory read-only. The Servers form uses the first available profile in
-configuration order, and API clients may name a profile ID. Requests cannot
+Start the Host environment from
+[`compute-host.env.example`](../../deploy/control-plane/compute-host.env.example)
+and the [Host field descriptions](operations.md#host-configuration-reference),
+and replace every example address, token and network. The Servers form uses the
+first available profile, and API clients may name a profile ID. Requests cannot
 supply scripts, source paths, Docker flags or environment values. Encrypted
-compute connections are referenced by ID; mounted deployment secrets use the
-separate `deployment:<name>` namespace, and deployment files cannot reference
+compute connections are referenced by ID, and deployment files cannot reference
 compute connections.
 
-Build the bundle from the reviewed commit the control plane lets Hosts
+Build the archive from the reviewed commit the control plane lets Hosts
 advertise; every component uses the same revision:
 
 ```sh
 COMPUTE_DEPLOY_SHA=$(git rev-parse HEAD)
-git archive --format=tar.gz --output=/private/compute/bundles/host.tar.gz "$COMPUTE_DEPLOY_SHA"
-shasum -a 256 /private/compute/bundles/host.tar.gz
+git archive --format=tar.gz --output=host.tar.gz "$COMPUTE_DEPLOY_SHA"
 ```
 
-Set the profile fields as follows:
-
-| Field | Value |
-| --- | --- |
-| `deployment_sha` | Full 40-character revision. |
-| `source_sha256` | Printed SHA-256 digest. |
-| `source_bundle` | Absolute bundle path visible inside the control-plane container. |
-| `deploy_root` | Dedicated installation directory on the remote node. |
-
-The digest is checked before upload. The archive must hold the reviewed
+The control plane records the archive's SHA-256 digest when the profile is
+saved. The digest is checked before upload. The archive must hold the reviewed
 repository root, with no containing directory and no working-tree secrets.
 Bootstrap rejects symlinks, path traversal and private deployment state, and
 adds `.dockerignore` entries that keep tunnel files out of image builds. The
@@ -355,27 +338,10 @@ nothing ran on a node that never registered, so release needs no SSH inventory.
 `registration_unavailable` means no public HTTPS control-plane address is
 configured.
 
-## Enable legacy file-backed profiles
+## The CloudLab API endpoint
 
-Admin-managed profiles need no compute directory or JSON configuration.
-CloudLab deployments still set the Portal API URL; existing-SSH deployments do
-not. To keep mounting profiles and credential files, set these in the private
-deployment environment:
-
-```text
-AGENT_COMPUTE_DIRECTORY=/private/compute
-AGENT_CLOUDLAB_API_URL=<operator-verified HTTPS Portal API base URL>
-```
-
-Put `compute.json`, `bundles/host.tar.gz` and `secrets/` under that directory.
-`deploy/control-plane/deploy.sh` then adds `docker-compose.compute.yml`, which
-mounts the directory read-only at `/run/compute` and sets
-`AGENT_COMPUTE_CONFIG=/run/compute/compute.json` on the main API; the MCP-only
-listener gets neither. Manual Compose commands must add
-`-f deploy/control-plane/docker-compose.compute.yml`, and other deployment
-systems can set `AGENT_COMPUTE_CONFIG` with an equivalent read-only mount. The
-image includes `openssh-client`; the control plane gets no Docker socket or
-root. Apply database migrations before starting the worker.
+The image includes `openssh-client`; the control plane gets no Docker socket or
+root. Existing-SSH deployments need no endpoint.
 
 CloudLab has no default endpoint. Set the **CloudLab API URL** setting (or
 `AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API,
@@ -599,10 +565,8 @@ credentials.
 - Run the policy for **two weeks with at least two automatic moves**, checking
   alerts, cleanup and retained chats.
 
-A manual staging drill on 2026-10-10 moved real sessions from Clemson to Utah
-with a 161-second pause. Losing the only
-source disk, or having no replacement capacity before expiry, can still lose
-sessions; keep off-node backups where required. Before live traffic, verify the
+Losing the only source disk, or having no replacement capacity before expiry,
+can still lose sessions; keep off-node backups where required. Before live traffic, verify the
 CloudLab profile end to end: deployment, a real task, retained continuation and
 Fork on one Host. Renewal success and unit tests, which mock HTTP and SSH, do
 not prove the profile's virtualization or network suitability.

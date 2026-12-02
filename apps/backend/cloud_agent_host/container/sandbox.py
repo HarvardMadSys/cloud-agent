@@ -82,7 +82,7 @@ HELPER_VERSION_LABEL_SUFFIX = ".version"
 
 #: Where `deploy/sandbox/install-runtimes.sh` puts every version it installs.
 #: Selecting one is a PATH prepend and nothing more: all five CLIs resolve
-#: their binary through PATH, so neither the adapters in ``runtimes.py`` nor
+#: their binary through PATH, so neither the adapters in ``runtimes/`` nor
 #: the pi/opencode/kilo wrappers have to know a choice was made. Codex's launch
 #: then reads the npm install behind the ``codex`` PATH found, to start that
 #: version's native binary without its Node shim (``runtimes.codex``).
@@ -260,7 +260,7 @@ class SandboxProcess(ABC):
     def request_prefixes(self) -> list[dict[str, Any]]:
         """Request-meter records read from stderr since the last call (``request_prefixes``).
 
-        None for a process whose stderr is not sieved, or without a meter.
+        Empty for a process whose stderr is not sieved, or without a meter.
         """
         records = self._prefix_records
         return records.take() if records is not None else []
@@ -517,7 +517,7 @@ class ProcessBackend(SandboxBackend):
 
     It cannot advertise the shared-live capability and therefore cannot claim
     a runnable job. Keeping it makes deterministic protocol tests possible
-    without leaving an executable legacy deployment topology behind.
+    without leaving an executable unisolated deployment topology behind.
     """
 
     name = "process"

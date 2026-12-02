@@ -291,7 +291,6 @@ async def test_shared_registration_projects_db_manifest_before_sandbox_manager_r
     snapshot = _shared_snapshot()
     sandbox = {
         **snapshot,
-        "shared_live": True,
         "group_members": [
             {
                 **snapshot["members"][0],

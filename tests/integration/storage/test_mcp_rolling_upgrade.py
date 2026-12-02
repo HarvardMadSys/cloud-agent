@@ -13,10 +13,10 @@ from tests.integration.storage.test_mcp_connection_store import (
     _OWNER,
     _connect,
     _create_job,
-    _db_config,
     _permission_binding,
     pool as pool,
 )
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
@@ -67,7 +67,7 @@ async def _old_create(conn, name, servers):
 @pytest.mark.parametrize("revision", ["0008_generic_mcp_connections", "head"])
 async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(pool, revision):
     """Both 0008's commit and the final schema keep the serving API usable."""
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, "0007_attempt_turn_resources")
     async with pool.acquire() as conn:
         await _old_create(conn, "before", ["github"])
@@ -110,7 +110,7 @@ async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(pool, revision):
 
 async def test_forward_repair_preserves_new_connections_and_permissions(pool):
     """Repair the already-deployed 0010 shape, without rolling back user data."""
-    config = _db_config()
+    config = db_config()
     store = Storage(pool)
     job = await _create_job(store)
     connection = await _connect(store, _OWNER)

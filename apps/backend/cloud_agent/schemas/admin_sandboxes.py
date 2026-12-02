@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.domain.cursors import cursor_scope
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 
-SANDBOX_CURSOR_SCOPE = cursor_scope(["sandboxes", "running"])
 SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
 RESOURCE_STALE_SECONDS = 90.0
 SandboxState = Literal[
@@ -139,7 +138,6 @@ class AdminSandbox(BaseModel):
     active_attempt_count: int = Field(ge=0)
     resident_slot_capacity: int = Field(8, ge=1)
     active_operation_count: int = Field(0, ge=0)
-    snapshot_state: str = "none"
     terminal_count: int | None = Field(None, ge=0)
     terminal_count_observed_at: datetime | None = None
     resource_usage: AdminSandboxResourceUsage | None = None

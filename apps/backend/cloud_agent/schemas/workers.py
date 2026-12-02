@@ -26,7 +26,7 @@ from cloud_agent_shared.plugins import (
     SandboxPlugin,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
-from cloud_agent_shared.sandbox_restore import CheckpointRestore, RestoreFormatVersion
+from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -162,11 +162,6 @@ class WorkerSandboxMember(BaseModel):
 class WorkerSandboxRestore(CheckpointRestore):
     """The checkpoint a claimed cold group is recreated from."""
 
-    # Claims have always required callers to state the version. Keep that
-    # published shape while the shared model also serves the manager's
-    # backwards-compatible default.
-    format_version: RestoreFormatVersion
-
 
 class WorkerThreadSandbox(BaseModel):
     """The durable same-host container mapping carried with a claimed turn."""
@@ -204,10 +199,8 @@ class WorkerThreadSandbox(BaseModel):
     admitted_at: datetime | None = None
     last_settled_job_id: str | None = None
     native_session_id: str | None = None
-    # Shared-live topology. These values are required by the retained-only
-    # runner even though the database row also carries the container's own
-    # lifecycle fields above.
-    shared_live: Literal[True] = True
+    # The group's topology. The runner needs these even though the database
+    # row also carries the container's own lifecycle fields above.
     origin_thread_id: str | None = None
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     residency_generation: int = 0
@@ -391,7 +384,6 @@ class WorkerSandboxReserveRequest(BaseModel):
     sandbox_image_digest: str | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
     host: str = Field(..., min_length=1, max_length=253)
-    shared_live: Literal[True] = True
     resident_slot_capacity: int = Field(8, ge=2, le=128)
     memory_limit: str = Field("4g", min_length=1, max_length=32)
     cpu_limit: str = Field("2", min_length=1, max_length=32)

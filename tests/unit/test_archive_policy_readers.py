@@ -25,6 +25,7 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.change_wakes import RecordedWakes
 from tests.unit.test_autoscaling_archive_policy import (
     _Connection as _AutoscalingConnection,
     _observe,
@@ -139,6 +140,10 @@ class _ClaimConnection:
     async def transaction(self):
         yield
 
+    async def execute(self, sql: str, *_args: Any) -> None:
+        """Take the policy lock, which nothing else contends for here."""
+        assert "pg_advisory_xact_lock_shared" in sql
+
     async def fetchrow(self, sql: str, *_args: Any) -> dict[str, Any] | None:
         # First: the queue's query names the other two tables in its fragments.
         if "FROM agent_jobs j" in sql:
@@ -171,7 +176,9 @@ async def test_the_claim_reads_the_queue_only_under_a_policy_it_can_read(
     monkeypatch.setattr(claims, "host_compute_admission", AsyncMock(return_value=(True, True)))
     connection = _ClaimConnection(stored.row)
 
-    claim = await attempt_commands.PostgresAttemptCommands(_pool(connection)).claim_job(
+    claim = await attempt_commands.PostgresAttemptCommands(
+        _pool(connection), RecordedWakes()
+    ).claim_job(
         worker_id="worker-1",
         lease_ttl_seconds=30,
         host="runner-a",
@@ -245,6 +252,7 @@ async def test_queue_health_counts_a_host_only_under_a_policy_it_can_read(
 ) -> None:
     connection = SimpleNamespace(
         transaction=_transaction,
+        execute=AsyncMock(),
         fetchrow=AsyncMock(side_effect=[stored.row, {"queued": 1, "unavailable": 1, "running": 0}]),
     )
 

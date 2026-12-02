@@ -65,9 +65,9 @@ test.describe('on a phone', () => {
     await expect(view).toBeVisible();
     // It was 21 px tall, under the 24 px minimum and far from the 44 px the
     // app gives its other touch controls.
-    expect((await box(page, 'button:has-text("View execution")')).height).toBeGreaterThanOrEqual(
-      44,
-    );
+    const bounds = await view.boundingBox();
+    if (!bounds) throw new Error('Not laid out: View execution');
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
   });
 
   test('a conversation row keeps room for its touch actions when touched', async ({ page }) => {

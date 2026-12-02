@@ -4,49 +4,110 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   deleteModelConnection,
+  KEY_REFUSED,
+  LISTING_UNAVAILABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
+  type RefreshedConnection,
 } from '@/lib/api/modelConnections';
+import { APIError } from '@/lib/utils/errors';
 
 import { ModelStatusList } from './ModelStatusList';
 import type { Operate } from './connectionOps';
 
 const buttonClass = 'ui-button ui-button-secondary min-h-11';
 
+/** Whether a refresh changed any model's declared levels; when they were read is not a change. */
+function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
+  const levels = (connection: ModelConnection) =>
+    JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts]));
+  return levels(before) === levels(after);
+}
+
+type CardError =
+  | 'connections.error'
+  | 'connections.refreshEffortsFailed'
+  | 'connections.refreshEffortsUnreadable'
+  | 'connections.refreshEffortsKeyRefused';
+
+/**
+ * What a failed refresh says. When the provider's model list could not be
+ * read, the server keeps the levels it had: neither "updated" nor "the same"
+ * would be true. When it refused the key, trying again later cannot help, and
+ * a new key is read when it is saved.
+ */
+function refreshFailure(cause: unknown): CardError {
+  if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
+  if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
+  if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
+  return 'connections.refreshEffortsFailed';
+}
+
+/** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
+export interface Refreshed {
+  version: string;
+  message:
+    | 'connections.refreshEffortsChanged'
+    | 'connections.refreshEffortsSame'
+    | 'connections.refreshEffortsKept';
+}
+
+/**
+ * What a refresh says it found. When a model list the provider answered
+ * before could not be read, its levels were kept: "updated" or "the same"
+ * would speak for a list that was not read.
+ */
+function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
+  if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
+  return sameEfforts(before, after)
+    ? 'connections.refreshEffortsSame'
+    : 'connections.refreshEffortsChanged';
+}
+
 export function ModelConnectionCard({
   connection,
   available,
   operate,
+  refreshed,
   onEdit,
   onChange,
+  onRefreshed,
   onDelete,
 }: {
   connection: ModelConnection;
   available: boolean;
   operate: Operate;
+  /** Kept by the page, which draws a new card for each version of the connection. */
+  refreshed?: Refreshed | null;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
+  onRefreshed: (refreshed: Refreshed | null) => void;
   onDelete: () => void;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'' | 'connections.error' | 'connections.refreshEffortsFailed'>(
-    '',
-  );
+  const [error, setError] = useState<CardError | ''>('');
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
+  // A refresh changes nothing visible when the provider declares the same
+  // levels, so its answer is said, and so is the wait for it. The answer is
+  // a new version of the connection, so its line outlives this card; it
+  // describes that version only, and goes once the connection changes again.
+  const [refreshing, setRefreshing] = useState(false);
+  const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
 
   async function run(
     action: () => Promise<void>,
-    failure: 'connections.error' | 'connections.refreshEffortsFailed' = 'connections.error',
+    failure: (cause: unknown) => CardError = () => 'connections.error',
   ) {
     if (busy) return;
     setBusy(true);
     setError('');
+    onRefreshed(null);
     try {
       await action();
-    } catch {
-      setError(failure);
+    } catch (cause) {
+      setError(failure(cause));
     } finally {
       setBusy(false);
     }
@@ -54,10 +115,17 @@ export function ModelConnectionCard({
 
   /** Re-read the provider's declared reasoning levels; nothing else changes. */
   async function refreshEfforts() {
-    const refreshed = await operate(connection.id, () =>
-      refreshModelConnectionEfforts(connection.id),
-    );
-    if (refreshed) onChange(refreshed);
+    setRefreshing(true);
+    try {
+      const answer = await operate(connection.id, () =>
+        refreshModelConnectionEfforts(connection.id),
+      );
+      if (!answer) return;
+      onChange(answer);
+      onRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   /** A change whose answer applies only if nothing else touched the connection meanwhile. */
@@ -114,9 +182,9 @@ export function ModelConnectionCard({
             className={buttonClass}
             disabled={busy || !available}
             title={t('connections.refreshEffortsHint')}
-            onClick={() => void run(refreshEfforts, 'connections.refreshEffortsFailed')}
+            onClick={() => void run(refreshEfforts, refreshFailure)}
           >
-            {t('connections.refreshEfforts')}
+            {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
           </button>
           <button
             type="button"
@@ -159,6 +227,11 @@ export function ModelConnectionCard({
             </button>
           </div>
         </div>
+      ) : null}
+      {said ? (
+        <p role="status" className="mt-3 text-sm text-muted">
+          {t(said)}
+        </p>
       ) : null}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-status-error">

@@ -17,7 +17,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.local_accounts import LOCAL_SECRET, close_pool, open_pool
+from tests.support.local_accounts import LOCAL_SECRET, pool as pool
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -54,20 +54,10 @@ class _Mailer:
 
 
 @pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
 async def env(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(config.ENV_WEB_BASE_URL, _WEB)
     monkeypatch.setenv("ADMIN_TOKEN", _ADMIN["authorization"].removeprefix("Bearer "))
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     from cloud_agent.app import create_app
 
     app = create_app()

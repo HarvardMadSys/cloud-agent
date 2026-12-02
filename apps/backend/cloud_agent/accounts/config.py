@@ -18,13 +18,8 @@ from cloud_agent.settings import setting_env
 
 #: Signs nothing and is shared with nothing: every session, email token and
 #: abuse-counter key is a keyed hash under a purpose-specific key derived from
-#: it. It must differ from ``AGENT_SESSION_SECRET``, the fallback root for
-#: encrypted settings, so neither key's material can stand in for the other's.
+#: it.
 ENV_LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
-
-#: Public sign-up's initial value (now the ``accounts.signup_enabled`` admin
-#: setting). On by default; signing up never grants Agent use.
-ENV_SIGNUP_ENABLED = "AGENT_LOCAL_SIGNUP_ENABLED"
 
 #: The web app's public origin and base path. Mail links are built from this
 #: alone, never from a request's ``Host`` or forwarding headers.
@@ -139,11 +134,6 @@ def _local_secret() -> bytes:
             f"{ENV_LOCAL_SESSION_SECRET} must be set to at least {MIN_SECRET_BYTES} bytes; "
             "generate one with `openssl rand -base64 32`"
         )
-    gateway_secret = (setting_env("AGENT_SESSION_SECRET") or "").strip()
-    if gateway_secret and gateway_secret == secret:
-        raise LocalAuthNotConfigured(
-            f"{ENV_LOCAL_SESSION_SECRET} must differ from AGENT_SESSION_SECRET"
-        )
     return secret.encode()
 
 
@@ -215,7 +205,6 @@ __all__ = [
     "CUTOVER_RUNBOOK",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
-    "ENV_SIGNUP_ENABLED",
     "ENV_WEB_BASE_URL",
     "LOCAL_SESSION_COOKIE",
     "LOCAL_SESSION_COOKIE_INSECURE",

@@ -9,6 +9,7 @@
 // under, and that is what these tabs render — quoted from the stored record,
 // never reconstructed from the platform's own intentions.
 
+import { useT } from '@/components/providers';
 import {
   DetailRow,
   DetailRows,
@@ -23,16 +24,18 @@ import type { HarnessTab } from './trajectoryInspectorTabs';
 
 /** A value the runtime reported, or the fact that it reported none. */
 function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
+  const t = useT();
   if (value === null) {
-    return <span className="text-gray-400 dark:text-gray-500">Not recorded</span>;
+    return <span className="text-muted">{t('stepDetails.notRecorded')}</span>;
   }
   return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
 }
 
 /** The list of tool names, in the order the runtime reported them. */
 function ToolNames({ harness }: { harness: HarnessInventory }) {
+  const t = useT();
   if (harness.tools.length === 0) {
-    return <EmptyNote>The runtime named no tools.</EmptyNote>;
+    return <EmptyNote>{t('stepDetails.noTools')}</EmptyNote>;
   }
   return (
     <ul className="flex flex-wrap gap-1">
@@ -49,13 +52,14 @@ function ToolNames({ harness }: { harness: HarnessInventory }) {
 }
 
 export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: HarnessTab }) {
+  const t = useT();
   const idPrefix = `step-${step.key}`;
   const harness = step.harness;
   const payload = step.sourceEvents[0]?.payload ?? {};
   if (!harness) {
     return (
       <TabPanel idPrefix={idPrefix} tab={tab}>
-        <EmptyNote>This step recorded no harness report.</EmptyNote>
+        <EmptyNote>{t('stepDetails.noHarness')}</EmptyNote>
       </TabPanel>
     );
   }
@@ -64,7 +68,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
     return (
       <TabPanel idPrefix={idPrefix} tab="tools">
         <TruncationNote payload={payload} />
-        <DetailSection title={`Tools reported (${harness.tools.length})`}>
+        <DetailSection title={t('stepDetails.toolsReported', { count: harness.tools.length })}>
           <ToolNames harness={harness} />
         </DetailSection>
         {harness.toolsTruncated ? (
@@ -72,13 +76,16 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             role="note"
             className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
           >
-            The platform stored the first {harness.tools.length} tool name
-            {harness.tools.length === 1 ? '' : 's'}. The runtime reported more, and the rest were
-            not kept.
+            {t(
+              harness.tools.length === 1
+                ? 'stepDetails.toolsTruncated.one'
+                : 'stepDetails.toolsTruncated.other',
+              { count: harness.tools.length },
+            )}
           </p>
         ) : null}
         {harness.mcpServers.length ? (
-          <DetailSection title="MCP servers reported">
+          <DetailSection title={t('stepDetails.mcpServers')}>
             <DetailRows>
               {harness.mcpServers.map((server) => (
                 <DetailRow key={server.name} label={server.name}>
@@ -88,10 +95,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </DetailRows>
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          These are the names the CLI listed when it started. It does not report what each tool
-          accepts, so no argument or schema is shown here.
-        </p>
+        <p className="text-[11px] text-muted">{t('stepDetails.toolsNote')}</p>
       </TabPanel>
     );
   }
@@ -99,25 +103,19 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   return (
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
       <TruncationNote payload={payload} />
-      <p className="text-gray-500 dark:text-gray-400">
-        The runtime builds its system prompt inside the CLI and does not report it, so the platform
-        holds none to show. What the CLI did report about the session it started is below.
-      </p>
+      <p className="text-gray-500 dark:text-gray-400">{t('stepDetails.systemPromptNote')}</p>
       <DetailRows>
-        <DetailRow label="Runtime version">
+        <DetailRow label={t('stepDetails.runtimeVersion')}>
           <Reported value={harness.runtimeVersion} />
         </DetailRow>
-        <DetailRow label="Model">
+        <DetailRow label={t('stepDetails.model')}>
           <Reported value={harness.model} />
         </DetailRow>
-        <DetailRow label="Permission mode">
+        <DetailRow label={t('stepDetails.permissionMode')}>
           <Reported value={harness.permissionMode} />
         </DetailRow>
       </DetailRows>
-      <p className="text-[11px] text-gray-400 dark:text-gray-500">
-        The permission mode is the CLI&apos;s own statement of what it ran under. The platform asks
-        for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.
-      </p>
+      <p className="text-[11px] text-muted">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );
 }

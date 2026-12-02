@@ -321,12 +321,12 @@ export function SandboxManagement({
               )}
             </div>
           )}
-          {(detail.deletion_attempts?.length ?? 0) > 0 && (
+          {detail.deletion_attempts.length > 0 && (
             <section aria-label="Deletion attempts" className="mt-3 space-y-2">
               <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
                 Deletion attempts
               </h3>
-              {detail.deletion_attempts?.map((attempt) => (
+              {detail.deletion_attempts.map((attempt) => (
                 <article
                   key={attempt.correlation_id}
                   className="rounded border border-gray-200 p-2 text-xs text-gray-600 dark:border-white/10 dark:text-gray-300"

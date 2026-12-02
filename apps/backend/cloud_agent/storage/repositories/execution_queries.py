@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.domain.thread_stats import summarize_thread_rollups
 from cloud_agent.storage._sql.attempt_rollups import (
+    STALE_STATE_SQL,
     THREAD_STATS_EVENT_PAGE_SIZE,
     partition_attempt_rollups,
     refresh_attempt_rollups,
@@ -110,13 +111,15 @@ class PostgresExecutionQueries:
 
         The existing ``(attempt_id, seq)`` index gives each attempt's newest
         sequence without transferring an event row. A matching versioned
-        rollup is reusable; only a missing or stale attempt loads its compact
-        event projection. Late snapshot events invalidate the same way as
-        streamed events, without adding work to either insert path.
+        rollup is reusable; a stale attempt resumes from its stored state and
+        loads the compact projection of only the events after it, and a
+        missing one loads all of its events. Late snapshot events invalidate
+        the same way as streamed events, without adding work to either insert
+        path.
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 /* thread_stats_rollups */
                 WITH owned AS MATERIALIZED (
                     SELECT j.thread_id
@@ -131,7 +134,8 @@ class PostgresExecutionQueries:
                        latest.event_seq,
                        rollup.event_seq AS rollup_event_seq,
                        rollup.reducer_version,
-                       rollup.rollup
+                       rollup.rollup,
+                       {STALE_STATE_SQL}
                 FROM owned
                 JOIN agent_jobs j ON j.thread_id = owned.thread_id
                 LEFT JOIN agent_attempts a ON a.job_id = j.id

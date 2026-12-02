@@ -100,10 +100,10 @@ async def test_me_says_503_and_when_to_retry_when_the_session_cannot_be_read(
     """The database restarting under the session read: no answer, and when to ask again."""
     client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
 
-    async def restarting(_session_hash: bytes) -> None:
+    async def restarting(_browser_hash: bytes) -> None:
         raise asyncpg.CannotConnectNowError("the database system is starting up")
 
-    monkeypatch.setattr(accounts, "session_owner", restarting)
+    monkeypatch.setattr(accounts, "browser_state", restarting)
     response = await client.get("/v1/session/me")
     assert response.status_code == 503
     assert response.headers["retry-after"] == str(RETRY_AFTER_SECONDS)

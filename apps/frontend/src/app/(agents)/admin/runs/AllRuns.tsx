@@ -223,7 +223,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                     )}
                     {/* The repository gives way first, so a narrow table keeps titles. */}
                     <span
-                      className="min-w-0 shrink-[4] truncate text-xs text-gray-400 dark:text-gray-500"
+                      className="min-w-0 shrink-[4] truncate text-xs text-muted"
                       title={run.repo ?? 'Start from scratch'}
                     >
                       {repoName(run.repo)}
@@ -352,13 +352,13 @@ function RunHosts({ hosts }: { hosts: string[] }) {
             {hosts[0]}
           </span>
           {hosts.length > 1 && (
-            <span aria-hidden className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+            <span aria-hidden className="shrink-0 text-xs text-muted">
               +{hosts.length - 1}
             </span>
           )}
         </div>
       ) : (
-        <span className="block truncate text-xs text-gray-400 dark:text-gray-500">Unassigned</span>
+        <span className="block truncate text-xs text-muted">Unassigned</span>
       )}
     </>
   );

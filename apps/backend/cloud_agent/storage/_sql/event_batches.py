@@ -5,9 +5,10 @@ batch of one. One lock on the live attempt fences the whole batch, and one
 statement stores its rows (:func:`~cloud_agent.storage._sql.events.insert_events`),
 numbered and answered as one insert after another would have. Each event then
 has the side effects of its own append, in order: the terminal readiness its
-lifecycle phase sets, then the transcript mirror of a row that landed. A model
-call's usage asks for one ledger read after them, so the ledger row stays the
-last row the transaction takes, as it was for a single append.
+lifecycle phase sets, then the transcript mirror of a row that landed. Nothing
+here notifies anyone: the caller wakes the job's readers, and its owner's when
+a model call's usage arrived, once the transaction has committed
+(``cloud_agent.ports.change_wakes``).
 
 The rows go in ahead of the side effects. Nothing a side effect does reads
 them, and a row takes no lock another transaction could wait on: its foreign
@@ -21,7 +22,6 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.storage._sql.events import insert_events, mirror_landed_event
 from cloud_agent.storage._sql.fences import lock_live_attempt
 from cloud_agent.storage._sql.incidents import ADVANCE_INCIDENT_CURSOR_SQL
-from cloud_agent.storage._sql.ledger import NOTIFY_JOB_USAGE_SQL, carries_model_usage
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -52,10 +52,6 @@ async def append_attempt_events(
             await mirror_landed_event(
                 conn, job_id=job_id, event_id=event_id, event_type=event_type, payload=payload
             )
-    if any(carries_model_usage(event_type, payload) for event_type, payload, _ in events):
-        # A model call's usage just arrived: push it to the owner's open tabs
-        # when this commits, rather than leave them to their next read.
-        await conn.execute(NOTIFY_JOB_USAGE_SQL, job_id)
     return event_ids
 
 

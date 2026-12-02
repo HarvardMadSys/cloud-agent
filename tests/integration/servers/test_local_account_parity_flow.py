@@ -18,7 +18,12 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, make_account, open_pool
+from tests.support.local_accounts import (
+    LOCAL_SECRET,
+    PASSWORD,
+    make_account,
+    pool as pool,
+)
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.bootstrap_admin import create_account
@@ -71,20 +76,10 @@ class _Texts:
 
 
 @pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
 async def env(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(config.ENV_WEB_BASE_URL, _WEB)
     monkeypatch.setenv("ADMIN_TOKEN", _ADMIN_TOKEN)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     config._derived.cache_clear()
     from cloud_agent.app import create_app
 

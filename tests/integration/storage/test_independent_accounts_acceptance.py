@@ -8,7 +8,6 @@ consulting the old service. These tests do not claim provider or sandbox E2E.
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -17,7 +16,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.app import create_app
@@ -33,19 +32,7 @@ _ADMIN = "test-only-independent-account-admin"
 
 @pytest_asyncio.fixture
 async def acceptance(monkeypatch):
-    database = os.environ.get("TEST_DB_NAME", "hybridinference_test_db")
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    if worker != "master":
-        database += f"_{worker}"
-    if "_test_" not in database:
-        pytest.fail("Account acceptance requires an explicitly named test database.")
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "127.0.0.1"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": database,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
+    config = db_config()
     apply_migrations(config)
     pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     async with pool.acquire() as connection:

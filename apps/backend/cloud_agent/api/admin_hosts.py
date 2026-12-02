@@ -572,7 +572,7 @@ async def undrain_agent_runner_host(
     force: bool = Query(
         False,
         description=(
-            "Override an active deployment fence. A forced legacy transition clears its "
+            "Override an active deployment fence. A forced undrain clears its "
             "ownership and idempotency receipt."
         ),
     ),

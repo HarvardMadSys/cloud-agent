@@ -178,6 +178,10 @@ export const accountAdminEn = {
   'adminAccounts.mail.accountState': 'Account state',
   'adminAccounts.mail.applicationState': 'Application state',
   'adminAccounts.mail.when': 'Send at (leave empty to send now)',
+  'adminAccounts.mail.whenPast':
+    'That time has passed. Choose a time in the future, or leave Send at empty to send now.',
+  'adminAccounts.mail.whenLate':
+    'That time is later than the server can store. Choose an earlier time.',
   'adminAccounts.mail.preview': 'Preview',
   'adminAccounts.mail.test': 'Send me a test',
   'adminAccounts.mail.testSent': 'A test was sent to your own verified address.',

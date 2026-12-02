@@ -143,9 +143,9 @@ class CheckpointRestore(BaseModel):
     sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(..., gt=0)
     base_image: str = Field(..., min_length=1, max_length=512)
-    # Keep the published >=1 request contract during extraction. The host calls
+    # Any version the control plane recorded is carried; the host calls
     # require_supported before it reads an archive.
-    format_version: RestoreFormatVersion = CHECKPOINT_FORMAT_VERSION
+    format_version: RestoreFormatVersion
 
     def require_supported(self) -> Self:
         """Return this restore after applying this host release's capabilities."""

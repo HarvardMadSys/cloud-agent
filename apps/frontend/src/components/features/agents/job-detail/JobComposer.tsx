@@ -143,7 +143,7 @@ export function JobComposer({
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
@@ -213,12 +213,7 @@ export function JobComposer({
           attemptId={questionTurn.attemptId}
           active={questionTurn.active && !isArchived}
         />
-        <McpSessionPanel
-          jobId={job.id}
-          threadId={job.threadId ?? job.id}
-          active={isActive}
-          approvalsOnly
-        />
+        <McpSessionPanel jobId={job.id} threadId={job.threadId} active={isActive} approvalsOnly />
         {/* Its own card above the composer rather than inside it: the
                     queue is what the conversation will send next, not part of
                     the message being written. */}
@@ -418,6 +413,7 @@ export function JobComposer({
                         label={t('composer.reasoningForTurn')}
                         value={effort}
                         offer={effortOffer}
+                        connectionId={choice.connectionId}
                         dropped={effortDropped}
                         onChange={setChosenEffort}
                       />

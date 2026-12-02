@@ -43,6 +43,16 @@ _ARCHIVE_HEAD = "archive.head"
 _ARCHIVE_FILES = ("rootfs.partial", _ROOTFS_MEMBER, _ARCHIVE_HEAD)
 
 
+def _recorded_spec(spec: dict[str, Any]) -> ChatSandboxSpec:
+    """The spec a prepare or discard receipt recorded.
+
+    A receipt written before the spec lost ``shared_live`` still names it, as
+    always true. Receipts are durable, so an archive or a discard the host was
+    in the middle of when it was upgraded finishes from one.
+    """
+    return ChatSandboxSpec(**{key: value for key, value in spec.items() if key != "shared_live"})
+
+
 @dataclass(frozen=True)
 class ArchiveIdentity:
     """Control-plane fence and immutable destination of one deletion request."""
@@ -353,7 +363,7 @@ class SandboxDeletionBackupService:
                 raise SessionLeaseLost("sandbox archive has not been uploaded")
             self._append(directory / "commit.json", {"receipt": record["receipt"]})
             self._supervisor.commit_archive(
-                ChatSandboxSpec(**record["spec"]),
+                _recorded_spec(record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -386,7 +396,7 @@ class SandboxDeletionBackupService:
             if (directory / "commit.json").exists():
                 raise SessionLeaseLost("verified sandbox deletion cannot be aborted")
             self._supervisor.abort_archive(
-                ChatSandboxSpec(**record["spec"]),
+                _recorded_spec(record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -512,7 +522,7 @@ class SandboxDeletionBackupService:
                 absent_sandbox_id = recorded_sandbox_id
             else:
                 self._supervisor.commit_archive(
-                    ChatSandboxSpec(**record["spec"]),
+                    _recorded_spec(record["spec"]),
                     request_id=identity.request_id,
                     container_id=identity.expected_container_id,
                 )

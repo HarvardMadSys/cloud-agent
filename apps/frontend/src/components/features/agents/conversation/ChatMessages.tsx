@@ -27,10 +27,11 @@ import {
 import type { AgentEvent } from '../types';
 import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
 import { ToolActivityDetails } from './ToolActivityDetails';
+import { Chevron, ToolIcon } from './activityIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { Chevron, ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
+import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
 import { drawsSame } from './drawsSame';
 
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
@@ -57,6 +58,7 @@ function SubagentSwitch({
   jobId?: string;
   compact?: boolean;
 }) {
+  const t = useT();
   const subagentOf = useContext(SubagentLinks);
   const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
   if (!subagent) return null;
@@ -64,43 +66,13 @@ function SubagentSwitch({
     <button
       type="button"
       onClick={subagent.open}
-      aria-label={`Switch subagent: ${subagent.title}`}
-      title="Switch to this subagent"
+      aria-label={t('activityWindow.switch', { title: subagent.title })}
+      title={t('activityWindow.switchTitle')}
       className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
     >
-      {compact ? null : 'Switch to subagent'}
+      {compact ? null : t('subagent.switch')}
       <Chevron />
     </button>
-  );
-}
-
-function ToolIcon({ tool }: { tool: string }) {
-  const normalized = tool.toLowerCase();
-  let path =
-    'M14.7 6.3a5 5 0 0 0-6.4 6.4l-5 5a2.12 2.12 0 0 0 3 3l5-5a5 5 0 0 0 6.4-6.4l-3 3-3-3 3-3Z';
-  if (['read', 'search', 'grep', 'glob'].some((name) => normalized.includes(name))) {
-    path =
-      'M12 6.25c-2.5-2-6.5-2-9 0v12c2.5-2 6.5-2 9 0 2.5-2 6.5-2 9 0v-12c-2.5-2-6.5-2-9 0Zm0 0v12';
-  } else if (
-    ['bash', 'command', 'exec', 'shell', 'terminal'].some((name) => normalized.includes(name))
-  ) {
-    path =
-      'm7 8 4 4-4 4m6 0h4M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z';
-  } else if (['edit', 'write', 'patch'].some((name) => normalized.includes(name))) {
-    path =
-      'M16.86 4.49a1.5 1.5 0 0 1 2.12 0l.53.53a1.5 1.5 0 0 1 0 2.12L8.53 18.12 4 19.5l1.38-4.53L16.86 4.49Z';
-  }
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d={path} />
-    </svg>
   );
 }
 
@@ -130,10 +102,7 @@ function LifecycleRow({
   // no tick, muted, and clearly a passthrough of what the runtime said.
   if (!milestone) {
     return (
-      <div
-        data-block-key={blockKey}
-        className="flex items-center gap-2.5 py-1 text-xs text-gray-400 dark:text-gray-500"
-      >
+      <div data-block-key={blockKey} className="flex items-center gap-2.5 py-1 text-xs text-muted">
         <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         <span className="font-mono">{label}</span>
       </div>
@@ -169,9 +138,7 @@ function LifecycleRow({
   return (
     <div data-block-key={blockKey} className="pb-2">
       {row}
-      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-gray-400 dark:text-gray-500">
-        {t(caption)}
-      </p>
+      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">{t(caption)}</p>
     </div>
   );
 }
@@ -219,6 +186,12 @@ function toolResultLabel(event: ToolActivityItem['event'], t: ReturnType<typeof 
   );
 }
 
+/** A recorded task or delegation card's heading, and the name of its region. */
+const ACTIVITY_CARDS = {
+  tasks: { heading: 'activityWindow.tasks', region: 'toolActivity.taskActivity' },
+  delegation: { heading: 'subagent.badge', region: 'subagent.activity' },
+} as const satisfies Record<string, { heading: TranslationKey; region: TranslationKey }>;
+
 function RichToolActivityView({
   event,
   blockKey,
@@ -241,16 +214,17 @@ function RichToolActivityView({
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
   const resultLabel = toolResultLabel(event, t);
   if (activity && presentation !== 'compact') {
+    const card = ACTIVITY_CARDS[activity.kind];
     return (
       <section
         data-block-key={blockKey}
-        aria-label={activity.kind === 'tasks' ? 'Task activity' : 'Subagent activity'}
+        aria-label={t(card.region)}
         className={`my-2 min-w-0 rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 ${event.parentToolUseId ? 'ml-4 border-l-2' : ''}`}
       >
         <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
           <ToolIcon tool={event.tool} />
           <span className="text-[13px] font-medium text-gray-700 dark:text-gray-300">
-            {activity.kind === 'tasks' ? 'Tasks' : 'Subagent'}
+            {t(card.heading)}
           </span>
           {onInspectEvent && jobId ? (
             <button
@@ -444,7 +418,7 @@ function ToolActivityBody({
                     {event.output.join('\n') || 'No output text recorded.'}
                   </pre>
                 ) : (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                  <p className="text-xs text-muted">
                     {event.resultState && event.resultState !== 'waiting'
                       ? toolResultLabel(event, t)
                       : 'Waiting for the tool result…'}
@@ -1034,8 +1008,8 @@ export function HistoryTurn({
   /** Recorded artifacts stay within this turn's navigation boundary. */
   results?: ReactNode;
 }) {
-  // What the transcript renders is decided once, by the turn description the
-  // navigation rail also reads.
+  // Rendered once, from the turn description the navigation rail also reads.
+  const t = useT();
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.reduce(
     (last, event, index) => (event.kind === 'message' ? index : last),
@@ -1105,13 +1079,13 @@ export function HistoryTurn({
       </div>
       {results}
       {onOpenRun ? (
-        <div className="mb-4 mt-2 flex justify-end text-[11px] text-gray-400 dark:text-gray-500">
+        <div className="mb-4 mt-2 flex justify-end text-[11px] text-muted">
           <button
             type="button"
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
             className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
-            View execution
+            {t('transcript.viewExecution')}
           </button>
         </div>
       ) : null}

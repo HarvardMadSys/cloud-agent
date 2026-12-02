@@ -170,7 +170,7 @@ async def test_a_finished_connection_turn_shows_its_agents_tokens(db, store, adm
     await _settle(db, [first["id"], follow_up["id"]], START)
 
     async with _client(store, owner="owner-one") as client:
-        mine = await client.get("/v1/agent/usage/tokens", params={"all": "true"})
+        mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
@@ -236,7 +236,7 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
     await _settle(db, [first["id"], follow_up["id"]], START)
 
     async with _client(store, owner="owner-one") as client:
-        mine = await client.get("/v1/agent/usage/tokens", params={"all": "true"})
+        mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
@@ -260,7 +260,7 @@ async def test_another_owners_turns_are_not_in_mine(db, store, admin_token):
     await _turn(db, store, user_id="owner-one")
     await _turn(db, store, user_id="owner-two")
     async with _client(store, owner="owner-two") as client:
-        body = (await client.get("/v1/agent/usage/tokens", params={"all": "true"})).json()
+        body = (await client.get("/v1/agent/usage/tokens", params={"range": "all"})).json()
     assert body["summary"]["run_count"] == 1
     assert body["summary"]["totals"]["tokens_out"] == 10
 

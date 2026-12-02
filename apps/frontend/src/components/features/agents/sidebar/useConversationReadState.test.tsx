@@ -261,7 +261,7 @@ describe('conversation completion read receipts', () => {
     expect(save).toHaveBeenCalledOnce();
   });
 
-  it('imports all legacy receipts in bounded batches, including history outside loaded rows', async () => {
+  it('uploads every locally recorded receipt in bounded batches, including history outside loaded rows', async () => {
     const receipts = Object.fromEntries(
       Array.from({ length: 205 }, (_, index) => [
         `thread-${index}`,

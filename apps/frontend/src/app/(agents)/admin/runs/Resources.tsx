@@ -192,7 +192,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
                         Call {tool.call_seq}
                         {tool.process_resources_partial ? ' · Incomplete' : ''}
                       </p>
-                      <p className="mt-1 break-all font-mono text-[10px] text-gray-400 dark:text-gray-500">
+                      <p className="mt-1 break-all font-mono text-[10px] text-muted">
                         {tool.tool_use_id}
                       </p>
                     </th>

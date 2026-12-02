@@ -699,13 +699,6 @@ def operation(op: str, scope: Root, *, continuing: str | None = None) -> Iterato
         selection.finish()
 
 
-def reset() -> None:
-    """Forget every remembered interaction. Tests call this."""
-    global _INTERACTIONS
-    with _INTERACTION_LOCK:
-        _INTERACTIONS = None
-
-
 __all__ = [
     "FILES_LIST",
     "FILES_OPEN",
@@ -728,7 +721,6 @@ __all__ = [
     "continuation",
     "observe",
     "operation",
-    "reset",
     "root_scope",
     "scope_facts",
     "start",

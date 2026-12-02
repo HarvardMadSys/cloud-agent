@@ -14,6 +14,7 @@ from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepos
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
+from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
 from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "PostgresAttemptCommands",
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
+    "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
     "PostgresContextQueries",

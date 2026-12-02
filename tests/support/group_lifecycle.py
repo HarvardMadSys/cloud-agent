@@ -9,6 +9,9 @@ stop for that request. ``orphan_marker_unreadable`` implies the orphan
 finalization it belongs to (I3 in the A2 spec), and
 ``initial_archive_preservation_pending`` the initial archive's exclusive
 workspace (I5) unless ``snapshotting`` is given too.
+
+:func:`set_strict_checks` makes a violation fail the test that caused it; the
+unit tests' ``conftest.py`` turns it on for the whole session.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from cloud_agent_host.supervisor.group_lifecycle_state import (
     OrphanFinalization,
     RunLabel,
     StopHolder,
+    _Checks,
 )
 
 if TYPE_CHECKING:
@@ -53,6 +57,14 @@ FLAGS = frozenset(
         "sealed_seq",
     }
 )
+
+
+def set_strict_checks(enabled: bool) -> None:
+    """Raise on a violated precondition and check every transition, or only log.
+
+    Production only logs a violation and carries on.
+    """
+    _Checks.strict = enabled
 
 
 def new_state(*, archives_finals: bool = True, **flags: Any) -> GroupLifecycleState:

@@ -58,6 +58,14 @@ _HOSTNAME = re.compile(
     r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
 )
 _IPV4 = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
+#: A last label that makes a name no host name: all digits, or ``0x`` and at
+#: least one hex digit. Every name ``inet_aton`` reads as an IPv4 address
+#: (``127.1``, ``0177.0.0.1``, ``0x7f.1``) ends in one, and so do some it
+#: refuses (``127.08``, ``example.127``, a number too large for its place):
+#: those are refused too, since no top-level domain is a number. A bare
+#: ``0x`` is not one: glibc's ``inet_aton`` refuses it, so ``127.0x`` is a
+#: name to resolve.
+_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
     "not_public": "Only public IPv4 servers can be reached from a sandbox.",
@@ -98,8 +106,11 @@ def _address(value: str) -> str:
     built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
     So one no sandbox can reach (private, loopback, link-local, protected here,
     or not an address at all, such as ``999.1.1.1`` or the octal ``010.0.0.5``)
-    is refused when it is saved rather than at that check. A host name is
-    resolved by that check instead, since what it points to can change.
+    is refused when it is saved rather than at that check. A literal is four
+    decimal numbers: a resolver also reads a name that ends in a number as
+    one (``127.1``, ``0x7f.0.0.1``, ``2130706433``), so such a name is refused
+    too. A host name is resolved by that check instead, since what it points
+    to can change.
     """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
@@ -115,6 +126,9 @@ def _address(value: str) -> str:
             raise ValueError(str(exc)) from None
     if not _HOSTNAME.fullmatch(address):
         raise ValueError("Enter a host name or an IPv4 address")
+    if _NUMBER.fullmatch(address.rpartition(".")[2]):
+        # Whoever typed 127.1 or 2130706433 did enter an IPv4 address.
+        raise ValueError("Write an IPv4 address as four decimal numbers, such as 203.0.113.7")
     return address
 
 

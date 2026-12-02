@@ -5,8 +5,8 @@ What has to hold:
 * a tab is told ``hello`` only once its changes are being collected, so a list
   it reads after that misses nothing;
 * a changed job or thread reaches it at once, with its revision and values;
-* a job's changed usage reaches it with its value; the queue and tool approvals
-  as hints to read again;
+* a job's changed usage reaches it with its value, from this process's store
+  as from a notification; the queue and tool approvals as hints to read again;
 * a row that is gone is reported as deleted, not silently skipped;
 * another owner's change costs this stream nothing;
 * a reset of the listening connection tells it to resynchronise, and whether
@@ -30,8 +30,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.observers import running_reads, subscribers
 
 from cloud_agent.api import changes
+from cloud_agent.ports.change_wakes import OwnerChange
+from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
 OWNER = "u1"
@@ -96,9 +99,9 @@ async def test_hello_comes_once_changes_are_collected_and_says_whether_pushes_fl
     signal = _listening()
     stream = await _open(Queries(), signal)
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": True})
-    assert signal.subscribers(OWNER) == 1
+    assert subscribers(signal, OWNER) == 1
     await stream.aclose()
-    assert signal.subscribers(OWNER) == 0
+    assert subscribers(signal, OWNER) == 0
 
     stream = await _open(Queries(), OwnerChangeSignal())
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": False})
@@ -203,6 +206,32 @@ async def test_usage_arrives_with_its_value_and_the_rest_as_hints(monkeypatch):
     await stream.aclose()
 
 
+async def test_usage_this_process_stored_reaches_the_tab_once_it_commits(monkeypatch):
+    """A model call's usage is handed to the process's wakes after its upload commits."""
+    usage = {"ledger": {"status": "available"}, "runtime": {"source": "runtime"}, "version": "v"}
+    read_usage = AsyncMock(return_value=SimpleNamespace(model_dump=lambda **_: usage))
+    monkeypatch.setattr(changes, "job_usage_response", read_usage)
+    signal = _listening()
+    wakes = ProcessWakes(NotifyOutbox())
+    wakes.serve(owner_changes=signal)
+    stream = await _open(Queries(), signal)
+    await anext(stream)
+    frame = asyncio.create_task(anext(stream))
+    await asyncio.sleep(0.05)
+    assert not frame.done()
+
+    await wakes.committed(owner_changes=[OwnerChange(OWNER, "usage", "ajob_1")])
+
+    assert _parse(await asyncio.wait_for(frame, AT_ONCE_S)) == (
+        "usage",
+        {"id": "ajob_1", "usage": usage},
+    )
+    assert [call.kwargs for call in read_usage.await_args_list] == [
+        {"job_id": "ajob_1", "user_id": OWNER}
+    ]
+    await stream.aclose()
+
+
 async def test_the_owners_tabs_share_one_usage_read_per_notification(monkeypatch):
     """Every tab is woken by the same notification, and one read answers them all."""
     release = asyncio.Event()
@@ -227,7 +256,7 @@ async def test_the_owners_tabs_share_one_usage_read_per_notification(monkeypatch
     assert [_parse(await asyncio.wait_for(frame, AT_ONCE_S)) for frame in frames] == [
         ("usage", {"id": "ajob_1", "usage": usage})
     ] * 3
-    assert signal.reads.running() == 0
+    assert running_reads(signal.reads) == 0
     for tab in tabs:
         await tab.aclose()
 
@@ -331,7 +360,7 @@ async def test_another_owners_change_costs_this_stream_nothing():
     frame.cancel()
     with pytest.raises(asyncio.CancelledError):
         await frame
-    assert signal.subscribers(OWNER) == 0, "a closed tab leaves no subscription behind"
+    assert subscribers(signal, OWNER) == 0, "a closed tab leaves no subscription behind"
 
 
 @pytest.mark.parametrize("listening", [True, False])
@@ -376,7 +405,7 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
         return [rest async for rest in stream]
 
     assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
-    assert signal.subscribers(OWNER) == 0, "an ended stream leaves no subscription behind"
+    assert subscribers(signal, OWNER) == 0, "an ended stream leaves no subscription behind"
 
 
 async def test_where_nothing_pushes_the_tab_is_told_to_poll():

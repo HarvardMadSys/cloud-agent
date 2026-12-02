@@ -128,7 +128,7 @@ function WorkspacePanelsView({
   return (
     <>
       <WorkspaceTabBar
-        key={`${userId}:${job.threadId ?? job.id}`}
+        key={`${userId}:${job.threadId}`}
         selected={tab}
         chats={chats}
         diffCount={job.diffFiles.length}
@@ -146,7 +146,7 @@ function WorkspacePanelsView({
       >
         {tab === 'environment' && (
           <WorkspaceEnvironment
-            key={job.threadId ?? job.id}
+            key={job.threadId}
             jobId={job.id}
             repo={job.repo}
             onTerminal={() => onSelect('terminal')}
@@ -165,7 +165,7 @@ function WorkspacePanelsView({
           <RecordedDiffPanel
             selection={recordedFile}
             turnNo={
-              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo ?? 1
+              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo
             }
             onClose={onCloseRecordedFile}
           />
@@ -267,6 +267,7 @@ export function JobDetailSidePanels({
   onReview?: () => void;
   onWatchPr?: () => void;
 }) {
+  const t = useT();
   const {
     workspaceOpen,
     workspacePane,
@@ -355,7 +356,7 @@ export function JobDetailSidePanels({
       {inspector ? (
         <PaneResizer
           pane={inspectorPane}
-          label="Resize step details"
+          label={t('stepDetails.resize')}
           controls="job-inspector-pane"
           className="hidden lg:block"
         />
@@ -364,7 +365,7 @@ export function JobDetailSidePanels({
       <aside
         id="job-inspector-pane"
         role="region"
-        aria-label={inspector?.kind === 'run' ? 'Run details' : 'Step details'}
+        aria-label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
         hidden={!inspector}
         style={{ '--job-inspector-width': `${inspectorPane.width}px` } as CSSProperties}
         className={`${

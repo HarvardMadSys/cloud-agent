@@ -10,9 +10,7 @@ attributes (``__Host-``, ``HttpOnly``, ``SameSite=Lax``, ``Path=/``).
 Every sign-in rotates the cookie's value, so a value planted in the browser
 before it (sign-in fixation) no longer names it. Switching does not: it adds
 no account, and an open stream of the previous account ends at its next
-re-check, when the cookie no longer resolves to that account. A value from
-before browser sessions (a single account's ``cals1.`` session) still works
-until the next sign-in, which revokes it and starts a browser.
+re-check, when the cookie no longer resolves to that account.
 """
 
 from __future__ import annotations
@@ -24,7 +22,6 @@ from cloud_agent.accounts.config import local_session_ttl_s
 from cloud_agent.accounts.device_cookie import remember_device
 from cloud_agent.accounts.session_cookie import (
     expire_local_session_cookies,
-    local_session_from_cookies,
     presented_local_token,
     set_local_session_cookie,
 )
@@ -134,14 +131,6 @@ async def complete_sign_in(
                 tokens.session_hash(signed_in.token), reason="browser_full"
             )
             raise
-    else:
-        legacy = local_session_from_cookies(request.cookies)
-        if tokens.looks_like_session_token(legacy):
-            # A value naming no browser may be a single account's session from
-            # before browsers: ended, not kept. (Revoking a value that names
-            # nothing changes nothing.)
-            assert legacy is not None
-            await accounts.revoke_session(tokens.session_hash(legacy), reason="signed_out")
     if not attached:
         browser_id = tokens.new_session_id()
         await accounts.create_browser(

@@ -42,7 +42,6 @@ def _spec() -> ChatSandboxSpec:
         sandbox_id="asbx_trust",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
 

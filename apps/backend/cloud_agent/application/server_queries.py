@@ -144,7 +144,7 @@ class ServerQueries:
             elif configuration.get("ssh_known_hosts_ref") == UNCHECKED_CLOUDLAB_HOST_KEY_REF:
                 ssh_host_key_policy = "unchecked"
             else:
-                # Missing policy data is a legacy strict-known-hosts allocation.
+                # Anything else trusts the allocation's known-hosts file.
                 ssh_host_key_policy = "known_hosts"
         return {
             "id": row["id"],

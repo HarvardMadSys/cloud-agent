@@ -71,3 +71,28 @@ export function translate(locale: Locale, key: TranslationKey, vars?: Translatio
 }
 
 export type Translator = (key: TranslationKey, vars?: TranslationVars) => string;
+
+/**
+ * Something a page shows that a change of language must say again: its own
+ * words, kept as a key and translated as they are shown, or text from
+ * elsewhere, such as the service's own error, shown as it came.
+ *
+ * Stored translated, a notice or error stays in the language it was set in,
+ * and an effect that sets one has to depend on `t`: a change of language then
+ * runs the effect again, which reads its data again and resets what it shows.
+ */
+export type Message = { key: TranslationKey; vars?: TranslationVars } | { text: string };
+
+/**
+ * What a failed request says: its error's own words, or else `key`'s. An error
+ * with no words of its own, such as `jsonOrThrow`'s for an error body without
+ * a message, says `key`'s too: an empty message would be shown as nothing.
+ */
+export function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
+  return cause instanceof Error && cause.message.trim() ? { text: cause.message } : { key, vars };
+}
+
+/** `message` in the language `t` translates into. */
+export function say(t: Translator, message: Message): string {
+  return 'text' in message ? message.text : t(message.key, message.vars);
+}

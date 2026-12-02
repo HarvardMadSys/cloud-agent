@@ -50,6 +50,7 @@ from typing import Any
 import asyncpg
 import pytest
 import uvicorn
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.mcp.registry import mcp_cipher
@@ -104,22 +105,6 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
-
-
-def _db_config() -> dict[str, Any]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    name = base if worker == "master" else f"{base}_{worker}"
-    if "_test_" not in name:
-        pytest.fail(f"SAFETY: TEST_DB_NAME={name!r} is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 async def _serve(app: Any, port: int, *, lifespan: str = "auto") -> uvicorn.Server:
@@ -375,7 +360,7 @@ def pi_install(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 
 async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> None:
     """One call from a real CLI, out to a user's server and back to the model."""
-    db = _db_config()
+    db = db_config()
     try:
         pool = await asyncpg.create_pool(**db, min_size=1, max_size=4)
     except Exception as exc:
@@ -452,7 +437,7 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
 
 async def test_an_agent_saves_a_memory_through_the_whole_chain(pi_install: pathlib.Path) -> None:
     """A real CLI calls memory_save; the row lands for the task the token names."""
-    db = _db_config()
+    db = db_config()
     try:
         pool = await asyncpg.create_pool(**db, min_size=1, max_size=4)
     except Exception as exc:
@@ -599,6 +584,7 @@ async def _seed(
         runtime=runtime,
         model="test-model",
         base_sha="deadbeef",
+        environment_selection={},
     )
     await store.mcp.replace_mcp_bindings(
         thread_id=str(job["thread_id"]),

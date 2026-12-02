@@ -60,6 +60,7 @@ async def _chat(store, *, owner="alice", ssh_server_ids=None) -> dict:
         task_prompt="work",
         runtime="claude-code",
         model="test-model",
+        environment_selection={},
         ssh_server_ids=ssh_server_ids,
     )
 

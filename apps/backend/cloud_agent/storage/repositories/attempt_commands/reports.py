@@ -6,8 +6,10 @@ import json
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent.ports.attempt_commands import AppendedEvents
+from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
+from cloud_agent.storage._sql.ledger import carries_model_usage
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.deadlocks import retry_deadlock_victim
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
@@ -66,8 +68,8 @@ class ReportsMixin(AttemptCommandsBase):
     ) -> AppendedEvents | None:
         """Append a runner's batch of events in order, in one transaction.
 
-        One fence check and one commit, so one notification, for the whole
-        batch, where each event used to cost all three. Each event is stored as
+        One fence check and one commit, so one wake-up, for the whole batch,
+        where each event used to cost all three. Each event is stored as
         :meth:`append_event` stores it, replays and side effects included, so a
         batch is retried whole: the events it already stored answer with their
         ids. Returns the ids in the order given, with whether the job has been
@@ -94,7 +96,8 @@ class ReportsMixin(AttemptCommandsBase):
         attempt and its events are written: one more statement, a plain read
         by primary key of the attempt and its job. It needs no other connection
         or transaction and takes no lock, so it adds nothing to the order the
-        append locks in.
+        append locks in. The same read names the job and its owner, whom the
+        wake-up after the commit is for.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             event_ids = await append_attempt_events(
@@ -102,12 +105,26 @@ class ReportsMixin(AttemptCommandsBase):
             )
             if event_ids is None:
                 return None
-            cancel_requested = await conn.fetchval(
-                "SELECT j.cancel_requested FROM agent_attempts a "
+            job = await conn.fetchrow(
+                "SELECT j.id, j.user_id, j.cancel_requested FROM agent_attempts a "
                 "JOIN agent_jobs j ON j.id = a.job_id WHERE a.id = $1",
                 attempt_id,
             )
-        return AppendedEvents(event_ids=event_ids, cancel_requested=bool(cancel_requested))
+            if job is None:
+                # Cannot happen: the fence above locked this attempt, and its
+                # foreign key keeps its job. Should it, refuse the upload whole
+                # rather than commit events whose streams are never woken.
+                raise RuntimeError(f"attempt {attempt_id} has no job after its fenced append")
+        # Committed: the job's streams read again, and its owner's tabs read
+        # its usage when a model call's usage arrived. Told here rather than
+        # from inside the transaction, so the upload commits without taking
+        # Postgres's notify lock.
+        usage = any(carries_model_usage(event_type, payload) for event_type, payload, _ in events)
+        await self._wakes.committed(
+            job_events=(job["id"],),
+            owner_changes=(OwnerChange(job["user_id"], "usage", job["id"]),) if usage else (),
+        )
+        return AppendedEvents(event_ids=event_ids, cancel_requested=bool(job["cancel_requested"]))
 
     async def record_continuity_mode(
         self,
@@ -350,13 +367,13 @@ class ReportsMixin(AttemptCommandsBase):
         same window — it is a different window claiming the same attempt, and
         accepting it would silently splice two measurements together.
 
-        This never touches the legacy aggregate columns or the tool-call and
+        This never touches the attempt's sampler totals or the tool-call and
         process child rows. Those describe what the container sampler and the
         process observer saw, which is independent evidence; this snapshot
         describes the member's own window. Neither replaces the other, so a
         turn may have either, both, or neither.
 
-        When this runs first it inserts a legacy-compatible base row — the
+        When this runs first it inserts the attempt's base resource row — the
         same "no container totals were attributed to this member" statement
         ``shared-member-v1`` already makes, never a fabricated measurement.
 
@@ -468,7 +485,7 @@ class ReportsMixin(AttemptCommandsBase):
         none of them is a transient failure worth retrying.
         """
         if stored_seq is None:
-            # The row exists for the legacy accounting only. The first
+            # The row holds only the sampler's accounting so far. The first
             # snapshot may take it over, and nothing can conflict with a
             # sequence that was never recorded.
             return "accept"

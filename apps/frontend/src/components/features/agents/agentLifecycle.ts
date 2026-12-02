@@ -1,7 +1,7 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 
-/** The lifecycle phases of an attempt that is running and has not begun publishing. */
-export const ACTIVE_ATTEMPT_PHASES = new Set([
+/** The lifecycle phases of an attempt that is running. */
+const ACTIVE_ATTEMPT_PHASES = new Set([
   'started',
   'checked_out',
   'context_restored',
@@ -32,14 +32,6 @@ export function applyAgentLifecycleEvent(
     return {
       ...current,
       state: 'running',
-      conversation_state: 'running',
-      current_attempt_id: event.attempt_id,
-    };
-  }
-  if (phase === 'publishing') {
-    return {
-      ...current,
-      state: 'publishing',
       conversation_state: 'running',
       current_attempt_id: event.attempt_id,
     };

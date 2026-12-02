@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.jobs import (
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_CLAIM_SOURCE,
     THREAD_SANDBOX_SOURCE,
@@ -66,13 +67,12 @@ class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
 
     async def sweep_queued_follow_ups(self) -> None:
-        """Fail queued follow-ups whose earlier native context is unavailable.
+        """Fail queued follow-ups whose chat lost its sandbox.
 
         Claiming already excludes these rows. This periodic safety net gives
         them a terminal answer using the partial queued indexes, without a
-        cleanup scan on every claim poll: legacy pending turns, and the turns a
-        Fork sibling had queued when a writer for another chat lost the group
-        they share.
+        cleanup scan on every claim poll: the turns a Fork sibling had queued
+        when a writer for another chat lost the group they share.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await fail_discontinuous_follow_ups(conn)
@@ -106,11 +106,12 @@ class ClaimsMixin(AttemptCommandsBase):
         without portable storage, sending that follow-up to the newly selected
         host would be data loss disguised as failover.
 
-        The policy read is the first statement of the *claiming* transaction and
-        takes the row shared, so it cannot be overtaken by a switch committing
-        between the check and the dequeue. The same query uses that decision to
-        exclude new chats from the old host while still admitting only retained
-        groups whose immutable ``host`` is that old host.
+        The policy lock is the first statement of the *claiming* transaction
+        and is held shared to its end, so the policy read after it cannot be
+        overtaken by a switch committing between the check and the dequeue. The
+        same query uses that decision to exclude new chats from the old host
+        while still admitting only retained groups whose immutable ``host`` is
+        that old host.
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
@@ -157,11 +158,12 @@ class ClaimsMixin(AttemptCommandsBase):
         if not host or not host_credential_hash or not followup_attestation:
             return None
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 """
                 SELECT active_host, runtime_versions, sandbox_archive_settings,
                        sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             await lock_compute_topology(conn)
@@ -272,7 +274,6 @@ class ClaimsMixin(AttemptCommandsBase):
                                 {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
                                 {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
                             )
-                            AND s.shared_live
                         )
                         OR (
                             -- A group whose host is gone, held by its
@@ -298,7 +299,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                         )
                         OR (
                             -- A stopped group of a Host silent for a long
@@ -313,7 +313,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                             AND EXISTS (
                                 SELECT 1 FROM agent_sandboxes g
                                 WHERE g.id = s.sandbox_id AND {SILENT_HOST_GROUP_SQL}
@@ -714,4 +713,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 # terminal outcome: fail any child that cannot preserve
                 # continuity in this transaction.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=released)
+        # Committed: the job's streams read the control event.
+        await self._wakes.committed(job_events=(released,))
         return True

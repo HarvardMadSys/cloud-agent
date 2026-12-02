@@ -320,7 +320,7 @@ def test_revisions_are_monotonic_and_equal_revision_is_idempotent_only() -> None
         controller.apply(_policy(7, enabled=False))
     with pytest.raises(ValueError, match="stale"):
         controller.apply(_policy(6))
-    assert controller.applied_revision == 7
+    assert controller.apply(_policy(7))["applied_revision"] == 7
     controller.close()
 
 
@@ -631,7 +631,7 @@ def test_native_flush_skip_finishes_without_upload_and_the_next_stop_archives() 
     controller.close()
 
 
-def test_legacy_blocked_marker_is_read_as_a_skip() -> None:
+def test_a_blocked_marker_is_read_as_a_skip() -> None:
     manager = _MarkerManager()
     controller, services = _controller(manager)
     controller.start()
@@ -640,7 +640,7 @@ def test_legacy_blocked_marker_is_read_as_a_skip() -> None:
     inspection = SimpleNamespace(container_id="container", running=False)
     controller.invalidate_final(spec, inspection)
     assert manager.marker is not None
-    # An older broker wrote the same record with state "blocked".
+    # An earlier broker wrote the same record with state "blocked".
     manager.marker = manager.marker.replace(b'"state":"skipped"', b'"state":"blocked"')
 
     controller.queue_final(spec, inspection, ())
@@ -813,11 +813,11 @@ def test_capture_with_a_prepared_initial_marker_reconciles_instead_of_replacing_
     controller.close()
 
 
-@pytest.mark.parametrize("kind", ["legacy-v1", "credential-bearing", "identity-mismatch"])
+@pytest.mark.parametrize("kind", ["format-v1", "credential-bearing", "identity-mismatch"])
 def test_untrusted_initial_marker_fails_closed_before_current_policy(kind: str) -> None:
     manager = _MarkerManager()
     marker = json.loads(_initial_marker(_policy(1)))
-    if kind == "legacy-v1":
+    if kind == "format-v1":
         marker["format_version"] = 1
         marker.pop("policy")
     elif kind == "credential-bearing":

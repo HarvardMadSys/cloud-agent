@@ -2,15 +2,12 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  listAgentConversations,
-  type AgentConversationApi,
-  type AgentJobApi,
-} from '@/lib/api/agents';
+import { listAgentConversations, type AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue, type ConversationReader } from './sidebarReadQueue';
 import { useConversationList } from './useConversationList';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({ listAgentConversations: vi.fn() }));
 afterEach(cleanup);
@@ -26,7 +23,7 @@ const project = (repo: string, token: string | null = 'initial') => ({
 const projects = Array.from({ length: 20 }, (_, n) => project(`owner/repo-${n}`));
 function row(repo: string, n: number): AgentConversationApi {
   return {
-    job: {
+    job: jobRow({
       id: `${repo}-${n}`,
       thread_id: `${repo}-${n}`,
       repo,
@@ -34,7 +31,7 @@ function row(repo: string, n: number): AgentConversationApi {
       runtime: 'codex',
       model: 'model',
       state: 'succeeded',
-    } as AgentJobApi,
+    }),
     title: `${repo}-${n}`,
     archived: false,
     last_activity_at: `2026-10-${String(20 - n).padStart(2, '0')}T00:00:00Z`,

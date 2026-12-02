@@ -2,10 +2,12 @@
 
 The sandbox manager holds each sandbox's incident rows
 (``cloud_agent_host.sandbox_incidents``) and lists them with its groups. The
-runner carries them on the heartbeat as it lists them (:func:`carry`). When
-the answer says the control plane stored them (``incidents: "accepted"``,
-:func:`settle`), the runner tells the sandbox manager to forget them at its
-next listing (:func:`confirm`), before it lists again.
+runner puts them in each group's beat row as it lists them (:func:`listed`),
+and carries them on the beat that sends the row (:func:`carry`): a host whose
+groups do not all fit in one beat sends some on the next. When the answer says
+the control plane stored them (``incidents: "accepted"``, :func:`settle`), the
+runner tells the sandbox manager to forget them at its next listing
+(:func:`confirm`), before it lists again.
 
 A control plane that does not store incidents never says so, and a failed
 confirmation is retried: either way the rows are carried again, and the
@@ -31,11 +33,16 @@ _carried: dict[str, list[str]] = {}
 _confirmed: dict[str, list[str]] = {}
 
 
-def carry(row: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The incident rows one listed group's beat carries, remembered for :func:`settle`."""
+def listed(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The incident rows one listed group's beat row carries."""
     raw = row.get("incidents")
     rows = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
-    rows = rows[:MAX_INCIDENTS_PER_BEAT]
+    return rows[:MAX_INCIDENTS_PER_BEAT]
+
+
+def carry(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The incident rows a beat carries for one group, remembered for :func:`settle`."""
+    rows = listed(row)
     with _lock:
         _carried[str(row.get("sandbox_id"))] = [str(item.get("incident_id")) for item in rows]
     return rows
@@ -67,4 +74,4 @@ def confirm(client: SandboxManagerClient) -> None:
                 _confirmed.setdefault(sandbox_id, []).extend(ids)
 
 
-__all__ = ["carry", "confirm", "settle"]
+__all__ = ["carry", "confirm", "listed", "settle"]

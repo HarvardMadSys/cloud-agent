@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.storage._sql.sandbox_observations import (
+    LOCK_GROUP_MEMBERS_SQL,
     MEMBERS_STOPPED_SQL,
     observation_changes_nothing,
     observed_groups,
+    only_lost_members,
     record_observed_measurements,
     record_running_container,
     record_stopped_container,
@@ -130,17 +132,10 @@ class ObservationMixin(SandboxRepositoryBase):
             # deterministic order before its sandbox row. Settlement,
             # admission, fork, and terminal writers use the same membership
             # -> sandbox order; taking only reported members would recreate
-            # the inverse order when the bulk stopped-state update runs.
-            await conn.fetch(
-                """
-                SELECT thread_id
-                FROM agent_thread_sandbox_memberships
-                WHERE sandbox_id = $1
-                ORDER BY thread_id
-                FOR UPDATE
-                """,
-                sandbox_id,
-            )
+            # the inverse order when the bulk stopped-state update runs. The
+            # rows stay the whole group as it is now until commit, so what this
+            # reconcile decides about members is decided on them.
+            locked = await conn.fetch(LOCK_GROUP_MEMBERS_SQL, sandbox_id)
             group = await conn.fetchrow(
                 """
                 SELECT * FROM agent_sandboxes
@@ -178,44 +173,23 @@ class ObservationMixin(SandboxRepositoryBase):
                 terminals=self._record_terminal_observation,
                 resources=self._record_resource_observation,
             )
-            await write_reported_members(conn, sandbox_id, members)
+            await write_reported_members(conn, sandbox_id, members, locked)
 
-            active_member = await conn.fetchval(
-                """
-                SELECT EXISTS (
-                    SELECT 1 FROM agent_thread_sandbox_memberships
-                    WHERE sandbox_id = $1 AND active_attempt_id IS NOT NULL
-                )
-                """,
-                sandbox_id,
-            )
+            active_member = any(member["turn_running"] for member in locked)
             # A host heartbeat is an observation sampled before this database
             # transaction.  It may say "locally idle" just before a native
             # fork/snapshot coordinator increments its durable operation
             # fence.  Never let that stale sample re-arm an idle deadline in
             # the middle of the externally visible mutation.
-            durable_activity = bool(active_member) or int(group["active_operation_count"]) > 0
+            durable_activity = active_member or int(group["active_operation_count"]) > 0
             # A runner may have died after every durable member context became
             # LOST while the sandbox manager still holds a stale local lease.
             # That lease must not keep the shared container RUNNING forever.
-            lost_only_group = False
-            if not durable_activity and (
-                running or (group["state"] == "running" and group["idle_deadline"] is None)
-            ):
-                lost_only_group = await conn.fetchval(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM agent_thread_sandbox_memberships
-                        WHERE sandbox_id = $1
-                    ) AND NOT EXISTS (
-                        SELECT 1 FROM agent_thread_sandbox_memberships
-                        WHERE sandbox_id = $1
-                          AND COALESCE(context_status, '') <> 'lost'
-                          AND COALESCE(native_state, '') <> 'lost'
-                    )
-                    """,
-                    sandbox_id,
-                )
+            lost_only_group = (
+                not durable_activity
+                and (running or (group["state"] == "running" and group["idle_deadline"] is None))
+                and only_lost_members(locked)
+            )
             # Docker creation can outlive the runner that requested it. An
             # explicit pre-admission abandon leaves the group PROVISIONING
             # with no active member; if Docker reports that exact labelled

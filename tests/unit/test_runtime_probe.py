@@ -255,6 +255,22 @@ def test_the_probe_container_has_no_network_and_no_privileges(
     assert calls[-1] == ["docker", "rm", "-f", "container-id"]
 
 
+def test_the_probe_runs_under_the_runtime_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "container-id\n", "")
+
+    monkeypatch.setattr(runtime_probe.subprocess, "run", run)
+    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", "kata")
+    flags = list(pairwise(calls[0]))
+    assert ("--runtime", "kata") in flags
+    assert {("--memory", "4g"), ("--memory-swap", "4g"), ("--cpus", "2")} <= set(flags)
+    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc")
+    assert "--runtime" not in calls[-1]
+
+
 def test_a_container_docker_refused_is_an_error_naming_why(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -561,8 +577,9 @@ def test_a_session_is_closed_when_reading_the_turn_raises(monkeypatch: pytest.Mo
 class FakeContainer:
     made: ClassVar[list[FakeContainer]] = []
 
-    def __init__(self, docker: str, image: str, label: str) -> None:
+    def __init__(self, docker: str, image: str, label: str, runtime: str | None = None) -> None:
         self.docker, self.image, self.label = docker, image, label
+        self.runtime = runtime
         self.id = "container-id"
         self.removed = threading.Event()
         FakeContainer.made.append(self)

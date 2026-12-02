@@ -101,8 +101,6 @@ _COMMAND_TOOLS: dict[str, frozenset[str]] = {
     "opencode": frozenset({"bash"}),
     "kilo": frozenset({"bash"}),
 }
-#: Names treated as commands for a runtime this module does not know.
-_GENERIC_COMMAND_TOOLS = frozenset({"bash", "shell", "commandexecution", "exec_command"})
 #: Tool names that continue or read a command session rather than start one.
 _POLL_TOOLS = frozenset(
     {"bashoutput", "writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
@@ -508,7 +506,7 @@ def _final_status(execution: _Execution, job_state: str, attempt_status: str) ->
         return "failed"
     if execution.result_seen:
         return "completed"
-    if attempt_status == "running" or job_state in {"queued", "running", "publishing"}:
+    if attempt_status == "running" or job_state in {"queued", "running"}:
         return "running"
     # A launch acknowledgement with no final result proves nothing about the
     # process: a background run whose turn ended is unknown, not completed.

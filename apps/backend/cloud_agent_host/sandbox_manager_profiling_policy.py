@@ -99,11 +99,6 @@ def applied_state() -> dict[str, Any]:
     }
 
 
-def reset_applied_state() -> None:
-    """Forget the applied policy. Tests call this."""
-    _APPLIED.update({"revision": 0, "run_id": None, "applied_at": None})
-
-
 def install_policy_provider() -> None:
     """Make this sandbox manager's collector read through the pushed policy store.
 
@@ -277,5 +272,4 @@ __all__ = [
     "applied_state",
     "apply_received_policy",
     "install_policy_provider",
-    "reset_applied_state",
 ]

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.workers.agent_memory import maintain_agent_memories
 from cloud_agent.workers.attempts import reap_expired_attempts
+from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
@@ -378,6 +379,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
 
     from cloud_agent.accounts.config import refuse_retired_configuration
     from cloud_agent.application.profiling_control import ProfilingControlService
+    from cloud_agent.deployment.key_files import refuse_retired_settings_root
     from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
     from cloud_agent.mcp.runtime import close_host, maintain_host_sessions
@@ -394,8 +396,10 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
     # Before the database is touched at all: a deployment still configured for
-    # the removed Gateway integration stops here, with the variables named.
+    # the removed Gateway integration stops here, with the variables named, and
+    # so does one whose settings root key still has its retired name.
     refuse_retired_configuration()
+    refuse_retired_settings_root()
     dsn = os.environ.get(ENV_DATABASE_URL, "")
     if not dsn:
         raise RuntimeError(f"{ENV_DATABASE_URL} must be set")
@@ -409,7 +413,12 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     entered = False
     primary: BaseException | None = None
     try:
-        storage = Storage(pool)
+        # What this process stores that a stream waits on wakes this process's
+        # streams the moment it commits, and other processes' through the
+        # outbox the listening connection below sends.
+        outbox = NotifyOutbox()
+        wakes = ProcessWakes(outbox)
+        storage = Storage(pool, wakes=wakes)
         await initialize_settings(storage.settings, seed=background)
         # Schema is Alembic's. There is no initialize step to run: the store's
         # no-op one went with the store, and the DDL and backfills it used to
@@ -543,10 +552,15 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             # ended), owners' event streams (their job stored an event or changed
             # state), owners' change streams (one of their jobs, conversations,
             # usage, queue or tool approvals changed), and this process's own
-            # usage workers.
+            # usage workers. It also sends the outbox, so the events this
+            # process stores reach the streams of any other process too.
             app.state.work_signal = WorkSignal()
             app.state.job_event_signal = JobEventSignal()
             app.state.owner_change_signal = OwnerChangeSignal()
+            wakes.serve(
+                job_events=app.state.job_event_signal,
+                owner_changes=app.state.owner_change_signal,
+            )
             _spawn(
                 app,
                 "notification_listener_task",
@@ -557,6 +571,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                         app.state.job_event_signal,
                         app.state.owner_change_signal,
                     ),
+                    outbox,
                 ),
             )
             # This listener holds no tool call for its owner's decision.
@@ -571,9 +586,14 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             app.state.owner_change_signal = None
             # The relay holds tool calls for their owners' decisions, and a
             # decision wakes the call it names: its own connection, on that one
-            # channel.
+            # channel. It sends this process's outbox too, which a relay that
+            # stores no job events leaves empty.
             app.state.mcp_decision_signal = McpDecisionSignal()
-            _spawn(app, "notification_listener_task", listen(dsn, (app.state.mcp_decision_signal,)))
+            _spawn(
+                app,
+                "notification_listener_task",
+                listen(dsn, (app.state.mcp_decision_signal,), outbox),
+            )
             logger.info("cloud agent relay listener started")
 
         # Reached only after the start log. Shutdown then logs the stop line,

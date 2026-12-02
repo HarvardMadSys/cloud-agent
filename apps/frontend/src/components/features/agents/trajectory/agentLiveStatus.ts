@@ -1,8 +1,11 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { projectProtocolEvents, rawNotification, record } from './trajectoryProtocol';
 
+/** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
+export type LiveNote = 'Running tool call' | 'Waiting for LLM response' | 'Receiving LLM response';
+
 export interface AgentLiveStatus {
-  note: string;
+  note: LiveNote;
   /** Recorded boundary that began the current visible activity, when known. */
   startedAt?: string;
 }
@@ -67,8 +70,6 @@ const SETTLING_PHASES = [
   'cancelled_by_owner',
   'workspace_finalizing',
   'shared_workspace_settled',
-  'publishing',
-  'shared_snapshot_publishing',
 ];
 
 function readActivity(event: AgentJobEventApi, pendingTools: Set<string>, activity: Activity) {
@@ -87,9 +88,6 @@ function readActivity(event: AgentJobEventApi, pendingTools: Set<string>, activi
   } else if (event.event_type === 'tool_result') {
     if (typeof payload.tool_use_id === 'string' && payload.tool_use_id) {
       pendingTools.delete(`id:${payload.tool_use_id}`);
-    } else if (pendingTools.size === 1) {
-      // An id-less legacy result can settle only an unambiguous single call.
-      pendingTools.clear();
     }
     activity.response = 'waiting';
   } else if (event.event_type === 'message') {

@@ -94,7 +94,7 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
         "resident_slot_capacity": row["resident_slot_capacity"],
         "memory_limit": row["memory_limit"],
         "cpu_limit": row["cpu_limit"],
-        "disk_limit_mib": row.get("disk_limit_mib", 0),
+        "disk_limit_mib": row["disk_limit_mib"],
         "stop_timeout_s": row["stop_timeout_seconds"],
         "members": members,
         "start_seq": row.get("start_seq"),
@@ -382,13 +382,13 @@ class SandboxManagerClient:
 
         The steps' output is stored, so what Postgres cannot store is replaced.
         """
-        capabilities = await self.require_environment_capability()
+        await self.require_environment_capability()
         return storable_json(
             await self._request(
                 "POST",
                 workspace_id,
                 "environment/prepare",
-                json={"environment": environment_payload(environment, capabilities)},
+                json={"environment": environment_payload(environment)},
                 timeout=1050,
             )
         )
@@ -549,10 +549,8 @@ class SandboxManagerClient:
             json={
                 "rows": rows,
                 "cols": cols,
-                # A terminal needs no snapshot fields, which an older
-                # broker would refuse.
                 **(
-                    {"environment": environment_payload(environment, ())}
+                    {"environment": environment_payload(environment)}
                     if environment is not None
                     else {}
                 ),

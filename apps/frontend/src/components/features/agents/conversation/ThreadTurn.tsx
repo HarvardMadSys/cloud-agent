@@ -133,7 +133,7 @@ function ThreadTurnBody({
             ) : null}
             {goalTurn.reportDetail ? (
               <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[10px] text-gray-400 dark:text-gray-500"
+                className="min-w-0 max-w-64 shrink-0 truncate text-[10px] text-muted"
                 title={goalTurn.reportDetail}
               >
                 {goalTurn.reportDetail}

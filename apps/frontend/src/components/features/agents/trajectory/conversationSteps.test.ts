@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { eventStream, random } from '@/test/agentEventStream';
+import { RUNNING_JOB } from '@/test/agentJobs';
 
 import { createConversationStepsReader } from './conversationSteps';
 import {
@@ -23,22 +24,14 @@ function countingReader() {
 
 function row(turnNo: number, state: AgentJobApi['state'], attempt: number | null): AgentJobApi {
   return {
+    ...RUNNING_JOB,
     id: `job-${turnNo}`,
     thread_id: 'thread-1',
     turn_no: turnNo,
-    repo: 'o/n',
     task_prompt: `Question ${turnNo}`,
     runtime: 'codex',
-    model: 'model',
-    base_sha: null,
     state,
-    cancel_requested: false,
     current_attempt_id: attempt,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
   };
 }
 
@@ -84,7 +77,7 @@ function conversations(seed: number, steps: number) {
     } else if (chance < 0.06) {
       events = [...events, ...recorded(jobs[Math.floor(roll() * (jobs.length - 1))], 1)];
     } else if (chance < 0.1) {
-      const state = (['running', 'publishing', 'succeeded'] as const)[Math.floor(roll() * 3)];
+      const state = (['running', 'failed', 'succeeded'] as const)[Math.floor(roll() * 3)];
       jobs = [...jobs.slice(0, -1), { ...live, state, current_attempt_id: Math.ceil(roll() * 3) }];
     } else if (chance < 0.12) {
       const at = Math.floor(roll() * jobs.length);

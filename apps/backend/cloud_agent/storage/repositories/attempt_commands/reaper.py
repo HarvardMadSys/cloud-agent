@@ -43,32 +43,38 @@ class ReaperMixin(AttemptCommandsBase):
 
         Each attempt is reaped in a transaction of its own. One the database
         refuses -- a deadlock against a live writer -- stays expired for the
-        next pass, instead of taking back every attempt this pass closed.
+        next pass, instead of taking back every attempt this pass closed. The
+        jobs of those that committed have their streams woken to read the
+        control event, once the pass has given its connection back.
         """
         actions: list[dict[str, Any]] = []
-        async with self._pool.acquire() as conn:
-            expired = await conn.fetch(
-                "SELECT id FROM agent_attempts "
-                "WHERE status = 'running' AND lease_expires_at < clock_timestamp() ORDER BY id"
-            )
-            for candidate in expired:
-                try:
-                    async with conn.transaction():
-                        action = await self._reap_attempt(
-                            conn, attempt_id=candidate["id"], max_attempts=max_attempts
+        try:
+            async with self._pool.acquire() as conn:
+                expired = await conn.fetch(
+                    "SELECT id FROM agent_attempts "
+                    "WHERE status = 'running' AND lease_expires_at < clock_timestamp() ORDER BY id"
+                )
+                for candidate in expired:
+                    try:
+                        async with conn.transaction():
+                            action = await self._reap_attempt(
+                                conn, attempt_id=candidate["id"], max_attempts=max_attempts
+                            )
+                    except asyncpg.PostgresError:
+                        logger.warning(
+                            "agent_attempt_reap_failed",
+                            exc_info=True,
+                            extra={
+                                "event": "agent_attempt_reap_failed",
+                                "attempt_id": candidate["id"],
+                            },
                         )
-                except asyncpg.PostgresError:
-                    logger.warning(
-                        "agent_attempt_reap_failed",
-                        exc_info=True,
-                        extra={
-                            "event": "agent_attempt_reap_failed",
-                            "attempt_id": candidate["id"],
-                        },
-                    )
-                    continue
-                if action is not None:
-                    actions.append(action)
+                        continue
+                    if action is not None:
+                        actions.append(action)
+        finally:
+            if actions:
+                await self._wakes.committed(job_events=[action["job_id"] for action in actions])
         return actions
 
     async def _reap_attempt(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771

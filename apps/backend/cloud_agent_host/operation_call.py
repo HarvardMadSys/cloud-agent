@@ -78,11 +78,6 @@ class SandboxManagerCall:
     #: what the call turned out to be.
     decided: bool = False
 
-    @property
-    def recording(self) -> bool:
-        """Return whether this call is collecting anything."""
-        return self.recorder is not None
-
     def stage(self, name: str) -> AbstractContextManager[None]:
         """Time one sub-stage of this call."""
         if self.recorder is None:

@@ -148,7 +148,6 @@ def _launch_context(environment: BoundEnvironment | None):
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
     )
     launch = ResidentLaunch(
         thread_id="athr_owner",
@@ -208,7 +207,6 @@ def test_the_script_crosses_stdin_into_the_member_tmpfs():
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     script = f"unset OPENAI_API_KEY OPENAI_BASE_URL\nexport OPENAI_API_KEY={OWNER_OPENAI}\n"
     path = ChatSandboxManager.write_member_inference_env(
@@ -250,7 +248,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
-        backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
+        backend=SimpleNamespace(gid=10001, base_env=lambda: {}, runtime=None),
         spawn=lambda spec, argv, **kwargs: object(),
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
@@ -264,7 +262,6 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     stored = root / "1" / "inference-env.sh"
 
@@ -298,14 +295,11 @@ _OWNER_KEY = EnvironmentVariable(name="OPENAI_API_KEY", value=OWNER_OPENAI)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_kind", ["control-plane", "runner"])
-@pytest.mark.parametrize("snapshot_capable", [False, True])
-async def test_preparation_sends_snapshot_fields_only_to_a_manager_that_reads_them(
-    client_kind, snapshot_capable
-):
+async def test_preparation_sends_the_whole_binding(client_kind):
     bound = _bound(_OWNER_KEY).model_copy(
         update={"update_script": "npm run generate", "setup_fingerprint": "f" * 64}
     )
-    capabilities = ["environment-snapshot-v1"] if snapshot_capable else []
+    capabilities = ["environment-snapshot-v1"]
     requests = []
 
     def respond(request):
@@ -331,9 +325,5 @@ async def test_preparation_sends_snapshot_fields_only_to_a_manager_that_reads_th
     ]
     environment = json.loads(requests[-1].content)["environment"]
     assert environment["variables"][0]["value"] == OWNER_OPENAI
-    if snapshot_capable:
-        assert environment["update_script"] == "npm run generate"
-        assert environment["setup_fingerprint"] == "f" * 64
-    else:
-        assert "update_script" not in environment
-        assert "setup_fingerprint" not in environment
+    assert environment["update_script"] == "npm run generate"
+    assert environment["setup_fingerprint"] == "f" * 64

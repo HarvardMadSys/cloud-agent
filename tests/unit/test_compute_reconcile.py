@@ -226,7 +226,9 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         _require_managed=Mock(),
         queue_inspection=AsyncMock(),
         extend=AsyncMock(),
-        configuration=SimpleNamespace(poll_seconds=30, observation_seconds=120),
+        configuration=SimpleNamespace(
+            poll_seconds=30, observation_seconds=120, admin_settings=False
+        ),
     )
     bootstrap = SimpleNamespace(
         deploy=AsyncMock(
@@ -503,26 +505,6 @@ async def test_an_extension_never_applied_stops_holding_the_allocation(
         TARGET,
         TARGET,
     ]
-
-
-@pytest.mark.asyncio
-async def test_an_extension_recorded_without_its_send_time_is_timed_from_now(monkeypatch):
-    h = harness(monkeypatch, kind="extend", identified=True)
-    h.operation.update(
-        created_at=NOW - timedelta(days=1),
-        step="confirming_extension",
-        result={
-            "extension_requested": True,
-            "external_pending": True,
-            "extension_initial_expires_at": (NOW + timedelta(hours=4)).isoformat(),
-        },
-    )
-    await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], h.operation["step"]) == ("waiting", "confirming_extension")
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
-    await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], h.operation["step"]) == ("blocked", "extension_unconfirmed")
-    h.provider.extend.assert_not_awaited()
 
 
 @pytest.mark.asyncio

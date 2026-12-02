@@ -40,13 +40,13 @@ HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runti
 
 # Whether the host holding group ``g`` can fork one of its members at a
 # historical anchor. The host must prove the shared-live contract, which
-# includes forking at an anchor, and the fork must run the way
-# it was tested: the container's own fork helper understands the anchor (the
-# original helper ignored it and silently forked the latest message), and the
-# host drives the CLI version the container runs. A host running the very image
-# the group was created from satisfies both, and is the only proof for a group
-# whose helper version is unrecorded or outside the reviewed pin. A helper pin
-# change therefore requires an explicit review of retained-group compatibility.
+# includes forking at an anchor, and the fork must run the way it was tested:
+# the container's fork helper understands the anchor, and the host drives the
+# CLI version the container runs. A host running the very image the group was
+# created from satisfies both, whatever helper the group recorded, and is the
+# only proof for a group whose helper is not the reviewed pin, such as one
+# created before the pin last changed. A helper pin change therefore requires
+# an explicit review of retained-group compatibility.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
@@ -76,7 +76,7 @@ THREAD_SANDBOX_SOURCE = f"""
         m.last_settled_job_id, m.native_session_id, g.idle_deadline,
         COALESCE(m.last_error, g.last_error) AS last_error,
         m.created_at, m.updated_at, m.fork_operation_id,
-        TRUE AS shared_live, g.origin_thread_id, m.resident_state,
+        g.origin_thread_id, m.resident_state,
         m.residency_generation, m.resident_slot_id,
         g.resident_slot_capacity, m.native_state,
         m.forked_from_thread_id, m.fork_anchor_job_id,
@@ -167,8 +167,7 @@ THREAD_SANDBOX_CLAIM_SOURCE = """
 (
     SELECT
         m.thread_id, g.id AS sandbox_id, g.host, g.container_id, g.state,
-        m.fork_operation_id, m.context_status, m.native_state,
-        TRUE AS shared_live, g.restore_attempts,
+        m.fork_operation_id, m.context_status, m.native_state, g.restore_attempts,
         g.last_activity_at AS group_last_activity_at
     FROM agent_thread_sandbox_memberships m
     JOIN agent_sandboxes g ON g.id = m.sandbox_id

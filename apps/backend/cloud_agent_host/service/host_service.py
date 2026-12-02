@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import random
 import sys
 import threading
 import time
@@ -79,6 +80,7 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -104,14 +106,25 @@ FIRST_SETTINGS_WAIT_S = 30.0
 STARTUP_OPERATION = "attempt.startup"
 
 
+def _jittered(interval_s: float) -> float:
+    """A random half to all of ``interval_s``, never more.
+
+    Hosts released together, by a control plane that restarted or a listener
+    that reconnected, would otherwise claim together at every interval after.
+    """
+    return interval_s * random.uniform(0.5, 1.0)
+
+
 class _WorkWaiter:
     """Parks an idle host until the control plane says the queue changed.
 
     Each wait passes the token the previous one returned, which predates the
     claim that just found nothing; anything queued since has advanced it, so
-    nothing that claim missed waits out an interval. Waits no longer than the
+    work only this host can take answers the wait at once, and work any host
+    may take wakes this host or another for it. Waits no longer than the
     interval, so what the control plane cannot signal is found at the next
-    claim. Sleeps that same interval instead when a wait fails.
+    claim. Sleeps instead when a wait fails. Each wait and each such sleep
+    lasts a random half to all of the interval (:func:`_jittered`).
     """
 
     def __init__(
@@ -127,12 +140,13 @@ class _WorkWaiter:
         if self._interval_s <= 0:
             time.sleep(self._interval_s)
             return
+        interval_s = _jittered(self._interval_s)
         try:
             self._token = wait_for_work(
                 base_url=self._base_url,
                 host_credential=host_credential,
                 since=self._token,
-                timeout_s=self._interval_s,
+                timeout_s=interval_s,
                 client=self._client,
             )
         except Exception as exc:
@@ -141,7 +155,7 @@ class _WorkWaiter:
                 "agent_work_wait_failed",
                 extra={"event": "agent_work_wait_failed", "error": str(exc)[:300]},
             )
-            time.sleep(self._interval_s)
+            time.sleep(interval_s)
 
 
 #: How long the host-heartbeat thread waits on the sandbox manager: for the
@@ -159,6 +173,11 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
     The host heartbeat must remain a liveness signal even while the workspace
     sandbox manager is restarting. Returning ``None`` means "not observed this beat";
     it must never be confused with an authoritative empty list or deletion.
+
+    Every listed group gets a row, however many there are: a beat carries as
+    many as fit and the rest go on the next (``enrollment.heartbeat``). A row
+    carries of each member only what the control plane reconciles members by
+    (``HeartbeatMember``), since it is resent on every beat.
     """
     client: SandboxManagerClient | None = None
     try:
@@ -167,10 +186,10 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
         rows = client.list()
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
-        for row in rows[:4096]:
-            if row.get("shared_live") is not True:
-                raise ValueError("sandbox manager returned a non-shared sandbox")
-            members = [dict(item) for item in row.get("members") or [] if isinstance(item, dict)]
+        for row in rows:
+            members = heartbeat_members(
+                item for item in row.get("members") or [] if isinstance(item, dict)
+            )
             activation_generation = int(row["activation_generation"])
             running = bool(row["running"])
             active = bool(row.get("group_busy")) or int(row.get("terminal_count") or 0) > 0
@@ -212,12 +231,12 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
                     "resource_usage": None
                     if resource_usage is None
                     else resource_usage.model_dump(),
-                    "shared_live": True,
                     "members": members,
                     "checkpoint": (
                         row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else None
                     ),
-                    "incidents": incident_relay.carry(row),
+                    # Carried, and so confirmed, only by the beat that sends it.
+                    "incidents": incident_relay.listed(row),
                 }
             )
         return observations
@@ -588,8 +607,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     else:
         backend.preflight()
 
-    stamper = getattr(backend, "version_stamp", None)
-    stamp: dict[str, Any] = stamper() if stamper is not None else {}
+    stamp = backend.version_stamp()
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if SHARED_SANDBOX_CAPABILITY not in capabilities:
         raise RuntimeError(
@@ -720,14 +738,11 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
 
     retained_stop_worker = _RetainedSandboxStopWorker(_stop_retained_sandboxes)
 
-    def apply_archive_settings(settings: dict[str, Any] | None) -> None:
+    def apply_archive_settings(settings: dict[str, Any]) -> None:
         """Relay policy and immediately report loss or gain of confirmation."""
         before = archive_settings.report()
         try:
-            if settings is None:
-                archive_settings.invalidate()
-            else:
-                archive_settings.apply(settings)
+            archive_settings.apply(settings)
         finally:
             if archive_settings.report() != before:
                 pool.wake()
@@ -753,6 +768,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
             image_menu=backend.image_menu,
             network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip() or "bridge",
             registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
+            container_runtime=backend.runtime or None,
             on_change=downloaded,
         )
         # A menu too long to report keeps these first (``version_stamp``).
@@ -777,10 +793,8 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # Read per beat: the image's own menu, plus whatever has been
         # downloaded since this runner started, as last listed; each beat
         # past a few seconds lists it again in the background.
-        runtime_versions_available=(
-            (lambda: backend.version_stamp().get("runtime_versions_available"))
-            if stamper is not None
-            else stamp.get("runtime_versions_available")
+        runtime_versions_available=lambda: backend.version_stamp().get(
+            "runtime_versions_available"
         ),
         runtime_downloads_report=None if downloads is None else downloads.report,
         on_runtime_downloads=None if downloads is None else downloads.apply,

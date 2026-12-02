@@ -311,9 +311,7 @@ export class TranscriptFold {
   private awaitsResult(event: AgentJobEventApi): boolean {
     const job = this.job;
     return (
-      job !== undefined &&
-      (job.state === 'running' || job.state === 'publishing') &&
-      job.current_attempt_id === event.attempt_id
+      job !== undefined && job.state === 'running' && job.current_attempt_id === event.attempt_id
     );
   }
 

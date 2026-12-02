@@ -4,7 +4,8 @@ import { memo, useCallback, useContext, useRef, useState } from 'react';
 
 import { Markdown } from '@/components/ui/Markdown';
 import type { AgentEvent } from '../types';
-import { Chevron, ProcessDisclosureState } from './transcriptDisclosure';
+import { Chevron } from './activityIcons';
+import { ProcessDisclosureState } from './transcriptDisclosure';
 
 type ThinkingEvent = Extract<AgentEvent, { kind: 'thinking' }>;
 
@@ -72,7 +73,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
     <div
       data-block-key={blockKey}
       aria-label="Agent reasoning"
-      className="flex items-center gap-2.5 py-2 text-[13px] text-gray-400 dark:text-gray-500"
+      className="flex items-center gap-2.5 py-2 text-[13px] text-muted"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
       Agent is reasoning

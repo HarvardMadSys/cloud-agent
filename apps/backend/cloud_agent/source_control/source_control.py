@@ -29,6 +29,7 @@ from cloud_agent.settings import number_setting, settings_environment
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.source_control.github_app import GitHubAppCredentials
 
 GITLAB_ORIGIN = "https://gitlab.com"
 OAUTH_STATE_TTL = timedelta(minutes=10)
@@ -144,7 +145,9 @@ async def consume_oauth_state(
     return cipher.decrypt(encrypted_verifier)
 
 
-def github_connect_configured(app_credentials: Any, env: dict[str, str] | None = None) -> bool:
+def github_connect_configured(
+    app_credentials: GitHubAppCredentials | None, env: dict[str, str] | None = None
+) -> bool:
     """Whether a user can connect their own GitHub on this deployment.
 
     The App, its OAuth half, and an installation URL to send people to. Short
@@ -155,7 +158,7 @@ def github_connect_configured(app_credentials: Any, env: dict[str, str] | None =
     return (
         app_credentials is not None
         and bool((source.get("AGENT_GITHUB_APP_INSTALL_URL") or "").strip())
-        and bool(getattr(app_credentials, "user_authorization_configured", True))
+        and app_credentials.user_authorization_configured
     )
 
 
@@ -279,11 +282,6 @@ class GitLabOAuthClient:
         if self._timeout_override is not None:
             return self._timeout_override
         return number_setting("gitlab_request_timeout_s")
-
-    @property
-    def refresh_lease_seconds(self) -> int:
-        """Lease long enough for provider I/O plus the fenced database write."""
-        return _refresh_lease_seconds(self.request_timeout_s)
 
     @staticmethod
     def _require_success(response: httpx.Response, operation: str) -> dict[str, Any]:

@@ -8,6 +8,7 @@ import type {
 } from '@/lib/api/agents';
 
 import { eventStream } from '@/test/agentEventStream';
+import { RUNNING_JOB } from '@/test/agentJobs';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { TranscriptFold } from './transcriptFold';
@@ -18,22 +19,12 @@ afterEach(() => {
 });
 
 const JOB: AgentJobApi = {
+  ...RUNNING_JOB,
   id: 'job-live',
   thread_id: 'thread-1',
   turn_no: 3,
-  repo: 'o/n',
   task_prompt: 'keep going',
   runtime: 'codex',
-  model: 'model',
-  base_sha: null,
-  state: 'running',
-  cancel_requested: false,
-  current_attempt_id: 1,
-  published_pr_url: null,
-  detail: null,
-  metadata: null,
-  created_at: null,
-  updated_at: null,
 };
 
 /** The job and log a page holds after each change: appends, state changes and reloads. */
@@ -54,7 +45,7 @@ function streamSnapshots(seed: number, steps: number) {
         at === index ? { ...event, payload: { ...event.payload, text: 'corrected' } } : event,
       );
     } else if (roll < 0.07) {
-      const state = (['running', 'running', 'publishing', 'succeeded', 'queued'] as const)[
+      const state = (['running', 'running', 'failed', 'succeeded', 'queued'] as const)[
         Math.floor(stream.roll() * 5)
       ];
       job = {

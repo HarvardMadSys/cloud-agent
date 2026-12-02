@@ -73,11 +73,6 @@ class ProfilingPolicyWorker:
         self._interval = IDLE_INTERVAL_S
         self._running = False
 
-    @property
-    def interval_s(self) -> float:
-        """Return the interval the last pass settled on, for diagnostics."""
-        return self._interval
-
     def wake(self) -> None:
         """Ask the loop to refresh now rather than at the next interval.
 

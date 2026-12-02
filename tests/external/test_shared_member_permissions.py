@@ -105,7 +105,6 @@ def test_claude_process_registry_does_not_break_member_settlement(
         sandbox_id="asbx_permissions",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     commands: list[list[str]] = []

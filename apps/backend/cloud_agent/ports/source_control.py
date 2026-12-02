@@ -146,6 +146,12 @@ class SourceControlRepository(Protocol):
         """Serialize whole-grant GitHub authorization changes for one user."""
         ...
 
+    def try_serialize_github_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
+        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
+        ...
+
     def serialize_gitlab_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitLabAccountSession]:

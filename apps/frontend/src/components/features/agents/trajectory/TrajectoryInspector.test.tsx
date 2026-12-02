@@ -3,10 +3,13 @@ import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentAttemptTelemetry } from '@/lib/api/agents';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 import {
   TrajectoryInspector,
@@ -581,5 +584,44 @@ describe('TrajectoryInspector', () => {
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
+  });
+});
+
+describe('TrajectoryInspector in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names a tool step, its tabs and its details in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness
+          events={ASSISTANT_WITH_TOOL}
+          initial={{ kind: 'step', stepKey: toolKeyOf(ASSISTANT_WITH_TOOL), tab: 'summary' }}
+        />
+      </LocaleProvider>,
+    );
+
+    const tabs = await screen.findByRole('tablist', { name: '步骤详情视图' });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['摘要', '载荷', '结果', 'Schema', '计时']);
+    expect(screen.getByText(/^工具 · 第 7 轮 · 第 \d+ 步$/)).toBeInTheDocument();
+    expect(screen.getByText('状态')).toBeInTheDocument();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '关闭详情' })).toHaveAttribute(
+      'title',
+      '关闭详情（Esc）',
+    );
+
+    fireEvent.click(within(tabs).getByRole('tab', { name: '计时' }));
+    expect(await screen.findByText('计时来源')).toBeInTheDocument();
+    expect(screen.getByText('会话时间戳')).toBeInTheDocument();
   });
 });

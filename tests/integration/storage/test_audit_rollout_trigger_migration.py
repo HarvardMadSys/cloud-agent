@@ -14,7 +14,8 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -80,7 +81,7 @@ async def _insert(
 
 
 async def test_the_trigger_goes_and_what_it_left_is_attributed(store) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         conn = await asyncpg.connect(**config)
@@ -131,7 +132,7 @@ async def test_the_trigger_goes_and_what_it_left_is_attributed(store) -> None:
 
 
 async def test_the_downgrade_allows_nulls_again_and_brings_the_trigger_back(store) -> None:
-    config = _db_config()
+    config = db_config()
     # The trigger and its function as 0114 makes them, for the downgrade to match.
     downgrade_to(config, _BEFORE_TRIGGER)
     apply_migrations(config, _BEFORE)

@@ -46,6 +46,7 @@ async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(s
         runtime="claude-code",
         model="glm-5.1",
         base_sha="deadbeef",
+        environment_selection={},
         mcp_bindings=[
             {
                 "connection_id": int(program["id"]),

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 
+import { RUNNING_JOB } from '@/test/agentJobs';
+
 import { displayEvents, subagentDisplayEvents, TranscriptFold } from './transcriptFold';
 
 describe('subagentDisplayEvents', () => {
@@ -64,22 +66,7 @@ describe('subagentDisplayEvents', () => {
 });
 
 describe('folding appended events', () => {
-  const JOB: AgentJobApi = {
-    id: 'job-1',
-    repo: 'o/n',
-    task_prompt: 'go',
-    runtime: 'codex',
-    model: 'model',
-    base_sha: null,
-    state: 'running',
-    cancel_requested: false,
-    current_attempt_id: 1,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
-  };
+  const JOB: AgentJobApi = { ...RUNNING_JOB, id: 'job-1', runtime: 'codex' };
   const stored = (
     id: number,
     event_type: string,

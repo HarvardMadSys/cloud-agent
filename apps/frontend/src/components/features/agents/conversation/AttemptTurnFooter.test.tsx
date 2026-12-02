@@ -26,7 +26,6 @@ afterEach(() => {
 const job = {
   id: 'ajob_1',
   state: 'done',
-  attemptTelemetryAvailable: true,
   attempts: [
     { id: 10, no: 1, status: 'superseded' },
     { id: 11, no: 2, status: 'finished' },
@@ -113,10 +112,5 @@ describe('AttemptTurnFooter', () => {
     vi.mocked(getAgentAttemptTelemetry).mockImplementation(() => new Promise(() => {}));
     rerender(<AttemptTurnFooter job={{ ...job, id: 'ajob_2' }} attemptNo={1} />);
     expect(screen.getByTestId('telemetry')).toHaveTextContent('null');
-  });
-
-  it('does not call the new endpoint for a legacy server', () => {
-    render(<AttemptTurnFooter job={{ ...job, attemptTelemetryAvailable: false }} attemptNo={1} />);
-    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
   });
 });

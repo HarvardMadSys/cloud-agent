@@ -8,28 +8,43 @@
 import { useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
+import { useT } from '@/components/providers';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '../conversation/TurnFooter';
 import { saveFile } from '@/lib/saveFile';
+import type { StepStatus } from './trajectorySteps';
+
+/** A step's status, as the inspector names it. */
+export const STATUS_LABEL: Record<StepStatus, TranslationKey> = {
+  completed: 'stepDetails.state.completed',
+  failed: 'stepDetails.state.failed',
+  waiting: 'stepDetails.state.waiting',
+  cancelled: 'stepDetails.state.cancelled',
+  recorded: 'stepDetails.state.recorded',
+  unknown: 'stepDetails.state.unknown',
+  not_recorded: 'stepDetails.state.notRecorded',
+};
 
 /** A stored timestamp, or the fact that none was recorded. */
-export function recordedAt(value: string | null | undefined): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Not recorded';
+export function recordedAt(value: string | null | undefined, t: Translator): string {
+  if (!value || !Number.isFinite(Date.parse(value))) return t('stepDetails.notRecorded');
   return new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 }
 
 /** A recorded count. Null and missing mean the runtime did not record it. */
-export function recordedCount(value: number | null | undefined): string {
+export function recordedCount(value: number | null | undefined, t: Translator): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? value.toLocaleString('en-US')
-    : 'Not recorded';
+    : t('stepDetails.notRecorded');
 }
 
-export async function copyText(text: string, what: string): Promise<void> {
+/** Copy `text`, and say whether it worked; `what` names it in the reader's language. */
+export async function copyText(text: string, what: string, t: Translator): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success(`${what} copied`);
+    toast.success(t('stepDetails.copied', { what }));
   } catch {
-    toast.error(`Could not copy the ${what.toLowerCase()}`);
+    toast.error(t('stepDetails.copyFailed', { what: what.toLowerCase() }));
   }
 }
 
@@ -43,6 +58,7 @@ export function DetailSection({
   onOpen?: () => void;
   children: ReactNode;
 }) {
+  const t = useT();
   return (
     <section className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
@@ -53,9 +69,9 @@ export function DetailSection({
           <button
             type="button"
             onClick={onOpen}
-            className="rounded px-1 text-[11px] text-gray-400 transition-colors hover:text-gray-900 dark:text-gray-500 dark:hover:text-gray-100"
+            className="rounded px-1 text-[11px] text-muted transition-colors hover:text-gray-900 dark:hover:text-gray-100"
           >
-            Open tab
+            {t('stepDetails.openTab')}
           </button>
         ) : null}
       </div>
@@ -81,7 +97,7 @@ export function DetailRow({
     tone === 'error'
       ? 'text-rose-600 dark:text-rose-400'
       : tone === 'muted'
-        ? 'text-gray-400 dark:text-gray-500'
+        ? 'text-muted'
         : 'text-gray-800 dark:text-gray-200';
   return (
     <>
@@ -92,7 +108,7 @@ export function DetailRow({
 }
 
 export function EmptyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] text-gray-400 dark:text-gray-500">{children}</p>;
+  return <p className="text-[12px] text-muted">{children}</p>;
 }
 
 /** A recorded payload may have been cut by the platform; that stays visible. */
@@ -103,6 +119,7 @@ export function TruncationNote({
   payload: Record<string, unknown>;
   className?: string;
 }) {
+  const t = useT();
   if (payload.truncated !== true && typeof payload.truncation_notice !== 'string') return null;
   const bytes = payload.original_payload_bytes;
   const size = typeof bytes === 'number' ? formatBytes(bytes) : null;
@@ -111,20 +128,20 @@ export function TruncationNote({
       role="note"
       className={`rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
     >
-      Truncated by the platform{size ? ` at ${size}` : ''}. What is shown is everything that was
-      stored, not the complete original payload.
+      {size ? t('stepDetails.truncatedAt', { size }) : t('stepDetails.truncated')}
     </p>
   );
 }
 
 function CopyRow({ text, what }: { text: string; what: string }) {
+  const t = useT();
   return (
     <button
       type="button"
-      onClick={() => void copyText(text, what)}
+      onClick={() => void copyText(text, what, t)}
       className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
     >
-      Copy
+      {t('stepDetails.copy')}
     </button>
   );
 }
@@ -141,8 +158,9 @@ export function TextBlock({
   maxHeight?: string;
   empty?: string;
 }) {
+  const t = useT();
   if (!text) {
-    return <EmptyNote>{empty ?? 'Nothing was recorded.'}</EmptyNote>;
+    return <EmptyNote>{empty ?? t('stepDetails.nothingRecorded')}</EmptyNote>;
   }
   return (
     <div className="space-y-1">
@@ -168,6 +186,7 @@ export function ValueBlock({
   what: string;
   maxHeight?: string;
 }) {
+  const t = useT();
   if (typeof value === 'string') {
     return <TextBlock text={value} what={what} maxHeight={maxHeight} />;
   }
@@ -175,9 +194,9 @@ export function ValueBlock({
   try {
     text = JSON.stringify(value, null, 2) ?? '';
   } catch {
-    return <EmptyNote>This value could not be rendered.</EmptyNote>;
+    return <EmptyNote>{t('stepDetails.unrenderable')}</EmptyNote>;
   }
-  if (!text) return <EmptyNote>Nothing was recorded.</EmptyNote>;
+  if (!text) return <EmptyNote>{t('stepDetails.nothingRecorded')}</EmptyNote>;
   return (
     <div className="space-y-1">
       <pre
@@ -194,6 +213,7 @@ export function ValueBlock({
 
 /** A stored event, collapsed, for the Raw tabs. */
 export function StoredRecord({ title, event }: { title: string; event: unknown }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const text = JSON.stringify(event, null, 2) ?? '';
   return (
@@ -207,7 +227,7 @@ export function StoredRecord({ title, event }: { title: string; event: unknown }
         >
           {title}
         </button>
-        <CopyRow text={text} what="Event" />
+        <CopyRow text={text} what={t('stepDetails.event')} />
       </div>
       {open ? (
         <pre className="max-h-80 overflow-auto border-t border-gray-100 bg-gray-50 p-2.5 font-mono text-[11px] leading-relaxed text-gray-800 dark:border-white/5 dark:bg-gray-950 dark:text-gray-200">
@@ -219,6 +239,7 @@ export function StoredRecord({ title, event }: { title: string; event: unknown }
 }
 
 export function DownloadButton({ text, filename }: { text: string; filename: string }) {
+  const t = useT();
   function download() {
     saveFile(new Blob([text], { type: 'application/x-ndjson' }), filename);
   }
@@ -228,7 +249,7 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
       onClick={download}
       className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
     >
-      Download
+      {t('stepDetails.download')}
     </button>
   );
 }
@@ -241,14 +262,15 @@ export function TabStrip<T extends string>({
   onSelect,
 }: {
   idPrefix: string;
-  tabs: Array<{ key: T; label: string }>;
+  tabs: Array<{ key: T; label: TranslationKey }>;
   active: T;
   onSelect: (tab: T) => void;
 }) {
+  const t = useT();
   return (
     <div
       role="tablist"
-      aria-label="Step detail views"
+      aria-label={t('stepDetails.views')}
       className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 dark:border-white/10"
       onKeyDown={(event) => {
         const keys = tabs.map((tab) => tab.key);
@@ -281,7 +303,7 @@ export function TabStrip<T extends string>({
               : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
           }`}
         >
-          {tab.label}
+          {t(tab.label)}
         </button>
       ))}
     </div>

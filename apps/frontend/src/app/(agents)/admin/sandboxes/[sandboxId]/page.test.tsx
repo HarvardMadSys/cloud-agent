@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -7,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -51,6 +51,7 @@ const observedAt = '2026-10-10T10:00:00Z';
 
 function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: 'sandbox/one',
     origin_thread_id: 'thread/one',
     title: 'Fix login',
@@ -79,7 +80,6 @@ function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
     member_count: 1,
     active_attempt_count: 0,
     active_operation_count: 0,
-    snapshot_state: 'none',
     created_at: '2026-10-10T09:00:00Z',
     last_activity_at: '2026-10-10T09:59:00Z',
     idle_deadline: null,
@@ -154,6 +154,7 @@ function pendingDetail(): AdminSandboxDetail {
     }),
     members: trajectory().members,
     observed_at: '2026-10-10T10:01:00Z',
+    deletion_attempts: [],
   };
 }
 
@@ -225,6 +226,7 @@ describe('admin sandbox trajectory', () => {
           state: 'reported',
           captured_at: '2026-10-10T09:05:00Z',
           recorded_at: '2026-10-10T09:05:10Z',
+          durations_ms: {},
         },
       }),
     );
@@ -499,6 +501,7 @@ describe('admin sandbox trajectory', () => {
       }),
       members: [],
       observed_at: '2026-10-10T10:01:00Z',
+      deletion_attempts: [],
     });
     render(<AdminSandboxTrajectoryPage />);
 
@@ -603,8 +606,6 @@ describe('admin sandbox trajectory', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-    [{ snapshot_state: 'snapshotting' }, 'Wait for the workspace snapshot to finish.'],
-    [{ generation: undefined }, 'The retained container identity is unavailable.'],
     [{ container_id: null }, 'The retained container identity is unavailable.'],
   ] as const)('blocks deletion for unsafe stopped state %j', async (overrides, reason) => {
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
@@ -651,6 +652,7 @@ describe('admin sandbox trajectory', () => {
       sandbox: deleted,
       members: [],
       observed_at: '2026-10-10T10:01:00Z',
+      deletion_attempts: [],
     });
     render(<AdminSandboxTrajectoryPage />);
 

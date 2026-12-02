@@ -8,7 +8,6 @@ import threading
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .export import close_sink
 from .models import ControlState, ProfilingRun
 from .runs import parse_run
 from .schema import (
@@ -107,7 +106,7 @@ class RuntimePolicyStore:
             return self._state
 
     def clear(self) -> None:
-        """Forget the configuration entirely. Tests call this."""
+        """Forget the configuration entirely."""
         with self._lock:
             self._state = None
             self._generation = 0
@@ -223,7 +222,7 @@ def refresh_policy() -> _Published:
 
 
 def reset_policy() -> None:
-    """Clear the published configuration and the load cache. Tests call this."""
+    """Clear the published configuration and the load cache."""
     global _CACHE
     with _CACHE_LOCK:
         _CACHE = None
@@ -234,23 +233,20 @@ def reset_policy() -> None:
 class _Loaded:
     """Cached answer to "may this process collect, and for which run".
 
-    ``mode`` is the deployment's control source rather than an experiment's
-    switch, so it is answered even when there is no run -- that is what lets the
-    Admin surface say "this deployment is managed by configuration" instead of
-    the false "off" a boolean would produce.
-
     ``generation`` is the policy publication this answer was derived from. An
     admin-mode process re-reads on every load and compares one integer; every
     other process never re-reads at all.
     """
 
     run: ProfilingRun | None
-    reason: str
-    mode: str = MODE_DISABLED
     control: ControlState = field(default_factory=ControlState)
     generation: int = 0
 
 
+# Process-wide state, from here down to ``_BUDGETS``, and ``_REFRESHED`` above.
+# Tests reset it between them by name, in
+# ``tests/support/process_state.forget_profiling``: a global added here needs a
+# line there too.
 _CACHE: _Loaded | None = None
 
 
@@ -415,11 +411,7 @@ def _load() -> _Loaded:
             if _CACHE is not None:
                 return _CACHE
             run = _environment_run() if mode == MODE_ENVIRONMENT else None
-            _CACHE = _Loaded(
-                run,
-                "active" if run is not None else "not_enabled",
-                mode=mode,
-            )
+            _CACHE = _Loaded(run)
             return _CACHE
 
     published = _STORE.published()
@@ -438,12 +430,7 @@ def _load() -> _Loaded:
             return _CACHE
     state = published.state if published is not None else ControlState(mode=MODE_ADMIN)
     run = published.run if published is not None else None
-    loaded = _Loaded(
-        run,
-        "active" if run is not None else "not_enabled",
-        mode=MODE_ADMIN,
-        control=state,
-    )
+    loaded = _Loaded(run, control=state)
     with _CACHE_LOCK:
         _CACHE = replace(loaded, generation=generation)
         return _CACHE
@@ -457,21 +444,6 @@ def active_run() -> ProfilingRun | None:
     selection -- and never as a withdrawal of work already selected.
     """
     return _load().run
-
-
-def control_state() -> ControlState:
-    """Return the control state this process is acting on.
-
-    Bounded and non-secret: mode, control revision, run id and the authority
-    instant. It is what a host reports back as its applied policy and what the
-    Admin surface reads to tell "starting" from "collecting".
-    """
-    return _load().control
-
-
-def reason() -> str:
-    """Return ``not_enabled`` or ``active`` for startup diagnostics."""
-    return _load().reason
 
 
 def _claim_budget(run: ProfilingRun) -> bool:
@@ -523,22 +495,3 @@ def budget_state(run_id: str) -> dict[str, Any]:
             "used": budget.used,
             "exhausted": budget.used >= budget.max_operations,
         }
-
-
-def reset_cache() -> None:
-    """Drop every cached policy answer and stop the sink. Tests call this."""
-    global _CACHE, _MODE, _ENV_RUN, _ENV_RUN_READ, _INVALID_MODE, _INVALID_MODE_REPORTED
-    global _REFRESHED
-    with _CACHE_LOCK:
-        _CACHE = None
-    with _MODE_LOCK:
-        _MODE = None
-        _ENV_RUN = None
-        _ENV_RUN_READ = False
-        _INVALID_MODE = ""
-        _INVALID_MODE_REPORTED = False
-    with _STORE_LOCK:
-        _REFRESHED = 0
-    with _BUDGET_LOCK:
-        _BUDGETS.clear()
-    close_sink()

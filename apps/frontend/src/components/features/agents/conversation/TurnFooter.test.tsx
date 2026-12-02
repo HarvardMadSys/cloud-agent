@@ -9,6 +9,8 @@ import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
 import { TurnFooter, formatBytes, formatCpu, formatDuration, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
+import { jobRow } from '@/test/agentJobs';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 afterEach(cleanup);
 
@@ -31,8 +33,11 @@ const RESOURCES: TurnResources = {
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'a turn',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'o/r',
     baseSha: 'abc1234',
     branch: 'agent/t',
@@ -332,14 +337,14 @@ describe('the per-tool table on real data', () => {
   // result, so a footer that paired the two itself found nothing to pair and
   // rendered every call as unfinished — in production, while every test that
   // hand-built both rows passed. These go through the real adapter.
-  const apiJob = {
+  const apiJob = jobRow({
     id: 'ajob_1',
     repo: 'o/r',
     task_prompt: 'build it',
     runtime: 'claude-code',
     model: 'glm-4.6',
     base_sha: 'abc1234',
-    state: 'done',
+    state: 'succeeded',
     cancel_requested: false,
     current_attempt_id: 7,
     telemetry_attempt_id: 7,
@@ -347,7 +352,7 @@ describe('the per-tool table on real data', () => {
     detail: null,
     created_at: '2026-08-19T10:00:00.000Z',
     updated_at: '2026-08-19T10:01:00.000Z',
-  } as never;
+  });
 
   const apiEvents = [
     {
@@ -392,20 +397,20 @@ describe('per-call resources, through both real adapters', () => {
   // Events go through `toDisplayJob` and resources through `toTurnResources`,
   // because both are where a field is silently lost: a footer fed hand-built
   // objects passes while the shipped one renders nothing.
-  const apiJob = {
+  const apiJob = jobRow({
     id: 'ajob_1',
     repo: 'o/r',
     task_prompt: 'build it',
     runtime: 'claude-code',
     model: 'glm-4.6',
-    state: 'done',
+    state: 'succeeded',
     cancel_requested: false,
     current_attempt_id: 7,
     published_pr_url: null,
     detail: null,
     created_at: '2026-08-19T10:00:00.000Z',
     updated_at: '2026-08-19T10:01:00.000Z',
-  } as never;
+  });
 
   const apiEvents = [
     {
@@ -549,7 +554,7 @@ describe('per-call resources, through both real adapters', () => {
     expect(screen.getByText('4.4s')).toBeInTheDocument();
     expect(screen.getByText('270MB')).toBeInTheDocument();
     // CPU and memory are unmeasured; process counts are also unknown because
-    // this fixture predates the guest observer. None of those is a measured 0.
+    // this fixture has no guest observer. None of those is a measured 0.
     expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.getAllByTitle('Not available').length).toBeGreaterThan(0);
     expect(screen.queryByText('0s')).toBeNull();

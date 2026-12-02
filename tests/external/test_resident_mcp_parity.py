@@ -12,13 +12,12 @@ import asyncio
 import contextlib
 import json
 import os
-import pathlib
 import subprocess
 import threading
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import httpx
@@ -30,7 +29,6 @@ from tests.external.test_agent_mcp_end_to_end import (
     _MCP_TOKEN_SECRET,
     _RESOURCE_TEXT,
     _TOOL_TEXT,
-    _db_config,
     _decode,
     _free_port,
     _handler,
@@ -39,6 +37,7 @@ from tests.external.test_agent_mcp_end_to_end import (
     _seed,
 )
 from tests.support.claude_cli import sse
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 from tests.support.one_shot import one_shot_argv, one_shot_env
 
@@ -50,14 +49,16 @@ from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers
+from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
 from cloud_agent_host.runtimes import RuntimeMCPConfig, get_runtime
 from cloud_agent_host.runtimes.codex.mcp import install_policy_argv
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_VERSION, ensure_kilo_runtime
 from cloud_agent_host.runtimes.live import get_driver
 
+if TYPE_CHECKING:
+    import pathlib
+
 pytestmark = [pytest.mark.external, pytest.mark.asyncio]
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class Gateway(_Recorder):
@@ -558,7 +559,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
     if not image:
         pytest.skip("set MCP_TEST_SANDBOX_IMAGE to the built sandbox image")
-    db = _db_config()
+    db = db_config()
     pool = await asyncpg.create_pool(**db, min_size=1, max_size=4)
     assert pool is not None
     apply_migrations(db)
@@ -700,13 +701,21 @@ async def test_resident_mcp_call_followup_resume_and_fork(
                 require=lambda spec: SimpleNamespace(container_id=container),
                 run=run_docker,
                 run_bytes=ExactContainer.run_bytes,
+                # No container is proven here, so every adapter is probed and
+                # installed, and nothing is remembered as found.
+                proven_container=lambda spec: None,
+                holds_helper=lambda proven, key: False,
+                forget_helpers=lambda proven, prefix: None,
+                note_helper=lambda proven, key: None,
             ),
             backend=SimpleNamespace(
                 docker_binary="docker", image=image, sandbox_namespace="resident-mcp-parity"
             ),
             exec_capture=capture,
         )
-        await asyncio.to_thread(install_mcp_helpers, manager, None, runtime)
+        await asyncio.to_thread(
+            install_mcp_helpers_once, manager, SimpleNamespace(container_name=container), runtime
+        )
         if runtime == "kilo":
             await asyncio.to_thread(
                 _docker,

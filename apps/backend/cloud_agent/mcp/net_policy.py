@@ -3,8 +3,8 @@
 A user-supplied URL turns this service into a request forwarder, so every
 address it might reach is checked before anything is sent. The checks are
 deliberately in one module because the failure mode of scattering them is the
-one that matters: a redirect, an OAuth metadata document, a token endpoint and
-a legacy SSE ``message`` endpoint are four different places a URL can come from,
+one that matters: a connection's address, a redirect, an OAuth metadata
+document and a token endpoint are four different places a URL can come from,
 and a policy applied at three of them is a policy with a hole.
 
 Three rules shape the code:

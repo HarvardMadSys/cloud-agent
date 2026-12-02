@@ -34,12 +34,6 @@ choosing the page read a long attempt's events once per call, on every page.
 
 from __future__ import annotations
 
-from cloud_agent.file_activity.models import MAX_RECORDED_TEXT
-
-#: Characters of a recorded text this projection returns. A request may lower
-#: it; it may never raise it above the module constant.
-PREVIEW_CHARS = MAX_RECORDED_TEXT
-
 #: The recorded arguments object of a tool call, as one JSON value.
 _INPUT = "(CASE WHEN jsonb_typeof(e.payload->'input') = 'object' THEN e.payload->'input' END)"
 
@@ -354,6 +348,5 @@ __all__ = [
     "FILE_ACTIVITY_COVERAGE_SQL",
     "FILE_ACTIVITY_CWD_SQL",
     "FILE_ACTIVITY_EVENT_SQL",
-    "PREVIEW_CHARS",
     "line_count_sql",
 ]

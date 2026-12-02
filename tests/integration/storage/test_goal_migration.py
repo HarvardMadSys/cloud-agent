@@ -16,7 +16,8 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -186,7 +187,7 @@ async def _seed_0020_goal(
 @pytest_asyncio.fixture
 async def at_0020():
     """A database built to ``0020``'s shape, restored to head afterwards."""
-    config = _db_config()
+    config = db_config()
     await _rebuild_at_0020(config)
     try:
         yield config
@@ -197,7 +198,7 @@ async def at_0020():
 @pytest_asyncio.fixture
 async def at_0019():
     """A database built to ``0019``'s shape, restored to head afterwards."""
-    config = _db_config()
+    config = db_config()
     await _rebuild_at_0019(config)
     try:
         yield config
@@ -360,7 +361,7 @@ async def test_a_blocked_goal_with_no_message_still_says_why_it_stopped(
 async def test_the_upgraded_schema_has_the_wakeup_queue_and_its_partial_indexes(store):
     """The scheduling obligation is a row, and the two hot lookups are partial."""
     await _create_job(store)
-    config = _db_config()
+    config = db_config()
 
     conn = await asyncpg.connect(**config)
     try:
@@ -392,7 +393,7 @@ async def test_the_old_blocked_columns_are_gone(store):
     """``blocked`` is a pause reason now; nothing writes a streak any more."""
     await _create_job(store)
 
-    conn = await asyncpg.connect(**_db_config())
+    conn = await asyncpg.connect(**db_config())
     try:
         columns = {
             row["column_name"]
@@ -412,7 +413,7 @@ async def test_the_old_blocked_columns_are_gone(store):
 async def test_the_previous_releases_conversation_round_trips_with_no_goal(store):
     """A conversation the previous release wrote upgrades with no goal at all."""
     job = await _create_job(store)
-    config = _db_config()
+    config = db_config()
     try:
         await _round_trip(config, job)
     finally:

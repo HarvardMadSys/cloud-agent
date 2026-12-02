@@ -45,6 +45,20 @@ def test_uploaded_images_are_resized_and_metadata_is_removed(format, mime):
         assert image.info == {}
 
 
+def test_a_jpeg_holding_several_pictures_is_accepted_as_its_first():
+    # MPO: what many phone cameras save for depth or burst shots, named .jpg.
+    output = io.BytesIO()
+    first, second = Image.new("RGB", (64, 32), "red"), Image.new("RGB", (64, 32), "blue")
+    first.save(output, format="MPO", save_all=True, append_images=[second])
+    with Image.open(io.BytesIO(output.getvalue())) as source:
+        assert source.format == "MPO"
+    result = sanitize_profile_image(data_url(output.getvalue(), "image/jpeg"))
+    with Image.open(io.BytesIO(base64.b64decode(result.split(",", 1)[1]))) as image:
+        assert image.format == "PNG"
+        assert image.size == (64, 32)
+        assert image.convert("RGB").getpixel((0, 0))[0] > 200  # the first picture, red
+
+
 @pytest.mark.parametrize(
     "value",
     [

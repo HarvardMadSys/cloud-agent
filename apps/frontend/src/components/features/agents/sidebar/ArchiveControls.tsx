@@ -262,7 +262,7 @@ export function ArchiveDeleteDialog({
             aria-label={t('archive.close')}
             disabled={busy}
             onClick={onCancel}
-            className={`rounded-md p-2 text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/5 ${ARCHIVE_FOCUS}`}
+            className={`rounded-md p-2 text-muted hover:bg-gray-100 dark:hover:bg-white/5 ${ARCHIVE_FOCUS}`}
           >
             <ArchiveIcon name="close" />
           </button>

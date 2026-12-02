@@ -11,13 +11,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from tests.support.group_lifecycle import new_state
+from tests.support.group_lifecycle import new_state, set_strict_checks
 
 from cloud_agent_host.supervisor.group_lifecycle_state import (
     CombinationCounts,
     ExclusiveHolder,
     Hold,
-    set_strict_checks,
 )
 
 if TYPE_CHECKING:
