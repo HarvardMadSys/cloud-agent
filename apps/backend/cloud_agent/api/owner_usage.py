@@ -26,16 +26,14 @@ from cloud_agent.usage.admin_usage import MAX_USAGE_RESPONSE_BYTES
 from cloud_agent.usage.owner_usage import (
     CONTAINER_CURSOR_SCOPE,
     DEFAULT_CONTAINER_PAGE,
-    DEFAULT_HISTORY_DAYS,
     MAX_CONTAINER_PAGE,
-    MAX_HISTORY_DAYS,
     OwnerContainerCursor,
     OwnerContainerList,
     OwnerResourceHistory,
     OwnerTokenUsage,
 )
 from cloud_agent.usage.usage_batches import owner_usage
-from cloud_agent.usage.usage_range import RangePreset, UsageRange, buckets, day_range, resolve_range
+from cloud_agent.usage.usage_range import RangePreset, UsageRange, buckets, resolve_range
 
 if TYPE_CHECKING:
     from cloud_agent.ports import OwnerUsageQueries
@@ -76,24 +74,15 @@ router = APIRouter(
     dependencies=[Depends(_no_store)],
 )
 
-_DAYS = Query(
-    None,
-    ge=1,
-    le=MAX_HISTORY_DAYS,
-    description="The last N UTC days, today included. Prefer `range`.",
-)
 RANGE_QUERY = Query(
-    None,
+    "7d",
     alias="range",
     description=(
         "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest "
         "retained run or container and is never narrowed."
     ),
 )
-#: ``all=true`` asks for all of it too (``all`` is a builtin, hence the alias).
-_ALL = Query(None, alias="all", description="Same as `range=all`.")
 
-_PERIOD_CONFLICT = "usage_period_conflict"
 _TOO_LARGE = "usage_query_too_large"
 _RESPONSE_TOO_LARGE = "usage_response_too_large"
 _UNAVAILABLE = "usage_temporarily_unavailable"
@@ -114,26 +103,9 @@ def usage_unavailable() -> HTTPException:
 
 
 async def resolve_period(
-    store: _UsageRangeStorage,
-    user_id: str,
-    preset: RangePreset | None,
-    days: int | None,
-    *,
-    all_time: bool | None = None,
+    store: _UsageRangeStorage, user_id: str, preset: RangePreset
 ) -> UsageRange:
-    """Resolve the one range every half of the page reads.
-
-    Raises:
-        HTTPException: 422 when more than one of ``range``, ``days`` and
-            ``all`` is given.
-    """
-    given = [value for value in (preset, days, all_time) if value is not None]
-    if len(given) > 1:
-        raise usage_error(422, _PERIOD_CONFLICT, "Choose one of range, days or all.")
-    if all_time:
-        preset = "all"
-    if preset is None:
-        return day_range(days or DEFAULT_HISTORY_DAYS, max_days=MAX_HISTORY_DAYS)
+    """Resolve the one range every half of the page reads."""
     first = await store.owner_usage.first_record_at(user_id) if preset == "all" else None
     return resolve_range(preset, first_record_at=first)
 
@@ -157,15 +129,13 @@ async def list_owner_containers(
 
 @router.get("/resources", response_model=OwnerResourceHistory)
 async def read_owner_resources(
-    days: int | None = _DAYS,
-    period: RangePreset | None = RANGE_QUERY,
-    all_time: bool | None = _ALL,
+    period: RangePreset = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerResourceHistory:
     """Running time and measured CPU and memory per UTC bucket of the range."""
     usage_store = _require_store(store)
-    resolved = await resolve_period(usage_store, user["user_id"], period, days, all_time=all_time)
+    resolved = await resolve_period(usage_store, user["user_id"], period)
     history = await usage_store.owner_usage.resource_history(
         user["user_id"], buckets=buckets(resolved.since, resolved.until, resolved.bucket)
     )
@@ -175,9 +145,7 @@ async def read_owner_resources(
 
 @router.get("/tokens", response_model=OwnerTokenUsage)
 async def read_owner_tokens(
-    days: int | None = _DAYS,
-    period: RangePreset | None = RANGE_QUERY,
-    all_time: bool | None = _ALL,
+    period: RangePreset = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerTokenUsage:
@@ -192,7 +160,7 @@ async def read_owner_tokens(
             Neither returns a partial sum.
     """
     usage_store = _require_store(store)
-    resolved = await resolve_period(usage_store, user["user_id"], period, days, all_time=all_time)
+    resolved = await resolve_period(usage_store, user["user_id"], period)
     generated_at = datetime.now(UTC)
     try:
         usage = await owner_usage(

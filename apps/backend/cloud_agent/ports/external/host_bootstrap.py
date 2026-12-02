@@ -89,7 +89,7 @@ class DeploymentProfile(ComputeValue):
     # ``dataMount``) that holds Docker's and containerd's state under their
     # default paths. A Host's whole state is what moves between nodes.
     data_mount: str | None = Field(default=None, pattern=r"^/[a-zA-Z0-9/_-]+$")
-    # A per-Host creation value takes precedence over the legacy profile mount.
+    # A per-Host creation value takes precedence over the profile's mount.
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
 
     @field_validator("sandbox_storage_path")

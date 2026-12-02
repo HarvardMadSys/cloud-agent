@@ -102,7 +102,7 @@
     "tests/unit/test_compute_host_bootstrap.py": 4,
     "tests/unit/test_context_snapshots.py": 1,
     "tests/unit/test_cross_artifact_contracts.py": 2,
-    "tests/unit/test_deploy_config.py": 22,
+    "tests/unit/test_deploy_config.py": 21,
     "tests/unit/test_env_scan.py": 1,
     "tests/unit/test_environment_snapshots.py": 2,
     "tests/unit/test_github_relay_trust.py": 1,

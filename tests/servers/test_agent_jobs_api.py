@@ -76,6 +76,7 @@ _MCP_ENCRYPTION_KEY = "api-test-mcp-encryption-key"
 _MCP_CIPHER = mcp_cipher(_MCP_ENCRYPTION_KEY)
 _UPSTREAM_URL = "https://mcp.example.com/mcp/readonly"
 _UPSTREAM_TOKEN = "ghu_owner_secret"
+_TERMINAL_LIMITS = {"max_sessions": 4, "max_input_bytes": 65536}
 
 
 def _goal_row(
@@ -4206,7 +4207,7 @@ class _TerminalSessionSandboxManager:
 
     async def list_terminals(self, workspace_id: str, *, profiling=None):
         self.calls.append(("list", workspace_id))
-        return {"terminals": [_terminal_session_descriptor()]}
+        return {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
 
     async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
         self.calls.append(("suspend_all", workspace_id, job_id))
@@ -4281,7 +4282,7 @@ async def test_interactive_terminal_routes_proxy_owner_session_lifecycle(
 
     assert created.status_code == 200
     assert created.json()["id"] == "term_1"
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()]}
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
     assert wrote.status_code == 200
     assert resized.json()["rows"] == 40
     assert resized.json()["cols"] == 120
@@ -4301,11 +4302,8 @@ async def test_terminal_list_passes_the_sandbox_managers_advertised_limits_throu
 ):
     """The browser checks these limits before asking, so it has to receive them."""
     sandbox_manager = _TerminalSessionSandboxManager()
-    advertised = {
-        "terminals": [_terminal_session_descriptor()],
-        "max_sessions": 2,
-        "max_input_bytes": 1024,
-    }
+    limits = {"max_sessions": 2, "max_input_bytes": 1024}
+    advertised = {"terminals": [_terminal_session_descriptor()], **limits}
 
     async def list_terminals(workspace_id: str, *, profiling=None):
         sandbox_manager.calls.append(("list", workspace_id))
@@ -4506,7 +4504,7 @@ async def test_full_terminal_lifecycle_is_available_while_agent_runs(
     assert resize.json()["rows"] == 30
     assert resize.json()["cols"] == 100
     assert listed.status_code == 200
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()]}
+    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERMINAL_LIMITS}
     assert killed_once.json()["state"] == "closed"
     assert killed_twice.json()["state"] == "closed"
     assert sandbox_manager.calls == [

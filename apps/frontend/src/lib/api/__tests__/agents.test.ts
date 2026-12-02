@@ -508,14 +508,6 @@ describe('agents api', () => {
     );
   });
 
-  it('can include the sandbox manager session limit without changing the legacy list result', async () => {
-    fetchWithAuth.mockResolvedValueOnce(jsonResponse({ terminals: [], max_sessions: 2 }));
-    await expect(listAgentTerminals('job/one', { includeLimits: true })).resolves.toEqual({
-      terminals: [],
-      max_sessions: 2,
-    });
-  });
-
   it('manages PTY sessions and loads live Git state', async () => {
     const terminal = {
       id: 'term/1',
@@ -526,8 +518,9 @@ describe('agents api', () => {
       cols: 80,
       last_seq: 0,
     };
+    const listing = { terminals: [terminal], max_sessions: 4, max_input_bytes: 65536 };
     fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ terminals: [terminal] }))
+      .mockResolvedValueOnce(jsonResponse(listing))
       .mockResolvedValueOnce(jsonResponse(terminal))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -545,7 +538,7 @@ describe('agents api', () => {
         jsonResponse({ available: true, branch: 'agent/x', changes: [], patch: '', commits: [] }),
       );
 
-    await expect(listAgentTerminals('job/one')).resolves.toEqual([terminal]);
+    await expect(listAgentTerminals('job/one')).resolves.toEqual(listing);
     await createAgentTerminal('job/one');
     await writeAgentTerminalInput('job/one', 'term/1', 'λ\r');
     await resizeAgentTerminal('job/one', 'term/1', 30, 100);

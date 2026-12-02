@@ -69,7 +69,7 @@ def test_local_dev_script_uses_an_existing_env_without_rotating_it(tmp_path: Pat
     written = (
         "AGENT_LOCAL_SESSION_SECRET=keep-this-secret\n"
         "AGENT_SANDBOX_MANAGER_TOKEN=keep-this-sandbox-manager-token\n"
-        "AGENT_DEPLOYMENT_SHA=local-freeinference-local\n"
+        "AGENT_DEPLOYMENT_SHA=unknown\n"
         "LOCAL_EDGE_PORT=23002\n"
         "AGENT_WEB_BASE_URL=http://127.0.0.1:23002\n"
         "AGENT_PUBLIC_API_URL=http://127.0.0.1:23002/api\n"

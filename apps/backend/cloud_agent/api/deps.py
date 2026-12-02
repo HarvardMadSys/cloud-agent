@@ -452,9 +452,8 @@ async def local_session_owner(
     """The live account session a request presents, read from this database.
 
     The session cookie, or a bearer of the session's shape; anything else
-    finds nothing. The cookie names a browser,
-    and the request acts as its active account (or the account it pins, which
-    must be the active one). One read per request: the answer is kept on the
+    finds nothing. The value names a browser, and the request acts as its
+    active account (or the account it pins, which must be the active one). One read per request: the answer is kept on the
     request, never across requests.
 
     Raises:
@@ -484,26 +483,24 @@ async def _read_local_session(
     request: Request, token: str, storage: Any = None
 ) -> SessionOwner | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
-    from cloud_agent.accounts.tokens import browser_hash, looks_like_browser_token, session_hash
+    from cloud_agent.accounts.tokens import browser_hash, looks_like_browser_token
     from cloud_agent.domain.accounts import may_sign_in
     from cloud_agent.ports.accounts import SessionOwner
 
     storage = require_store(storage if storage is not None else app_storage(request))
+    owner = None
     try:
         browser = None
         if looks_like_browser_token(token):
             browser = await storage.local_accounts.browser_state(browser_hash(token))
             request.state.local_browser = browser
         if browser is not None:
-            owner = None
             pinned = pinned_local_account(request)
             if pinned is not None and pinned != browser.active_account_id:
                 raise _account_switched()
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
                 owner = SessionOwner(session_id=member.session_id, account=member.account)
-        else:
-            owner = await storage.local_accounts.session_owner(session_hash(token))
     except HTTPException:
         raise
     except LocalAuthNotConfigured:

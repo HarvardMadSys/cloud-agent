@@ -50,8 +50,6 @@ next-env.d.ts
 .shared-live-ready
 # The host stack's dedicated, read-only-bound storage attestation directory.
 .storage-probe/
-# Legacy file from the earlier single-file bind deployment.
-.storage-probe-verdict
 deploy/host/.local-inference.json
 # Local inference test credential (never commit).
 /api_key

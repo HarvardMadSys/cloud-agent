@@ -321,7 +321,7 @@ class AutomaticComputeSetup:
         return connection
 
     async def _reserved_ports(self, bind: str) -> set[int]:
-        """Honor legacy and custom routes as well as generated route identities."""
+        """Honor file-backed and custom routes as well as generated route identities."""
         profiles = list(self.configuration.profiles.values())
         rows = await self.repository.list_deployment_profiles()
         ports = set()

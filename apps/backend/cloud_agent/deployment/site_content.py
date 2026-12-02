@@ -256,5 +256,5 @@ def site_content(directory: Path | None = None) -> SiteContent:
 
 
 def terms_text_for(terms: Mapping[str, str]) -> str:
-    """The text older clients show: English, else the first language given."""
+    """The one text for a reader that names no language: English, else the first given."""
     return terms.get("en") or next(iter(terms.values()), "")

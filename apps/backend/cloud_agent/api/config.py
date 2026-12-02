@@ -155,15 +155,13 @@ async def get_agent_config(
         github_connected = False
     elif github_connect_configured(github.credentials):
         # Where users can connect their own GitHub, connecting comes first —
-        # an operator-allowlisted repository does not stand in for it. It used
-        # to: "connected" was computed as "has any repository", so the
-        # allowlist let a user skip connecting, and a user who had connected
-        # but whose installations covered no repository was asked to connect
-        # again. Repository access is its own state: ``repos`` is empty.
+        # an operator-allowlisted repository does not stand in for it, and a
+        # user whose installations cover no repository is still connected.
+        # Repository access is its own state: ``repos`` is empty.
         #
         # And a connection is one GitHub can still be asked about as the user:
-        # one from before users' tokens were kept, or whose token GitHub has
-        # refused, has to be made again — the composer's Connect does it.
+        # one whose token GitHub has refused has to be made again — the
+        # composer's Connect does it.
         github_connected = bool(github_account and github_account.get("access_token_ciphertext"))
     else:
         # Nothing to connect to: the allowlist is the whole entitlement, and an

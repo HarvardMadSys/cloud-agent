@@ -16,30 +16,18 @@ export interface AgentTerminalApi {
 export interface AgentTerminalListApi {
   terminals: AgentTerminalApi[];
   /** Per-workspace creation limit advertised by the owning sandbox manager. */
-  max_sessions?: number | null;
+  max_sessions: number;
   /** Maximum input bytes in one request, advertised by the owning sandbox manager. */
-  max_input_bytes?: number | null;
+  max_input_bytes: number;
 }
 
-/** List the PTY sessions that still belong to this workspace. */
-export function listAgentTerminals(jobId: string): Promise<AgentTerminalApi[]>;
-
-export function listAgentTerminals(
-  jobId: string,
-  options: { includeLimits: true },
-): Promise<AgentTerminalApi[] | AgentTerminalListApi>;
-
-export async function listAgentTerminals(
-  jobId: string,
-  options?: { includeLimits: true },
-): Promise<AgentTerminalApi[] | AgentTerminalListApi> {
+/** List the PTY sessions that still belong to this workspace, and the limits a new one meets. */
+export async function listAgentTerminals(jobId: string): Promise<AgentTerminalListApi> {
   const resp = await fetchWithAuth(
     API_BASE,
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals`,
   );
-  const body = await jsonOrThrow<AgentTerminalApi[] | AgentTerminalListApi>(resp);
-  if (options?.includeLimits) return body;
-  return Array.isArray(body) ? body : body.terminals;
+  return jsonOrThrow<AgentTerminalListApi>(resp);
 }
 
 /** Start an isolated shell that shares the job's retained workspace. */

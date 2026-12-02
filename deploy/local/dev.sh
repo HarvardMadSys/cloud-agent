@@ -74,14 +74,10 @@ local_host_slots() {
 local_deployment_sha() {
   deployment_sha=$(env_file_value AGENT_DEPLOYMENT_SHA)
   case "$deployment_sha" in
-    '' | local-*)
-      # Older local env files used a human-readable generation here. Host
-      # bundles now accept only an exact reviewed commit or the explicit
+    '' | unknown)
+      # Host bundles accept only an exact reviewed commit or the explicit
       # development sentinel; never mislabel dirty local source as HEAD.
       printf '%s\n' unknown
-      ;;
-    unknown)
-      printf '%s\n' "$deployment_sha"
       ;;
     *)
       if ! printf '%s\n' "$deployment_sha" | grep -Eq '^[0-9a-f]{40}$'; then

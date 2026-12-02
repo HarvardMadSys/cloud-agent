@@ -350,6 +350,7 @@ def _restore() -> CheckpointRestore:
         sha256=hashlib.sha256(archive).hexdigest(),
         size_bytes=len(archive),
         base_image=_BASE_IMAGE,
+        format_version=1,
     )
 
 

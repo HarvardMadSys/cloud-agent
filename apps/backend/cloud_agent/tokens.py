@@ -96,14 +96,7 @@ def _b64decode(value: str) -> bytes:
 # the sandbox): it reports events, renews the lease and drives terminal
 # transitions. A sandbox carries no worker token at all: it reaches tools with
 # its residency's MCP credential (``mint_residency_mcp_token``) and never with
-# this one.
-#
-# Two narrower scopes are gone, and a token carrying either no longer parses.
-# ``model`` was the sandbox's *previous* inference credential, kept only while
-# jobs started before the cutover were still running (issue #822); the H4
-# removal of the gateway's legacy MCP route (2026-08-09) ended its last use.
-# ``mcp`` was a per-attempt tool credential every claim carried, which no host
-# read once each member's CLI held its residency's credential instead (#974).
+# this one. A token naming any other scope does not parse.
 SCOPE_FULL = "full"
 _VALID_SCOPES = (SCOPE_FULL,)
 

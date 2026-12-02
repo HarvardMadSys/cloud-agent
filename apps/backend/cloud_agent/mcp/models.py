@@ -472,8 +472,7 @@ class ThreadBinding:
     policy_revision: int = 1
     enabled: bool = True
     #: Use the default policy: advertise discovered capabilities and ask before
-    #: each call. Explicit per-capability choices override this default. Also
-    #: used by legacy bindings whose owners have not chosen specific tools.
+    #: each call. Explicit per-capability choices override this default.
     selection_pending: bool = False
     rules: Mapping[str, ToolRule] = field(default_factory=dict)
     resource_rules: Mapping[str, ToolPolicy] = field(default_factory=dict)

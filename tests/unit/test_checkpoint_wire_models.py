@@ -80,23 +80,19 @@ def test_restore_models_keep_the_published_version_compatibility() -> None:
         request.require_supported()
 
 
-def test_restore_schema_requiredness_does_not_change_during_extraction() -> None:
-    claim_schema = WorkerSandboxRestore.model_json_schema()
-    manager_schema = SharedSandboxRestoreRequest.model_json_schema()
-
-    assert claim_schema["properties"]["format_version"] == {
-        "minimum": 1,
-        "title": "Format Version",
-        "type": "integer",
-    }
-    assert "format_version" in claim_schema["required"]
-    assert manager_schema["properties"]["format_version"] == {
-        "default": 1,
-        "minimum": 1,
-        "title": "Format Version",
-        "type": "integer",
-    }
-    assert "format_version" not in manager_schema["required"]
+def test_every_restore_states_its_format_version() -> None:
+    """The claim and the sandbox manager's request both carry the recorded version."""
+    for model in (WorkerSandboxRestore, SharedSandboxRestoreRequest):
+        schema = model.model_json_schema()
+        assert schema["properties"]["format_version"] == {
+            "minimum": 1,
+            "title": "Format Version",
+            "type": "integer",
+        }
+        assert "format_version" in schema["required"]
+        unstated = {key: value for key, value in _RESTORE.items() if key != "format_version"}
+        with pytest.raises(ValueError, match="format_version"):
+            model.model_validate(unstated)
 
 
 def test_heartbeat_schema_still_allows_only_the_current_format() -> None:
