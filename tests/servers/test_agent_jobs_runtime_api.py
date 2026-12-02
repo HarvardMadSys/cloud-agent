@@ -56,23 +56,17 @@ async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, stor
 
     ack = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={
-            "cpu_usec": 18_200_000,
-            "mem_peak_bytes": 1_288_490_188,
-            "net_rx_bytes": 35_651_584,
-            "net_tx_bytes": 2_097_152,
-            "sample_count": 42,
-            "coverage": 1.0,
-            "sampler_version": "1",
-        },
+        json={"sampler_version": "shared-member-v1", "tool_time_ms": 18_200},
         headers=auth,
     )
     assert ack.status_code == 200
 
     job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["resources"]["cpu_usec"] == 18_200_000
-    assert job["resources"]["mem_peak_bytes"] == 1_288_490_188
-    assert job["resources"]["coverage"] == 1.0
+    assert job["resources"]["tool_time_ms"] == 18_200
+    # The container's totals are siblings' work too: unavailable, never zero.
+    assert job["resources"]["cpu_usec"] is None
+    assert job["resources"]["mem_peak_bytes"] is None
+    assert job["resources"]["coverage"] == 0.0
 
 
 async def test_shared_member_accounting_refuses_container_attribution(
@@ -90,15 +84,14 @@ async def test_shared_member_accounting_refuses_container_attribution(
     ).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     endpoint = f"/v1/agent/worker/jobs/{job_id}/resources"
-    base = {
-        "sample_count": 0,
-        "coverage": 0.0,
-        "sampler_version": "shared-member-v1",
-    }
+    base = {"sampler_version": "shared-member-v1"}
 
     invalid = [
+        # Another sampler's shape is not accepted at all.
+        {"sampler_version": "1", "cpu_usec": 1, "sample_count": 2, "coverage": 1.0},
         {**base, "cpu_usec": 1},
         {**base, "sample_count": 1},
+        {**base, "coverage": 1.0},
         {
             **base,
             "tool_calls": [
@@ -128,8 +121,6 @@ async def test_shared_member_accounting_refuses_container_attribution(
                     "tool_use_id": "toolu_1",
                     "tool_name": "Bash",
                     "duration_ms": 25,
-                    "sample_count": 0,
-                    "overlap_n": 1,
                 }
             ],
         },
@@ -206,10 +197,7 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
     ack = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
         json={
-            "cpu_usec": 5_000_000,
-            "sample_count": 12,
-            "coverage": 1.0,
-            "sampler_version": "2",
+            "sampler_version": "shared-member-v1",
             "tool_time_ms": 9_543,
             "tool_calls": [
                 {
@@ -218,11 +206,6 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
                     "tool_name": "Bash",
                     "timing_source": "exact",
                     "duration_ms": 9_523,
-                    "sample_count": 9,
-                    "overlap_n": 1,
-                    "measured_span_ms": 8_000,
-                    "cpu_usec_exclusive": 4_400_000,
-                    "mem_peak_exclusive_bytes": 270_000_000,
                     "process_count": 1,
                     "process_cpu_usec": 15_000,
                     "process_mem_peak_bytes": 2_228_224,
@@ -235,8 +218,6 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
                     "tool_use_id": "toolu_short",
                     "tool_name": "Read",
                     "duration_ms": 20,
-                    "sample_count": 0,
-                    "overlap_n": 1,
                 },
             ],
             "tool_calls_truncated": False,
@@ -281,8 +262,6 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
     assert long_call["tool_name"] == "Bash"
     assert long_call["timing_source"] == "exact"
     assert short_call["timing_source"] == "message", "an unmarked call claimed precision"
-    assert long_call["cpu_usec_exclusive"] == 4_400_000
-    assert long_call["measured_span_ms"] == 8_000
     assert long_call["process_count"] == 1
     assert long_call["process_cpu_usec"] == 15_000
     assert long_call["process_mem_peak_bytes"] == 2_228_224
@@ -301,12 +280,14 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
     assert process["mem_peak_bytes"] == 2_228_224
     assert process["io_write_bytes"] == 8_388_608
     assert process["io_rchar_bytes"] == 8_390_683
-    # The 97 % case, all the way to the reader: a row, a duration, and no
-    # counters at all. A zero here would be a number nobody measured.
-    assert short_call["sample_count"] == 0
-    assert short_call["cpu_usec_exclusive"] is None
-    assert short_call["cpu_usec_shared"] is None
-    assert short_call["mem_peak_exclusive_bytes"] is None
+    # No call carries a number sampled from the shared container, all the way
+    # to the reader: a zero here would be a number nobody measured.
+    for row in (long_call, short_call):
+        assert row["sample_count"] == 0
+        assert row["measured_span_ms"] is None
+        assert row["cpu_usec_exclusive"] is None
+        assert row["cpu_usec_shared"] is None
+        assert row["mem_peak_exclusive_bytes"] is None
 
 
 async def test_a_turn_with_no_per_call_rows_reads_as_an_empty_list(
@@ -320,7 +301,7 @@ async def test_a_turn_with_no_per_call_rows_reads_as_an_empty_list(
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={"sample_count": 0, "coverage": 0.0, "sampler_version": "2"},
+        json={"sampler_version": "shared-member-v1"},
         headers=auth,
     )
 
@@ -344,9 +325,7 @@ async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_
     response = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
         json={
-            "sample_count": 1,
-            "coverage": 1.0,
-            "sampler_version": "2",
+            "sampler_version": "shared-member-v1",
             "tool_calls": [
                 {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(501)
             ],
@@ -359,19 +338,19 @@ async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_
 async def test_a_rollup_is_the_same_window_said_twice_not_two_windows(
     client: AsyncClient, store: FakeStorage
 ):
-    """Retrying the post must not double a turn's consumption."""
+    """Retrying the post must not double a turn's numbers."""
     job_id = await _create_job(client)
     claim = (
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     ).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-    body = {"cpu_usec": 1_000, "sample_count": 5, "coverage": 1.0, "sampler_version": "1"}
+    body = {"sampler_version": "shared-member-v1", "tool_time_ms": 1_000}
 
     await client.post(f"/v1/agent/worker/jobs/{job_id}/resources", json=body, headers=auth)
     await client.post(f"/v1/agent/worker/jobs/{job_id}/resources", json=body, headers=auth)
 
     job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["resources"]["cpu_usec"] == 1_000, "a retried post doubled the turn's CPU"
+    assert job["resources"]["tool_time_ms"] == 1_000, "a retried post doubled the turn's tool time"
 
 
 async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
@@ -388,7 +367,7 @@ async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
 
     refused = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={"cpu_usec": 999, "sample_count": 1, "coverage": 1.0, "sampler_version": "1"},
+        json={"sampler_version": "shared-member-v1", "tool_time_ms": 999},
         headers=auth,
     )
     assert refused.status_code == 409

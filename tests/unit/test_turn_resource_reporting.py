@@ -330,6 +330,8 @@ def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monk
 
     assert run.result == 0
     run.control.report_turn_resources.assert_called_once_with(payload)
+    # The rollup the worker schema takes leaves the summary to its own endpoint.
+    run.control.report_resources.assert_called_once_with({})
     run.finish.assert_called_once()
     # The legacy rollup, then the member window, then the settlement that ends
     # the running state. ``finish`` is a mocked callback, so the order that

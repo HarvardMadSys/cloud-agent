@@ -3255,7 +3255,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     assert result["status"] == ("failed" if failed else "completed")
     resources = result["resources"]
     assert resources["sampler_version"] == "shared-member-v1"
-    assert resources["coverage"] == 0.0
+    # No container counter: the control plane stores them unavailable.
+    assert not {"coverage", "sample_count", "cpu_usec"} & set(resources)
     assert resources["process_observer"] == "kata-guest-ebpf-v1"
     assert resources["process_observation_complete"] is True
     assert resources["processes"][0]["pid"] == 412
