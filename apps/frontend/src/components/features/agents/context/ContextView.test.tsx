@@ -9,6 +9,7 @@ import {
   getAgentFileActivity,
   getAgentFileOperations,
   type FileActivityApi,
+  type FileOperationStatus,
   getAgentThreadContext,
   getEventContent,
   getRequestComposition,
@@ -852,7 +853,7 @@ describe('ContextView', () => {
 });
 
 describe("File Activity follows the Context view's settlement", () => {
-  function fileView(status: string): FileActivityApi {
+  function fileView(status: FileOperationStatus): FileActivityApi {
     return {
       thread_id: 't',
       generated_at: '2026-10-31T09:00:00Z',
@@ -935,7 +936,7 @@ describe("File Activity follows the Context view's settlement", () => {
 
   // The turn's stored state, the same turn's state on the page, and what its
   // pending file action reads as once the turn settles.
-  it.each<[AgentJobApiState, AgentJobState, string]>([
+  it.each<[AgentJobApiState, AgentJobState, FileOperationStatus]>([
     ['failed', 'failed', 'not_recorded'],
     ['cancelled', 'cancelled', 'not_recorded'],
     ['succeeded', 'done', 'succeeded'],
