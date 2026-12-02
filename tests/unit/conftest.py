@@ -8,12 +8,11 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from tests.support.group_lifecycle import set_flags
+from tests.support.group_lifecycle import set_flags, set_strict_checks
 
 from cloud_agent.mcp import package_pins
 from cloud_agent_host import sandbox_mcp
 from cloud_agent_host.network import network_guard_helper
-from cloud_agent_host.supervisor.group_lifecycle_state import set_strict_checks
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

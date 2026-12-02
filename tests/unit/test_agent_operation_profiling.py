@@ -16,8 +16,10 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
+from tests.support.process_state import close_profiling_sink, flush_profiling_sink, forget_profiling
 
 from cloud_agent_shared import operation_profiling as profiling
+from cloud_agent_shared.profiling import export
 
 
 class _FakeClock:
@@ -54,9 +56,9 @@ def _clean_profiling_state(monkeypatch):
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
-    profiling.reset_cache()
+    forget_profiling()
     yield
-    profiling.reset_cache()
+    forget_profiling()
 
 
 @pytest.fixture
@@ -83,7 +85,7 @@ def _enable(monkeypatch, **overrides) -> dict:
     run.update(overrides)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
-    profiling.reset_cache()
+    forget_profiling()
     return run
 
 
@@ -93,7 +95,7 @@ def _records(caplog) -> list[dict]:
     Publishing is asynchronous -- the log line and the sink write both leave
     the attempt thread -- so reading the log means draining the exporter first.
     """
-    profiling.flush_sink()
+    flush_profiling_sink()
     found = []
     for record in caplog.records:
         message = record.getMessage()
@@ -123,7 +125,7 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
     """A malformed experiment must not disturb the business path."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, "{not json")
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.reason() == "not_enabled"
     assert profiling.start_operation(operation="attempt.startup") is None
@@ -191,7 +193,7 @@ def test_run_descriptor_requires_scope_expiry_and_a_cap(monkeypatch, run):
     """A run missing its scope, its expiry, or its cap does not take effect."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup") is None
@@ -473,7 +475,7 @@ def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path
     profiling.mark(measurement, "reserve")
     profiling.set_attributes(measurement, job_id="ajob_1", startup_path="new_group")
     profiling.finish(measurement, outcome="dispatched")
-    profiling.flush_sink()
+    flush_profiling_sink()
 
     logged = _records(caplog)
     written = [json.loads(line) for line in sink.read_text().splitlines()]
@@ -497,18 +499,18 @@ def test_publishing_leaves_the_attempt_thread(monkeypatch, caplog, tmp_path):
     monkeypatch.setenv(profiling.ENV_PROFILING_SINK, str(sink))
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     publishers: list[threading.Thread] = []
-    real_publish = profiling._Exporter._publish
+    real_publish = export._Exporter._publish
 
     def recording_publish(self, line, path):
         publishers.append(threading.current_thread())
         real_publish(self, line, path)
 
-    monkeypatch.setattr(profiling._Exporter, "_publish", recording_publish)
+    monkeypatch.setattr(export._Exporter, "_publish", recording_publish)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
     profiling.mark(measurement, "validate")
     profiling.finish(measurement, outcome="dispatched")
-    profiling.flush_sink()
+    flush_profiling_sink()
 
     assert publishers, "the record was never published"
     assert publishers[0] is not threading.current_thread()
@@ -550,7 +552,7 @@ def test_a_blocking_log_handler_does_not_stall_the_attempt(monkeypatch, caplog):
     finally:
         release.set()
         profiling_logger.removeHandler(blocker)
-        profiling.flush_sink()
+        flush_profiling_sink()
 
     assert handler_reached, "the record never reached the blocking handler"
     assert not handler_returned_first, "finish() waited for the blocked handler to return"
@@ -560,10 +562,10 @@ def test_a_blocking_log_handler_does_not_stall_the_attempt(monkeypatch, caplog):
 def test_profiling_off_never_starts_the_exporter(monkeypatch, caplog):
     """The default deployment pays for none of this, thread or file."""
     assert profiling.start_operation(operation="attempt.startup") is None
-    profiling.flush_sink()
-    profiling.close_sink()
+    flush_profiling_sink()
+    close_profiling_sink()
 
-    assert profiling._EXPORTER is None
+    assert export._EXPORTER is None
 
 
 def test_a_full_queue_drops_records_instead_of_blocking(monkeypatch, tmp_path, caplog):
@@ -576,8 +578,8 @@ def test_a_full_queue_drops_records_instead_of_blocking(monkeypatch, tmp_path, c
         entered.set()
         release.wait(5)
 
-    monkeypatch.setattr(profiling._Exporter, "_publish", stalled_write)
-    writer = profiling._Exporter(maxsize=4)
+    monkeypatch.setattr(export._Exporter, "_publish", stalled_write)
+    writer = export._Exporter(maxsize=4)
     try:
         writer.offer('{"warm":true}', None)
         # Wait until the writer thread holds that line and is parked in the
@@ -606,7 +608,7 @@ def test_an_unwritable_sink_does_not_break_the_operation(monkeypatch, caplog, tm
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
     profiling.finish(measurement, outcome="dispatched")
-    profiling.flush_sink()
+    flush_profiling_sink()
 
     assert len(_records(caplog)) == 1
     assert "is unavailable" in caplog.text
@@ -739,7 +741,7 @@ def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
     )
     assert profiling.reason() == "not_enabled"
 
-    profiling.reset_cache()
+    forget_profiling()
     assert profiling.reason() == "active"
 
 
@@ -1177,7 +1179,7 @@ def test_an_over_long_run_id_disables_profiling_instead_of_failing_a_startup(mon
             }
         ),
     )
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup") is None
@@ -1354,21 +1356,21 @@ def test_an_exporter_that_cannot_start_drops_measurements_without_failing(monkey
     """
     _enable(monkeypatch)
     caplog.set_level(logging.INFO, logger=profiling.__name__)
-    profiling.close_sink()
+    close_profiling_sink()
 
     def refuse(self):
         raise RuntimeError("can't start new thread")
 
-    monkeypatch.setattr(profiling.threading.Thread, "start", refuse)
+    monkeypatch.setattr(threading.Thread, "start", refuse)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     profiling.mark(measurement, "validate")
 
     profiling.finish(measurement, outcome="dispatched")  # must not raise
-    profiling.flush_sink()  # must not hang or raise
+    flush_profiling_sink()  # must not hang or raise
 
-    assert profiling._EXPORTER is not None
-    assert profiling._EXPORTER.disabled is True
-    assert profiling._EXPORTER.dropped == 1
+    assert export._EXPORTER is not None
+    assert export._EXPORTER.disabled is True
+    assert export._EXPORTER.dropped == 1
     assert "could not start its exporter" in caplog.text
 
 
@@ -1778,7 +1780,7 @@ def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypat
     }
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
-    profiling.reset_cache()
+    forget_profiling()
 
     active = profiling.active_run()
     assert active is not None

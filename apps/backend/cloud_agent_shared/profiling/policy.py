@@ -8,7 +8,6 @@ import threading
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .export import close_sink
 from .models import ControlState, ProfilingRun
 from .runs import parse_run
 from .schema import (
@@ -107,7 +106,7 @@ class RuntimePolicyStore:
             return self._state
 
     def clear(self) -> None:
-        """Forget the configuration entirely. Tests call this."""
+        """Forget the configuration entirely."""
         with self._lock:
             self._state = None
             self._generation = 0
@@ -223,7 +222,7 @@ def refresh_policy() -> _Published:
 
 
 def reset_policy() -> None:
-    """Clear the published configuration and the load cache. Tests call this."""
+    """Clear the published configuration and the load cache."""
     global _CACHE
     with _CACHE_LOCK:
         _CACHE = None
@@ -523,22 +522,3 @@ def budget_state(run_id: str) -> dict[str, Any]:
             "used": budget.used,
             "exhausted": budget.used >= budget.max_operations,
         }
-
-
-def reset_cache() -> None:
-    """Drop every cached policy answer and stop the sink. Tests call this."""
-    global _CACHE, _MODE, _ENV_RUN, _ENV_RUN_READ, _INVALID_MODE, _INVALID_MODE_REPORTED
-    global _REFRESHED
-    with _CACHE_LOCK:
-        _CACHE = None
-    with _MODE_LOCK:
-        _MODE = None
-        _ENV_RUN = None
-        _ENV_RUN_READ = False
-        _INVALID_MODE = ""
-        _INVALID_MODE_REPORTED = False
-    with _STORE_LOCK:
-        _REFRESHED = 0
-    with _BUDGET_LOCK:
-        _BUDGETS.clear()
-    close_sink()

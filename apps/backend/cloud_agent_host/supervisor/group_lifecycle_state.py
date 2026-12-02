@@ -34,9 +34,9 @@ The admission rows exclude every state where these differ (A2 spec §4). The inv
 the A2 spec proves (:meth:`GroupLifecycleState.check_invariants`) are logged
 with the combination counts (``violation:<name>`` parts).
 
-Tests switch on :func:`set_strict_checks`: a violated precondition then raises
-``AssertionError``, and every transition asserts that its caller holds the
-lock and, once it is done, that the proven invariants hold
+Tests switch on strict checks (``_Checks.strict``): a violated precondition then
+raises ``AssertionError``, and every transition asserts that its caller holds
+the lock and, once it is done, that the proven invariants hold
 (:class:`LifecycleInvariantError`).
 """
 
@@ -68,11 +68,6 @@ class _Checks:
     """Whether violations raise and every transition is checked (tests and debugging)."""
 
     strict = False
-
-
-def set_strict_checks(enabled: bool) -> None:
-    """Raise on a violated precondition and check every transition, or only log."""
-    _Checks.strict = enabled
 
 
 class LifecycleInvariantError(AssertionError):

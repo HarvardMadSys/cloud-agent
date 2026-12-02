@@ -31,6 +31,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measured_interactions,
+    forget_profiling,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -43,7 +49,6 @@ from pydantic import BaseModel, Field
 from cloud_agent.measurement import operation_measurement
 from cloud_agent.measurement.operation_measurement import (
     INTERACTION_HEADER,
-    reset as reset_selections,
     root_scope,
 )
 from cloud_agent.sandbox_manager import sandbox_manager_routing
@@ -124,11 +129,11 @@ def _clean_measurement_state(monkeypatch, tmp_path):
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
     yield
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
 
 
 @pytest.fixture
@@ -145,7 +150,7 @@ def records(tmp_path):
     def read() -> list[dict[str, Any]]:
         # The sink is the authoritative copy: one exporter publishes to both
         # destinations, so reading the log as well would double-count.
-        operation_profiling.flush_sink()
+        flush_profiling_sink()
         if not sink.exists():
             return []
         return [json.loads(line) for line in sink.read_text().splitlines() if line]
@@ -164,8 +169,8 @@ def _enable(monkeypatch, **overrides: Any) -> dict[str, Any]:
     run.update(overrides)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
     return run
 
 
@@ -183,8 +188,8 @@ def _enable_admin(monkeypatch, **overrides: Any) -> tuple[dict[str, Any], Any]:
     }
     run.update(overrides)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ADMIN)
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
     published = operation_profiling.policy_store().publish(
         operation_profiling.ControlState(
             mode=operation_profiling.MODE_ADMIN,
@@ -760,7 +765,7 @@ async def test_an_expired_run_collects_nothing_further(
 
     run["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
-    operation_profiling.reset_cache()
+    forget_profiling()
 
     response = await client.get(f"/v1/agent/jobs/{job_id}/files")
 
@@ -1387,7 +1392,7 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
     assert block["collection_complete"] is True
     assert records()[0]["collection_complete"] is True
     # And a request arriving after the Disable is not selected at all.
-    operation_profiling.reset_cache()
+    forget_profiling()
     sandbox_manager.files = original
     after = await client.get(f"/v1/agent/jobs/{job_id}/files")
     assert "profiling" not in after.json()
@@ -1546,7 +1551,7 @@ async def test_an_evicted_reference_is_not_replaced_by_a_fresh_interaction(
     interaction_id = first.json()["profiling"]["interaction_id"]
     # The selection table is bounded and TTL'd; an eviction is what a browser
     # sees when it keeps a tab open past either bound.
-    reset_selections()
+    forget_measured_interactions()
 
     second = await client.get(
         f"/v1/agent/jobs/{job_id}/files",

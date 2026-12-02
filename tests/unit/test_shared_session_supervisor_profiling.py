@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
+from tests.support.process_state import forget_profiling
 from tests.unit.test_shared_session_supervisor import (
     SharedChatSessionSupervisor,
     SharedMemberManifest,
@@ -442,7 +443,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
             }
         ),
     )
-    operation_profiling.reset_cache()
+    forget_profiling()
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
 
@@ -488,7 +489,7 @@ def _enable_sandbox_manager_profiling(monkeypatch) -> None:
             }
         ),
     )
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_a_lapsed_selection_stops_the_sandbox_manager_recording(monkeypatch):

@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.process_state import flush_profiling_sink, forget_profiling
 
 from cloud_agent_shared import operation_profiling as profiling
 
@@ -84,13 +85,13 @@ def _clean_profiling_state(monkeypatch):
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
-    profiling.reset_cache()
+    forget_profiling()
     profiling.reset_policy()
     yield
     # The provider is process-global, so a test that installed one must not be
     # able to answer for the next test's process.
     profiling.install_policy_provider(None)
-    profiling.reset_cache()
+    forget_profiling()
 
 
 def _expiry(minutes: int = 60) -> str:
@@ -158,7 +159,7 @@ def _stopped(*, revision: int = 2, reason: str = profiling.STOP_REASON_STOPPED):
 def _admin(monkeypatch, state: profiling.ControlState | None = None) -> _FakeProvider:
     """Put this process under Admin control and publish one snapshot."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
     provider = _FakeProvider(state)
     profiling.install_policy_provider(provider)
     return provider
@@ -175,13 +176,13 @@ def _enable_environment(monkeypatch, **overrides) -> dict:
     run.update(overrides)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
-    profiling.reset_cache()
+    forget_profiling()
     return run
 
 
 def _records(caplog) -> list[dict]:
     """Return every emitted record, draining the exporter first."""
-    profiling.flush_sink()
+    flush_profiling_sink()
     found = []
     for record in caplog.records:
         message = record.getMessage()
@@ -213,7 +214,7 @@ def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
     """Compose passes a blank RUN when none is set: no experiment, and no warning."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, run)
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
     assert profiling.active_run() is None
@@ -242,7 +243,7 @@ def test_mode_disabled_vetoes_a_valid_switch_and_run(monkeypatch):
     """``disabled`` is the deployment refusing runtime control altogether."""
     _enable_environment(monkeypatch)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_DISABLED)
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.active_run() is None
@@ -253,7 +254,7 @@ def test_environment_mode_ignores_the_published_control_state(monkeypatch):
     """In environment mode the descriptor is configuration, not one source of two."""
     _enable_environment(monkeypatch)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    profiling.reset_cache()
+    forget_profiling()
     profiling.policy_store().publish(
         _state(run=_run(run_id=RUN_A, operations=("terminal.open",)), revision=7)
     )
@@ -269,7 +270,7 @@ def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
     """A leftover RUN must not resurrect an experiment after an Admin Stop."""
     _enable_environment(monkeypatch)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
@@ -285,7 +286,7 @@ def test_an_unrecognised_mode_is_disabled_and_says_so(monkeypatch, caplog):
     """
     _enable_environment(monkeypatch)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, "Administrator")
-    profiling.reset_cache()
+    forget_profiling()
     caplog.set_level(logging.WARNING, logger=profiling.__name__)
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
@@ -303,7 +304,7 @@ def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, c
     wrote the same warning again.
     """
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, "admn")
-    profiling.reset_cache()
+    forget_profiling()
     caplog.set_level(logging.WARNING, logger=profiling.__name__)
 
     for _ in range(3):
@@ -387,7 +388,7 @@ def test_an_installed_provider_that_was_not_read_collects_nothing(monkeypatch):
 def test_a_control_source_that_fails_collects_nothing(monkeypatch, caplog):
     """An unreachable control source must never be read as an experiment."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
     caplog.set_level(logging.WARNING, logger=profiling.__name__)
 
     profiling.install_policy_provider(_BrokenProvider())
@@ -406,7 +407,7 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     deadline that would ever end it.
     """
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
     run = _run(run_id=RUN_A, continuous=True)
     provider = _FlakyProvider(_state(run=run, revision=5))
     profiling.install_policy_provider(provider)
@@ -624,7 +625,7 @@ def _sync_with_sandbox_manager(monkeypatch, sandbox_manager) -> Any:
         "server_time": datetime.now(UTC).isoformat(),
     }
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
     sync = ProfilingPolicySync(
         base_url="http://control-plane.invalid",
         credential="credential",
@@ -906,7 +907,7 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
     assert profiling.attach_selection(context) is not None
 
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_DISABLED)
-    profiling.reset_cache()
+    forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.attach_selection(context) is None
@@ -924,7 +925,7 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
     profiling.install_policy_provider(None)
-    profiling.reset_cache()
+    forget_profiling()
 
     profiling.reset_policy()
 
@@ -941,7 +942,7 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
 
     # No static experiment configured: the deployment collects nothing.
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    profiling.reset_cache()
+    forget_profiling()
     assert profiling.attach_selection(context) is None
     assert profiling.start_stage_recording(context, producer="broker") is None
 
@@ -1209,7 +1210,8 @@ if measurement is None:
     raise SystemExit(0)
 operation_profiling.mark(measurement, "prompt_dispatch")
 operation_profiling.finish(measurement, outcome="dispatched")
-operation_profiling.flush_sink()
+# The record reaches the sink when this interpreter exits: the exporter drains
+# its queue at exit, as it does in a deployed child.
 print(json.dumps({
     "attached": True,
     "mode": operation_profiling.profile_mode(),

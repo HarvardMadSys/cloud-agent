@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.process_state import forget_profiling
 
 from cloud_agent.application import profiling_control as control
 from cloud_agent.domain.profiling_control import (
@@ -593,10 +594,10 @@ class _UnreadableControl(_FakeControl):
 def _admin_collector(monkeypatch):
     """This process under Admin control, with nothing published yet."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    profiling.reset_cache()
+    forget_profiling()
     profiling.reset_policy()
     yield
-    profiling.reset_cache()
+    forget_profiling()
     profiling.reset_policy()
 
 

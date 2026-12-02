@@ -60,7 +60,9 @@ from tests.integration.servers.test_measurement_acceptance_db import (
 from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.process_state import (
     forget_applied_profiling_policy,
+    forget_measured_interactions,
     forget_measurement_deliveries,
+    forget_profiling,
 )
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
@@ -181,13 +183,12 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         ),
     )
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
-    operation_profiling.reset_cache()
+    forget_profiling()
     operation_profiling.reset_policy()
 
-    from cloud_agent.measurement import operation_measurement
     from cloud_agent.sandbox_manager import sandbox_manager_routing
 
-    operation_measurement.reset()
+    forget_measured_interactions()
     forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
@@ -271,7 +272,7 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         measurement_writer.reset_writer(None)
         await _reset(pool)
         await pool.close()
-        operation_profiling.reset_cache()
+        forget_profiling()
         operation_profiling.reset_policy()
 
 
