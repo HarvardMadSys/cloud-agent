@@ -39,6 +39,8 @@ from cloud_agent.domain.profiling_control import (
 )
 from cloud_agent.profiling import profiling_control_config
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.policy import reset_policy
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 
 ADMIN = {"Authorization": "Bearer test-admin-token"}
 HOST = "gpu-1"
@@ -266,14 +268,14 @@ def _control_app(storage: _FakeStorage) -> FastAPI:
 def _default_admin_mode(monkeypatch):
     """Admin control works without a profiling mode or static experiment."""
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
     forget_profiling()
-    operation_profiling.reset_policy()
+    reset_policy()
     yield
     forget_profiling()
-    operation_profiling.reset_policy()
+    reset_policy()
 
 
 def _client(storage: _FakeStorage) -> TestClient:
@@ -825,7 +827,7 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
         shared_session_supervisor=_IdleSupervisor(),  # type: ignore[arg-type]
     )
     forget_applied_profiling_policy()
-    operation_profiling.reset_policy()
+    reset_policy()
     headers = {"X-Agent-Workspace-Token": monkeypatch_token}
     run = {
         "run_id": "admin-a",
@@ -869,7 +871,7 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
 def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
     """A policy message is the only thing that lets a sandbox manager collect."""
     forget_applied_profiling_policy()
-    operation_profiling.reset_policy()
+    reset_policy()
     context = {
         "run_id": "admin-a",
         "operation": "files.open",

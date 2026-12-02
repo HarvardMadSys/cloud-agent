@@ -28,6 +28,7 @@ from cloud_agent_host.service import attempt_lease, host_capabilities, host_serv
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import operation_profiling, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 
 @pytest.fixture(autouse=True)
@@ -1599,8 +1600,11 @@ def test_run_forever_refuses_to_enroll_a_host_that_cannot_attest(monkeypatch):
         )
 
 
-def _enable_profiling(monkeypatch, **overrides):
-    """Turn startup profiling on with a run that selects only this operation."""
+def _enable_profiling(monkeypatch, sink=None, **overrides):
+    """Turn startup profiling on with a run that selects only this operation.
+
+    ``sink``, when given, is the JSONL file its records are written to.
+    """
     run = {
         "run_id": "runner-stages-1",
         "operations": [host_service.STARTUP_OPERATION],
@@ -1608,8 +1612,10 @@ def _enable_profiling(monkeypatch, **overrides):
         "max_operations": 5,
     } | overrides
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
+    if sink is not None:
+        monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
 
 
 def _profiled_measurement():
@@ -1623,8 +1629,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     """One selected attempt reports its stages, its path, and its dispatch."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     caplog.set_level(logging.INFO, logger=operation_profiling.__name__)
     measurement = _profiled_measurement()
     assert measurement is not None
@@ -1708,8 +1713,7 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1747,8 +1751,7 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1817,8 +1820,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
     """A missing producer is visible, not silently absent."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -1864,8 +1866,7 @@ def test_startup_measurement_reports_the_stage_a_pre_dispatch_failure_stopped_at
     """A failure before dispatch is one record naming the stage, not a gap."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     caplog.set_level(logging.INFO, logger=operation_profiling.__name__)
     measurement = _profiled_measurement()
     assert measurement is not None
@@ -1901,8 +1902,7 @@ def test_stream_helper_closes_the_measurement_at_the_prompt_handoff(monkeypatch,
     """The real stream helper, not a stub, closes the startup measurement."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
     started: list[dict] = []
@@ -1942,8 +1942,7 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     """A dispatch that raises reports `turn_stream`, not a dispatched sample."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2039,8 +2038,7 @@ def test_an_acquire_fragment_does_not_cover_a_missing_resident_fragment(monkeypa
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2079,8 +2077,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     """The sandbox manager's own truncation must survive the boundary."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2121,8 +2118,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -2164,8 +2160,7 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
     attempts: list[str] = []
@@ -2237,8 +2232,7 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    _enable_profiling(monkeypatch, sink)
     measurement = _profiled_measurement()
     assert measurement is not None
 

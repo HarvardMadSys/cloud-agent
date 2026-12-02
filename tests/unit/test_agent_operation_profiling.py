@@ -20,6 +20,15 @@ from tests.support.process_state import close_profiling_sink, flush_profiling_si
 
 from cloud_agent_shared import operation_profiling as profiling
 from cloud_agent_shared.profiling import export
+from cloud_agent_shared.profiling.measurement import attach_remote_stages
+from cloud_agent_shared.profiling.models import AdmissionInstance, RunManifest
+from cloud_agent_shared.profiling.schema import (
+    BOUNDARY_VERSION,
+    CLOCK_DOMAIN_ID,
+    ENV_PROFILING_RUN,
+    ENV_PROFILING_SINK,
+    PRODUCER_INSTANCE_ID,
+)
 
 
 class _FakeClock:
@@ -54,8 +63,8 @@ class _FakeClock:
 def _clean_profiling_state(monkeypatch):
     """Every test starts from a process that has never read the switch."""
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(profiling.ENV_PROFILING_RUN, raising=False)
-    monkeypatch.delenv(profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     forget_profiling()
     yield
     forget_profiling()
@@ -84,7 +93,7 @@ def _enable(monkeypatch, **overrides) -> dict:
     }
     run.update(overrides)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
     return run
 
@@ -116,14 +125,14 @@ def test_profiling_is_off_unless_the_switch_is_on(monkeypatch, caplog):
     profiling.finish(None, outcome="dispatched")
     with profiling.span(None, "claim"):
         pass
-    monkeypatch.setenv(profiling.ENV_PROFILING_SINK, "/nonexistent/sink.jsonl")
+    monkeypatch.setenv(ENV_PROFILING_SINK, "/nonexistent/sink.jsonl")
     assert _records(caplog) == []
 
 
 def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
     """A malformed experiment must not disturb the business path."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, "{not json")
+    monkeypatch.setenv(ENV_PROFILING_RUN, "{not json")
     forget_profiling()
 
     assert profiling.active_run() is None
@@ -191,7 +200,7 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
 def test_run_descriptor_requires_scope_expiry_and_a_cap(monkeypatch, run):
     """A run missing its scope, its expiry, or its cap does not take effect."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(run))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
 
     assert profiling.active_run() is None
@@ -466,7 +475,7 @@ def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path
     """The sink is what an external benchmark reads back."""
     sink = tmp_path / "profile.jsonl"
     _enable(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
@@ -483,7 +492,7 @@ def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path
     assert written[0]["facts"]["job_id"] == "ajob_1"
     assert written[0]["profiling_run_id"] == "run-1"
     assert written[0]["producer"] == "runner"
-    assert written[0]["clock_domain_id"] == profiling.CLOCK_DOMAIN_ID
+    assert written[0]["clock_domain_id"] == CLOCK_DOMAIN_ID
     assert written[0]["measurement_complete"] is True
 
 
@@ -495,7 +504,7 @@ def test_publishing_leaves_the_attempt_thread(monkeypatch, caplog, tmp_path):
     """
     sink = tmp_path / "profile.jsonl"
     _enable(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     publishers: list[threading.Thread] = []
     real_publish = export._Exporter._publish
@@ -602,7 +611,7 @@ def test_an_unwritable_sink_does_not_break_the_operation(monkeypatch, caplog, tm
     blocker = tmp_path / "blocker"
     blocker.write_text("not a directory")
     _enable(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_SINK, str(blocker / "profile.jsonl"))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(blocker / "profile.jsonl"))
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
@@ -728,7 +737,7 @@ def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
 
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "run-1",
@@ -763,7 +772,7 @@ def test_remote_stages_hang_off_the_stage_they_belong_to(monkeypatch, caplog, cl
     clock.advance(900_000)
     profiling.mark(measurement, "sandbox_running")
     clock.advance(1_000)
-    attached = profiling.attach_remote_stages(
+    attached = attach_remote_stages(
         measurement,
         "supervisor_acquire",
         [
@@ -809,9 +818,7 @@ def test_remote_stages_are_bounded_and_untrusted(monkeypatch, caplog):
         for index in range(profiling.MAX_REMOTE_STAGES * 2)
     )
 
-    assert profiling.attach_remote_stages(
-        measurement, "supervisor_acquire", garbage, source="broker"
-    )
+    assert attach_remote_stages(measurement, "supervisor_acquire", garbage, source="broker")
     profiling.finish(measurement, outcome="dispatched")
 
     children = _records(caplog)[0]["stages"][0]["children"]
@@ -835,7 +842,7 @@ def test_a_clean_flood_is_truncated_at_the_ceiling(monkeypatch, caplog):
         for index in range(profiling.MAX_REMOTE_STAGES * 3)
     ]
 
-    assert profiling.attach_remote_stages(measurement, "supervisor_acquire", flood, source="broker")
+    assert attach_remote_stages(measurement, "supervisor_acquire", flood, source="broker")
     profiling.finish(measurement, outcome="dispatched")
 
     children = _records(caplog)[0]["stages"][0]["children"]
@@ -848,10 +855,10 @@ def test_remote_stages_need_a_stage_to_attach_to(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
-    assert profiling.attach_remote_stages(measurement, "x", [], source="broker") is False
-    assert profiling.attach_remote_stages(measurement, "x", None, source="broker") is False
-    assert profiling.attach_remote_stages(measurement, "x", "oops", source="broker") is False
-    assert profiling.attach_remote_stages(None, "x", [{"name": "a"}], source="broker") is False
+    assert attach_remote_stages(measurement, "x", [], source="broker") is False
+    assert attach_remote_stages(measurement, "x", None, source="broker") is False
+    assert attach_remote_stages(measurement, "x", "oops", source="broker") is False
+    assert attach_remote_stages(None, "x", [{"name": "a"}], source="broker") is False
     assert measurement.contributors == set()
 
 
@@ -1168,7 +1175,7 @@ def test_an_over_long_run_id_disables_profiling_instead_of_failing_a_startup(mon
     """
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "r" * (profiling.MAX_RUN_ID_CHARS + 1),
@@ -1211,7 +1218,7 @@ def test_the_parsed_run_preserves_manifest_identity_and_its_local_budget(monkeyp
     assert manifest["config_version"] == 2
     assert manifest["max_operations"] == 77
     assert {
-        "instance": profiling.PRODUCER_INSTANCE_ID,
+        "instance": PRODUCER_INSTANCE_ID,
         "max_operations": 77,
     } in manifest["admission_instances"]
 
@@ -1230,12 +1237,12 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
     admission = measurement.run_manifest.admission_instances[0]
     assert admission is run.admission_instances[0]
     assert isinstance(admission, Mapping)
-    assert admission["instance"] == profiling.PRODUCER_INSTANCE_ID
+    assert admission["instance"] == PRODUCER_INSTANCE_ID
     assert admission["max_operations"] == 7
     assert tuple(admission) == ("instance", "max_operations")
     assert len(admission) == 2
     assert dict(admission) == {
-        "instance": profiling.PRODUCER_INSTANCE_ID,
+        "instance": PRODUCER_INSTANCE_ID,
         "max_operations": 7,
     }
     with pytest.raises(KeyError):
@@ -1261,9 +1268,9 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
 def test_direct_run_manifest_freezes_legacy_admission_mappings():
     """Direct callers cannot retain mutable admission aliases."""
     admission = {"instance": "runner-a", "max_operations": 7}
-    existing = profiling.AdmissionInstance(instance="manager-a", max_operations=11)
+    existing = AdmissionInstance(instance="manager-a", max_operations=11)
     admissions = [admission, existing]
-    manifest = profiling.RunManifest(
+    manifest = RunManifest(
         run_id="run-1",
         operations=frozenset({"attempt.startup"}),
         expires_at=datetime(2030, 1, 1, tzinfo=UTC),
@@ -1276,7 +1283,7 @@ def test_direct_run_manifest_freezes_legacy_admission_mappings():
     admissions.clear()
 
     assert manifest.admission_instances == (
-        profiling.AdmissionInstance(instance="runner-a", max_operations=7),
+        AdmissionInstance(instance="runner-a", max_operations=7),
         existing,
     )
     assert manifest.admission_instances[1] is existing
@@ -1298,7 +1305,7 @@ def test_direct_run_manifest_freezes_legacy_admission_mappings():
 def test_direct_run_manifest_rejects_non_mapping_admission_entries():
     """Only the legacy mapping shape is accepted beside frozen entries."""
     with pytest.raises(TypeError, match="admission_instances entries must be mappings"):
-        profiling.RunManifest(
+        RunManifest(
             run_id="run-1",
             operations=frozenset({"attempt.startup"}),
             expires_at=datetime(2030, 1, 1, tzinfo=UTC),
@@ -1679,7 +1686,7 @@ def test_a_record_states_the_boundaries_and_coverage_it_reached(monkeypatch, cap
     # The runner's boundary starts before the claim and ends at prompt
     # handoff: a host startup, not the user's wait.
     assert record["coverage_scope"] == "host_startup"
-    assert record["boundary_version"] == profiling.BOUNDARY_VERSION
+    assert record["boundary_version"] == BOUNDARY_VERSION
     assert record["end_to_end_complete"] is False
 
 
@@ -1778,7 +1785,7 @@ def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypat
         "max_operations": 10,
     }
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(profiling.ENV_PROFILING_RUN, json.dumps(descriptor))
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(descriptor))
     forget_profiling()
 
     active = profiling.active_run()
