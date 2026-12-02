@@ -23,9 +23,21 @@ const profile: UserProfile = {
 };
 const companion = { dataUrl: profile.companion_data_url };
 
+/** Each format's first bytes, as the server's image library knows them. */
+const PNG = '\x89PNG\r\n\x1a\n';
+const JPEG = '\xff\xd8\xff\xe0';
+const WEBP = 'RIFF\x24\x00\x00\x00WEBPVP8 ';
+/** A file's contents, one byte per character. */
+function bytes(...parts: string[]) {
+  return Uint8Array.from(parts.join(''), (char) => char.charCodeAt(0));
+}
+const READ_ERROR =
+  'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.';
+
 /**
- * jsdom loads no image, so each data URL decodes as its bytes say: a payload
- * that reads "not an image" fails, and "huge" decodes above the pixel bound.
+ * jsdom loads no image, so each data URL decodes as its bytes say, whatever
+ * type it declares, as a browser's does: a payload that says "not an image"
+ * fails, and one that says "huge" decodes above the pixel bound.
  */
 class DecodingImage {
   onload: (() => void) | null = null;
@@ -35,8 +47,8 @@ class DecodingImage {
   set src(url: string) {
     const bytes = atob(url.slice(url.indexOf(',') + 1));
     setTimeout(() => {
-      if (bytes.startsWith('not an image')) return this.onerror?.();
-      [this.naturalWidth, this.naturalHeight] = bytes.startsWith('huge') ? [5000, 4000] : [64, 64];
+      if (bytes.includes('not an image')) return this.onerror?.();
+      [this.naturalWidth, this.naturalHeight] = bytes.includes('huge') ? [5000, 4000] : [64, 64];
       this.onload?.();
     });
   }
@@ -109,10 +121,10 @@ describe('Profile settings', () => {
 
   it('previews uploads and saves them only after Save is pressed', async () => {
     await openProfile();
-    const file = new File(['image bytes'], 'profile.png', { type: 'image/png' });
+    const file = new File([bytes(PNG, 'image bytes')], 'profile.png', { type: 'image/png' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
     const image = await screen.findByRole('img', { name: 'Your profile image' });
-    expect(image).toHaveAttribute('src', 'data:image/png;base64,aW1hZ2UgYnl0ZXM=');
+    expect(image).toHaveAttribute('src', `data:image/png;base64,${btoa(`${PNG}image bytes`)}`);
     expect(saveUserProfile).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
@@ -121,6 +133,20 @@ describe('Profile settings', () => {
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it.each([
+    ['photo.jpg', 'image/jpeg', JPEG],
+    ['photo.webp', 'image/webp', WEBP],
+  ])('previews %s, whose bytes are the format its type names', async (name, type, head) => {
+    await openProfile();
+    const file = new File([bytes(head, 'photo')], name, { type });
+    fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
+    expect(await screen.findByRole('img', { name: 'Your profile image' })).toHaveAttribute(
+      'src',
+      `data:${type};base64,${btoa(`${head}photo`)}`,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('removes an uploaded picture with an explicit null update', async () => {
@@ -153,14 +179,14 @@ describe('Profile settings', () => {
       'Choose a nonempty image up to 2 MB.',
     ],
     // Its name and type say PNG, but it is not an image: once a broken preview until Save.
-    [
-      new File(['not an image at all'], 'notes.png', { type: 'image/png' }),
-      'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
-    ],
-    [
-      new File(['huge picture'], 'huge.png', { type: 'image/png' }),
-      'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
-    ],
+    [new File(['not an image at all'], 'notes.png', { type: 'image/png' }), READ_ERROR],
+    // A PNG's first bytes, and nothing the browser can decode after them.
+    [new File([bytes(PNG, 'not an image')], 'broken.png', { type: 'image/png' }), READ_ERROR],
+    [new File([bytes(PNG, 'huge picture')], 'huge.png', { type: 'image/png' }), READ_ERROR],
+    // A browser shows each of these, but the server refuses a type its bytes are not.
+    [new File([bytes(JPEG, 'photo')], 'photo.png', { type: 'image/png' }), READ_ERROR],
+    [new File([bytes(WEBP, 'photo')], 'photo.jpg', { type: 'image/jpeg' }), READ_ERROR],
+    [new File([bytes(PNG, 'photo')], 'photo.webp', { type: 'image/webp' }), READ_ERROR],
   ])('rejects invalid files without changing the saved profile', async (file, message) => {
     await openProfile();
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
