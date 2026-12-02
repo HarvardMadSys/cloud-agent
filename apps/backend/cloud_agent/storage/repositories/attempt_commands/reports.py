@@ -110,7 +110,11 @@ class ReportsMixin(AttemptCommandsBase):
                 "JOIN agent_jobs j ON j.id = a.job_id WHERE a.id = $1",
                 attempt_id,
             )
-            assert job is not None  # the fence above locked this attempt, and its job
+            if job is None:
+                # Cannot happen: the fence above locked this attempt, and its
+                # foreign key keeps its job. Should it, refuse the upload whole
+                # rather than commit events whose streams are never woken.
+                raise RuntimeError(f"attempt {attempt_id} has no job after its fenced append")
         # Committed: the job's streams read again, and its owner's tabs read
         # its usage when a model call's usage arrived. Told here rather than
         # from inside the transaction, so the upload commits without taking

@@ -22,12 +22,18 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
     OWNER_CHANGES_CHANNEL,
     OwnerChange,
 )
+from cloud_agent.storage.repositories import attempt_commands
+from cloud_agent.storage.repositories.attempt_commands import reports
 from cloud_agent.workers import change_wakes
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
@@ -176,3 +182,54 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
             assert "self._wakes.committed(" in text, f"{relative} stores events and wakes nobody"
     assert inserts == {"_sql/events.py"}, "an event row is written only by insert_event"
     assert writers == set(EVENT_WRITERS)
+
+
+class _JoblessConnection:
+    """A connection whose append is fenced and stored, but whose job read finds no row."""
+
+    def __init__(self) -> None:
+        self.committed = False
+
+    def transaction(self) -> _JoblessConnection:
+        return self
+
+    async def __aenter__(self) -> _JoblessConnection:
+        return self
+
+    async def __aexit__(self, exc_type: object, *_: object) -> None:
+        self.committed = exc_type is None
+
+    async def fetchrow(self, _sql: str, *_args: Any) -> None:
+        return None
+
+
+class _Pool:
+    def __init__(self, connection: _JoblessConnection) -> None:
+        self.connection = connection
+
+    def acquire(self) -> _JoblessConnection:
+        return self.connection
+
+
+async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(monkeypatch):
+    """The job read names whom to wake; without it the upload rolls back, loudly.
+
+    It cannot happen while the fence holds the attempt and its foreign key
+    keeps the job, but an assertion would vanish under ``python -O`` and the
+    upload would fail on the missing row only after committing.
+    """
+
+    async def stored(*_args: Any, **_kwargs: Any) -> list[int]:
+        return [1]
+
+    monkeypatch.setattr(reports, "append_attempt_events", stored)
+    connection = _JoblessConnection()
+    wakes = RecordedWakes()
+    commands = attempt_commands.PostgresAttemptCommands(_Pool(connection), wakes)  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="has no job"):
+        await commands.append_events(
+            attempt_id=7, lease_generation=1, events=(("message", {"text": "hi"}, None),)
+        )
+    assert not connection.committed
+    assert wakes.job_events == [] and wakes.owner_changes == []
