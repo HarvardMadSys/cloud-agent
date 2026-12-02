@@ -6,10 +6,10 @@ flag or a version the route did not ask for.
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
+from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
 
@@ -494,6 +494,22 @@ class LocaleRequest(_Request):
 
     locale: Literal["en", "zh-CN"]
     chosen_at: datetime | None = None
+
+    @field_validator("chosen_at")
+    @classmethod
+    def _has_utc_time(cls, chosen_at: datetime | None) -> datetime | None:
+        """Refuse a time with no UTC equivalent: the route compares the choice in UTC.
+
+        Only a time within a day of either end of what a ``datetime`` holds can
+        fail to convert, whether it has an offset or (read as this server's
+        local time) has none.
+        """
+        if chosen_at is not None:
+            try:
+                chosen_at.astimezone(UTC)
+            except (OverflowError, ValueError):
+                raise ValueError("This time is out of range.") from None
+        return chosen_at
 
 
 class LocaleResponse(BaseModel):
