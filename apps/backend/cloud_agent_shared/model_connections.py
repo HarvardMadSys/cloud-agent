@@ -24,7 +24,7 @@ will (``anthropic_base_url``). ``https://host``, ``https://host/v1``,
 ``https://host/anthropic`` and ``https://host/anthropic/v1`` therefore all
 work, and one Base URL ending in ``/v1`` serves all three protocols.
 
-See ``docs/agents/specs/2026-10-27-user-model-connections.zh-CN.md``.
+See "Owner model connections" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

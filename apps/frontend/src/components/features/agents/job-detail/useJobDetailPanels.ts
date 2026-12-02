@@ -141,7 +141,7 @@ export function useJobDetailPanels({
         ...(context.inputs ?? []),
         {
           jobId: job.id,
-          turnNo: job.turnNo ?? 1,
+          turnNo: job.turnNo,
           text: job.prompt,
           at: job.createdAt ?? null,
         },

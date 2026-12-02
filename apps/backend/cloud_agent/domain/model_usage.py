@@ -27,7 +27,7 @@ Text is one token per four bytes, the gateway's own fallback when it has no
 tokenizer; an image, an audio clip or a video is a flat number of tokens,
 never the size of its bytes.
 
-See ``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md``.
+See "Provided models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

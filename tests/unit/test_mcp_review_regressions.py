@@ -29,8 +29,6 @@ import pytest
 
 from cloud_agent.mcp import oauth
 
-pytestmark = []
-
 
 class TestTheRedirectUri:
     """Register, authorize and redeem have to name the same callback."""

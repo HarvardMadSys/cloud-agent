@@ -337,10 +337,6 @@ V3_SPAN_FIELDS = frozenset(
 V3_MILESTONE_FIELDS = frozenset({"name", "offset_us", "source"})
 
 
-#: Retained for callers written against the first slice.
-_OUTCOMES = OUTCOMES
-
-
 def _instance_id() -> str:
     """Return a stable identifier for this producer process."""
     try:

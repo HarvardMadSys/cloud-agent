@@ -14,7 +14,7 @@ function effortSummary(efforts: ModelStatus['efforts']): {
   key: 'connections.effortLevels' | 'connections.effortNone' | 'connections.effortUnknown';
   levels: string;
 } {
-  const facts = Object.values(efforts ?? {}).filter(Boolean) as EffortFact[];
+  const facts = Object.values(efforts).filter(Boolean) as EffortFact[];
   const levels: string[] = [];
   for (const fact of facts) {
     if (fact.status !== 'supported') continue;

@@ -51,29 +51,7 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {
-    "agent_user_model_preferences": (
-        "held the Gateway catalog's model pin; the remembered default is derived from "
-        "an owner's newest turn now. Dropping it is a one-line migration."
-    ),
-    "agent_pr_archive_checks": (
-        "created by 0040_pr_merge_archive; the feature was removed in #736 and "
-        "the table was left behind. Dropping it is a one-line migration."
-    ),
-    "agent_sandbox_snapshots": (
-        "the platform publisher was removed in #1103; dropped by a migration in the "
-        "release after it"
-    ),
-    "agent_snapshot_jobs": (
-        "the platform publisher was removed in #1103; dropped by a migration in the "
-        "release after it"
-    ),
-    "agent_mcp_catalog_cache": (
-        "created by 0014_mcp_catalog_cache and written by 0061 in SQL only; the "
-        "runtime reads agent_mcp_catalog_snapshots instead, so no Python reader "
-        "exists. Removing it needs the 0061 writer removed first."
-    ),
-}
+KNOWN_ORPHANS: dict[str, str] = {}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -285,6 +263,8 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         "agent_thread_residencies",  # 0001 -> dropped by 0004
         "agent_mcp_legacy_bindings",  # created and dropped by 0008
         "agent_mcp_transport_sessions",  # created and dropped by 0008
+        "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
+        "agent_snapshot_jobs",  # 0001 -> dropped by 0132
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (

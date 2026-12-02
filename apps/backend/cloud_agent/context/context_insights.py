@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 ContextSort = Literal["recent", "peak", "compactions", "requests"]
-CONTEXT_SORTS: tuple[ContextSort, ...] = ("recent", "peak", "compactions", "requests")
 
 DEFAULT_CONTEXT_PAGE = 25
 MAX_CONTEXT_PAGE = 50

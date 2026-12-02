@@ -16,9 +16,6 @@ import {
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
 
-// Compatibility fallback for sandbox managers that predate advertised limits.
-const DEFAULT_MAX_SESSIONS = 4;
-
 // xterm's cell box for this pane's font (13px monospace, 1.25 line height),
 // and the chrome around it: the pane's padding, borders and header, xterm's
 // scrollbar, and the note under the panes. Both are first guesses:
@@ -79,7 +76,9 @@ export function TerminalWorkspace({
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [maxSessions, setMaxSessions] = useState(DEFAULT_MAX_SESSIONS);
+  // The sandbox manager's limits, unknown (and so not applied here) until the
+  // listing answers. The sandbox manager enforces its own regardless.
+  const [maxSessions, setMaxSessions] = useState(Number.POSITIVE_INFINITY);
   const [maxInputBytes, setMaxInputBytes] = useState<number | undefined>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   // The pane someone just opened or picked, which takes keyboard focus.
@@ -120,7 +119,7 @@ export function TerminalWorkspace({
     workspaceGenerationRef.current += 1;
     setSessions([]);
     setExitedIds(new Set());
-    setMaxSessions(DEFAULT_MAX_SESSIONS);
+    setMaxSessions(Number.POSITIVE_INFINITY);
     setMaxInputBytes(undefined);
     setVisibleIds([]);
     setFocusId(null);
@@ -159,22 +158,12 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     loadedWorkspaceRef.current = requestWorkspace;
     setLoading(true);
-    void listAgentTerminals(jobId, { includeLimits: true })
+    void listAgentTerminals(jobId)
       .then((response) => {
         if (!requestIsCurrent(requestWorkspace, generation)) return;
-        const items = Array.isArray(response) ? response : response.terminals;
-        const maximum = Array.isArray(response) ? undefined : response.max_sessions;
-        const inputMaximum = Array.isArray(response) ? undefined : response.max_input_bytes;
-        setMaxInputBytes(
-          typeof inputMaximum === 'number' && Number.isInteger(inputMaximum) && inputMaximum >= 4
-            ? inputMaximum
-            : undefined,
-        );
-        setMaxSessions(
-          typeof maximum === 'number' && Number.isInteger(maximum) && maximum > 0
-            ? maximum
-            : DEFAULT_MAX_SESSIONS,
-        );
+        const items = response.terminals;
+        setMaxInputBytes(response.max_input_bytes);
+        setMaxSessions(response.max_sessions);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened
@@ -301,7 +290,7 @@ export function TerminalWorkspace({
     } catch (cause: unknown) {
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
-        const refreshed = await listAgentTerminals(requestJobId);
+        const refreshed = (await listAgentTerminals(requestJobId)).terminals;
         if (!requestIsCurrent(requestWorkspace, generation)) return;
         if (!refreshed.some((session) => session.id === terminalId)) {
           setSessions(refreshed);

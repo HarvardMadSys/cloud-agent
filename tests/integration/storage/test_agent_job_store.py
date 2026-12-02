@@ -3133,10 +3133,6 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
                     "SELECT workspace_epoch, idle_deadline FROM agent_sandboxes WHERE id = $1",
                     sandbox["sandbox_id"],
                 ),
-                await conn.fetch(
-                    "SELECT * FROM agent_sandbox_snapshots WHERE sandbox_id = $1 ORDER BY id",
-                    sandbox["sandbox_id"],
-                ),
                 await conn.fetchval(
                     "SELECT native_turn_no FROM agent_jobs WHERE id = $1", job["id"]
                 ),

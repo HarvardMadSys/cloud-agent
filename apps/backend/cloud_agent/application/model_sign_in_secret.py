@@ -28,7 +28,7 @@ nothing of who the owner is here (AGENTS.md § 5).
 With the setting empty, nothing here applies: every owner connection hands
 its key to its own turn's sandbox as before.
 
-See ``docs/agents/specs/2026-11-29-sign-in-provider-secret.md``.
+See "Models the provider keeps for this deployment" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
