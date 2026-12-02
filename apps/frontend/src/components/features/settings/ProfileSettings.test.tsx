@@ -289,6 +289,45 @@ describe('Profile settings', () => {
     );
   });
 
+  it('frees Save for another picture after a refusal, not for the refused file again', async () => {
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(new APIError('invalid', 'refused', 422));
+    await openProfile();
+    const upload = (name: string, body: string) =>
+      fireEvent.change(screen.getByLabelText('Upload image'), {
+        target: { files: [new File([bytes(PNG, body)], name, { type: 'image/png' })] },
+      });
+    const shown = (body: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute(
+          'src',
+          `data:image/png;base64,${btoa(`${PNG}${body}`)}`,
+        ),
+      );
+    upload('large.png', 'refused bytes');
+    await shown('refused bytes');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
+
+    // The same file again is the same draft, which the server would refuse again.
+    upload('large.png', 'refused bytes');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent(READ_ERROR);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Another picture is a new draft: Save sends it.
+    upload('small.png', 'other bytes');
+    await shown('other bytes');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(saveUserProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        image_data_url: `data:image/png;base64,${btoa(`${PNG}other bytes`)}`,
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+
   it('keeps unsaved changes on failure and can retry', async () => {
     vi.mocked(saveUserProfile).mockRejectedValueOnce(new Error('offline'));
     await openProfile();
