@@ -20,7 +20,7 @@ release it returns to then offers each host's reported lease once more, which
 imports nothing that host's first import or an administrator already decided.
 
 Revision ID: 0133_drop_host_late_settings
-Revises: 0131_thread_stats_resume_state
+Revises: 0132_drop_retired_schema
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0133_drop_host_late_settings"
-down_revision = "0131_thread_stats_resume_state"
+down_revision = "0132_drop_retired_schema"
 branch_labels = None
 depends_on = None
 

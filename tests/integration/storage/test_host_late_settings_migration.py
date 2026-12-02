@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.dbtest
 
-_BEFORE = "0131_thread_stats_resume_state"
+_BEFORE = "0132_drop_retired_schema"
 _THIS = "0133_drop_host_late_settings"
 _HOSTS = ("runner-imported", "runner-new")
 
