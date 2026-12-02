@@ -542,6 +542,34 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
     assert not any("-candidate:" in ref for ref in docker.images)
 
 
+def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's."""
+    probe = Probe()
+    downloads = _downloads(probe, container_runtime="kata")
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    for step in (fetch, scripts):
+        assert step[step.index("--runtime") + 1] == "kata"
+        assert step[step.index("--memory") + 1] == "4g"
+        assert step[step.index("--memory-swap") + 1] == "4g"
+        assert step[step.index("--cpus") + 1] == "2"
+    (checked,) = probe.calls
+    assert checked["container_runtime"] == "kata"
+
+
+def test_a_host_on_docker_s_default_runtime_names_none(docker):
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    for step in docker.ran("create"):
+        assert "--runtime" not in step
+
+
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
     """``docker commit`` keeps a container's labels; the kept version drops this one.
 

@@ -1,0 +1,38 @@
+# Every Dockerfile names its base images by tag and digest
+# (tests/unit/deploy/test_dockerfile_base_images.py), and every workflow its
+# actions by commit (tests/unit/test_ci_workflow_policy.py), so nothing
+# upstream moves under a build. Dependabot proposes each update as a pull
+# request that changes the digest or commit with its version together; it
+# runs CI like any pull request and merges only when a person merges it.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /deploy/control-plane
+      - /deploy/host
+      - /deploy/local
+      - /deploy/sandbox
+    schedule:
+      interval: weekly
+    # Patch releases and digest refreshes only: a new Python, Node or Docker
+    # major or minor is a decision of its own (CI pins Node's major beside
+    # Dockerfile.web), and one in the group would hold every refresh behind it.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      base-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+    open-pull-requests-limit: 2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 2
