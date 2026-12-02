@@ -109,7 +109,7 @@ _LiveRuntimeT = TypeVar("_LiveRuntimeT", bound=ResidentLiveRuntime)
 # Floor events: the minimum any driver must yield around a turn,
 # synthesized here so a dialect adapter cannot forget them. They are the
 # runner's control-flow signal, not stream rows — the platform's stored
-# vocabulary stays the runtimes.py kinds.
+# vocabulary stays the runtimes/events.py kinds.
 TURN_STARTED = "turn_started"
 TURN_COMPLETED = "turn_completed"
 TURN_FAILED = "turn_failed"
