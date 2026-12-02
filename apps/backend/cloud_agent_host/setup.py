@@ -22,7 +22,7 @@ from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
 #: How often the loop looks for a stop, its deadline and an environment
 #: script's receipt while no output arrives. A guest wait reports a receipt
@@ -59,17 +59,6 @@ def _spawn(
         return backend.spawn_environment_script(phase=phase, script=script, env=env), True
     spec = SandboxSpec(argv=["/bin/sh", "-c", script], workdir=workdir, env=env)
     return backend.spawn(spec), False
-
-
-def _byte_chunks(process: Any) -> Iterator[bytes]:
-    """Yield a process's output as read, before decoding, so its bytes can be counted."""
-    reader = getattr(process, "byte_chunks", None)
-    if reader is not None:
-        yield from reader()
-        return
-    # A text-only adapter's chunks are encoded again, byte for byte when valid.
-    for chunk in getattr(process, "chunks", process.lines)():
-        yield chunk.encode()
 
 
 def _drain_service(output: OutputPump[bytes]) -> None:
@@ -255,7 +244,7 @@ def run_setup(
     tail = TextTail()
     redactor = SecretRedactor(secrets or {})
     output = _Output(
-        OutputPump(_byte_chunks(process), name="retained-setup-output"), redactor, tail, on_output
+        OutputPump(process.byte_chunks(), name="retained-setup-output"), redactor, tail, on_output
     )
 
     def stopped() -> bool:

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ async def _clean_up(pool: asyncpg.Pool) -> None:
 
 
 async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         assert await _column_stands(pool)
@@ -130,7 +130,7 @@ async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
 
 
 async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
-    config = _db_config()
+    config = db_config()
     async with pool.acquire() as conn:
         before = await conn.fetchval("SELECT host_settings::text FROM agent_runner_policy WHERE id")
     downgrade_to(config, _BEFORE)
@@ -155,7 +155,7 @@ async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
 
 
 async def test_the_downgrade_records_completed_imports_and_a_rerun_changes_nothing(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         async with pool.acquire() as conn:

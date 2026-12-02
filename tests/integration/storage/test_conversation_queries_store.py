@@ -33,8 +33,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.db import db as db
+from tests.support.db import db as db, db_config
 
 from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is
 from cloud_agent.storage.assembly import Storage
@@ -298,7 +297,7 @@ async def test_an_owners_list_is_planned_for_that_owner_on_every_read(
         await _seed_one_heavy_owner(conn)
 
     reading_pool = await asyncpg.create_pool(
-        **_db_config(),
+        **db_config(),
         min_size=1,
         max_size=1,
         server_settings=DATABASE_SESSION_SETTINGS,
@@ -404,7 +403,7 @@ async def test_a_turns_final_message_is_read_from_its_own_conversation(db) -> No
         conn.add_query_logger(captured.append)
 
     reading_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     try:
         state = await PostgresConversationQueries(reading_pool).latest_assistant_message_state(

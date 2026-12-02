@@ -30,8 +30,8 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.change_wakes import RecordedWakes
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.observers import held_notifications
 
@@ -67,7 +67,7 @@ class Heard:
 
 
 async def _listen(channel: str = CHANNEL) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()))
+    heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -81,7 +81,7 @@ async def _nothing_heard_since(heard: Heard, pool, channel: str = CHANNEL) -> bo
 
 
 def _dsn() -> str:
-    config = _db_config()
+    config = db_config()
     return (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
@@ -336,7 +336,7 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool
 
 async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, pool):
     """``0130`` drops the event trigger and keeps the state one; ``0030`` made both."""
-    config = _db_config()
+    config = db_config()
 
     async def installed() -> set[str]:
         async with pool.acquire() as conn:

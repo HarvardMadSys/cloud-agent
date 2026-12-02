@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -23,7 +24,7 @@ async def test_upgrade_adds_the_queue_without_touching_existing_rows(store):
     await store.attachments.create_attachment(
         user_id=job["user_id"], path="notes.txt", content=b"notes", content_type="text/plain"
     )
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
@@ -69,7 +70,7 @@ async def test_upgrade_adds_the_queue_without_touching_existing_rows(store):
 
 async def test_the_schema_refuses_what_the_queue_cannot_represent(store):
     job = await _create_job(store)
-    config = _db_config()
+    config = db_config()
     conn = await asyncpg.connect(**config)
     try:
         refused = [
@@ -150,7 +151,7 @@ async def test_downgrade_refuses_to_drop_a_waiting_message_then_restores_the_sch
     upload = await store.attachments.create_attachment(
         user_id=job["user_id"], path="notes.txt", content=b"notes", content_type="text/plain"
     )
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
@@ -210,7 +211,7 @@ async def test_downgrade_refuses_to_drop_a_waiting_message_then_restores_the_sch
 
 async def test_downgrade_refuses_while_a_transcript_holds_a_message_sent_into_a_turn(store):
     job = await _create_job(store)
-    config = _db_config()
+    config = db_config()
     conn = await asyncpg.connect(**config)
     try:
         await conn.execute(

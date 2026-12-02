@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ async def _rows(pool: asyncpg.Pool, connection_id: int) -> dict[str, dict[str, A
 
 @pytest.mark.asyncio
 async def test_the_column_goes_from_both_tables_and_every_row_stays(pool) -> None:
-    config = _db_config()
+    config = db_config()
     assert await _with_column(pool) == set()
     downgrade_to(config, _BEFORE)
     try:
@@ -110,7 +110,7 @@ async def test_the_column_goes_from_both_tables_and_every_row_stays(pool) -> Non
 
 @pytest.mark.asyncio
 async def test_a_downgrade_adds_the_column_back_empty(pool) -> None:
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     try:
         connection_id, state = await _store_as_before(pool)

@@ -12,7 +12,6 @@ function snapshot(values: Record<string, string>, missing: string[] = []): Agent
     definitions: [],
     values,
     secret_configured: {},
-    bootstrap: [],
     setup: {
       required: false,
       bootstrap_missing: [],

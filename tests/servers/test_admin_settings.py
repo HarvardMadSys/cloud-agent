@@ -57,7 +57,6 @@ def _view(revision: int, encoded: dict[str, Any]) -> dict[str, Any]:
         "definitions": [],
         "values": {**encoded, "credential": None},
         "secret_configured": {"credential": bool(encoded.get("credential"))},
-        "bootstrap": [],
     }
 
 

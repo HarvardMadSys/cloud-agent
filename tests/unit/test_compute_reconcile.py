@@ -226,7 +226,9 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         _require_managed=Mock(),
         queue_inspection=AsyncMock(),
         extend=AsyncMock(),
-        configuration=SimpleNamespace(poll_seconds=30, observation_seconds=120),
+        configuration=SimpleNamespace(
+            poll_seconds=30, observation_seconds=120, admin_settings=False
+        ),
     )
     bootstrap = SimpleNamespace(
         deploy=AsyncMock(

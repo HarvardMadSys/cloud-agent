@@ -8,7 +8,7 @@ import json
 
 import pytest
 from tests.integration.storage.test_host_pool_store import db as db, store as store
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -210,7 +210,7 @@ async def test_additive_migration_round_trip_preserves_existing_profiles(db, sto
     """Upgrade the deployed previous schema over custom data, then remove only the index."""
     repo = store.compute_resources
     custom = await _save_profile(repo, "existing-custom", request_id=None)
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, _BEFORE)
         async with db.acquire() as conn:

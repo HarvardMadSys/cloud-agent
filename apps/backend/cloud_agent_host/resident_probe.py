@@ -21,21 +21,22 @@ from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 
 _REFUSAL_FIELDS = re.compile(r"\(differs: ([a-z_]+(?:,[a-z_]+)*)\)")
 _LEASE_STATES = frozenset({"starting", "restarting", "stopped", "live", "lost"})
 
 
-def probe_refusal_message(current: Any, launch: ResidentLaunch, same_residency: bool) -> str:
+def probe_refusal_message(
+    current: ResidentTransport[Any], launch: ResidentLaunch, same_residency: bool
+) -> str:
     """The refusal of a credential-less probe, naming what differs by field name only.
 
     ``residency_generation`` means the process holds an older residency grant
     than the activation; any other name is a process-fixed launch setting that
     changed. The values stay out: several of these fields are credentials.
     """
-    names = getattr(current, "incompatible_fields", None)
-    fields = list(names(launch)) if callable(names) else []
+    fields = list(current.incompatible_fields(launch))
     if not same_residency:
         fields.append("residency_generation")
     differs = ",".join(fields) or "unknown"

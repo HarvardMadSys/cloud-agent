@@ -132,21 +132,21 @@ def current_cloudlab_api_url(configuration: ComputeConfiguration) -> str:
 
 def current_registration_url(configuration: ComputeConfiguration) -> str:
     """Use the saved callback setting, including its sign-in-derived default."""
-    if getattr(configuration, "admin_settings", False):
+    if configuration.admin_settings:
         return registration_url()
     return configuration.registration_url
 
 
 def current_poll_seconds(configuration: ComputeConfiguration) -> int:
     """Read the scheduler cadence; explicit injected configurations stay fixed."""
-    if getattr(configuration, "admin_settings", False):
+    if configuration.admin_settings:
         return integer_setting("compute.poll_seconds", configuration.poll_seconds)
     return configuration.poll_seconds
 
 
 def current_observation_seconds(configuration: ComputeConfiguration) -> int:
     """Read the inspection cadence; explicit injected configurations stay fixed."""
-    if getattr(configuration, "admin_settings", False):
+    if configuration.admin_settings:
         return integer_setting("compute.observation_seconds", configuration.observation_seconds)
     return configuration.observation_seconds
 

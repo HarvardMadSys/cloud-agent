@@ -17,7 +17,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ _AFTER_STANDING = {
 
 
 async def test_the_attempts_grant_and_the_ledgers_hints_go(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     job, claim, _sandbox = await _reserve_shared_chat(store)
     downgrade_to(config, _BEFORE)
     try:
@@ -128,7 +128,7 @@ async def test_the_attempts_grant_and_the_ledgers_hints_go(store, pool) -> None:
 
 
 async def test_a_downgrade_puts_the_grant_and_the_hints_back(store, pool) -> None:
-    config = _db_config()
+    config = db_config()
     _job, claim, _sandbox = await _reserve_shared_chat(store)
     assert await _standing(pool) == _AFTER_STANDING
     downgrade_to(config, _BEFORE)

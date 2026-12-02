@@ -31,13 +31,14 @@ from cloud_agent_host.observe.member_resources import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
     from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 
 #: The supervisor's logger, so these records keep the name operators filter on.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 
-def window_boot_id(manager: Any, spec: Any, cursor: Any) -> str:
+def window_boot_id(manager: GuestObserverMixin, spec: Any, cursor: Any) -> str:
     """The boot every instance key in one window is stamped with.
 
     The cursor carries it when the observer could report one. Falling back
@@ -48,11 +49,8 @@ def window_boot_id(manager: Any, spec: Any, cursor: Any) -> str:
     from_cursor = getattr(cursor, "guest_boot_id", "") or ""
     if from_cursor:
         return from_cursor
-    read = getattr(manager, "guest_boot_id", None)
-    if read is None:
-        return ""
     try:
-        return read(spec) or ""
+        return manager.guest_boot_id(spec) or ""
     except Exception:
         return ""
 

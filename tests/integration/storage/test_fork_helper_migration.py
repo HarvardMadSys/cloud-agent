@@ -8,7 +8,8 @@ from tests.integration.storage.test_agent_job_store import (
     _reserve_retained_chat,
     _reserve_shared_chat,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -24,7 +25,7 @@ async def _groups(conn) -> list[dict]:
 async def test_an_existing_group_records_its_at_anchor_helper_and_nothing_else_changes(store):
     """Both sides of #351 required the same historical-Fork implementation."""
     await _reserve_shared_chat(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
@@ -56,7 +57,7 @@ async def test_a_group_copied_from_an_old_chain_database_stays_unrecorded(store)
     """Converted groups may predate historical Fork; other groups can be backfilled."""
     _job, _claim, archived = await _reserve_shared_chat(store)
     _other_job, _other_claim, current = await _reserve_retained_chat(store)
-    config = _db_config()
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:

@@ -32,7 +32,6 @@ if TYPE_CHECKING:
         ChatSandboxInspection,
         ChatSandboxSpec,
     )
-    from cloud_agent_host.container.exact_container import ExactContainer
 
 Proved = TypeVar("Proved")
 ProofArgs = ParamSpec("ProofArgs")
@@ -82,18 +81,15 @@ def standing_network_proof(
     under ``max_age_s`` after it began, with no failed proof of the name since
     and no start of it still unproven. The host's rules are still required:
     the guard trusts its own verification no longer than it does for a start,
-    and checks again, or raises, once that lapses. A stand-in manager that
-    keeps no proofs has none standing.
+    and checks again, or raises, once that lapses.
     """
-    exact: ExactContainer | None = getattr(manager, "exact", None)
-    standing_of = getattr(exact, "standing_proof", None)
-    standing = None if standing_of is None else standing_of(spec)
-    if exact is None or standing is None:
+    standing = manager.exact.standing_proof(spec)
+    if standing is None:
         return None
     proved, proved_from = standing
     seen = (current.container_id, current.started_at, current.networks, current.network_ids)
     if (
-        exact.guest_unproven(current.container_id)
+        manager.exact.guest_unproven(current.container_id)
         or time.monotonic() - proved_from >= max_age_s
         or not current.running
         or current.status is not ChatSandboxStatus.RUNNING

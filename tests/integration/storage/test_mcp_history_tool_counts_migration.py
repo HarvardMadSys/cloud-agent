@@ -17,7 +17,7 @@ from typing import Any
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool, store as store
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.schemas.admin_observability import RunFilters
@@ -155,7 +155,7 @@ async def test_interrupted_builds_are_replaced_and_a_downgrade_drops_them(pool, 
     uses, so the upgrade would have reported success over an index that does
     nothing.
     """
-    config = _db_config()
+    config = db_config()
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade, which changes none.
@@ -233,9 +233,7 @@ async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
     async def capture_queries(conn: asyncpg.Connection) -> None:
         conn.add_query_logger(captured.append)
 
-    reading = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
-    )
+    reading = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1, init=capture_queries)
     return reading, captured
 
 

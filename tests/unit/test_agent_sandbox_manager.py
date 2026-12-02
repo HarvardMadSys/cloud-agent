@@ -291,7 +291,7 @@ class _WorkspaceBackend(RetainedChatBackend):
     def spawn(self, spec):
         self.spawned.append(spec)
         return SimpleNamespace(
-            lines=lambda: iter(()),
+            chunks=lambda: iter(()),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2022,7 +2022,7 @@ async def test_git_metadata_endpoint_skips_patch_and_commit_log(monkeypatch):
     def spawn(spec):
         scripts.append(spec.argv[-1])
         return SimpleNamespace(
-            lines=lambda: iter(_git_transcript(spec)),
+            chunks=lambda: iter(_git_transcript(spec)),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2080,7 +2080,7 @@ async def test_lower_command_output_limit_stops_an_oversized_command(monkeypatch
 
     def spawn(_spec):
         return SimpleNamespace(
-            lines=lambda: iter(["x" * (1024 * 1024 + 1)]),
+            chunks=lambda: iter(["x" * (1024 * 1024 + 1)]),
             kill=lambda: killed.append(True),
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2121,7 +2121,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
     def spawn(spec):
         release.wait(10)
         return SimpleNamespace(
-            lines=lambda: iter(_git_transcript(spec)),
+            chunks=lambda: iter(_git_transcript(spec)),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",

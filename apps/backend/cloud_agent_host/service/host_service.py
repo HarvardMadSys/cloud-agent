@@ -607,8 +607,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     else:
         backend.preflight()
 
-    stamper = getattr(backend, "version_stamp", None)
-    stamp: dict[str, Any] = stamper() if stamper is not None else {}
+    stamp = backend.version_stamp()
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if SHARED_SANDBOX_CAPABILITY not in capabilities:
         raise RuntimeError(
@@ -796,10 +795,8 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # Read per beat: the image's own menu, plus whatever has been
         # downloaded since this runner started, as last listed; each beat
         # past a few seconds lists it again in the background.
-        runtime_versions_available=(
-            (lambda: backend.version_stamp().get("runtime_versions_available"))
-            if stamper is not None
-            else stamp.get("runtime_versions_available")
+        runtime_versions_available=lambda: backend.version_stamp().get(
+            "runtime_versions_available"
         ),
         runtime_downloads_report=None if downloads is None else downloads.report,
         on_runtime_downloads=None if downloads is None else downloads.apply,

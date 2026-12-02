@@ -106,15 +106,14 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     if not version:
         # No selection reached this attempt: the image default is exactly right.
         return None
-    stamper = getattr(backend, "version_stamp", None)
-    if stamper is None:
-        return None
-    available = (stamper(downloads="skip").get("runtime_versions_available") or {}).get(job.runtime)
+    available = (
+        backend.version_stamp(downloads="skip").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is not None and version in available:
         return None
-    available = (stamper(downloads="fresh").get("runtime_versions_available") or {}).get(
-        job.runtime
-    )
+    available = (
+        backend.version_stamp(downloads="fresh").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is None or version in available:
         return None
     return (

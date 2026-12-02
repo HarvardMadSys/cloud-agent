@@ -93,7 +93,7 @@ class _TerminalSession:
         on_result: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.id = terminal_id
-        self.shell = getattr(process, "shell", "sh")
+        self.shell = process.shell
         self.cwd = "/workspace"
         self.rows = rows
         self.cols = cols

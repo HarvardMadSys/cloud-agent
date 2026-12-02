@@ -29,7 +29,6 @@ from tests.external.test_agent_mcp_end_to_end import (
     _MCP_TOKEN_SECRET,
     _RESOURCE_TEXT,
     _TOOL_TEXT,
-    _db_config,
     _decode,
     _free_port,
     _handler,
@@ -38,6 +37,7 @@ from tests.external.test_agent_mcp_end_to_end import (
     _seed,
 )
 from tests.support.claude_cli import sse
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 from tests.support.one_shot import one_shot_argv, one_shot_env
 
@@ -559,7 +559,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
     if not image:
         pytest.skip("set MCP_TEST_SANDBOX_IMAGE to the built sandbox image")
-    db = _db_config()
+    db = db_config()
     pool = await asyncpg.create_pool(**db, min_size=1, max_size=4)
     assert pool is not None
     apply_migrations(db)

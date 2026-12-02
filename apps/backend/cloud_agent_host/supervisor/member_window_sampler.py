@@ -145,13 +145,10 @@ class WindowSampler:
         They are still there: the window's own cursor keeps the journal from
         rotating while the window is open.
         """
-        read = getattr(self._manager, "member_window_journal_delta", None)
-        if read is None:
-            return 0
         spec = self._spec_holding(window)
         if spec is None:
             return 0
-        return window.consume_journal(read, spec, cursor)
+        return window.consume_journal(self._manager.member_window_journal_delta, spec, cursor)
 
     def _spec_holding(self, window: MemberWindow) -> Any | None:
         """The sandbox whose member holds ``window``, or None once it was dropped.

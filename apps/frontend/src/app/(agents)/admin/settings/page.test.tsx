@@ -365,7 +365,6 @@ beforeEach(() => {
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
   });
   vi.mocked(setAgentAdminSettings).mockReset();
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -536,7 +535,6 @@ describe('admin Settings', () => {
       ],
       values: { 'site.app_name': 'Cloud Agent' },
       secret_configured: {},
-      bootstrap: [],
     });
     renderSettings();
     fireEvent.change(await loadedField('Application name'), {
@@ -1644,29 +1642,6 @@ describe('settings search', () => {
     expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('sandbox');
     expect(updateArchiveSettings).not.toHaveBeenCalled();
-  });
-
-  it('does not offer deployment notes as search results or a settings section', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue(
-      applicationSnapshot({
-        bootstrap: [
-          {
-            key: 'AGENT_DATABASE_URL',
-            label: 'Database connection',
-            description: 'Database connection supplied before the service starts.',
-          },
-        ],
-      }),
-    );
-    renderSettings();
-    await screen.findByRole('tab', { name: 'General' });
-    const results = searchFor('agent_database_url');
-    await waitFor(() =>
-      expect(within(results).getByRole('status')).toHaveTextContent('No settings found.'),
-    );
-    expect(within(results).queryAllByRole('button')).toHaveLength(0);
-    expect(screen.queryByRole('tab', { name: 'Deployment' })).not.toBeInTheDocument();
-    expect(screen.queryByText('AGENT_DATABASE_URL')).not.toBeInTheDocument();
   });
 
   it('focuses the current value when an application result is read-only', async () => {

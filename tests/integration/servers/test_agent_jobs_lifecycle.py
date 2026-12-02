@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 from typing import Any
 
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import assert_pool_idle, reset_agent_tables
+from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 from tests.support.model_connections import (
     use_test_cipher,
@@ -53,7 +52,6 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-owner"
 _TEST_MODEL = "glm-5.1"
 
@@ -100,21 +98,9 @@ async def api(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
     use_test_cipher(monkeypatch)
 
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-
-    db_config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
+    config = db_config()
     try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
         return  # unreachable
@@ -122,7 +108,7 @@ async def api(monkeypatch):
     store = Storage(pool)
     # ``initialize()`` is a no-op now — the schema and its backfills are the
     # baseline migration's, and a deploy applies them the same way.
-    apply_migrations(db_config)
+    apply_migrations(config)
     async with pool.acquire() as conn:
         await reset_agent_tables(conn)
         await conn.execute("UPDATE agent_runner_policy SET active_host = NULL")

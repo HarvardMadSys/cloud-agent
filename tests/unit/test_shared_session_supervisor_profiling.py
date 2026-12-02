@@ -15,7 +15,6 @@ from tests.unit.test_shared_session_supervisor import (
     _members,
     _spec,
     _TransportFactory,
-    operation_profiling,
     pytest,
     replace,
     time,
@@ -23,6 +22,7 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.tool_windows import ToolMark
+from cloud_agent_shared import operation_profiling
 
 
 def test_shared_claude_turn_fences_and_returns_exact_tool_marks():

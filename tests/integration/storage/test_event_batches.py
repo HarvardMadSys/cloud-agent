@@ -27,7 +27,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage._sql import event_batches
@@ -58,7 +58,7 @@ class Heard:
 
 
 async def _listen(channel: str) -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()), channel)
+    heard = Heard(await asyncpg.connect(**db_config()), channel)
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )

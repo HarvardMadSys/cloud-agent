@@ -9,8 +9,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -22,7 +21,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
     pool,
     store,
 ) -> None:
-    config = _db_config()
+    config = db_config()
     # The current repository reads columns introduced after this migration.
     # Seed at head, then downgrade before injecting the historical bad locator.
     job, _, _ = await _reserve_retained_chat(store)

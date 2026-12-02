@@ -465,6 +465,10 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Whatever the harness wrote to stderr, once it has exited."""
         return self._process.stderr_text()
 
+    def request_prefixes(self) -> list[dict[str, Any]]:
+        """The member request meter's records this turn's process read since the last call."""
+        return self._process.request_prefixes()
+
     def cancel(self) -> None:
         """Stop this turn now."""
         raise NotImplementedError
@@ -541,8 +545,8 @@ class HarnessSession(Generic[_RuntimeT]):
         raise NotImplementedError
 
     def process_alive(self) -> bool:
-        """Whether the resident process still runs."""
-        raise NotImplementedError
+        """Whether a resident process this session owns still runs."""
+        return False
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""
