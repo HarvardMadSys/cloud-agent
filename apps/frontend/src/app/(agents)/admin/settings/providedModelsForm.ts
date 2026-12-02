@@ -7,7 +7,7 @@ import {
   type OperatorModelPrices,
 } from '@/lib/api/adminOperatorModels';
 import { invalidFields, refusedModels, takenModel } from '@/lib/api/modelConnections';
-import type { Translator } from '@/lib/i18n/translate';
+import { say, type Message, type Translator } from '@/lib/i18n/translate';
 import { formatUsd } from '@/lib/money';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
@@ -129,21 +129,33 @@ const REFUSALS = {
 
 /**
  * Why a request failed, in the administrator's words. Refusals this page
- * knows get its own sentence; anything else shows what the server said.
+ * knows get its own sentence, kept as a key and its values; anything else
+ * shows what the server said. A page that keeps the answer translates it as
+ * it is shown, so a change of language says it again.
  */
-export function providedFailure(cause: unknown, t: Translator): string {
-  if (refusedModels(cause)) return t('adminModels.error.noneUsable');
-  if (invalidFields(cause)) return t('connections.invalid');
+export function providedProblem(cause: unknown): Message {
+  if (refusedModels(cause)) return { key: 'adminModels.error.noneUsable' };
+  if (invalidFields(cause)) return { key: 'connections.invalid' };
   if (cause instanceof APIError) {
     const taken = takenModel(cause);
     if (cause.code === 'operator_model_model_taken' && taken)
-      return t('adminModels.error.modelTaken', { model: taken.model, name: taken.connection });
+      return {
+        key: 'adminModels.error.modelTaken',
+        vars: { model: taken.model, name: taken.connection },
+      };
     if (Object.hasOwn(REFUSALS, cause.code))
-      return t(REFUSALS[cause.code as keyof typeof REFUSALS]);
-    if (cause.statusCode === 504) return t('connections.timedOut');
-    if (cause.statusCode === 429) return t('connections.limited');
+      return { key: REFUSALS[cause.code as keyof typeof REFUSALS] };
+    if (cause.statusCode === 504) return { key: 'connections.timedOut' };
+    if (cause.statusCode === 429) return { key: 'connections.limited' };
   }
-  return cause instanceof APIError ? getErrorMessage(cause) : t('adminModels.error.generic');
+  return cause instanceof APIError
+    ? { text: getErrorMessage(cause) }
+    : { key: 'adminModels.error.generic' };
+}
+
+/** `providedProblem`, in the language `t` translates into. */
+export function providedFailure(cause: unknown, t: Translator): string {
+  return say(t, providedProblem(cause));
 }
 
 /** The fields a refused request named, as the connection form's own field names. */
