@@ -96,10 +96,6 @@ class StreamSlots:
         """Start with nothing open."""
         self._open: dict[str, int] = {}
 
-    def open_for(self, user_id: str) -> int:
-        """Return how many streams ``user_id`` holds open here."""
-        return self._open.get(user_id, 0)
-
     def acquire(self, user_id: str) -> StreamSlot:
         """Count one more open stream for ``user_id``, or refuse it.
 

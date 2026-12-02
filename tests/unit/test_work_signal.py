@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from tests.support.observers import open_changes
+
 from cloud_agent.workers import work_signal
 from cloud_agent.workers.work_signal import WAKE_HOSTS, WorkSignal
 
@@ -134,7 +136,7 @@ async def test_work_is_never_stranded_behind_hosts_that_cannot_take_it():
 
     assert claims == hosts[: hosts.index(able) + 1], "until the host that can take it"
     assert await _woken(parked) == sorted(claims), "and no host after it"
-    assert signal.outstanding() == 0
+    assert open_changes(signal) == 0
     _cancel(parked)
 
 
@@ -168,7 +170,7 @@ async def test_a_turn_taken_closes_only_the_change_that_announced_it():
     signal.claim_answered("runner-a", claimed=None)
 
     assert await _woken(parked) == ["runner-a", "runner-b", "runner-kata"]
-    assert signal.outstanding() == 1, "the Kata chat's change is still open"
+    assert open_changes(signal) == 1, "the Kata chat's change is still open"
     _cancel(parked)
 
 
@@ -211,9 +213,9 @@ async def test_a_payload_names_the_turn_any_host_may_take():
     signal.notified(":ajob_new")
 
     assert await _woken(parked) == ["runner-a"]
-    assert signal.outstanding() == 1
+    assert open_changes(signal) == 1
     signal.claim_answered("runner-z", claimed="ajob_new")
-    assert signal.outstanding() == 0
+    assert open_changes(signal) == 0
     _cancel(parked)
 
 
@@ -226,11 +228,11 @@ async def test_a_change_every_waiting_host_has_tried_closes(monkeypatch: pytest.
 
     signal.claim_answered("runner-a", claimed=None)
 
-    assert signal.outstanding() == 0
+    assert open_changes(signal) == 0
     monkeypatch.setattr(work_signal, "OPEN_CHANGES", 3)
     for index in range(5):
         signal.notify(turn=f"ajob_{index}")
-    assert signal.outstanding() == 3, "past the limit the oldest is forgotten"
+    assert open_changes(signal) == 3, "past the limit the oldest is forgotten"
 
 
 async def test_a_notification_that_names_no_turn_is_settled_by_the_host_it_woke():
@@ -244,7 +246,7 @@ async def test_a_notification_that_names_no_turn_is_settled_by_the_host_it_woke(
     signal.claim_answered("runner-a", claimed=None)
 
     assert await _woken(parked) == ["runner-a"]
-    assert signal.outstanding() == 0
+    assert open_changes(signal) == 0
     _cancel(parked)
 
 

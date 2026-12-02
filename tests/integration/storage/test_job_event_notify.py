@@ -33,6 +33,7 @@ from tests.integration.storage.test_agent_job_store import (
 from tests.integration.storage.test_schema_upgrade import _db_config
 from tests.support.change_wakes import RecordedWakes
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.observers import held_notifications
 
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
@@ -284,7 +285,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
         )
         assert here_jobs.heard == [job["id"], job_sentinel]
         assert here_owners.heard == [(job["user_id"], "usage", job["id"]), owner_sentinel]
-        assert outbox.held() == 0
+        assert held_notifications(outbox) == 0
     finally:
         for task in listeners:
             task.cancel()

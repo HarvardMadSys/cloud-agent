@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.observers import acting_control_state
 from tests.support.process_state import forget_profiling
 
 from cloud_agent.application import profiling_control as control
@@ -622,7 +623,7 @@ async def test_a_control_plane_that_cannot_read_its_row_stops_selecting(_admin_c
     assert await worker._refresh_once() == ERROR_INTERVAL_S
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="files.open", host="gpu-1") is None
-    assert profiling.control_state().config_version == started.revision
+    assert acting_control_state().config_version == started.revision
 
     fake.unreachable = False
     assert await worker._refresh_once() == ACTIVE_INTERVAL_S

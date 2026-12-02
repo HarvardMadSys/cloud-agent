@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 from tests.support.change_wakes import RecordedWakes
+from tests.support.observers import held_notifications
 
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
@@ -99,7 +100,7 @@ async def test_a_process_that_serves_no_streams_only_holds_the_change():
     await ProcessWakes(outbox).committed(
         job_events=["ajob_1"], owner_changes=[OwnerChange("u1", "usage", "ajob_1")]
     )
-    assert outbox.held() == 2 and outbox.ready.is_set()
+    assert held_notifications(outbox) == 2 and outbox.ready.is_set()
 
 
 def test_the_outbox_holds_each_notification_once_until_it_is_taken():
@@ -107,7 +108,7 @@ def test_the_outbox_holds_each_notification_once_until_it_is_taken():
     for job_id in ("ajob_1", "ajob_2", "ajob_1"):
         outbox.add(JOB_EVENTS_CHANNEL, job_id)
     outbox.add(OWNER_CHANGES_CHANNEL, "ajob_1")
-    assert outbox.held() == 3
+    assert held_notifications(outbox) == 3
 
     channels, payloads = outbox.take()
     assert list(zip(channels, payloads, strict=True)) == [
@@ -115,7 +116,7 @@ def test_the_outbox_holds_each_notification_once_until_it_is_taken():
         (JOB_EVENTS_CHANNEL, "ajob_2"),
         (OWNER_CHANGES_CHANNEL, "ajob_1"),
     ]
-    assert outbox.held() == 0 and not outbox.ready.is_set()
+    assert held_notifications(outbox) == 0 and not outbox.ready.is_set()
 
 
 def test_the_next_send_waits_out_the_window_since_the_last():

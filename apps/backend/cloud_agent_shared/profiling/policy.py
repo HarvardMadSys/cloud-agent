@@ -233,19 +233,12 @@ def reset_policy() -> None:
 class _Loaded:
     """Cached answer to "may this process collect, and for which run".
 
-    ``mode`` is the deployment's control source rather than an experiment's
-    switch, so it is answered even when there is no run -- that is what lets the
-    Admin surface say "this deployment is managed by configuration" instead of
-    the false "off" a boolean would produce.
-
     ``generation`` is the policy publication this answer was derived from. An
     admin-mode process re-reads on every load and compares one integer; every
     other process never re-reads at all.
     """
 
     run: ProfilingRun | None
-    reason: str
-    mode: str = MODE_DISABLED
     control: ControlState = field(default_factory=ControlState)
     generation: int = 0
 
@@ -414,11 +407,7 @@ def _load() -> _Loaded:
             if _CACHE is not None:
                 return _CACHE
             run = _environment_run() if mode == MODE_ENVIRONMENT else None
-            _CACHE = _Loaded(
-                run,
-                "active" if run is not None else "not_enabled",
-                mode=mode,
-            )
+            _CACHE = _Loaded(run)
             return _CACHE
 
     published = _STORE.published()
@@ -437,12 +426,7 @@ def _load() -> _Loaded:
             return _CACHE
     state = published.state if published is not None else ControlState(mode=MODE_ADMIN)
     run = published.run if published is not None else None
-    loaded = _Loaded(
-        run,
-        "active" if run is not None else "not_enabled",
-        mode=MODE_ADMIN,
-        control=state,
-    )
+    loaded = _Loaded(run, control=state)
     with _CACHE_LOCK:
         _CACHE = replace(loaded, generation=generation)
         return _CACHE
@@ -456,21 +440,6 @@ def active_run() -> ProfilingRun | None:
     selection -- and never as a withdrawal of work already selected.
     """
     return _load().run
-
-
-def control_state() -> ControlState:
-    """Return the control state this process is acting on.
-
-    Bounded and non-secret: mode, control revision, run id and the authority
-    instant. It is what a host reports back as its applied policy and what the
-    Admin surface reads to tell "starting" from "collecting".
-    """
-    return _load().control
-
-
-def reason() -> str:
-    """Return ``not_enabled`` or ``active`` for startup diagnostics."""
-    return _load().reason
 
 
 def _claim_budget(run: ProfilingRun) -> bool:

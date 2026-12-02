@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.observers import acting_control_state
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 
 from cloud_agent_shared import operation_profiling as profiling
@@ -203,7 +204,6 @@ def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
         monkeypatch.setenv(profiling.ENV_PROFILING_MODE, mode)
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
-    assert profiling.reason() == "not_enabled"
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
@@ -218,7 +218,6 @@ def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
     assert profiling.active_run() is None
-    assert profiling.reason() == "not_enabled"
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
     assert "continuing without profiling" not in caplog.text
 
@@ -261,7 +260,7 @@ def test_environment_mode_ignores_the_published_control_state(monkeypatch):
 
     live = profiling.active_run()
     assert live is not None and live.run_id == ENV_RUN_ID
-    assert profiling.control_state().config_version == 0
+    assert acting_control_state().config_version == 0
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is not None
 
@@ -340,8 +339,8 @@ def test_an_admin_run_is_selected_through_the_published_snapshot(monkeypatch):
     assert provider.reads == 1
     assert profiling.policy_provider() is provider
     assert profiling.active_run() is run
-    assert profiling.control_state().config_version == 3
-    assert profiling.control_state().mode == profiling.MODE_ADMIN
+    assert acting_control_state().config_version == 3
+    assert acting_control_state().mode == profiling.MODE_ADMIN
 
     measurement = profiling.start_operation(operation="terminal.open", host="host-a")
     assert measurement is not None
@@ -418,7 +417,7 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
 
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-    control = profiling.control_state()
+    control = acting_control_state()
     assert control.config_version == 5
     assert control.mode == profiling.MODE_ADMIN
     assert control.stop_reason == profiling.STOP_REASON_UNAVAILABLE

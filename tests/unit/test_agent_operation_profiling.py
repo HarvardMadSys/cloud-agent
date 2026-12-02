@@ -106,7 +106,6 @@ def _records(caplog) -> list[dict]:
 
 def test_profiling_is_off_unless_the_switch_is_on(monkeypatch, caplog):
     """No switch means no collector, no id, and no record."""
-    assert profiling.reason() == "not_enabled"
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
@@ -127,7 +126,7 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
     monkeypatch.setenv(profiling.ENV_PROFILING_RUN, "{not json")
     forget_profiling()
 
-    assert profiling.reason() == "not_enabled"
+    assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup") is None
     assert "continuing without profiling" in caplog.text
 
@@ -725,7 +724,7 @@ def test_finish_and_discard_are_idempotent(monkeypatch, caplog):
 
 def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
     """The off path never re-parses the switch, so a later edit is inert."""
-    assert profiling.reason() == "not_enabled"
+    assert profiling.active_run() is None
 
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
@@ -739,10 +738,10 @@ def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
             }
         ),
     )
-    assert profiling.reason() == "not_enabled"
+    assert profiling.active_run() is None
 
     forget_profiling()
-    assert profiling.reason() == "active"
+    assert profiling.active_run() is not None
 
 
 def test_expiry_stops_new_operations_without_touching_the_rest(monkeypatch, clock):
