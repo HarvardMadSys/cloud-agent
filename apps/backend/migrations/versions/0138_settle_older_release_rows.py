@@ -14,11 +14,12 @@ are first given the shape this release writes:
   ready or superseded one is retired here, and its host deletes its object.
 - **A conversation from before environments (``0065``) has no environment
   binding.** Every conversation since has one, made when it was created. Each
-  gets the binding a conversation created with its setup script and no saved
-  environment gets: no environment or global version, the script as the
-  task's own setup, required exactly when the script is not empty. Its next
-  turn runs that script through environment preparation, as every
-  conversation with a task setup script does.
+  gets a binding with no environment or global version and its script as the
+  task's own setup, but not required, so its turns run as they did: a turn
+  claims it with no environment, and the host runs the script only when it
+  makes a new workspace. A required one would run the script again, through
+  environment preparation, in a retained workspace it already ran in, and a
+  script that cannot run twice would fail that turn.
 - **A compute renewal policy saved before ``move_out_before_seconds``** read
   as two hours. It now says so: every allocation's policy, the CloudLab
   autoscaling policy's renewal policy, and the policy an unfinished operation
@@ -143,7 +144,7 @@ def _retire_test_snapshots() -> None:
 
 
 def _bind_unbound_conversations() -> None:
-    """Give each conversation without a binding the one its setup script makes."""
+    """Give each conversation without a binding one that keeps how its turns run."""
     op.execute(
         """
         WITH unbound AS (
@@ -155,8 +156,7 @@ def _bind_unbound_conversations() -> None:
         bound AS (
             INSERT INTO agent_environment_bindings
                 (id, user_id, repo, setup_override, has_setup_override, required)
-            SELECT binding_id, user_id, repo, setup_script, setup_script IS NOT NULL,
-                   COALESCE(setup_script, '') <> ''
+            SELECT binding_id, user_id, repo, setup_script, setup_script IS NOT NULL, FALSE
             FROM unbound
         )
         UPDATE agent_threads t

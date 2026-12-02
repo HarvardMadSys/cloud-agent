@@ -268,7 +268,8 @@ async def test_older_rows_are_settled_and_nothing_else_changes(pool) -> None:
         for job in ("stranded_parent", "failed_parent_parent", "failed_parent_child"):
             assert after["jobs"][job] == before["jobs"][job]
 
-        # Each conversation without a binding gets the one its setup makes.
+        # Each conversation without a binding gets one that carries its setup
+        # but is not required, so its turns run as they did.
         bindings = {
             name: (
                 row["repo"],
@@ -280,7 +281,7 @@ async def test_older_rows_are_settled_and_nothing_else_changes(pool) -> None:
             )
             for name, row in after["threads"].items()
         }
-        assert bindings["scripted"] == ("owner/repo", "make setup", True, True, None, None)
+        assert bindings["scripted"] == ("owner/repo", "make setup", True, False, None, None)
         assert bindings["unscripted"] == ("owner/repo", None, False, False, None, None)
         assert after["threads"]["bound"]["environment_binding_id"] == _BINDING
         assert len({row["environment_binding_id"] for row in after["threads"].values()}) == len(
