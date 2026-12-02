@@ -64,9 +64,9 @@ class ComputeProviderRegistration:
                     "host_key_source", "none" if self.id == "cloudlab" else "known_hosts"
                 )
                 if self.id == "cloudlab":
-                    # Keep persisted configurations readable by the previous
-                    # release. Its resolver rejects this marker and therefore
-                    # fails closed instead of interpreting unchecked SSH.
+                    # An unchecked key is stored as ``known_hosts`` with the
+                    # unchecked marker as its trust reference: the marker is
+                    # what turns strict checking off (``verify_host_key``).
                     result["host_key_source"] = (
                         "known_hosts" if host_key_source == "none" else host_key_source
                     )

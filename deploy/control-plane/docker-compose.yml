@@ -139,8 +139,9 @@ services:
       AGENT_WEB_BASE_URL: ${AGENT_WEB_BASE_URL:-}
 
       # --- This service's own secrets ---------------------------------------
-      # Legacy values are imported once. Missing runtime keys are configured
-      # through administrator setup; no service uses a default signing secret.
+      # Values set here are imported once, on first start. Missing runtime keys
+      # are configured through administrator setup; no service uses a default
+      # signing secret.
       # AGENT_SESSION_SECRET is only the fallback root for encrypted settings
       # where AGENT_SETTINGS_ENCRYPTION_KEY is unset.
       AGENT_SESSION_SECRET: ${AGENT_SESSION_SECRET:-}
@@ -306,7 +307,7 @@ services:
       # credential, and only the browser flow is refused.
       # Optional override; otherwise MCP uses AGENT_PUBLIC_API_URL.
       AGENT_MCP_PUBLIC_BASE_URL: ${AGENT_MCP_PUBLIC_BASE_URL:-}
-      # Optional legacy import; configure the managed app in Admin Settings.
+      # Optional first-start import; configure the managed app in Admin Settings.
       AGENT_MCP_GITHUB_CLIENT_ID: ${AGENT_MCP_GITHUB_CLIENT_ID:-}
       AGENT_MCP_GITHUB_CLIENT_SECRET: ${AGENT_MCP_GITHUB_CLIENT_SECRET:-}
 
