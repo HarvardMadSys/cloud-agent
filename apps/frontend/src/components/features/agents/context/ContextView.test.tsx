@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
@@ -19,6 +19,8 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import type { AgentJob } from '../types';
 import { ContextView } from './ContextView';
 
@@ -976,4 +978,72 @@ describe("File Activity follows the Context view's settlement", () => {
       );
     },
   );
+});
+
+// A change of language re-renders the Context view from what it holds. It used
+// to read the conversation's context again, empty the command list and read its
+// first page again, and clear an error on screen if the second read succeeded.
+describe('ContextView through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function showSwitchable() {
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <ContextView job={JOB} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
+      </LocaleProvider>,
+    );
+  }
+
+  /** Let every read already started answer, and what it starts run. */
+  async function settle() {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+
+  async function switchToChinese() {
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await settle();
+  }
+
+  const reads = () =>
+    [
+      getAgentThreadContext,
+      getThreadContextCommands,
+      getThreadContextTiming,
+      getThreadContextDna,
+      getRequestComposition,
+      getAgentFileActivity,
+      getAgentFileOperations,
+    ].map((read) => vi.mocked(read).mock.calls.length);
+
+  it('changes language in place, without reading anything again', async () => {
+    showSwitchable();
+    await screen.findByText('No commands are recorded for this conversation yet.');
+    await settle();
+    const before = reads();
+
+    await switchToChinese();
+
+    expect(reads()).toEqual(before);
+    expect(screen.getByRole('heading', { name: '上下文浏览器' })).toBeInTheDocument();
+    expect(screen.getByText('本会话还没有记录到命令执行。')).toBeInTheDocument();
+  });
+
+  it("keeps a failed read on screen through a change of language, in the service's words", async () => {
+    vi.mocked(getAgentThreadContext).mockRejectedValueOnce(
+      new Error('The context service is down.'),
+    );
+    showSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The context service is down.');
+
+    await switchToChinese();
+
+    expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('无法加载这个会话的上下文。The context service is down.重试');
+    expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
+  });
 });

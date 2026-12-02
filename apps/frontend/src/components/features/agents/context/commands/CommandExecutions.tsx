@@ -15,7 +15,7 @@ import {
   type CommandSort,
   type ThreadCommandsApi,
 } from '@/lib/api/agents';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail, railClass } from './CommandExecutionsRail';
@@ -56,8 +56,7 @@ async function fetchPage(
   apply: {
     clear: () => void;
     append: (page: ThreadCommandsApi, add: boolean) => void;
-    fail: (message: string) => void;
-    fallback: string;
+    fail: (message: Message) => void;
   },
   append: boolean,
 ) {
@@ -75,7 +74,7 @@ async function fetchPage(
     apply.append(page, append);
   } catch (cause) {
     if (signal.aborted || ticket !== generation.current) return;
-    apply.fail(cause instanceof Error && cause.message ? cause.message : apply.fallback);
+    apply.fail(failure(cause, 'executions.loadError'));
   }
 }
 
@@ -159,7 +158,8 @@ export function CommandExecutions({
   // A narrow card keeps the rail collapsed so the command list stays primary.
   const [railOpen, setRailOpen] = useState(false);
   const [pages, setPages] = useState<ThreadCommandsApi[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so no read depends on `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
 
@@ -202,7 +202,6 @@ export function CommandExecutions({
               setPages((previous) => (add && previous.length > 0 ? [...previous, page] : [page]));
             },
             fail: (message) => setError(message),
-            fallback: t('executions.loadError'),
           },
           append,
         );
@@ -217,7 +216,9 @@ export function CommandExecutions({
         }
       }
     },
-    [jobId, t],
+    // Not `t`: with it, a change of language re-ran the effect below, which
+    // emptied the list and read its first page again.
+    [jobId],
   );
 
   const cancel = useCallback(() => {
@@ -427,7 +428,7 @@ function CommandList({
   onOpenTurn,
 }: {
   page: ThreadCommandsApi | null;
-  error: string | null;
+  error: Message | null;
   executions: CommandExecutionApi[];
   more: string | null;
   loading: boolean;
@@ -442,7 +443,7 @@ function CommandList({
     return (
       <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[11px]">
         <p className="text-foreground">{t('executions.loadError')}</p>
-        <p className="mt-0.5 text-muted">{error}</p>
+        <p className="mt-0.5 text-muted">{say(t, error)}</p>
         <button
           type="button"
           onClick={onRetry}

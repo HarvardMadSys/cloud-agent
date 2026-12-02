@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -799,4 +801,74 @@ it('clears a read error after a successful retry', async () => {
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(screen.getByRole('heading', { name: 'Command Executions' })).toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Command Executions' })).toBeInTheDocument();
+});
+
+// A change of language re-renders the section from what it holds. It used to
+// empty the list and read the first page again, which also cleared an error on
+// screen when the second read succeeded.
+describe('CommandExecutions through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <CommandExecutions
+          jobId="j1"
+          conversationKey="t1"
+          onOpenPoint={vi.fn()}
+          onOpenTurn={vi.fn()}
+        />
+      </LocaleProvider>,
+    );
+  }
+
+  /** Change the language, then let anything it started run to its end. */
+  async function switchToChinese() {
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+
+  it('changes language in place, without reading the commands again', async () => {
+    mocked.mockResolvedValue(page());
+    renderSwitchable();
+    await loadedSection();
+
+    await switchToChinese();
+
+    expect(mocked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('list', { name: '命令执行' })).toBeInTheDocument();
+  });
+
+  it('keeps a failed read on screen, and says its own words again in the new language', async () => {
+    // Not an Error, so the section words the failure itself.
+    mocked.mockRejectedValueOnce('offline');
+    mocked.mockResolvedValue(page());
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Command executions could not be read.',
+    );
+
+    await switchToChinese();
+
+    expect(mocked).toHaveBeenCalledTimes(1);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('命令执行读取失败。命令执行读取失败。重试');
+    expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it("keeps the service's words as sent", async () => {
+    mocked.mockRejectedValueOnce(new Error('backend down'));
+    mocked.mockResolvedValue(page());
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('backend down');
+
+    await switchToChinese();
+
+    expect(mocked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('命令执行读取失败。backend down重试');
+  });
 });

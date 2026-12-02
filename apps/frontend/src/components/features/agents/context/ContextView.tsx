@@ -16,6 +16,7 @@ import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentJob } from '../types';
 import type { ThreadContextApi } from '@/lib/api/agents';
+import { say, type Message } from '@/lib/i18n/translate';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
 import { ContextOverview } from './ContextOverview';
@@ -153,7 +154,7 @@ function ContextState({
   retry,
 }: {
   missing: boolean;
-  error: string | null;
+  error: Message | null;
   retry: () => void;
 }) {
   const { t } = useLocale();
@@ -161,7 +162,7 @@ function ContextState({
     return (
       <div role="alert" className="ui-card p-4 text-sm">
         <p className="text-foreground">{t('context.loadError')}</p>
-        <p className="mt-1 text-xs text-muted">{error}</p>
+        <p className="mt-1 text-xs text-muted">{say(t, error)}</p>
         <button
           type="button"
           onClick={retry}
