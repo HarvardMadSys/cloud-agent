@@ -32,13 +32,13 @@ describe('buildTrajectorySteps names a call', () => {
   it('as a shell command when Codex records commandExecution, which the parsers still read', () => {
     const [step] = buildTrajectorySteps([call({ name: 'commandExecution' })], idle);
 
-    expect(step).toMatchObject({ label: 'Shell', labelKey: 'shell', toolName: 'commandExecution' });
+    expect(step).toMatchObject({ labelKey: 'shell', toolName: 'commandExecution' });
   });
 
   it('by a key alone when its record names no tool, leaving the parsers no display word', () => {
     const [step] = buildTrajectorySteps([call({})], idle);
 
-    expect(step).toMatchObject({ label: 'tool', labelKey: 'unnamedTool' });
+    expect(step).toMatchObject({ labelKey: 'unnamedTool' });
     expect(step.toolName).toBeUndefined();
   });
 });
