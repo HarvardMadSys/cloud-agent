@@ -633,9 +633,12 @@ describe('reasoning levels', () => {
   });
 
   // The server refuses a refresh that could read neither listing (a 503, a
-  // timeout, a refused key), and keeps the levels it had.
+  // timeout), and keeps the levels it had; when both refused the key, it says
+  // so instead, since trying again later cannot help.
   const unreadable = () =>
     new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
+  const keyRefused = () =>
+    new APIError('model_connection_key_refused', 'Nothing was changed.', 422);
 
   it("says plainly when the provider's model list could not be read", async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
@@ -656,6 +659,19 @@ describe('reasoning levels', () => {
     ).toBeVisible();
   });
 
+  it('says to update the key when the provider refused it, not to try again later', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const alert = await within(region()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
+    );
+    expect(alert).not.toHaveTextContent('try again later');
+  });
+
   describe('in Chinese', () => {
     beforeAll(async () => {
       await loadDictionary('zh-CN');
@@ -667,6 +683,15 @@ describe('reasoning levels', () => {
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('alert')).toHaveTextContent(
         '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
+      );
+    });
+
+    it('says that the provider refused the key, and to update it', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '服务商拒绝了此连接的密钥，未做任何更改。请更新密钥，保存时会重新读取推理强度。',
       );
     });
   });

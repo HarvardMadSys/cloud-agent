@@ -18,14 +18,17 @@ beside its verification, within its own reservation and deadline; the
 owner's "refresh" reads them for a saved connection for one hourly check. A
 listing that fails reads as ``unknown``, never "unsupported", and never fails
 a save. A refresh reads the endpoint and key its facts came from, so a listing
-it cannot read keeps the facts last read from it (``refreshed_efforts``). How
-the answers are read is ``domain.model_efforts``.
+it cannot read keeps the facts last read from it (``refreshed_efforts``), and
+one that can read neither tells a refused key from a failure a retry may cure
+(``EffortRead.key_refused``). How the answers are read is
+``domain.model_efforts``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -53,6 +56,32 @@ ANTHROPIC_LISTING_QUERY = "?limit=1000"
 READ_TIMEOUT_S = 70.0
 
 
+@dataclass(frozen=True)
+class EffortRead:
+    """One read of both listings: each model's facts, and how each listing failed.
+
+    ``facts`` is what each model's check entry stores,
+    ``{model: {"efforts": {<protocol>: fact}, "efforts_checked_at": iso}}``.
+    A ``*_failure`` is the category its listing failed with (``CheckStop``'s,
+    such as ``auth`` or ``upstream_error``), empty when it was read.
+    """
+
+    facts: dict[str, dict[str, Any]]
+    openai_failure: str = ""
+    anthropic_failure: str = ""
+
+    @property
+    def key_refused(self) -> bool:
+        """Whether both listings refused the key (401/403), so a retry with it cannot help.
+
+        Only both: an endpoint refuses the other API's authentication whatever
+        the key (OpenAI's own Base URL answers the Anthropic-style request,
+        which carries no bearer token, with 401), so one refusal beside
+        another failure, such as a 503, says nothing about the key.
+        """
+        return self.openai_failure == self.anthropic_failure == "auth"
+
+
 async def _listing(
     url: str, headers: dict[str, str], transport: httpx.AsyncBaseTransport | None
 ) -> ListingRead:
@@ -73,12 +102,12 @@ async def read_effort_facts(
     models: list[str],
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> dict[str, dict[str, Any]]:
-    """Each of ``models``' effort facts at this endpoint, as stored in its check entry.
+) -> EffortRead:
+    """Each of ``models``' effort facts at this endpoint, and how each listing failed.
 
-    ``{model: {"efforts": {<protocol>: fact}, "efforts_checked_at": iso}}``.
     Never raises for the provider's behaviour: a blocked address, a timeout or
-    a refused listing is an ``unknown`` fact with its reason.
+    a refused listing is an ``unknown`` fact with its reason, and its
+    listing's failure category.
     """
     failed = ListingRead(failure="unreachable")
     try:
@@ -98,7 +127,13 @@ async def read_effort_facts(
         openai = anthropic = failed
     checked_at = datetime.now(UTC).isoformat()
     facts = effort_facts(models, anthropic=anthropic, openai=openai)
-    return {model: {"efforts": facts[model], "efforts_checked_at": checked_at} for model in models}
+    return EffortRead(
+        facts={
+            model: {"efforts": facts[model], "efforts_checked_at": checked_at} for model in models
+        },
+        openai_failure=openai.failure,
+        anthropic_failure=anthropic.failure,
+    )
 
 
 def with_efforts(
@@ -148,6 +183,7 @@ def refreshed_efforts(
 __all__ = [
     "ANTHROPIC_LISTING_QUERY",
     "READ_TIMEOUT_S",
+    "EffortRead",
     "read_effort_facts",
     "refreshed_efforts",
     "with_efforts",

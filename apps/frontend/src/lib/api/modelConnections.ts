@@ -111,6 +111,9 @@ export const VERIFICATION_FAILED = 'model_connection_verification_failed';
 /** A refresh that could read neither of the provider's model listings: nothing was written. */
 export const LISTING_UNAVAILABLE = 'model_connection_listing_unavailable';
 
+/** A refresh whose key both listings refused (401/403): nothing was written; a new key helps. */
+export const KEY_REFUSED = 'model_connection_key_refused';
+
 /** Each verified model's result, from a refused save; `null` for any other failure. */
 export function refusedModels(cause: unknown): ModelStatus[] | null {
   if (!(cause instanceof APIError) || cause.code !== VERIFICATION_FAILED) return null;
@@ -212,7 +215,8 @@ export async function updateModelConnection(
  * Read again which reasoning levels the provider declares for this
  * connection's models: one hourly check, no inference, nothing else changes.
  * A listing that cannot be read keeps the levels last read from it; when
- * neither can be read, it is refused with `LISTING_UNAVAILABLE`.
+ * neither can be read, it is refused with `KEY_REFUSED` if both refused the
+ * key, and with `LISTING_UNAVAILABLE` otherwise.
  */
 export async function refreshModelConnectionEfforts(id: string): Promise<ModelConnection> {
   return connectionJson(

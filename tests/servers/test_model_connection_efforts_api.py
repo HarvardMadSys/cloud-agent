@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixtures
     _api_key_secret,
@@ -184,7 +185,7 @@ async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listin
     view = await _create(store)
     before = copy.deepcopy(store.model_connections.rows[view["id"]])
     listings.calls.clear()
-    # A 503, a timeout or a refused key: neither listing can be read now.
+    # A 503 or a timeout: neither listing can be read now.
     listings.answers.clear()
 
     async with await _client(_settings_app(store)) as client:
@@ -199,6 +200,39 @@ async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listin
     # The listings were asked, for the check the refresh spends.
     assert len(listings.calls) == 1
     assert store.model_connections.checks.count("owner-1") == 3
+    assert _KEY not in refused.text
+
+
+@pytest.mark.parametrize(
+    ("failures", "kind", "advice"),
+    [
+        # A revoked key: both listings refuse it, and every retry would too.
+        (("auth", "auth"), "model_connection_key_refused", "update the key"),
+        # OpenAI's own Base URL refuses the Anthropic-style request whatever
+        # the key; beside a 503 the key is not the cause.
+        (("upstream_error", "auth"), "model_connection_listing_unavailable", "try again later"),
+        (("unreachable", "unreachable"), "model_connection_listing_unavailable", "try again later"),
+    ],
+)
+async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
+    listings, failures, kind, advice
+):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    listings.answers.clear()
+    listings.failures = failures
+
+    async with await _client(_settings_app(store)) as client:
+        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == kind
+    assert "Nothing was changed" in error["message"]
+    assert advice in error["message"]
+    assert store.model_connections.rows[view["id"]] == before
     assert _KEY not in refused.text
 
 

@@ -101,6 +101,8 @@ export const modelConnectionsEn = {
     'Could not refresh the reasoning levels. Nothing was changed; try again later.',
   'connections.refreshEffortsUnreadable':
     "Could not read the provider's model list. Nothing was changed; try again later.",
+  'connections.refreshEffortsKeyRefused':
+    "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
   'connections.refreshingEfforts': 'Refreshing…',
   'connections.refreshEffortsChanged': 'Reasoning levels updated from the provider.',
   'connections.refreshEffortsSame':

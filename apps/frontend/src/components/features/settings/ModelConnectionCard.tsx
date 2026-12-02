@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   deleteModelConnection,
+  KEY_REFUSED,
   LISTING_UNAVAILABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
@@ -26,17 +27,20 @@ function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
 type CardError =
   | 'connections.error'
   | 'connections.refreshEffortsFailed'
-  | 'connections.refreshEffortsUnreadable';
+  | 'connections.refreshEffortsUnreadable'
+  | 'connections.refreshEffortsKeyRefused';
 
 /**
  * What a failed refresh says. When the provider's model list could not be
- * read (its server failed, timed out or refused the key), the server keeps
- * the levels it had: neither "updated" nor "the same" would be true.
+ * read, the server keeps the levels it had: neither "updated" nor "the same"
+ * would be true. When it refused the key, trying again later cannot help, and
+ * a new key is read when it is saved.
  */
 function refreshFailure(cause: unknown): CardError {
-  return cause instanceof APIError && cause.code === LISTING_UNAVAILABLE
-    ? 'connections.refreshEffortsUnreadable'
-    : 'connections.refreshEffortsFailed';
+  if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
+  if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
+  if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
+  return 'connections.refreshEffortsFailed';
 }
 
 /** What a refresh found, and the version of the connection (`updated_at`) its answer is. */

@@ -88,6 +88,7 @@ from cloud_agent_shared.model_connections import (
 )
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository
 
 
@@ -736,6 +737,22 @@ async def discover_for_form(
     )
 
 
+def _nothing_read(read: EffortRead) -> HTTPException:
+    """Why a refresh that could read neither listing wrote nothing, and what helps."""
+    if read.key_refused:
+        return _refused(
+            422,
+            "model_connection_key_refused",
+            "The provider refused this connection's key. Nothing was changed; update the "
+            "key to read the reasoning levels again.",
+        )
+    return _refused(
+        422,
+        "model_connection_listing_unavailable",
+        "Could not read the provider's model list. Nothing was changed; try again later.",
+    )
+
+
 @router.post("/{connection_id}/refresh-efforts", response_model=ModelConnectionView)
 async def refresh_efforts(
     connection_id: str,
@@ -750,10 +767,12 @@ async def refresh_efforts(
     Only the effort facts of models verified at the connection's current state
     are written, and only while it is still that state (409 otherwise). A
     listing that cannot be read changes nothing it describes: its APIs keep
-    the facts last read; when neither listing can be read, nothing is written
-    (422 ``model_connection_listing_unavailable``, the check spent). Nothing
-    else changes and no running process is closed: a turn re-checks its level
-    when it is claimed.
+    the facts last read. When neither listing can be read, nothing is written
+    and the check is spent: 422 ``model_connection_key_refused`` when both
+    refused the key (401/403), which a new key fixes and a retry does not, and
+    ``model_connection_listing_unavailable`` otherwise. Nothing else changes
+    and no running process is closed: a turn re-checks its level when it is
+    claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -775,16 +794,12 @@ async def refresh_efforts(
             "model_connection_check_limit",
             "Too many checks in the last hour. Try again later.",
         )
-    efforts = await read_effort_facts(
+    read = await read_effort_facts(
         base_url=row["base_url"], api_key=_key(row), models=list(current)
     )
-    model_checks = refreshed_efforts(current, efforts)
+    model_checks = refreshed_efforts(current, read.facts)
     if model_checks is None:
-        raise _refused(
-            422,
-            "model_connection_listing_unavailable",
-            "Could not read the provider's model list. Nothing was changed; try again later.",
-        )
+        raise _nothing_read(read)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,
         connection_id=row["id"],

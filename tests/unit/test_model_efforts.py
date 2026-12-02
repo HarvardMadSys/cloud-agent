@@ -433,13 +433,14 @@ async def test_one_read_makes_two_listing_requests_with_each_apis_own_authentica
     async def resolve(host: str, port: int) -> list[str]:
         return ["93.184.216.34"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://gateway.example/v1",
         api_key="sk-owner-fixture",
         models=[DEEPSEEK_LIKE, "plain-chat"],
         resolve=resolve,
         transport=httpx.MockTransport(answer),
     )
+    facts = read.facts
 
     assert sorted(str(r.url) for r in seen) == [
         "https://gateway.example/v1/models",
@@ -469,14 +470,14 @@ async def test_a_listing_that_fails_is_unknown_and_never_raises():
     async def resolve(host: str, port: int) -> list[str]:
         return ["93.184.216.34"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://provider.example/v1",
         api_key="k",
         models=["m"],
         resolve=resolve,
         transport=httpx.MockTransport(answer),
     )
-    assert _statuses(facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
+    assert _statuses(read.facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
 
 
 async def test_a_blocked_address_reads_nothing():
@@ -485,7 +486,7 @@ async def test_a_blocked_address_reads_nothing():
     async def private(host: str, port: int) -> list[str]:
         return ["10.0.0.5"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://internal.example/v1",
         api_key="k",
         models=["m"],
@@ -493,7 +494,40 @@ async def test_a_blocked_address_reads_nothing():
         transport=httpx.MockTransport(lambda r: calls.append(r) or httpx.Response(200)),
     )
     assert calls == []
-    assert {f["reason"] for f in facts["m"]["efforts"].values()} == {"listing_unavailable"}
+    assert {f["reason"] for f in read.facts["m"]["efforts"].values()} == {"listing_unavailable"}
+
+
+async def test_a_read_says_the_key_was_refused_only_when_both_listings_refused_it():
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(openai: int, anthropic: int) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            if "anthropic-version" in request.headers:
+                return httpx.Response(anthropic, json=_gateway("anthropic"))
+            return httpx.Response(openai, json=_gateway("openai"))
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    # A revoked key: both listings refuse it, and a retry with it cannot help.
+    revoked = await read(401, 403)
+    assert (revoked.openai_failure, revoked.anthropic_failure) == ("auth", "auth")
+    assert revoked.key_refused
+    # OpenAI's own Base URL refuses the Anthropic-style request, which carries
+    # no bearer token, whatever the key: beside a 503 the key is not the cause.
+    outage = await read(503, 401)
+    assert (outage.openai_failure, outage.anthropic_failure) == ("upstream_error", "auth")
+    assert not outage.key_refused
+    # A listing that was read failed with nothing.
+    answered = await read(200, 401)
+    assert (answered.openai_failure, answered.anthropic_failure) == ("", "auth")
+    assert not answered.key_refused
 
 
 def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
