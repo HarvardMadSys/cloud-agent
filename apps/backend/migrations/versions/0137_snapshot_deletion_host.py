@@ -1,7 +1,7 @@
 """Record which host a snapshot's stored object was handed to for deletion.
 
-Revision ID: 0132_snapshot_deletion_host
-Revises: 0131_thread_stats_resume_state
+Revision ID: 0137_snapshot_deletion_host
+Revises: 0136_drop_sandbox_snapshot_state
 
 A snapshot being retired waits in ``deleting`` until a host deletes its object
 from the bucket and confirms. Any enrolled host could confirm any snapshot,
@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0132_snapshot_deletion_host"
-down_revision = "0131_thread_stats_resume_state"
+revision = "0137_snapshot_deletion_host"
+down_revision = "0136_drop_sandbox_snapshot_state"
 branch_labels = None
 depends_on = None
 
