@@ -671,23 +671,25 @@ class PostgresEnvironmentSnapshotRepository:
         if last:
             self._checked_owner = ""
 
-    async def deletions(self, limit: int = 20) -> builtins.list[dict[str, Any]]:
-        """Stored objects a host should delete, those waiting longest first.
+    async def deletions(self, host: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
+        """Stored objects ``host`` should delete, those waiting longest first.
 
         Handing one out counts as an attempt and moves it to the back, so
         objects a bucket refuses to delete (the permission is optional) never
-        hold back the rest.
+        hold back the rest. It also names ``host`` as the one whose
+        confirmation closes it (:meth:`confirm_deleted`).
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                UPDATE agent_environment_snapshots SET updated_at=NOW()
+                UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$2
                 WHERE id IN (
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
                     ORDER BY updated_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
                 limit,
+                host,
             )
         return [
             {
@@ -714,12 +716,17 @@ class PostgresEnvironmentSnapshotRepository:
             )
         return [{"snapshot_id": row["id"], "owner": owner_hash(row["user_id"])} for row in rows]
 
-    async def confirm_deleted(self, snapshot_id: str) -> bool:
-        """Record that a host deleted a snapshot's stored object."""
+    async def confirm_deleted(self, snapshot_id: str, host: str) -> bool:
+        """Record that ``host`` deleted a snapshot's stored object.
+
+        Only the host the deletion was last handed to may close it: another
+        host's word would end the retries while the object stays stored.
+        """
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 "UPDATE agent_environment_snapshots SET state='deleted', deleted_at=NOW(), updated_at=NOW() "
-                "WHERE id=$1 AND state='deleting'",
+                "WHERE id=$1 AND state='deleting' AND deletion_host=$2",
                 snapshot_id,
+                host,
             )
         return result == "UPDATE 1"

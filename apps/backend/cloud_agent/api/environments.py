@@ -705,10 +705,9 @@ async def report_test(
 async def snapshot_deletions(
     host: dict[str, str] = Depends(verify_claiming_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
-    """Snapshot objects to delete from S3, those waiting longest first."""
-    _ = host
+    """Snapshot objects this host should delete from S3, those waiting longest first."""
     snapshots = _snapshots(require_store(store))
-    return {"snapshots": await snapshots.deletions() if snapshots is not None else []}
+    return {"snapshots": await snapshots.deletions(host["host"]) if snapshots is not None else []}
 
 
 class LocalSnapshotImages(BaseModel):
@@ -738,10 +737,9 @@ async def snapshot_deleted(
     host: dict[str, str] = Depends(verify_claiming_host),
     store: Any = Depends(get_storage),
 ) -> Response:
-    """Record that this host deleted a snapshot's stored object."""
-    _ = host
+    """Record that this host deleted a snapshot's stored object it was handed."""
     if (snapshots := _snapshots(require_store(store))) is not None:
-        await snapshots.confirm_deleted(snapshot_id)
+        await snapshots.confirm_deleted(snapshot_id, host["host"])
     return Response(status_code=204)
 
 
