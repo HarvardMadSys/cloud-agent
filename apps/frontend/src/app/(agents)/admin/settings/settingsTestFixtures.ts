@@ -136,7 +136,7 @@ export function sandboxArchiveSettings(
 ): SandboxArchiveSettings {
   return {
     enabled: false,
-    s3_uri: 's3://freeinference/cloud-agent/sandbox',
+    s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
     region: 'us-east-1',
     kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
     expected_bucket_owner: '123456789012',

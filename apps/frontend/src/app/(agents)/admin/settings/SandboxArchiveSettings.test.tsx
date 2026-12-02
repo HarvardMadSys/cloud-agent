@@ -22,11 +22,11 @@ describe('sandbox archive settings card', () => {
   it('shows the bucket under its fixed prefix and an access key instead of requiring a KMS key', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />);
 
-    expect(screen.getByLabelText('S3 bucket')).toHaveValue('freeinference');
+    expect(screen.getByLabelText('S3 bucket')).toHaveValue('archive-bucket');
     expect(screen.getByLabelText('S3 bucket')).not.toHaveAttribute('readonly');
     expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('placeholder', 'my-archive-bucket');
     expect(screen.getByLabelText('S3 bucket')).toHaveAccessibleDescription(
-      'Archives go to s3://freeinference/cloud-agent/sandbox. Checkpoints and snapshots ' +
+      'Archives go to s3://archive-bucket/cloud-agent/sandbox. Checkpoints and snapshots ' +
         'stored in a previous bucket are not restored after a change.',
     );
     expect(screen.getByLabelText('AWS access key ID')).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('sandbox archive settings card', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: KMS_ARN,
@@ -210,7 +210,7 @@ describe('sandbox archive settings card', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: '',
@@ -243,7 +243,7 @@ describe('sandbox archive settings card', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: KMS_ARN,
