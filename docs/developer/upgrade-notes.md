@@ -181,8 +181,11 @@ model from the Gateway's catalog, which chooses nothing),
 removed in #1103) with their two trigger functions, and
 `agent_mcp_catalog_cache` (the MCP catalogue's cache before 0061;
 `agent_mcp_catalog_snapshots` stays). Their contents are lost. The control
-plane being replaced reads none of them and keeps serving. The downgrade puts
-every table, trigger and function back, empty.
+plane being replaced reads none of them and keeps serving. Dropping the two
+publisher tables also locks `agent_sandboxes` and `agent_jobs`; each lock is
+waited for at most five seconds, so a long read makes the migration fail and
+roll back with nothing changed, and it can be applied again. The downgrade
+puts every table, trigger and function back, empty.
 
 ### The background workers' wake-ups are dropped
 
@@ -192,25 +195,25 @@ or a sandbox group's snapshot state moved, and their functions
 `agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
 listened on that channel since the snapshot, publish and ledger workers were
 removed. It changes no rows, and the control plane being replaced keeps
-serving. The downgrade puts the triggers back.
+serving. Each trigger's table lock is waited for at most five seconds, so a
+long read makes the migration fail and roll back with nothing changed, and it
+can be applied again. The downgrade puts the triggers back.
 
 ### The runner lease's late import is finished
 
-`0134_drop_late_settings_import` drops `settings_late_imported` from
-`agent_runner_hosts`. It recorded which hosts had been offered the runner lease
-(`AGENT_LEASE_TTL`), which became a host setting after hosts had imported their
-own values once. Before dropping it, the migration settles each host never
-offered the lease: one whose last report carries a lease (41 to 900 seconds,
-not the default 120) that no administrator has set or reset, for that server or
-for every server, gets it as that server's setting now; one whose last report
-predates the lease setting has its first import opened again, so its next
-complete heartbeat imports whatever it reports that no administrator has set
-or reset. It changes only those hosts' rows. The control plane being replaced
-reads the column on every host heartbeat, so until its replacement serves,
-heartbeats fail and hosts may show as offline; apply it with the writers
-stopped, or accept that for the length of the deployment. The downgrade puts
-the column back, with the lease recorded as offered to every host whose import
-is complete.
+`0134_finish_late_settings_import` settles each host that was never offered
+the runner lease (`AGENT_LEASE_TTL`), which became a host setting after hosts
+had imported their own values once: one whose last report carries a lease (41
+to 900 seconds, not the default 120) that no administrator has set or reset,
+for that server or for every server, gets it as that server's setting now; one
+whose last report predates the lease setting has its first import opened again,
+so its next complete heartbeat imports whatever it reports that no
+administrator has set or reset. It changes only those hosts' rows, and the
+control plane being replaced keeps serving. `settings_late_imported`, which
+recorded who had been offered the lease, stays until a later revision drops
+it: this release no longer reads it, and the release being replaced reads it
+on every heartbeat. Running the migration again, or its downgrade, changes
+nothing.
 
 ## A sign-in from before browser sessions ends
 

@@ -21,6 +21,13 @@ the chain creates and no code reads.
 What they hold is lost, and none of it is read. A control plane from before
 this revision does not read or write them either.
 
+Dropping ``agent_sandbox_snapshots`` and ``agent_snapshot_jobs`` also removes
+their foreign keys' triggers on ``agent_sandboxes`` and ``agent_jobs``, which
+locks those hot tables. Each lock is waited for at most ``lock_timeout`` (five
+seconds), in both directions: a long read on one of them fails the revision,
+whose transaction rolls back with nothing changed and can be applied again,
+instead of stalling every claim and settle behind it.
+
 The downgrade puts every table, index, constraint, trigger and function back
 as the chain left them, empty.
 
@@ -38,8 +45,14 @@ branch_labels = None
 depends_on = None
 
 
+#: The longest either direction waits for a table's lock. ``LOCAL``: it ends
+#: with the revision's own transaction (``transaction_per_migration``).
+_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
+
+
 def upgrade() -> None:
     """Drop the orphan tables and the snapshot tables' trigger functions."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute("DROP TABLE agent_user_model_preferences")
     op.execute("DROP TABLE agent_pr_archive_checks")
     # Each references the other; the deferred anchor key goes first.
@@ -56,6 +69,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Put the tables, their triggers and the trigger functions back, empty."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
         """
         CREATE TABLE agent_mcp_catalog_cache (

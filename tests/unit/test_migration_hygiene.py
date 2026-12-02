@@ -263,8 +263,8 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         "agent_thread_residencies",  # 0001 -> dropped by 0004
         "agent_mcp_legacy_bindings",  # created and dropped by 0008
         "agent_mcp_transport_sessions",  # created and dropped by 0008
-        "agent_sandbox_snapshots",  # 0001 -> dropped by 0128
-        "agent_snapshot_jobs",  # 0001 -> dropped by 0128
+        "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
+        "agent_snapshot_jobs",  # 0001 -> dropped by 0132
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (

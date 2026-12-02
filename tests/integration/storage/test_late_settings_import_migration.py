@@ -1,11 +1,12 @@
-"""``0134_drop_late_settings_import`` against a real database.
+"""``0134_finish_late_settings_import`` against a real database.
 
 A host whose first import was complete before the runner lease became a host
 setting, and that has not reported since, is settled as its next report would
 have been: one whose stored report carries the lease imports it now, under the
 import's rules, and one whose report predates the lease imports again from
-its next complete report. Then ``settings_late_imported`` goes. The downgrade
-puts it back, with the lease offered to every host whose import is complete.
+its next complete report. ``settings_late_imported`` stays for a later revision
+to drop. Running the revision again changes nothing, and neither does the
+downgrade.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _BEFORE = "0133_drop_background_wakeups"
-_THIS = "0134_drop_late_settings_import"
+_THIS = "0134_finish_late_settings_import"
 _PREFIX = "late-import-"
 #: A runner report from before the lease was a host setting.
 _OLD_REPORT = {"agent_timeout_s": 7200, "source_import_max_mib": 1024}
@@ -100,7 +101,7 @@ async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
 
         apply_migrations(config, _THIS)
 
-        assert not await _column_stands(pool)
+        assert await _column_stands(pool)
         assert await _hosts(pool) == {
             "reported": ({"agent_timeout_s": 7200, "lease_ttl_s": 300}, True),
             "reported-float": ({"lease_ttl_s": 300}, True),
@@ -143,28 +144,26 @@ async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
             )
 
 
-async def test_a_downgrade_offers_the_lease_to_every_completed_import(pool) -> None:
+async def test_the_downgrade_and_a_second_run_change_nothing(pool) -> None:
     config = _db_config()
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_runner_hosts (host, settings_imported) VALUES ($1, TRUE), ($2, FALSE)",
-            _PREFIX + "imported",
-            _PREFIX + "pending",
-        )
     downgrade_to(config, _BEFORE)
     try:
-        assert await _column_stands(pool)
         async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT host, settings_late_imported FROM agent_runner_hosts WHERE host LIKE $1",
-                _PREFIX + "%",
-            )
-        assert {
-            row["host"].removeprefix(_PREFIX): row["settings_late_imported"] for row in rows
-        } == {
-            "imported": ["lease_ttl_s"],
-            "pending": [],
+            await _add(conn, "reported", local={**_OLD_REPORT, "lease_ttl_s": 300})
+            await _add(conn, "silent", local=_OLD_REPORT)
+        apply_migrations(config, _THIS)
+        settled = await _hosts(pool)
+        assert settled == {
+            "reported": ({"lease_ttl_s": 300}, True),
+            "silent": ({}, False),
         }
+
+        downgrade_to(config, _BEFORE)
+        assert await _column_stands(pool)
+        assert await _hosts(pool) == settled
+
+        apply_migrations(config, _THIS)
+        assert await _hosts(pool) == settled
     finally:
         apply_migrations(config)
         await _clean_up(pool)

@@ -18,6 +18,12 @@ and ``agent_notify_background``. The channels the control plane does listen
 on (``agent_work_available``, ``agent_job_events``, ``agent_owner_changes``,
 ``agent_mcp_decisions``) are untouched. No row changes.
 
+Each ``DROP TRIGGER``, and each ``CREATE TRIGGER`` of the downgrade, takes its
+hot table's exclusive lock. It is waited for at most ``lock_timeout`` (five
+seconds): a long read on one of them fails the revision, whose transaction
+rolls back with nothing changed and can be applied again, instead of
+stalling every claim and settle behind it.
+
 The downgrade puts the functions and triggers back as ``0032`` made them.
 
 Revision ID: 0133_drop_background_wakeups
@@ -33,6 +39,11 @@ down_revision = "0132_drop_orphan_tables"
 branch_labels = None
 depends_on = None
 
+
+#: The longest either direction waits for a table's lock. ``LOCAL``: it ends
+#: with the revision's own transaction (``transaction_per_migration``).
+_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
+
 _TRIGGERS = (
     ("agent_jobs_snapshot_due", "agent_jobs"),
     ("agent_attempts_ledger_due", "agent_attempts"),
@@ -45,6 +56,7 @@ _TRIGGERS = (
 
 def upgrade() -> None:
     """Drop the triggers, then the functions they called."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     for trigger, table in _TRIGGERS:
         op.execute(f"DROP TRIGGER {trigger} ON {table}")
     op.execute("DROP FUNCTION agent_wake_background_from_trigger()")
@@ -53,6 +65,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Put the functions and the triggers back."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
         """
         CREATE FUNCTION agent_notify_background(kind TEXT) RETURNS void

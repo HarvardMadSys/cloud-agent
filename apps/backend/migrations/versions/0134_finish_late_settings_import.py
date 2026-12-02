@@ -1,4 +1,4 @@
-"""Finish the runner lease's late import, then drop its bookkeeping.
+"""Finish the runner lease's late import.
 
 ``0110_host_late_settings`` added ``settings_late_imported``: the runner lease
 (``lease_ttl_s``) became a host setting after hosts had imported their own
@@ -17,14 +17,17 @@ report would have:
   again, so its next complete report imports the values it reports that no
   administrator has set or reset, the lease among them.
 
-Then it drops ``settings_late_imported``. A control plane from before this
-revision reads that column on every heartbeat: while one still serves, its
-heartbeats fail.
+It leaves ``settings_late_imported`` in place. Nothing in this release reads or
+writes it, but the control plane being replaced reads it on every heartbeat:
+dropping it here would fail those heartbeats until the replacement serves. A
+later revision drops it. After this one, that control plane's late import finds
+nothing left to import, so it keeps serving unchanged.
 
-The downgrade puts the column back. A host whose first import is complete is
-recorded as offered the lease, which that import included.
+Running it again changes nothing. The downgrade changes nothing either: an
+imported lease stays, as an administrator's value would, and a reopened import
+is completed by the next report under the earlier revision too.
 
-Revision ID: 0134_drop_late_settings_import
+Revision ID: 0134_finish_late_settings_import
 Revises: 0133_drop_background_wakeups
 """
 
@@ -32,14 +35,14 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0134_drop_late_settings_import"
+revision = "0134_finish_late_settings_import"
 down_revision = "0133_drop_background_wakeups"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    """Import or reopen each host the lease was never offered to, then drop the column."""
+    """Import or reopen each host the lease was never offered to."""
     op.execute(
         """
         WITH reported AS (
@@ -73,16 +76,7 @@ def upgrade() -> None:
           AND NOT COALESCE(settings_local ? 'lease_ttl_s', FALSE)
         """
     )
-    op.execute("ALTER TABLE agent_runner_hosts DROP COLUMN settings_late_imported")
 
 
 def downgrade() -> None:
-    """Put the column back; a complete first import has offered the lease."""
-    op.execute(
-        "ALTER TABLE agent_runner_hosts "
-        "ADD COLUMN settings_late_imported TEXT[] NOT NULL DEFAULT '{}'::text[]"
-    )
-    op.execute(
-        "UPDATE agent_runner_hosts SET settings_late_imported = ARRAY['lease_ttl_s'] "
-        "WHERE settings_imported"
-    )
+    """Change nothing: a settled host stays as an administrator's value would."""
