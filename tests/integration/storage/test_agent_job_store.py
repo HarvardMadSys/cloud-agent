@@ -10,16 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from tests.support.db import due_stop, heartbeat_one, reset_agent_tables
+from tests.support.db import due_stop, emptied_database, heartbeat_one
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
@@ -35,7 +33,6 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability("test-deployment"),
@@ -49,47 +46,12 @@ async def pool():
     Separate from ``store`` because it is a separate thing: the assembly owns
     its pool and does not hand it out, so a test that needs raw SQL for its
     arrange or its assertion asks for the pool it created, rather than
-    reaching past a repository into one.
+    reaching past a repository into one. Schema and backfills come from the
+    migrations: ``alembic upgrade head`` on a fresh database has to leave
+    every one of these tests passing.
     """
-    import asyncpg
-
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-
-    db_config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-    try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    # Schema and backfills come from the baseline migration now, not from
-    # the storage layer — and that is the acceptance: `alembic upgrade head`
-    # on a fresh database has to leave every one of these tests passing.
-    apply_migrations(db_config)
-
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
-
-    try:
-        yield pool
-    finally:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        await pool.close()
+    async with emptied_database() as created:
+        yield created
 
 
 @pytest_asyncio.fixture

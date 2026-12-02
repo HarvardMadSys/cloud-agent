@@ -14,16 +14,15 @@ import asyncio
 
 import asyncpg
 import pytest
-import pytest_asyncio
 from tests.support.db import live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
-    close_pool,
     db_config,
     make_account,
-    open_pool,
+    pool as pool,
+    storage as storage,
 )
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -50,20 +49,6 @@ _ULID_B = "01ARZ3NDEKTSV4RRFFQ69G5FA2"
 def _secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     config._derived.cache_clear()
-
-
-@pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
-async def storage(pool):
-    return Storage(pool)
 
 
 async def _session(storage: Storage, account_id: str, **proof: str):

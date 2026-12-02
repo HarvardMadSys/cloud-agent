@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -28,8 +27,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db_config
+from tests.support.local_accounts import pool as pool
 from tests.support.model_connections import (
     use_test_cipher,
     verified_connection,
@@ -67,22 +66,6 @@ _HOST_CREDENTIAL = "test-credential-hash"
 _REPO = "owner/name"
 
 
-def _db_config() -> dict[str, Any]:
-    """The per-worker test database; anything not named ``*_test_*`` is refused."""
-    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    name = base if worker_id == "master" else f"{base}_{worker_id}"
-    if "_test_" not in name:
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
 def _claim_body(worker_id: str) -> dict[str, Any]:
     return with_connection_capability(
         {
@@ -98,25 +81,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
             },
         }
     )
-
-
-@pytest_asyncio.fixture
-async def pool():
-    """The per-worker database at head, emptied before and after each case."""
-    config = _db_config()
-    try:
-        created = await asyncpg.create_pool(**config, min_size=1, max_size=8)
-    except Exception as exc:  # pragma: no cover - the tier's precondition
-        pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
-    apply_migrations(config)
-    async with created.acquire() as conn:
-        await reset_agent_tables(conn)
-    try:
-        yield created
-    finally:
-        async with created.acquire() as conn:
-            await reset_agent_tables(conn)
-        await created.close()
 
 
 class Api:
@@ -525,7 +489,7 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
         to_state="succeeded",
     )
 
-    config = _db_config()
+    config = db_config()
     pools = [await asyncpg.create_pool(**config, min_size=1, max_size=4) for _ in range(2)]
     try:
         replicas = [Storage(replica) for replica in pools]

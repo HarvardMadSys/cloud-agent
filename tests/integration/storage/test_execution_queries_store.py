@@ -22,7 +22,6 @@ this repository.
 from __future__ import annotations
 
 import gc
-import os
 import time
 import tracemalloc
 from dataclasses import replace
@@ -31,9 +30,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _claim, _create_job
-from tests.support.db import reset_agent_tables
+from tests.support.db import db as db, db_config
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain.execution import JobStreamState
@@ -49,7 +47,6 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-1"
 _OTHER = "user-2"
 
@@ -133,48 +130,6 @@ class _MeasuredPool:
 
 def _new_measurements() -> dict[str, int]:
     return {"queries": 0, "event_rows": 0, "event_pages": 0, "max_event_rows": 0}
-
-
-def _database_config() -> dict[str, str | int]:
-    """The isolated test database selected for this pytest worker."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean database over the shared test database."""
-    import asyncpg
-
-    config = _database_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
 
 
 @pytest_asyncio.fixture
@@ -787,7 +742,7 @@ async def test_trajectory_timings_are_one_query_for_one_hundred_turns_and_match_
         conn.add_query_logger(logged.append)
 
     reading_pool = await asyncpg.create_pool(
-        **_database_config(),
+        **db_config(),
         min_size=1,
         max_size=1,
         init=attach_query_logger,
