@@ -23,9 +23,14 @@ dropping it here would fail those heartbeats until the replacement serves. A
 later revision drops it. After this one, that control plane's late import finds
 nothing left to import, so it keeps serving unchanged.
 
-Running it again changes nothing. The downgrade changes nothing either: an
+Running it again changes nothing. The downgrade keeps what it settled: an
 imported lease stays, as an administrator's value would, and a reopened import
-is completed by the next report under the earlier revision too.
+is completed by the next report under the earlier revision too. It records
+every completed first import as having offered the lease, because nothing in
+this release writes ``settings_late_imported``: without that, the earlier
+release would treat a host whose import completed under this one as never
+offered the lease and import whatever lease it reports, a value no
+administrator chose.
 
 Revision ID: 0134_finish_late_settings_import
 Revises: 0133_drop_background_wakeups
@@ -79,4 +84,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Change nothing: a settled host stays as an administrator's value would."""
+    """Record that a complete first import, under this release too, offered the lease."""
+    op.execute(
+        "UPDATE agent_runner_hosts SET settings_late_imported = ARRAY['lease_ttl_s'] "
+        "WHERE settings_imported"
+    )

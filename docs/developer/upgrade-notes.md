@@ -212,8 +212,10 @@ administrator has set or reset. It changes only those hosts' rows, and the
 control plane being replaced keeps serving. `settings_late_imported`, which
 recorded who had been offered the lease, stays until a later revision drops
 it: this release no longer reads it, and the release being replaced reads it
-on every heartbeat. Running the migration again, or its downgrade, changes
-nothing.
+on every heartbeat. Running the migration again changes nothing. Its
+downgrade records every host whose first import is complete as having been
+offered the lease, as the release before this one expects, so that release
+imports no lease late after a rollback.
 
 ## A sign-in from before browser sessions ends
 

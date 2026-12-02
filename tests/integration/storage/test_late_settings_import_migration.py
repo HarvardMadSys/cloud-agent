@@ -5,8 +5,9 @@ setting, and that has not reported since, is settled as its next report would
 have been: one whose stored report carries the lease imports it now, under the
 import's rules, and one whose report predates the lease imports again from
 its next complete report. ``settings_late_imported`` stays for a later revision
-to drop. Running the revision again changes nothing, and neither does the
-downgrade.
+to drop. Running the revision again changes nothing. The downgrade keeps what
+it settled and records every completed first import as having offered the
+lease, so the earlier release imports no lease late.
 """
 
 from __future__ import annotations
@@ -67,6 +68,15 @@ async def _hosts(pool: asyncpg.Pool) -> dict[str, tuple[dict[str, Any], bool]]:
         row["host"].removeprefix(_PREFIX): (json.loads(row["desired"]), row["settings_imported"])
         for row in rows
     }
+
+
+async def _offered(pool: asyncpg.Pool) -> dict[str, list[str]]:
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT host, settings_late_imported FROM agent_runner_hosts WHERE host LIKE $1",
+            _PREFIX + "%",
+        )
+    return {row["host"].removeprefix(_PREFIX): list(row["settings_late_imported"]) for row in rows}
 
 
 async def _column_stands(pool: asyncpg.Pool) -> bool:
@@ -144,7 +154,7 @@ async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
             )
 
 
-async def test_the_downgrade_and_a_second_run_change_nothing(pool) -> None:
+async def test_the_downgrade_records_completed_imports_and_a_rerun_changes_nothing(pool) -> None:
     config = _db_config()
     downgrade_to(config, _BEFORE)
     try:
@@ -159,8 +169,10 @@ async def test_the_downgrade_and_a_second_run_change_nothing(pool) -> None:
         }
 
         downgrade_to(config, _BEFORE)
-        assert await _column_stands(pool)
         assert await _hosts(pool) == settled
+        # The earlier release must not import a lease late for a host whose
+        # first import completed, so the downgrade records it as offered.
+        assert await _offered(pool) == {"reported": ["lease_ttl_s"], "silent": []}
 
         apply_migrations(config, _THIS)
         assert await _hosts(pool) == settled
