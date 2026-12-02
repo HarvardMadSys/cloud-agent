@@ -282,7 +282,12 @@ class HostSettingDefinition(BaseModel):
 
     key: str
     env: str = Field(
-        ..., description="The legacy host environment variable imported at enrollment."
+        ...,
+        description=(
+            "The host environment variable that gives this setting its value until "
+            "the host's first settings answer; the host's first complete heartbeat "
+            "imports a non-default value once as that server's value."
+        ),
     )
     label: str
     description: str

@@ -139,7 +139,8 @@ def _runner_local_settings(
 ) -> dict[str, float]:
     """This host's own value for each setting the runner applies.
 
-    Legacy bootstrap values, used only before the first settings heartbeat.
+    Bootstrap values, used only until the first settings answer, and reported
+    so the host's first complete heartbeat can import them.
     ``agent_timeout_s`` and ``lease_ttl`` were already read from
     ``AGENT_TIMEOUT_S`` and ``AGENT_LEASE_TTL`` or their flags. The admin
     settings replace every value, including defaults, once adopted.

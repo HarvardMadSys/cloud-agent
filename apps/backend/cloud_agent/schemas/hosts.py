@@ -524,14 +524,14 @@ class HostHeartbeatResponse(BaseModel):
         description=(
             "The complete runtime settings for this host: per-host overrides, "
             "then global admin values, then built-in defaults. Clearing an "
-            "override returns the next level's value, never a legacy environment value."
+            "override returns the next level's value, never the host's environment value."
         ),
     )
     sandbox_archive_settings: HostSandboxArchiveSettings = Field(
         ..., description="The archive policy this host should apply."
     )
-    runtime_registry_url: str | None = Field(
-        None,
+    runtime_registry_url: str = Field(
+        ...,
         max_length=2048,
         description=(
             "The npm registry this deployment downloads agent versions from; empty is "

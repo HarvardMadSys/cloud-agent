@@ -105,8 +105,7 @@ describe('settingFact', () => {
     });
     expect(settingFact(TIMEOUT, {}, host())).toMatchObject({
       admin: null,
-      source: 'own',
-      own: 3600,
+      source: 'default',
       state: 'applied',
     });
   });
@@ -131,7 +130,7 @@ describe('settingFact', () => {
     expect(factNote(fact)).toBe('deployment default · applying 1 h');
   });
 
-  it('ignores a different legacy environment value when reporting a reset', () => {
+  it("ignores the server's different environment value when reporting a reset", () => {
     const applied = settingFact(
       TIMEOUT,
       {},
@@ -140,7 +139,7 @@ describe('settingFact', () => {
         settings_applied: { agent_timeout_s: 3600 },
       }),
     );
-    expect(applied).toMatchObject({ admin: null, own: 999, state: 'applied' });
+    expect(applied).toMatchObject({ admin: null, state: 'applied' });
     expect(factNote(applied)).toBe('deployment default');
     const waiting = settingFact(
       TIMEOUT,

@@ -203,8 +203,8 @@ class HostPoolRepository(Protocol):
         Args:
             host: The authenticated host name.
             credential_hash: Digest the request authenticated with. The
-                archive revision, capacity write, and legacy settings import
-                are refused unless the row still holds it.
+                archive revision, capacity write, and settings import are
+                refused unless the row still holds it.
             capacity: The validated, normalized capacity block to store.
             capacity_sample_age_ms: How old the observation was when sent.
             physical_host: Admin grouping label; never an identity.
@@ -221,8 +221,9 @@ class HostPoolRepository(Protocol):
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: Legacy environment observations, imported once as
-                per-host overrides. Either ``None`` leaves the report in place.
+            settings_local: What the host's own environment gives each
+                setting, which its first complete report imports once as this
+                server's values. Either ``None`` leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
             sandbox_archive_settings_revision_reported: Whether the heartbeat

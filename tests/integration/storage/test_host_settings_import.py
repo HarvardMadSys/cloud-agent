@@ -1,4 +1,4 @@
-"""Legacy host environment values move into admin settings once, then obey resets."""
+"""A host's environment values move into admin settings once, then obey resets."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ async def _imported(_store, host: str) -> bool:
 
 async def test_custom_environment_is_imported_once_and_reset_uses_the_default(store):
     hosts = store.host_pool
-    credential = hash_secret("legacy")
+    credential = hash_secret("credential")
     await hosts.register_host(host="runner-a", credential_hash=credential)
-    legacy = {
+    environment = {
         **default_values(RUNNER_SETTING_KEYS),
         "agent_timeout_s": 7200.0,
         "chat_idle_timeout_s": 600,
@@ -39,12 +39,12 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(st
     }
 
     first = await hosts.record_host_heartbeat(
-        host="runner-a", credential_hash=credential, settings_local=legacy
+        host="runner-a", credential_hash=credential, settings_local=environment
     )
 
     assert first["settings_desired"] == {"agent_timeout_s": 7200, "chat_idle_timeout_s": 600}
     assert await _imported(store, "runner-a")
-    runtime = RuntimeSettings(legacy)
+    runtime = RuntimeSettings(environment)
     runtime.apply(merge_admin_values(await hosts.host_settings(), first["settings_desired"]))
     assert runtime.turn_settings()["agent_timeout_s"] == 7200
 
@@ -52,16 +52,16 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(st
         host="runner-a", changes={"agent_timeout_s": None, "chat_idle_timeout_s": None}
     )
     later = await hosts.record_host_heartbeat(
-        host="runner-a", credential_hash=credential, settings_local=legacy
+        host="runner-a", credential_hash=credential, settings_local=environment
     )
     assert later["settings_desired"] == {}
     runtime.apply(merge_admin_values(await hosts.host_settings(), later["settings_desired"]))
     assert runtime.turn_settings() == default_values(RUNNER_SETTING_KEYS)
 
 
-async def test_partial_runner_report_waits_for_the_sandbox_managers_legacy_settings(store):
+async def test_partial_runner_report_waits_for_the_sandbox_managers_settings(store):
     hosts = store.host_pool
-    credential = hash_secret("legacy")
+    credential = hash_secret("credential")
     await hosts.register_host(
         host="runner-a", credential_hash=credential, sandbox_manager_url="http://sandbox_manager"
     )
@@ -81,9 +81,9 @@ async def test_partial_runner_report_waits_for_the_sandbox_managers_legacy_setti
     assert third["settings_desired"] == second["settings_desired"]
 
 
-async def test_absent_local_report_does_not_close_the_legacy_import(store):
+async def test_absent_local_report_does_not_close_the_import(store):
     hosts = store.host_pool
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("legacy"))
+    await hosts.register_host(host="runner-a", credential_hash=hash_secret("credential"))
     await hosts.record_host_heartbeat(host="runner-a")
     assert not await _imported(store, "runner-a")
 
@@ -98,14 +98,14 @@ async def test_admin_reset_before_first_report_prevents_environment_resurrection
     store, global_change
 ):
     hosts = store.host_pool
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("legacy"))
+    await hosts.register_host(host="runner-a", credential_hash=hash_secret("credential"))
     if global_change:
         await hosts.set_host_settings(changes={"agent_timeout_s": None})
     else:
         await hosts.set_runner_host_settings(host="runner-a", changes={"agent_timeout_s": None})
 
-    legacy = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200}
-    row = await hosts.record_host_heartbeat(host="runner-a", settings_local=legacy)
+    environment = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200}
+    row = await hosts.record_host_heartbeat(host="runner-a", settings_local=environment)
     assert row["settings_desired"] == {}
     assert await _imported(store, "runner-a")
     assert (
@@ -139,7 +139,7 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     hosts = store.host_pool
     await hosts.register_host(
         host="runner-a",
-        credential_hash=hash_secret("legacy"),
+        credential_hash=hash_secret("credential"),
         sandbox_manager_url="http://sandbox_manager",
     )
     runner_local = default_values(RUNNER_SETTING_KEYS)
@@ -168,11 +168,13 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     assert effective["terminal_idle_ttl_s"] == 900
 
 
-async def test_global_reset_protects_future_hosts_without_discarding_other_legacy_values(store):
+async def test_global_reset_protects_future_hosts_without_discarding_other_environment_values(
+    store,
+):
     hosts = store.host_pool
     await hosts.set_host_settings(changes={"agent_timeout_s": None})
     await hosts.set_host_settings(changes={"agent_timeout_s": None})
-    await hosts.register_host(host="new-runner", credential_hash=hash_secret("legacy"))
+    await hosts.register_host(host="new-runner", credential_hash=hash_secret("credential"))
     row = await hosts.record_host_heartbeat(
         host="new-runner",
         settings_local={
@@ -199,7 +201,7 @@ async def test_migration_backfills_valid_custom_values_and_keeps_admin_overrides
     config = _db_config()
     downgrade_to(config, "0035_admin_settings")
     conn = await asyncpg.connect(**config)
-    legacy = {
+    environment = {
         **default_values(),
         "agent_timeout_s": 7200.0,
         "source_import_max_mib": 6000,
@@ -217,7 +219,7 @@ async def test_migration_backfills_valid_custom_values_and_keeps_admin_overrides
         await conn.execute(
             "UPDATE agent_runner_hosts SET settings_local = $1::jsonb, "
             "settings_desired = '{\"source_import_max_mib\":4096}'::jsonb WHERE host = 'runner-a'",
-            json.dumps(legacy),
+            json.dumps(environment),
         )
     finally:
         await conn.close()
@@ -233,34 +235,33 @@ async def test_migration_backfills_valid_custom_values_and_keeps_admin_overrides
     assert (await hosts.get_host(host="runner-a"))["settings_desired"] == row["settings_desired"]
 
 
-async def test_a_late_setting_imports_once_for_a_host_whose_first_import_is_done(store):
-    """The runner lease arrived after hosts imported their environment (0107)."""
+async def test_a_report_without_every_runner_setting_does_not_complete_the_import(store):
+    """The lease is one of the settings the first import waits for, then takes once."""
     hosts = store.host_pool
-    credential = hash_secret("legacy")
+    credential = hash_secret("credential")
     await hosts.register_host(host="runner-a", credential_hash=credential)
-    # A runner from before the lease setting reports everything but the lease.
-    old_report = {
+    partial = {
         key: value
         for key, value in {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200}.items()
         if key != "lease_ttl_s"
     }
     first = await hosts.record_host_heartbeat(
-        host="runner-a", credential_hash=credential, settings_local=old_report
+        host="runner-a", credential_hash=credential, settings_local=partial
     )
-    assert await _imported(store, "runner-a")
     assert first["settings_desired"] == {"agent_timeout_s": 7200}
+    assert not await _imported(store, "runner-a")
 
-    # The upgraded runner reports AGENT_LEASE_TTL=300 for the first time.
-    new_report = {**old_report, "lease_ttl_s": 300}
+    report = {**partial, "lease_ttl_s": 300}
     second = await hosts.record_host_heartbeat(
-        host="runner-a", credential_hash=credential, settings_local=new_report
+        host="runner-a", credential_hash=credential, settings_local=report
     )
     assert second["settings_desired"] == {"agent_timeout_s": 7200, "lease_ttl_s": 300}
+    assert await _imported(store, "runner-a")
 
     # An admin resets it; the same report must not bring it back.
     await hosts.set_runner_host_settings(host="runner-a", changes={"lease_ttl_s": None})
     third = await hosts.record_host_heartbeat(
-        host="runner-a", credential_hash=credential, settings_local=new_report
+        host="runner-a", credential_hash=credential, settings_local=report
     )
     assert third["settings_desired"] == {"agent_timeout_s": 7200}
     assert (
@@ -271,7 +272,7 @@ async def test_a_late_setting_imports_once_for_a_host_whose_first_import_is_done
 
 async def test_a_host_reports_the_registry_it_downloads_from(store):
     hosts = store.host_pool
-    credential = hash_secret("legacy")
+    credential = hash_secret("credential")
     await hosts.register_host(host="runner-a", credential_hash=credential)
     first = await hosts.record_host_heartbeat(host="runner-a", credential_hash=credential)
     assert first["config_reports"] == {}

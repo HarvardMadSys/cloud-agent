@@ -109,7 +109,7 @@ def _chat_idle_timeout_from_env() -> float:
 
 
 def _accepted_local_value(definition: HostSetting, raw: str | None) -> int | None:
-    """A legacy environment value ``definition`` accepts, or None to keep the default."""
+    """This host's environment value when ``definition`` accepts it, else None for the default."""
     if raw is None:
         return None
     try:
@@ -368,8 +368,8 @@ def create_app(
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
     )
-    # Legacy environment values are bootstrap observations only. The first
-    # authenticated settings push replaces all of them with admin defaults.
+    # The environment's values are bootstrap values only. The first
+    # authenticated settings push replaces every one of them.
     local_settings: dict[str, float] = {
         **_DEFAULT_SETTINGS,
         "terminal_idle_ttl_s": idle_ttl_s,

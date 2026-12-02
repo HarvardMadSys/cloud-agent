@@ -1,8 +1,10 @@
-"""Which of a host's legacy environment values a heartbeat imports as its admin values.
+"""Which of a host's environment values its first complete heartbeat imports.
 
-A host's first complete report imports its non-default values once; after
-that only a setting registered later (``LATE_IMPORT_KEYS``) that this host has
-not yet been offered may import, so an administrator's reset is never undone.
+A host reports what its own environment would give each setting it applies
+(``settings_local``). Until one report carries every such setting, each report
+imports the non-default values not yet decided, as that server's admin values;
+after that nothing is imported again, so an administrator's reset is never
+undone.
 """
 
 from __future__ import annotations
@@ -12,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
-    LATE_IMPORT_KEYS,
     RUNNER_SETTING_KEYS,
+    SANDBOX_MANAGER_SETTING_KEYS,
     admin_values,
 )
 
@@ -27,35 +29,28 @@ def plan_settings_import(
     *,
     global_settings: Mapping[str, Any],
     global_exclusions: Collection[str],
-    legacy_sandbox_manager_keys: frozenset[str],
-) -> tuple[dict[str, Any], bool, set[str]] | None:
-    """``(settings_desired, settings_imported, settings_late_imported)``, or ``None``.
+) -> tuple[dict[str, Any], bool] | None:
+    """``(settings_desired, settings_imported)``, or ``None``.
 
     ``None`` means this report imports nothing: no report, or the first import
-    is complete and every late key it carries has been offered before.
+    is complete. A value an administrator set, for this server or for every
+    server, or reset, is never replaced.
     """
-    if observed is None:
-        return None
-    offered = set(row.get("settings_late_imported") or ())
-    late = LATE_IMPORT_KEYS & observed.keys()
-    if row["settings_imported"] and not late - offered:
+    if observed is None or row["settings_imported"]:
         return None
     previous = dict(load_json(row.get("settings_desired")) or {})
     excluded = set(global_exclusions) | set(row.get("settings_import_excluded") or ())
-    importable = observed.keys() if not row["settings_imported"] else late - offered
     imports = {
         key: value
         for key, value in admin_values(dict(observed)).items()
-        if key in importable
-        and value != HOST_SETTINGS_BY_KEY[key].default
+        if value != HOST_SETTINGS_BY_KEY[key].default
         and key not in previous
         and key not in global_settings
         and key not in excluded
     }
-    # A runner from before a late key never reports it, so the first import
-    # cannot wait for one.
-    expected = (RUNNER_SETTING_KEYS - LATE_IMPORT_KEYS) | (
-        legacy_sandbox_manager_keys if row.get("sandbox_manager_url") else frozenset()
+    # The sandbox manager's values reach the report only once it has answered
+    # the runner, so a host with one is complete when both halves are in.
+    expected = RUNNER_SETTING_KEYS | (
+        SANDBOX_MANAGER_SETTING_KEYS if row.get("sandbox_manager_url") else frozenset()
     )
-    complete = bool(row["settings_imported"]) or expected <= observed.keys()
-    return {**previous, **imports}, complete, offered | late
+    return {**previous, **imports}, expected <= observed.keys()

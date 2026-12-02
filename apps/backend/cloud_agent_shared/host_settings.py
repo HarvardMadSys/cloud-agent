@@ -1,10 +1,8 @@
 """Runtime settings an admin sets from the dashboard rather than a host's ``.env``.
 
-Each setting here used to be read only from the host's environment, so changing
-one meant editing ``.env`` on every machine and redeploying. The admin pages
-now set them: the Settings page once for every server, and a server's details
-on the Servers page for that server alone. Each host picks the values up from
-its next heartbeat answer.
+The admin pages set them: the Settings page once for every server, and a
+server's details on the Servers page for that server alone. Each host picks the
+values up from its next heartbeat answer, without a redeploy.
 
 ``label`` and ``description`` are what those pages show, so a description says
 when a new value takes effect where that is not the next turn.
@@ -16,9 +14,11 @@ Precedence, highest first:
 3. the built-in default.
 
 The control plane sends the complete effective configuration on every heartbeat.
-The host's old environment variables remain a bootstrap source only, before its
-first settings answer arrives. They are reported as ``settings_local`` for
-diagnostics; clearing an admin value never reactivates an old environment value.
+A host's environment variable for a setting is only its bootstrap value, used
+until its first settings answer arrives. The host reports those values as
+``settings_local``, and its first complete heartbeat imports the non-default
+ones once as that server's values, unless an administrator has already set or
+reset them. Clearing an admin value never brings an environment value back.
 
 Both images ship this module. The control plane validates an admin's change
 against it, and the host resolves what it receives against it again, so a value
@@ -403,11 +403,6 @@ SANDBOX_MANAGER_SETTING_KEYS = frozenset(
     setting.key for setting in HOST_SETTINGS if setting.scope in ("sandbox_manager", "both")
 )
 
-#: Settings registered after hosts first imported their legacy environment.
-#: A host imports each of these from its own report once, on the first
-#: heartbeat that carries it, even when its first import is long complete.
-LATE_IMPORT_KEYS = frozenset({"lease_ttl_s"})
-
 #: The most keys a stored or reported settings map may carry.
 MAX_SETTINGS_KEYS = 32
 #: A reported value larger than this is not one any setting here could hold.
@@ -440,9 +435,9 @@ def admin_values(raw: Any, keys: Iterable[str] | None = None) -> dict[str, int]:
     """Read a stored or received map of admin values, keeping only usable ones.
 
     Tolerant on purpose. A value that was valid when it was saved can stop being
-    one when a release narrows a bound or retires a setting, and a host can be
-    sent a key it does not know yet. Dropping such an entry falls back to the
-    next level of precedence, which is what a value nobody can apply should do.
+    one when a release narrows a bound or retires a setting. Dropping such an
+    entry falls back to the next level of precedence, which is what a value
+    nobody can apply should do.
     """
     if not isinstance(raw, dict):
         return {}
@@ -506,7 +501,6 @@ def reported_values(raw: Any) -> dict[str, int | float] | None:
 __all__ = [
     "HOST_SETTINGS",
     "HOST_SETTINGS_BY_KEY",
-    "LATE_IMPORT_KEYS",
     "MAX_SETTINGS_KEYS",
     "RUNNER_SETTING_KEYS",
     "SANDBOX_MANAGER_SETTING_KEYS",

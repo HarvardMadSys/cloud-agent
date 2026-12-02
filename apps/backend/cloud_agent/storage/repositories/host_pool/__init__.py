@@ -48,11 +48,6 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-_LEGACY_SANDBOX_MANAGER_KEYS = frozenset(
-    {"terminal_idle_ttl_s", "terminal_hard_ttl_s", "terminal_max_sessions"}
-)
-
-
 class PostgresHostPoolRepository(
     EnrollmentMixin,
     HostAdminMixin,
@@ -127,8 +122,7 @@ class PostgresHostPoolRepository(
             host: The authenticated host name.
             credential_hash: Digest the request authenticated with. The
                 whole beat — liveness, archive revision, capacity write and
-                legacy settings import — is refused unless the row still
-                holds it.
+                settings import — is refused unless the row still holds it.
             capacity: The validated, normalized capacity block to store.
             capacity_sample_age_ms: How old the observation was when sent.
             physical_host: Admin grouping label; never an identity.
@@ -145,8 +139,9 @@ class PostgresHostPoolRepository(
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: Legacy environment observations, imported once as
-                per-host overrides. Either ``None`` leaves the report in place.
+            settings_local: What the host's own environment gives each
+                setting, which its first complete report imports once as this
+                server's values. Either ``None`` leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
             sandbox_archive_settings_revision_reported: Whether the heartbeat
@@ -167,10 +162,10 @@ class PostgresHostPoolRepository(
             ``None`` when its stored value does not decode.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            # Match the admin writer's lock order: policy before host. Once
-            # defaults are authoritative, a legacy observation is imported at
-            # most once and cannot resurrect an explicitly reset setting. The
-            # same read carries the policy the heartbeat answer is made of.
+            # Match the admin writer's lock order: policy before host. An
+            # environment value is imported at most once and cannot resurrect
+            # a setting an administrator reset. The same read carries the
+            # policy the heartbeat answer is made of.
             await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id"
@@ -212,8 +207,7 @@ class PostgresHostPoolRepository(
                 -- the row's: a beat delayed past a re-enrollment or a removal
                 -- must not mark the new machine online, or a removed one alive.
                 WHERE host = $1 AND ($16::text IS NULL OR credential_hash = $16)
-                RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded,
-                    settings_late_imported
+                RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                 """,
                 host,
                 slots_total,
@@ -249,7 +243,6 @@ class PostgresHostPoolRepository(
                 reported_values(dict(settings_local)) if settings_local is not None else None,
                 global_settings=global_settings,
                 global_exclusions=global_exclusions,
-                legacy_sandbox_manager_keys=_LEGACY_SANDBOX_MANAGER_KEYS,
             )
             if plan is not None and (
                 credential_hash is None
@@ -259,20 +252,17 @@ class PostgresHostPoolRepository(
                     credential_hash,
                 )
             ):
-                desired, complete, offered = plan
+                desired, complete = plan
                 row = await conn.fetchrow(
                     f"""
                     UPDATE agent_runner_hosts
-                    SET settings_desired = $2::jsonb, settings_imported = $3,
-                        settings_late_imported = $4::text[]
+                    SET settings_desired = $2::jsonb, settings_imported = $3
                     WHERE host = $1
-                    RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded,
-                        settings_late_imported
+                    RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                     """,
                     host,
                     json.dumps(desired),
                     complete,
-                    sorted(offered),
                 )
             if (
                 capacity is not None

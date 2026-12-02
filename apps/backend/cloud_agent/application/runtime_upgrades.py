@@ -66,8 +66,7 @@ _STABLE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 def configured_registry_url() -> str:
     """The saved registry (``runtime_registry_url``), ``""`` for the public one.
 
-    Before this process adopts a settings snapshot the registry reads the
-    environment, as it always did.
+    Before this process adopts a settings snapshot, it is the environment's value.
     """
     from cloud_agent.settings import text_setting
 
@@ -80,14 +79,12 @@ def registry_url() -> str:
 
 
 def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
-    """Online hosts not known to download from the saved registry, by name.
+    """Online hosts that report downloading from another registry than the saved one.
 
-    A host reports the registry its next download uses (``config_reports``).
-    One that reports another value is lagging. One that reports nothing runs a
-    release from before the report; it uses its own environment value, which
-    is unknown here. With the public registry saved that is how every
-    deployment worked before, so such a host is not counted; with any other
-    registry saved, it is, since nothing shows it has the same one.
+    Every heartbeat of a host that downloads agent versions reports the
+    registry its next download uses (``config_reports``), and every answer
+    tells it the saved one. A host that reports none downloads nothing, so no
+    update waits for it.
     """
     configured = configured_registry_url()
     lagging: list[str] = []
@@ -95,11 +92,7 @@ def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
         if host.get("status") != HOST_ONLINE:
             continue
         reported = (host.get("config_reports") or {}).get("runtime_registry_url")
-        if reported is None:
-            if configured:
-                lagging.append(str(host.get("host")))
-            continue
-        if str(reported).strip().rstrip("/") != configured:
+        if reported is not None and str(reported).strip().rstrip("/") != configured:
             lagging.append(str(host.get("host")))
     return sorted(lagging)
 
