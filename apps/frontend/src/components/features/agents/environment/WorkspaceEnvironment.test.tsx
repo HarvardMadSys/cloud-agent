@@ -83,7 +83,6 @@ const binding: EnvironmentBinding = {
   environment_id: 'env',
   environment_name: 'Development',
   revision: 2,
-  legacy: false,
   required: true,
   runtime_revision: 3,
   variables: [],
@@ -185,7 +184,6 @@ it('clears a failed read of the environment once a later read succeeds', async (
       .mockRejectedValueOnce(new Error('Temporarily unavailable'))
       .mockResolvedValue({
         binding_id: 'b',
-        legacy: false,
         runtime_revision: 1,
         variables: [],
         setup_script: '',

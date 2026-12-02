@@ -12,6 +12,7 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { renewalPolicy } from '@/test/compute';
 
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -134,18 +135,11 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
       },
       deployment_profiles: ['profile-a', 'profile-b', 'profile-spare'],
       sandbox_storage_path: '/mnt/cloud-agent',
-      renewal_policy: {
+      renewal_policy: renewalPolicy({
         enabled: true,
-        renew_before_seconds: 3600,
-        extend_to_horizon_seconds: 14400,
-        stop_new_groups_before_seconds: 1800,
-        stop_claims_before_seconds: 300,
         reason: 'Keep the staging pool available',
-        rotation_enabled: false,
-        max_node_age_seconds: 604800,
         node_types: ['m510'],
-        node_type_binding: 'phystype',
-      },
+      }),
       slot_policy: {
         formula_version: 1,
         cpu_reservation_fraction: 0.75,
@@ -541,7 +535,7 @@ describe('CloudLab auto-scaling panel', () => {
     const moveOut = screen.getByLabelText(
       'Move sandboxes to other servers before expiry (minutes, 0 = never)',
     );
-    // A stored policy that predates the setting shows the server's default.
+    // The policy's default: two hours.
     expect(moveOut).toHaveValue(120);
     fireEvent.change(moveOut, { target: { value: '90' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));

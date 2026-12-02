@@ -826,11 +826,9 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, poo
     assert await _claim(store, capable=True) is None
 
 
-async def test_a_snapshot_saved_by_a_test_is_never_handed_out_and_is_retired(
-    store, pool, monkeypatch
-):
-    snapshot_id, binding, run = await _ready_snapshot(store, pool, monkeypatch)
-    # As earlier releases saved a passing test's container.
+async def test_only_a_prebuild_snapshot_is_handed_out(store, pool, monkeypatch):
+    """A test runs its scripts with runtime values, so no container a test ran is served."""
+    _snapshot_id, binding, run = await _ready_snapshot(store, pool, monkeypatch)
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_runs SET purpose='test' WHERE id=$1", run["id"]
@@ -840,12 +838,6 @@ async def test_a_snapshot_saved_by_a_test_is_never_handed_out_and_is_retired(
         await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
         is None
     )
-    await snapshots.maintain()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT state, detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
-        )
-    assert dict(row) == {"state": "deleting", "detail": "Saved by an environment test"}
 
 
 async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, pool):

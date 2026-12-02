@@ -77,10 +77,9 @@ def _revocation_error(refused: str) -> str:
 def _member_refusal(row: Any) -> str | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
-        # A retained container whose fork helper is not proven to understand
-        # historical anchors (``NATIVE_FORK_CAPABLE``) still serves its
-        # follow-up turns, but must never turn an at-anchor fork into a
-        # latest-session fork.
+        # The group's host cannot drive a fork at this anchor the way it was
+        # tested (``NATIVE_FORK_CAPABLE``); never degrade it into a fork of the
+        # latest session.
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"
@@ -326,7 +325,7 @@ class PostgresSessionForkRepository:
                      setup_script, execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
-                     goal_created_at, goal_updated_at, plugins)
+                     goal_created_at, goal_updated_at, plugins, environment_binding_id)
                 VALUES ($1, $2, $3, $4, 'inherited', $5, $6,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                         $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'paused' END,
@@ -335,7 +334,7 @@ class PostgresSessionForkRepository:
                              ELSE 'copied from another conversation; resume it to start working' END,
                         $8, CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb)
+                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11)
                 """,
                 target_thread_id,
                 user_id,
@@ -347,10 +346,6 @@ class PostgresSessionForkRepository:
                 source_thread["goal_max_rounds"],
                 new_goal_id(),
                 json.dumps(load_json(source_thread["plugins"]) or []),
-            )
-            await conn.execute(
-                "UPDATE agent_threads SET environment_binding_id=$2 WHERE id=$1",
-                target_thread_id,
                 source_thread["environment_binding_id"],
             )
             await conn.execute(

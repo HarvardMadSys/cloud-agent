@@ -639,7 +639,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             "mcp_bindings": sorted(
                 (self._binding_summary(binding) for binding in bindings),
@@ -767,7 +766,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "id": job_id,
             "parent_job_id": parent["id"],
             "turn_no": turn_no,
-            "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
+            "base_sha": parent["base_sha"],
             "task_prompt": prompt,
             "skills": skills if skills is not None else parent.get("skills"),
             "model": model or parent["model"],
@@ -784,7 +783,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             # A person's turn, whatever its parent was: it carries the
             # conversation's goal identity and no round of its own.
@@ -859,7 +857,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "id": job_id,
             "parent_job_id": parent["id"],
             "turn_no": parent["turn_no"] + 1,
-            "base_sha": parent.get("published_commit_sha") or parent.get("base_sha"),
+            "base_sha": parent["base_sha"],
             "task_prompt": prompt,
             "metadata": dict(parent.get("metadata") or {}),
             "state": "queued",
@@ -867,7 +865,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "terminal_resume_pending": False,
             "current_attempt_id": None,
             "published_pr_url": None,
-            "published_commit_sha": None,
             "detail": None,
             "turn_source": "goal",
             "goal_id": goal_id,

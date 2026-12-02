@@ -263,6 +263,7 @@ async def _reserve_retained_chat(
         runtime_version=claim.get("runtime_version"),
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=job["execution_profile"],
+        fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
     )
     assert sandbox is not None
     residency = await store.residency.establish_residency(
@@ -286,13 +287,13 @@ async def _reserve_shared_chat(
     metadata: dict | None = None,
     plugins: list[dict] | None = None,
     task_prompt: str = "fix the flaky test",
-    fork_helper_version: str | None = None,
+    fork_helper_version: str | None = SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
     disk_limit_mib: int = 0,
     environment_selection: dict | None = None,
     repo: str | None = "example-org/example-repo",
     base_sha: str = "a" * 40,
 ) -> tuple[dict, dict, dict]:
-    """Create, claim, and reserve one capability-gated shared-live chat."""
+    """Create, claim, and reserve one shared-live chat; its group records its fork helper."""
     await store.host_pool.register_host(
         host="shared-runner",
         credential_hash="test-credential-hash",
@@ -709,21 +710,21 @@ async def test_an_existing_group_keeps_its_own_fork_helper_version(
 
 
 @pytest.mark.parametrize(
-    ("fork_helper_version", "forkable_after_rebuild"),
+    ("fork_helper_version", "reviewed"),
     [(SHARED_SANDBOX_HELPER_PINS[FORK_HELPER], True), ("1", False), ("3", False), (None, False)],
 )
 async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     store: Storage,
     fork_helper_version: str | None,
-    forkable_after_rebuild: bool,
+    reviewed: bool,
 ):
     """Every release rebuilds the sandbox image; that alone must not retire a chat.
 
     The image is labelled with its source commit, so the host's digest differs
     from the group's after any deployment. Fork is then asked of the group's
-    own image — do its helpers understand a historical anchor — and both Fork
+    own image — does its helper understand a historical anchor — and both Fork
     and mid-turn input of whether the host still ships the CLI version the
-    container runs. An unrecorded or unreviewed helper keeps the old Fork rule.
+    container runs. An unrecorded or unreviewed helper is never forked at all.
     """
     job, claim, sandbox = await _reserve_shared_chat(store, fork_helper_version=fork_helper_version)
     fence = {
@@ -771,10 +772,10 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
         assert observed is not None
         return observed
 
-    # The image the group was created from answers for any group, even when
-    # its CLI has since left the host's menu: nothing about it has changed.
+    # The image the group was created from drives its CLI even when that CLI
+    # has since left the host's menu: nothing about it has changed.
     same_image = await host_runs("sha256:shared-image", ["0.0.0-elsewhere"])
-    assert same_image["native_fork_capable"] is True
+    assert same_image["native_fork_capable"] is reviewed
     assert same_image["mid_turn_input_capable"] is True
 
     # A host that no longer ships the container's CLI drives neither.
@@ -789,7 +790,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
 
     # The next release: the same CLI in a newly built image.
     rebuilt = await host_runs("sha256:next-release", [cli])
-    assert rebuilt["native_fork_capable"] is forkable_after_rebuild
+    assert rebuilt["native_fork_capable"] is reviewed
     assert rebuilt["mid_turn_input_capable"] is True
     # The gate that admits the operation agrees with the flag the page reads.
     operation = await store.session_fork.prepare_session_fork(
@@ -797,7 +798,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
         user_id=job["user_id"],
         idempotency_key="fork-after-a-rebuild",
     )
-    if forkable_after_rebuild:
+    if reviewed:
         assert operation is not None and operation.get("error") is None
         assert operation["state"] == "preparing"
     else:
@@ -888,9 +889,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         to_state="succeeded",
     )
 
-    # A newly deployed host may still retain a container created from the v1
-    # image. Ordinary follow-ups remain valid, but its old helper must never
-    # receive an at-anchor request it would silently interpret as "latest".
+    # A host that moved to another image without the container's CLI cannot
+    # drive a fork the way it was tested, so none is started there.
     before_upgrade = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert before_upgrade is not None and before_upgrade["native_fork_capable"] is True
     await store.host_pool.record_host_heartbeat(
@@ -903,7 +903,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     refused = await store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
-        idempotency_key="native-fork-old-container",
+        idempotency_key="native-fork-without-the-cli",
     )
     assert refused == {"error": "native_fork_unavailable"}
     await store.host_pool.record_host_heartbeat(
