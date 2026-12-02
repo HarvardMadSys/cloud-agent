@@ -794,9 +794,13 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local):
     shown = "".join(output)
     # The service's lines written while the script ran are counted with it;
     # what it writes after the end is drained, but what arrived before the
-    # receipt did.
+    # receipt did. Those are the lines of the moments until the helper
+    # measures the pipe, which on a busy machine can be a few hundred
+    # milliseconds (20 lines were seen under `make check`). At one line per
+    # 20 ms, 25 lines are the half second the hand-over itself may take;
+    # reading until the stream went quiet kept a second's, about 50.
     assert "last-line\n" in shown
-    assert shown.split("last-line\n", 1)[1].count("svc\n") <= 8
+    assert shown.split("last-line\n", 1)[1].count("svc\n") <= 25
     assert returned - local.status.stat().st_mtime < 0.5
 
 
