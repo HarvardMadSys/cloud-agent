@@ -126,7 +126,6 @@ export function useAgentNotifications(
           (job.state !== 'running' ||
             job.cancel_requested ||
             unconfirmedChanges.has(job.id) ||
-            !job.thread_id ||
             latestForThread(job.thread_id)?.id !== job.id)
         )
           return;
@@ -170,17 +169,15 @@ export function useAgentNotifications(
 
     function accept(job: WatchedJob): void {
       if (!current()) return;
-      if (deletedJobs.has(job.id) || (job.thread_id && deletedThreads.has(job.thread_id))) {
+      if (deletedJobs.has(job.id) || deletedThreads.has(job.thread_id)) {
         unconfirmedChanges.delete(job.id);
         return;
       }
       const pushedRevision = unconfirmedChanges.get(job.id);
-      if (pushedRevision !== undefined && (job.revision ?? -1) < pushedRevision) return;
+      if (pushedRevision !== undefined && job.revision < pushedRevision) return;
       const previous = jobs.get(job.id);
-      if (job.revision !== undefined) {
-        if (job.revision < (revisions.get(job.id) ?? -1)) return;
-        revisions.set(job.id, job.revision);
-      }
+      if (job.revision < (revisions.get(job.id) ?? -1)) return;
+      revisions.set(job.id, job.revision);
       jobs.set(job.id, {
         ...job,
         // Conversation lists omit this telemetry even after a detail read.
@@ -191,17 +188,13 @@ export function useAgentNotifications(
             : null),
       });
       unconfirmedChanges.delete(job.id);
-      if (job.thread_id && job.title)
+      if (job.title)
         acceptTitle(
           job.thread_id,
           job.title,
           'thread_revision' in job ? job.thread_revision : undefined,
         );
-      if (job.thread_id)
-        latestTurns.set(
-          job.thread_id,
-          Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no ?? 1),
-        );
+      latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
       if (TERMINAL_STATES.has(job.state)) acceptTerminal(job, previous);
     }
 
@@ -233,7 +226,7 @@ export function useAgentNotifications(
         kind: job.state as AgentNotice['kind'],
         jobId: job.id,
         attemptId: job.current_attempt_id,
-        title: (job.thread_id && titles.get(job.thread_id)) || fallbackTitle(job),
+        title: titles.get(job.thread_id) || fallbackTitle(job),
       });
     }
 
@@ -326,7 +319,7 @@ export function useAgentNotifications(
       revisions.clear();
       for (const job of retained) {
         jobs.set(job.id, job);
-        if (job.revision !== undefined) revisions.set(job.id, job.revision);
+        revisions.set(job.id, job.revision);
         unconfirmedChanges.set(job.id, job.revision);
       }
     }
@@ -400,9 +393,8 @@ export function useAgentNotifications(
       const running = new Set<string>();
       if (preferences.questions && current()) {
         for (const job of jobs.values()) {
-          const threadId = job.thread_id;
-          if (threadId && asking(job) && latestForThread(threadId)?.id === job.id)
-            running.add(threadId);
+          if (asking(job) && latestForThread(job.thread_id)?.id === job.id)
+            running.add(job.thread_id);
         }
       }
       for (const [threadId, leave] of watchedQuestions) {
@@ -426,10 +418,9 @@ export function useAgentNotifications(
     function latestForThread(threadId: string): WatchedJob | undefined {
       let latest: WatchedJob | undefined;
       for (const job of jobs.values()) {
-        if (job.thread_id === threadId && (!latest || (job.turn_no ?? 1) > (latest.turn_no ?? 1)))
-          latest = job;
+        if (job.thread_id === threadId && (!latest || job.turn_no > latest.turn_no)) latest = job;
       }
-      return latest && (latest.turn_no ?? 1) === latestTurns.get(threadId) ? latest : undefined;
+      return latest && latest.turn_no === latestTurns.get(threadId) ? latest : undefined;
     }
 
     async function refresh(): Promise<void> {

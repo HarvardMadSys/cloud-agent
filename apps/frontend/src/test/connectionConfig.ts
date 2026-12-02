@@ -13,6 +13,7 @@ const RUNTIMES = ['claude-code', 'codex', 'kilo', 'opencode', 'pi'];
  */
 export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return {
+    disabled_model_connections: 0,
     environment_limits: {},
     skill_limits: {
       max_selected: 16,

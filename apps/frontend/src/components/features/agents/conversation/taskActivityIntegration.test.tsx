@@ -18,6 +18,11 @@ afterEach(cleanup);
 
 const job = {
   id: 'job',
+  thread_id: 'thread_1',
+  parent_job_id: null,
+  turn_no: 1,
+  revision: 0,
+  output_branch: 'agent/thread_1',
   repo: 'owner/repo',
   task_prompt: 'Fix the tests',
   runtime: 'claude-code',

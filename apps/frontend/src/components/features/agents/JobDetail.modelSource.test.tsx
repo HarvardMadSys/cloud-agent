@@ -108,6 +108,10 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: null,
+    revision: 0,
+    output_branch: 'agent/ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
     cancel_requested: false,

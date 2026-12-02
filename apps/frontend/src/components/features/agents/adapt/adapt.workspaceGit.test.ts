@@ -10,6 +10,11 @@ import { createDisplayJobAdapter } from './jobAdapter';
 
 const JOB: AgentJobApi = {
   id: 'ajob_1',
+  thread_id: 'thread_1',
+  parent_job_id: null,
+  turn_no: 1,
+  revision: 0,
+  output_branch: 'agent/thread_1',
   repo: 'o/n',
   task_prompt: 'fix the flaky test\nmore detail',
   runtime: 'claude-code',

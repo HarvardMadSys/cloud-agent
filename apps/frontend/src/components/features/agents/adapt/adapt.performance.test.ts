@@ -5,6 +5,9 @@ import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 function fixture(turns = 3, eventsPerTurn = 3) {
   const jobs: AgentJobApi[] = Array.from({ length: turns }, (_, index) => ({
     id: `job-${index + 1}`,
+    parent_job_id: null,
+    revision: 0,
+    output_branch: 'agent/thread-1',
     thread_id: 'thread-1',
     turn_no: index + 1,
     repo: 'owner/repo',

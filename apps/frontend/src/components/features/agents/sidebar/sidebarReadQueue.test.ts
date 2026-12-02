@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createSidebarReadQueue, type ConversationReader } from './sidebarReadQueue';
 
-it('bounds a legacy 20-folder resync to two concurrent reads while completing every folder', async () => {
+it('bounds a 20-folder resync to two concurrent reads while completing every folder', async () => {
   const finish: (() => void)[] = [];
   let active = 0;
   let peak = 0;

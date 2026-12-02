@@ -11,7 +11,7 @@ type Read = {
   detach: () => void;
 };
 
-/** Bound initial loads and legacy/full resyncs without discarding any loaded depth. */
+/** Bound initial loads and full resyncs without discarding any loaded depth. */
 export function createSidebarReadQueue(read: ConversationReader = listAgentConversations) {
   const waiting: Read[] = [];
   let active = 0;

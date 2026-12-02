@@ -361,8 +361,6 @@ export interface AgentJob {
   elapsedLabel?: string;
   sandbox: string;
   attempts: AgentAttempt[];
-  /** Server supports fetching a single attempt's resource detail. */
-  attemptTelemetryAvailable?: boolean;
   /** Display number for the server-authoritative current attempt, when it has emitted an event. */
   currentAttemptNo?: number;
   /** Durable attempt identity shared by list and detail projections. */
@@ -401,9 +399,9 @@ export interface AgentJob {
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;
-  /** Wall time of the turn's newest attempt (legacy/default view). */
+  /** Wall time of the turn's newest attempt (the default view). */
   durationMs?: number;
-  /** Host-measured consumption for the newest attempt (legacy/default view). */
+  /** Host-measured consumption for the newest attempt (the default view). */
   resources?: TurnResources;
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;

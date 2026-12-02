@@ -138,6 +138,11 @@ describe('owner failure wording', () => {
 
 const JOB: AgentJobApi = {
   id: 'ajob_1',
+  thread_id: 'thread_1',
+  parent_job_id: null,
+  turn_no: 1,
+  revision: 0,
+  output_branch: 'agent/thread_1',
   repo: 'o/n',
   task_prompt: 'fix the flaky test\nmore detail',
   runtime: 'claude-code',
@@ -671,10 +676,6 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the publisher will use', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/ajob_1');
-  });
-
   it("carries the conversation goal and this round's report", () => {
     const job = toDisplayJob({
       ...JOB,
@@ -920,7 +921,6 @@ describe('toDisplayJob', () => {
     });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
     expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
-    expect(job.attemptTelemetryAvailable).toBe(true);
   });
 
   it('does not assign a cached snapshot to a new attempt missing from the summary', () => {
@@ -1612,22 +1612,13 @@ describe('lifecycle noise', () => {
     created_at: null,
   });
 
-  const job = {
-    id: 'ajob_1',
+  const job: AgentJobApi = {
+    ...JOB,
     repo: 'owner/repo',
     task_prompt: 'walk through this repo',
-    runtime: 'claude-code',
-    model: 'glm-5.1',
     base_sha: null,
-    state: 'succeeded' as const,
-    conversation_state: 'idle' as const,
-    cancel_requested: false,
-    current_attempt_id: 1,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
+    state: 'succeeded',
+    conversation_state: 'idle',
   };
 
   it('does not render an unknown phase as a completed milestone', () => {

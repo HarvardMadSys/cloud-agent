@@ -18,7 +18,7 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
         key: 'identity.registration_enabled',
         label: 'Registration enabled',
         description: 'Allow new users to register.',
-        category: 'Identity & access',
+        category: 'Accounts',
         kind: 'boolean',
         default: true,
         secret: false,

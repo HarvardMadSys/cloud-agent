@@ -13,6 +13,7 @@ const KMS_ARN = 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-
 
 function settings(over: Partial<SandboxArchiveSettings> = {}): SandboxArchiveSettings {
   return {
+    checkpoints_enabled: true,
     enabled: false,
     s3_uri: 's3://freeinference/cloud-agent/sandbox',
     region: 'us-east-1',

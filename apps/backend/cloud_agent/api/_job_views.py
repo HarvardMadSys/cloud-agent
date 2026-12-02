@@ -146,9 +146,9 @@ def _job_response(
     )
     return AgentJobResponse(
         id=job["id"],
-        thread_id=job.get("thread_id"),
+        thread_id=job["thread_id"],
         parent_job_id=job.get("parent_job_id"),
-        turn_no=job.get("turn_no") or 1,
+        turn_no=job["turn_no"],
         repo=job["repo"],
         task_prompt=job["task_prompt"],
         thread_preview=bool(job.get("thread_preview")),
@@ -165,16 +165,14 @@ def _job_response(
         output_branch=(
             None
             if job["repo"] is None
-            else branch_name_for(
-                sandbox.get("origin_thread_id") or job.get("thread_id") or job["id"]
-            )
+            else branch_name_for(sandbox.get("origin_thread_id") or job["thread_id"])
         ),
         state=job["state"],
-        conversation_state=job.get("conversation_state"),
+        conversation_state=job["conversation_state"],
         cancel_requested=job["cancel_requested"],
         current_attempt_id=job["current_attempt_id"],
         published_pr_url=job["published_pr_url"],
-        revision=job.get("revision") or 0,
+        revision=job["revision"],
         thread_revision=job.get("thread_revision") or 0,
         detail=job["detail"],
         forked_from_job_id=job.get("fork_source_job_id"),
