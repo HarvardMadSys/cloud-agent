@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   listModelConnections,
-  MAX_MODELS,
   type ModelConnection,
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
@@ -130,7 +129,6 @@ function Connections() {
   }
 
   const available = Boolean(data?.configured && data.enabled);
-  const maxModels = data?.max_models ?? MAX_MODELS;
   return (
     <>
       <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
@@ -162,11 +160,11 @@ function Connections() {
           {t('connections.add')}
         </button>
       ) : null}
-      {editing ? (
+      {editing && data ? (
         <ModelConnectionForm
           key={editing === 'new' ? 'new' : editing.id}
           connection={editing === 'new' ? undefined : editing}
-          maxModels={maxModels}
+          maxModels={data.max_models}
           operate={operate}
           onSaved={(connection) => {
             if (connection) saved(connection, { created: editing === 'new' });

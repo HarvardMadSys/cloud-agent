@@ -357,8 +357,7 @@ Schema changes are explicit Alembic revisions on the chain that starts
 at `apps/backend/migrations/versions/0001_schema_baseline.py`
 ([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
 creates or alters the schema, and there is no SQLAlchemy model metadata to
-autogenerate from. A database from before the independent-accounts release is
-archived, not upgraded ([the cutover](upgrade-notes.md#independent-accounts-cutover)).
+autogenerate from.
 
 Update the guide that owns a changed configuration, command or behavior:
 

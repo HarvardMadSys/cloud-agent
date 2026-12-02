@@ -72,16 +72,6 @@ async def store(db):
     return Storage(db)
 
 
-def _fence(job: dict, claim: dict, sandbox: dict) -> dict:
-    return {
-        "thread_id": job["thread_id"],
-        "attempt_id": claim["attempt_id"],
-        "lease_generation": claim["lease_generation"],
-        "sandbox_generation": sandbox["generation"],
-        "activation_generation": sandbox["activation_generation"],
-    }
-
-
 async def _residency(store: Storage, job: dict, claim: dict, sandbox: dict) -> dict:
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],

@@ -31,6 +31,8 @@ const job = (turn: number) =>
     id: `job-${turn}`,
     thread_id: 'thread',
     turn_no: turn,
+    revision: 1,
+    thread_revision: 1,
     task_prompt: `prompt ${turn}`,
     title: 'History',
     title_source: 'manual',

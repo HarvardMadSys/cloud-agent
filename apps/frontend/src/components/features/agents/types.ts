@@ -131,17 +131,13 @@ export interface AgentThreadMessage {
 export interface AgentHistoryTurn {
   jobId: string;
   turnNo: number;
-  /**
-   * State of the job that produced this turn, when the thread reported one.
-   * Absent on older payloads; a preview says nothing rather than guessing that
-   * a turn it cannot classify succeeded.
-   */
-  state?: AgentJobState;
+  /** State of the job that produced this turn. */
+  state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
-  /** How this turn came to exist and what it reported. Absent on older rows. */
+  /** How this turn came to exist and what it reported; absent for a person's turn. */
   goalTurn?: GoalTurn;
   /** When the turn ran, which places the images its tools saved under it. */
   startedAt?: string | null;
@@ -361,8 +357,6 @@ export interface AgentJob {
   elapsedLabel?: string;
   sandbox: string;
   attempts: AgentAttempt[];
-  /** Server supports fetching a single attempt's resource detail. */
-  attemptTelemetryAvailable?: boolean;
   /** Display number for the server-authoritative current attempt, when it has emitted an event. */
   currentAttemptNo?: number;
   /** Durable attempt identity shared by list and detail projections. */
@@ -410,7 +404,7 @@ export interface AgentJob {
   prUrl?: string;
   threadId?: string;
   parentJobId?: string;
-  turnNo?: number;
+  turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */
   threadMessages?: AgentThreadMessage[];
   /** Historical turns with their tool activity restored from the event log. */

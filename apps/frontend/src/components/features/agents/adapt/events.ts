@@ -202,13 +202,6 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   }
 
   if (type === 'error') {
-    // Older runs recorded a failed connection with only the host it named.
-    // Say what happened without claiming a policy blocked it: the network is
-    // open to the public internet, so a failure there is usually the target's.
-    const host = asText(payload, 'host');
-    if (host && !asText(payload, 'detail', 'text')) {
-      return { kind: 'lifecycle', text: `Could not reach ${host}`, sourceEventId };
-    }
     return {
       kind: 'lifecycle',
       text: ownerFailureMessage(asText(payload, 'detail', 'text') || 'An error occurred'),

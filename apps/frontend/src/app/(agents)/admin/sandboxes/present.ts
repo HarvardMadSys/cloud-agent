@@ -35,14 +35,14 @@ type SandboxDeletionStatus = 'pending' | 'deleted' | 'failed';
  * A request whose automatic retries stopped waits for an administrator, as a failed one does.
  */
 export function deletionStatus(sandbox: AdminSandbox): SandboxDeletionStatus | null {
-  const state = sandbox.deletion_state ?? 'none';
+  const state = sandbox.deletion_state;
   if (state === 'none') return null;
   if (state === 'deleted' || state === 'failed') return state;
   return sandbox.deletion_retry_exhausted_at ? 'failed' : 'pending';
 }
 
-export function formatDiskLimit(value: number | undefined): string {
-  if (value === undefined || value === 0) return 'No disk quota';
+export function formatDiskLimit(value: number): string {
+  if (value === 0) return 'No disk quota';
   const amount = finiteMetric(value);
   if (amount === null) return 'Unavailable disk quota';
   return amount % 1024 === 0 ? `${amount / 1024} GiB disk` : `${amount} MiB disk`;

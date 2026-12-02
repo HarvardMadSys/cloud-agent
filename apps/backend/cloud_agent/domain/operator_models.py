@@ -21,7 +21,7 @@ key is what caps spending.
 listing paths an agent CLI calls under the connection's Base URL, matched
 whole, and nothing else under that prefix.
 
-See ``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md``.
+See "Provided models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

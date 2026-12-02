@@ -3,6 +3,7 @@ import { expect, test } from './network-change';
 import {
   agentConfig,
   chatOnly,
+  connectionList,
   connectionView,
   messagesOnly,
   offers,
@@ -101,14 +102,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       });
       await page.route('**/api/v1/agent/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
-          return route.fulfill({
-            json: {
-              enabled: true,
-              configured: true,
-              max_models: 8,
-              connections: saved ? [saved] : [],
-            },
-          });
+          return route.fulfill({ json: connectionList(saved ? [saved] : [], { max_models: 8 }) });
         }
         const input = route.request().postDataJSON();
         created.push(input);
@@ -349,9 +343,7 @@ test.describe('verification without a protocol menu', () => {
       let saved: ReturnType<typeof connectionView> | null = null;
       await page.route('**/api/v1/agent/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
-          return route.fulfill({
-            json: { enabled: true, configured: true, connections: saved ? [saved] : [] },
-          });
+          return route.fulfill({ json: connectionList(saved ? [saved] : []) });
         }
         posted.push(route.request().postDataJSON());
         // The server verifies before it answers; the form waits for it.

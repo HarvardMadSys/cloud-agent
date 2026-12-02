@@ -39,11 +39,11 @@ export interface AdminSandbox {
   runtime_version: string | null;
   execution_profile: string;
   state: AdminSandboxState;
-  generation?: number;
+  generation: number;
   stop_requested_at?: string | null;
   archived_at?: string | null;
-  deletion_state?: AdminSandboxDeletionState;
-  deletion_discard?: boolean;
+  deletion_state: AdminSandboxDeletionState;
+  deletion_discard: boolean;
   deletion_requested_at?: string | null;
   deletion_request_id?: string | null;
   deletion_archive_key?: string | null;
@@ -54,14 +54,14 @@ export interface AdminSandbox {
   deletion_retry_exhausted_at?: string | null;
   memory_limit: string;
   cpu_limit: string;
-  /** Retained writable-layer quota; zero or absent on older responses means no quota. */
-  disk_limit_mib?: number;
+  /** Retained writable-layer quota; zero means no quota. */
+  disk_limit_mib: number;
   member_count: number;
   active_attempt_count: number;
   resource_usage?: AdminSandboxResourceUsage | null;
-  resident_slot_capacity?: number;
-  active_operation_count?: number;
-  snapshot_state?: string;
+  resident_slot_capacity: number;
+  active_operation_count: number;
+  snapshot_state: string;
   terminal_count?: number | null;
   terminal_count_observed_at?: string | null;
   created_at: string;
@@ -113,7 +113,7 @@ export interface AdminSandboxCheckpoint {
   state: 'reported' | 'verified' | 'superseded' | 'deleted';
   captured_at: string;
   recorded_at: string;
-  durations_ms?: Record<string, number>;
+  durations_ms: Record<string, number>;
 }
 
 export interface AdminSandboxDeletionAttempt {
@@ -151,7 +151,7 @@ export interface AdminSandboxDetail {
   observed_at: string;
   terminal_activity_error?: string | null;
   latest_checkpoint?: AdminSandboxCheckpoint | null;
-  deletion_attempts?: AdminSandboxDeletionAttempt[];
+  deletion_attempts: AdminSandboxDeletionAttempt[];
 }
 
 export interface AdminSandboxStopRequest {

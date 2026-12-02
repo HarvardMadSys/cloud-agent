@@ -176,22 +176,6 @@ describe('settings categories', () => {
     expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
   });
 
-  it.each([
-    ['application-Identity%20%26%20access', 'Accounts'],
-    ['application-Appearance', 'General'],
-    ['application-Sign-in', 'General'],
-    ['application-Security', 'Security'],
-    ['application-Goals', 'Operations'],
-    ['application-Execution', 'Sandbox'],
-    ['application-Compute', 'CloudLab'],
-  ])('opens a link to the former tab %s on %s', async (tab, name) => {
-    open(`/admin/settings?tab=${tab}`);
-    await waitFor(() =>
-      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true'),
-    );
-    expect(panel(name)).toBeVisible();
-  });
-
   it('shows execution and compute services on the Sandbox and CloudLab tabs', async () => {
     open('/admin/settings?tab=sandbox');
     const execution = await screen.findByRole('region', { name: 'Sandbox execution' });

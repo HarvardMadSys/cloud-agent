@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 18:36+0000\n"
+"POT-Creation-Date: 2026-11-30 23:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -763,12 +763,12 @@ msgid ""
 msgstr ""
 "每个 pull request，无论来自 fork 还是本仓库的分支，都在可丢弃的 GitHub 托管虚拟机上运行（ARM64 产物用 "
 "`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只拿到只读令牌（checkout "
-"不会保存它），从镜像仓库匿名拉取，也不提供任何机密。推送到 `dev` 和 "
-"`main`、经授权的手动触发、发布和同步优先使用自托管 runner 池：每个工作流的第一个任务通过 API 查询是否有在线的 "
-"`ci-general` 或 `image-verify-arm64` runner，没有时任务回退到 `ubuntu-24.04` 或 "
-"`ubuntu-24.04-arm`。列出 runner 需要 `RUNNER_POOLS_TOKEN` 机密（Administration: "
-"read）；没有它时这些任务全部在托管虚拟机上运行。x64 镜像任务和真实 Kata 资格验证只使用 `image-verify-x64`。"
-"每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder 构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 "
+"不会保存它），从镜像仓库匿名拉取，也不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发、发布和同步优先使用自托管 runner"
+" 池：每个工作流的第一个任务通过 API 查询是否有在线的 `ci-general` 或 `image-verify-arm64` "
+"runner，没有时任务回退到 `ubuntu-24.04` 或 `ubuntu-24.04-arm`。列出 runner 需要 "
+"`RUNNER_POOLS_TOKEN` 机密（Administration: read）；没有它时这些任务全部在托管虚拟机上运行。x64 "
+"镜像任务和真实 Kata 资格验证只使用 `image-verify-x64`。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 "
+"builder 构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 "
 "`buildcache-<artifact>-<ISO week>` 标签，所以每周的第一次发布会从头构建。"
 
 #: ../developer/development.md:292
@@ -880,17 +880,14 @@ msgid ""
 " `apps/backend/migrations/versions/0001_schema_baseline.py` ([why it "
 "starts there](../../AGENTS.md#2-repo-map)). Service startup never creates"
 " or alters the schema, and there is no SQLAlchemy model metadata to "
-"autogenerate from. A database from before the independent-accounts "
-"release is archived, not upgraded ([the cutover](upgrade-notes.md"
-"#independent-accounts-cutover))."
+"autogenerate from."
 msgstr ""
 "schema 改动是显式的 Alembic 修订，接在从 "
 "`apps/backend/migrations/versions/0001_schema_baseline.py` "
 "开始的链上（[为什么从这里开始](../../AGENTS.md#2-repo-map)）。服务启动时从不创建或修改 "
-"schema，也没有可用于自动生成的 SQLAlchemy 模型元数据。独立账号版本之前的数据库只归档，不升级（见[切换说明](upgrade-"
-"notes.md#independent-accounts-cutover)）。"
+"schema，也没有可用于自动生成的 SQLAlchemy 模型元数据。"
 
-#: ../developer/development.md:363
+#: ../developer/development.md:362
 msgid "Update the guide that owns a changed configuration, command or behavior:"
 msgstr "改动了配置、命令或行为时，更新负责它的指南："
 
@@ -942,7 +939,7 @@ msgstr "发布产物与验证"
 msgid "[Release guide](../../deploy/release/README.md)"
 msgstr "[发布指南](../../deploy/release/README.md)"
 
-#: ../developer/development.md:373
+#: ../developer/development.md:372
 #, python-brace-format
 msgid ""
 "This site is built with Sphinx and MyST from `docs/developer/`. List a "
@@ -963,7 +960,7 @@ msgstr ""
 "`make docs-verify`；CI 的 Docs Build "
 "任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
 
-#: ../developer/development.md:383
+#: ../developer/development.md:382
 msgid ""
 "Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
 "rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"
