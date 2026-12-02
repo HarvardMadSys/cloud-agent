@@ -299,7 +299,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Usage and history',
     advanced: true,
-    keys: ['ledger_idle_s', 'capacity_history_retention_s'],
+    keys: ['capacity_history_retention_s'],
   },
   {
     title: 'Main API',

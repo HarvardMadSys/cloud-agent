@@ -400,17 +400,7 @@ def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
         raise Refused(
             "conflict",
             "native_context_unavailable",
-            "This historical chat has no shared native-session sandbox.",
-        )
-    sandbox = job.get("thread_sandbox") or {}
-    if sandbox.get("shared_live") is not True:
-        raise Refused(
-            "conflict",
-            "native_fork_unavailable",
-            (
-                "This historical retained chat predates shared native-session "
-                "forks. Start a new chat to use same-workspace Fork."
-            ),
+            "This chat has no shared native-session sandbox.",
         )
 
 

@@ -3457,36 +3457,6 @@ async def test_successful_turn_needs_a_persisted_native_ordinal_before_advertisi
     assert with_ordinal.json()["native_fork_available"] is True
 
 
-async def test_legacy_retained_chat_cannot_fall_back_to_a_docker_clone(
-    store: FakeStorage, monkeypatch
-):
-    """Historical one-chat containers stay readable but are never cloned."""
-
-    class SandboxManager:
-        async def __getattr__(self, _name: str):
-            raise AssertionError("legacy fork must be rejected before a host mutation")
-
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: SandboxManager())
-    app = _build_app(store)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        job_id = await _create_job(client)
-        store.jobs[job_id].update(
-            state="succeeded",
-            thread_sandbox={
-                "sandbox_id": "asbx_legacy",
-                "container_id": "container-legacy",
-                "native_session_id": "native-session-legacy",
-                "shared_live": False,
-            },
-        )
-
-        response = await client.post(f"/v1/agent/jobs/{job_id}/fork")
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["type"] == "native_fork_unavailable"
-    assert store.session_forks == {}
-
-
 @pytest.mark.parametrize("with_plugins, lease_seconds", [(False, 210), (True, 990)])
 async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
     store: FakeStorage, monkeypatch, with_plugins: bool, lease_seconds: int
