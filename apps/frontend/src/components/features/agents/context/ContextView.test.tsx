@@ -15,6 +15,7 @@ import {
   getThreadContextCommands,
   getThreadContextDna,
   getThreadContextTiming,
+  type AgentJobApiState,
   type ContextPointApi,
   type RequestCompositionApi,
   type ThreadContextApi,
@@ -922,7 +923,7 @@ describe("File Activity follows the Context view's settlement", () => {
     };
   }
 
-  function contextWithState(state: string) {
+  function contextWithState(state: AgentJobApiState) {
     const base = view();
     return {
       ...base,
@@ -934,7 +935,7 @@ describe("File Activity follows the Context view's settlement", () => {
 
   // The turn's stored state, the same turn's state on the page, and what its
   // pending file action reads as once the turn settles.
-  it.each<[string, AgentJobState, string]>([
+  it.each<[AgentJobApiState, AgentJobState, string]>([
     ['failed', 'failed', 'not_recorded'],
     ['cancelled', 'cancelled', 'not_recorded'],
     ['succeeded', 'done', 'succeeded'],

@@ -176,7 +176,6 @@ describe('RunDetails', () => {
         tab="overview"
         fallback={{
           ...CURRENT_JOB,
-          state: 'done',
           startedAt: '2026-08-19T09:00:00.000Z',
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
