@@ -143,8 +143,8 @@ anything, and setup stops before changing anything when:
 
 Retained data with missing binds needs operator repair before a retry; bootstrap
 never deletes or moves sandbox data. After a reboot, the daemons start only once
-the disk and bind mounts are present. Older API clients that omit
-`sandbox_storage_path` use the profile's `data_mount`.
+the disk and bind mounts are present. A request that omits
+`sandbox_storage_path` uses the profile's `data_mount`.
 
 ## Prepare a trusted deployment profile
 
@@ -599,10 +599,8 @@ credentials.
 - Run the policy for **two weeks with at least two automatic moves**, checking
   alerts, cleanup and retained chats.
 
-A manual staging drill on 2026-10-10 moved real sessions from Clemson to Utah
-with a 161-second pause. Losing the only
-source disk, or having no replacement capacity before expiry, can still lose
-sessions; keep off-node backups where required. Before live traffic, verify the
+Losing the only source disk, or having no replacement capacity before expiry,
+can still lose sessions; keep off-node backups where required. Before live traffic, verify the
 CloudLab profile end to end: deployment, a real task, retained continuation and
 Fork on one Host. Renewal success and unit tests, which mock HTTP and SSH, do
 not prove the profile's virtualization or network suitability.

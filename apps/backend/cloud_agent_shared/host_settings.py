@@ -403,11 +403,6 @@ SANDBOX_MANAGER_SETTING_KEYS = frozenset(
     setting.key for setting in HOST_SETTINGS if setting.scope in ("sandbox_manager", "both")
 )
 
-#: Settings registered after hosts first imported their legacy environment.
-#: A host imports each of these from its own report once, on the first
-#: heartbeat that carries it, even when its first import is long complete.
-LATE_IMPORT_KEYS = frozenset({"lease_ttl_s"})
-
 #: The most keys a stored or reported settings map may carry.
 MAX_SETTINGS_KEYS = 32
 #: A reported value larger than this is not one any setting here could hold.
@@ -506,7 +501,6 @@ def reported_values(raw: Any) -> dict[str, int | float] | None:
 __all__ = [
     "HOST_SETTINGS",
     "HOST_SETTINGS_BY_KEY",
-    "LATE_IMPORT_KEYS",
     "MAX_SETTINGS_KEYS",
     "RUNNER_SETTING_KEYS",
     "SANDBOX_MANAGER_SETTING_KEYS",

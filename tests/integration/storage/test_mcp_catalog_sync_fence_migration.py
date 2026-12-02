@@ -28,7 +28,8 @@ async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(
                    VALUES (TRUE, '[{"name":"com.example/legacy"}]'::jsonb, $1)""",
                 legacy_time,
             )
-        apply_migrations(config)
+        # Up to 0061 only: 0128 drops the cache 0061 kept beside the snapshot.
+        apply_migrations(config, "0061_mcp_catalog_sync_fence")
         async with pool.acquire() as conn:
             copied = await conn.fetchrow(
                 """SELECT entries, synced_at, registry_url, settings_revision, generation

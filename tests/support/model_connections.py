@@ -76,13 +76,3 @@ async def verified_connection(
         model: {**facts, "revision": current["config_revision"]} for model, facts in checks.items()
     }
     return current
-
-
-__all__ = [
-    "ALL_SUPPORTED",
-    "TEST_API_KEY",
-    "TEST_ENCRYPTION_KEY",
-    "use_test_cipher",
-    "verified_connection",
-    "with_connection_capability",
-]

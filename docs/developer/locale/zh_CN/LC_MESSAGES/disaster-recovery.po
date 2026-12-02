@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:34+0000\n"
+"POT-Creation-Date: 2026-11-30 23:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/disaster-recovery.md:1
 msgid "Backup and recovery"
@@ -333,16 +333,13 @@ msgstr ""
 msgid ""
 "A deployment that serves the restored database on the bundled `postgres` "
 "service sets `AGENT_POSTGRES_DB` to its name along with "
-"`AGENT_DATABASE_URL`. The database must be bound to the account system; a"
-" Gateway-era one is refused and stays an archive ([old databases"
-"](upgrade-notes.md#independent-accounts-cutover)). Do not improvise an "
-"Alembic downgrade."
+"`AGENT_DATABASE_URL`. The database must be bound to the account system. "
+"Do not improvise an Alembic downgrade."
 msgstr ""
 "在自带的 `postgres` 服务上使用恢复出来的数据库时，要把 `AGENT_POSTGRES_DB` 和 "
-"`AGENT_DATABASE_URL` 一起设为它的名称。数据库必须绑定到账号体系；网关时代的数据库会被拒绝，只作为归档保留（见[旧数据库"
-"](upgrade-notes.md#independent-accounts-cutover)）。不要临时自行做 Alembic 降级。"
+"`AGENT_DATABASE_URL` 一起设为它的名称。数据库必须绑定到账号体系。不要临时自行做 Alembic 降级。"
 
-#: ../developer/disaster-recovery.md:150
+#: ../developer/disaster-recovery.md:148
 msgid ""
 "Restore the complete stopped host state with a compatible Docker and "
 "storage driver and the right mounts, checking the mounts before starting "
@@ -353,7 +350,7 @@ msgstr ""
 "用兼容的 Docker 和存储驱动以及正确的挂载，恢复完整的已停止主机状态，启动 Docker 之前先检查挂载。保留匹配的注册凭据、命名空间和容器"
 " ID。在不接收任务的情况下启动并检查守护进程；不要运行通用的 prune 或孤儿清理，把不匹配的状态弄得像是空的。"
 
-#: ../developer/disaster-recovery.md:155
+#: ../developer/disaster-recovery.md:153
 msgid ""
 "Compare each retained group's database owner and container identity with "
 "the restored Docker labels, and reconcile stale attempts, leases and "
@@ -364,7 +361,7 @@ msgstr ""
 "把每个保留组在数据库中的所有者和容器身份与恢复出的 Docker 标签对比，并通过各自支持的恢复路径，对账过期的 "
 "attempt、租约和计算操作。容器缺失或凭据不匹配意味着恢复受阻，而不是说明另一台主机可以重建会话。"
 
-#: ../developer/disaster-recovery.md:160
+#: ../developer/disaster-recovery.md:158
 msgid ""
 "Run namespace verification and the Kata and candidate checks, then the "
 "phased deployment sequence, listeners before host live checks. Once those"
@@ -383,7 +380,7 @@ msgstr ""
 "探测。这可能会恢复执行恢复出的数据库中已经排队的工作。在外部入口仍然关闭的情况下，用一次性对话检查：登录、文件访问、保留会话续接、独立的 Fork"
 " 上下文、排队的轮次、取消、agent 创建的拉取请求，以及主机重启。只有这些检查和外部的健康与队列监控都通过之后，才重新开放准入。"
 
-#: ../developer/disaster-recovery.md:170
+#: ../developer/disaster-recovery.md:168
 msgid ""
 "Run an isolated restore drill quarterly and after changing storage "
 "topology, key handling or the deployment protocol. Record the set and "
@@ -394,7 +391,7 @@ msgstr ""
 "每季度，以及更改存储拓扑、密钥处理方式或部署协议之后，做一次隔离的恢复演练。记录恢复集和版本 "
 "ID、检查项、耗时、丢失数据的时间窗口和失败情况，不要记录 secret。静态测试、可读的转储、手动节点轮换或备份哈希都不算演练。"
 
-#: ../developer/disaster-recovery.md:175
+#: ../developer/disaster-recovery.md:173
 msgid ""
 "Moving retained sessions to another host needs a compatible full host-"
 "state restore. The exception is a stopped group whose [restorable "
@@ -410,11 +407,11 @@ msgstr ""
 "中的已停止组：一旦它的主机被移出池子、节点被确认已终止，或主机在租期结束前迁出，另一台主机会在这个组的下一个轮次恢复它。如果源磁盘、它的节点外副本和所有检查点都丢失了，就无法从"
 " Postgres 恢复原生上下文。"
 
-#: ../developer/disaster-recovery.md:183
+#: ../developer/disaster-recovery.md:181
 msgid "Recover a previous artifact release"
 msgstr "恢复到上一个产物发布"
 
-#: ../developer/disaster-recovery.md:185
+#: ../developer/disaster-recovery.md:183
 msgid ""
 "The host deployer is handed one release and does not restore an older "
 "manifest by itself. Keep each previous verified release in its own "
@@ -424,7 +421,7 @@ msgstr ""
 "主机部署程序每次只拿到一个版本，不会自己恢复旧的清单。把之前每个经过验证的版本连同审查过的锁文件，各自放在 `DEPLOY_ROOT` "
 "之外一个不可变的目录中，绝不要用失败的候选版本覆盖它。"
 
-#: ../developer/disaster-recovery.md:190
+#: ../developer/disaster-recovery.md:188
 msgid ""
 "Before rolling back, verify the previous manifest's pinned hash, the "
 "recipe hash, registry digests, platforms and labels, and the deployment "
@@ -443,13 +440,13 @@ msgstr ""
 " `upgrade head`，而 Alembic 会拒绝未知的更新版本，所以要先在隔离环境中对照当前 schema 验证。如果被拒绝，不要删除或"
 " stamp 迁移历史；请使用经过明确测试的兼容配方，或做一次停止所有写入方的完整恢复。"
 
-#: ../developer/disaster-recovery.md:201
+#: ../developer/disaster-recovery.md:199
 msgid ""
 "For a compatible rollback, on **each** machine select its previously "
 "verified directory and stable deployment root:"
 msgstr "确认兼容、准备回滚时，在**每台**机器上指定它之前验证过的发布目录和固定的部署根目录："
 
-#: ../developer/disaster-recovery.md:212
+#: ../developer/disaster-recovery.md:210
 #, python-brace-format
 msgid ""
 "Then run the [phased deployment sequence](releases.md#rolling-out-both-"

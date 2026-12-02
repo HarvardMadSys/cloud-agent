@@ -82,12 +82,10 @@ def registry_url() -> str:
 def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
     """Online hosts not known to download from the saved registry, by name.
 
-    A host reports the registry its next download uses (``config_reports``).
-    One that reports another value is lagging. One that reports nothing runs a
-    release from before the report; it uses its own environment value, which
-    is unknown here. With the public registry saved that is how every
-    deployment worked before, so such a host is not counted; with any other
-    registry saved, it is, since nothing shows it has the same one.
+    A host that downloads agent versions reports the registry its next
+    download uses (``config_reports``); one that reports another value is
+    lagging. A host that reports none downloads nothing (only a container
+    backend builds downloaded versions), so no update waits for it.
     """
     configured = configured_registry_url()
     lagging: list[str] = []
@@ -96,8 +94,6 @@ def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
             continue
         reported = (host.get("config_reports") or {}).get("runtime_registry_url")
         if reported is None:
-            if configured:
-                lagging.append(str(host.get("host")))
             continue
         if str(reported).strip().rstrip("/") != configured:
             lagging.append(str(host.get("host")))

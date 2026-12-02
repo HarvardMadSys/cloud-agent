@@ -8,10 +8,10 @@ server test over an in-memory store installs these three pieces:
   answers a test sets per account: permissions, an unavailable subject, or an
   outage;
 - :class:`SessionAccounts`, the part of the account store a session lookup
-  reads, so a real ``cals1.`` bearer or cookie authenticates through the real
+  reads, so a real browser cookie or bearer authenticates through the real
   dependencies;
 - :class:`FakeConnections`, the part of the connection store admission reads,
-  holding one verified connection per owner by default.
+  holding one verified connection per owner.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.accounts import AccountRecord
-from cloud_agent.ports.accounts import SessionOwner
+from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
     MODEL_CONNECTION_CAPABILITY,
     PROTOCOLS,
@@ -131,16 +131,15 @@ class FakeOwners:
 class SessionAccounts:
     """The account-store reads a session lookup makes, in memory.
 
-    :meth:`sign_in` returns a bearer of the session's real shape; the real
-    ``get_current_user`` hashes it under the test secret and finds the account
-    here. ``browser_state`` answers ``None``, so the token is read as a single
-    account's session.
+    :meth:`sign_in` returns a browser cookie value of the real shape, naming a
+    browser with that one account active; the real ``get_current_user``
+    hashes it under the test secret and finds the account here.
     """
 
     def __init__(self) -> None:
-        """Start with no account and no session."""
+        """Start with no account and no browser."""
         self.accounts: dict[str, AccountRecord] = {}
-        self._sessions: dict[bytes, str] = {}
+        self._browsers: dict[bytes, str] = {}
 
     def add(self, user_id: str, **record: Any) -> AccountRecord:
         """Create (or replace) ``user_id``'s account without signing it in."""
@@ -148,26 +147,25 @@ class SessionAccounts:
         return self.accounts[user_id]
 
     def sign_in(self, user_id: str, **record: Any) -> str:
-        """Create (or replace) ``user_id``'s account and return a live session for it."""
+        """Create (or replace) ``user_id``'s account and return a live browser for it."""
         self.accounts[user_id] = account_record(user_id, **record)
-        token = tokens.new_session_token()
-        self._sessions[tokens.session_hash(token)] = user_id
+        token = tokens.new_browser_token()
+        self._browsers[tokens.browser_hash(token)] = user_id
         return token
 
     def revoke_all(self) -> None:
-        """End every session, as a sign-out or a password change does."""
-        self._sessions.clear()
+        """End every browser, as a sign-out or a password change does."""
+        self._browsers.clear()
 
-    async def browser_state(self, _browser_hash: bytes) -> None:
-        """No browser holds these sessions."""
-        return None
-
-    async def session_owner(self, session_hash: bytes) -> SessionOwner | None:
-        """The live session ``session_hash`` names, with its account as it is now."""
-        user_id = self._sessions.get(session_hash)
+    async def browser_state(self, browser_hash: bytes) -> BrowserState | None:
+        """The browser ``browser_hash`` names, its account active as it is now."""
+        user_id = self._browsers.get(browser_hash)
         if user_id is None or user_id not in self.accounts:
             return None
-        return SessionOwner(session_id="sess-" + user_id, account=self.accounts[user_id])
+        member = BrowserAccount(
+            account=self.accounts[user_id], session_id="sess-" + user_id, session_live=True
+        )
+        return BrowserState(id="browser-" + user_id, active_account_id=user_id, accounts=[member])
 
     async def get_account(self, user_id: str) -> AccountRecord | None:
         """The account as it is now."""
@@ -178,11 +176,6 @@ class SessionAccounts:
 #: is assembled inline: they add ``local_accounts=SESSIONS`` and sign in with
 #: :meth:`SessionAccounts.sign_in`. Tokens are random, so tests never share one.
 SESSIONS = SessionAccounts()
-
-
-def bearer(user_id: str, **record: Any) -> dict[str, str]:
-    """An ``Authorization`` header carrying a live session for ``user_id``."""
-    return {"Authorization": f"Bearer {SESSIONS.sign_in(user_id, **record)}"}
 
 
 def connection_row(
@@ -214,43 +207,16 @@ def connection_row(
 
 
 class FakeConnections:
-    """The connection-store reads admission and the composer make, in memory.
+    """The connection-store read admission makes, in memory.
 
-    Every owner has :data:`CONNECTION_ID` unless a test removes it with
-    :meth:`remove` or replaces it with :meth:`put`.
+    Every owner has :data:`CONNECTION_ID`, and no other connection.
     """
-
-    def __init__(self) -> None:
-        """No connection is overridden yet."""
-        self.rows: dict[tuple[str, str], dict[str, Any] | None] = {}
-
-    def put(self, row: dict[str, Any]) -> None:
-        """Store ``row`` as its owner's connection."""
-        self.rows[(row["user_id"], row["id"])] = row
-
-    def remove(self, user_id: str, connection_id: str = CONNECTION_ID) -> None:
-        """``user_id`` no longer has that connection."""
-        self.rows[(user_id, connection_id)] = None
 
     async def get_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
         """The owner's connection, scoped to them."""
-        key = (user_id, connection_id)
-        if key in self.rows:
-            return self.rows[key]
         return connection_row(user_id) if connection_id == CONNECTION_ID else None
-
-    async def list_model_connections(self, *, user_id: str) -> list[dict[str, Any]]:
-        """The owner's live connections."""
-        listed = [
-            row
-            for (owner, _), row in self.rows.items()
-            if owner == user_id and row is not None and row.get("deleted_at") is None
-        ]
-        if (user_id, CONNECTION_ID) not in self.rows:
-            listed.insert(0, connection_row(user_id))
-        return listed
 
 
 def on_connection(body: dict[str, Any]) -> dict[str, Any]:
@@ -299,25 +265,3 @@ def connection_claim(body: dict[str, Any]) -> dict[str, Any]:
     if MODEL_CONNECTION_CAPABILITY not in capabilities:
         capabilities.append(MODEL_CONNECTION_CAPABILITY)
     return {**body, "attestation": {**attestation, "runner_capabilities": capabilities}}
-
-
-__all__ = [
-    "CONNECTION_ID",
-    "CONNECTION_MODEL",
-    "CONNECTION_MODELS",
-    "SESSIONS",
-    "SESSION_SECRET",
-    "TEST_PROVIDER_KEY",
-    "FakeConnections",
-    "FakeOwners",
-    "SessionAccounts",
-    "account_record",
-    "bearer",
-    "connection_access",
-    "connection_claim",
-    "connection_row",
-    "launch_connection",
-    "on_connection",
-    "residency_connection",
-    "use_session_secret",
-]

@@ -63,7 +63,7 @@ cookie from one answer to the next.
 connection; from then on the provider is no longer waited for, and the
 provider's connection is closed, whether or not an answer had begun.
 
-See ``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md``.
+See "Provided models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

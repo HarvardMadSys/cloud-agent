@@ -367,11 +367,11 @@ async def read_context_insights(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if after is not None:
         # A later page continues the first page's interval, not a new "now".
-        resolved = (await resolve_period(context_store, user["user_id"], period, None)).model_copy(
+        resolved = (await resolve_period(context_store, user["user_id"], period)).model_copy(
             update={"since": after.since, "until": after.until}
         )
     else:
-        resolved = await resolve_period(context_store, user["user_id"], period, None)
+        resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
         # Every preset starts at a UTC midnight, so each of its days is whole.
         raise _invalid("The day is outside the selected range.")

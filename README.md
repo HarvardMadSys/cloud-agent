@@ -105,8 +105,8 @@ memory limits and API.
 
 Cloud Agent is under active development. Releases are immutable artifacts built
 from a commit; there are no versioned releases yet, and configuration and APIs
-can change between commits. [ENVIRONMENT.md](ENVIRONMENT.md) marks new and
-removed settings. [FreeInference](https://freeinference.org) runs a hosted
+can change between commits. The [upgrade notes](docs/developer/upgrade-notes.md)
+say what an existing deployment must do when it upgrades. [FreeInference](https://freeinference.org) runs a hosted
 deployment at [agents.freeinference.org](https://agents.freeinference.org).
 
 ## Quick start

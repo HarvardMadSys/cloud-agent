@@ -58,16 +58,14 @@ async def _end_local_session(request: Request, response: Response) -> None:
     """Sign the browser's active account out; the cookie goes with its last account.
 
     Other accounts signed in on the browser stay signed in, with none active,
-    as in HybridInference. A cookie that names no live browser, or a
-    single-account session from before browsers, is ended and cleared; one
-    without the session's shape is only cleared.
+    as in HybridInference. A cookie that names no live browser is only
+    cleared.
     """
     from cloud_agent.accounts.session_cookie import (
         expire_local_session_cookies,
         presented_local_token,
     )
     from cloud_agent.accounts.tokens import looks_like_browser_token
-    from cloud_agent.api._local_auth import local_flows
     from cloud_agent.api._local_browser import current_browser, sign_out_of_browser
     from cloud_agent.api.deps import bearer_token
 
@@ -75,8 +73,8 @@ async def _end_local_session(request: Request, response: Response) -> None:
         request.cookies, bearer_token(request.headers.get("authorization"))
     )
     if not looks_like_browser_token(token):
-        # Nothing of the session's shape names any session or browser: there
-        # is nothing to end, only a cookie to clear.
+        # Nothing of the session's shape names any browser: there is nothing
+        # to end, only a cookie to clear.
         expire_local_session_cookies(response)
         return
     try:
@@ -85,7 +83,6 @@ async def _end_local_session(request: Request, response: Response) -> None:
             if browser.active_account_id is not None:
                 await sign_out_of_browser(request, response, browser, browser.active_account_id)
             return
-        await local_flows(request).sign_out(token)
     except Exception:
         logger.warning(
             "agent_local_sign_out_failed",

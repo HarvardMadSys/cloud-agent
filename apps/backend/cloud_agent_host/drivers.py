@@ -1,7 +1,7 @@
 """Driver → Session → Turn: the platform's handle on an Agent CLI.
 
 This is the object model used by the retained native-session design
-(``docs/agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md``),
+(``docs/developer/context-recall.md``),
 layered over the dialect adapters in :mod:`cloud_agent_host.runtimes`:
 
 - each CLI's package under **runtimes/** is its *dialect* layer — how the CLI

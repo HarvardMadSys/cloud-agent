@@ -77,10 +77,10 @@ def _revocation_error(refused: str) -> str:
 def _member_refusal(row: Any) -> str | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
-        # Existing retained v1 containers remain valid for follow-up
-        # turns.  Their bundled helpers do not understand historical
-        # anchors, however, so never degrade an at-anchor fork into a
-        # latest-session fork during a rolling upgrade.
+        # A retained container whose fork helper is not proven to understand
+        # historical anchors (``NATIVE_FORK_CAPABLE``) still serves its
+        # follow-up turns, but must never turn an at-anchor fork into a
+        # latest-session fork.
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"

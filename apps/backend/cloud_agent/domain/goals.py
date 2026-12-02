@@ -17,26 +17,9 @@ from typing import Literal
 #: parent, because a fork copies an objective without inheriting the authority
 #: to run it.
 #:
-#: ``round_limit`` is not a default stop any more — it is reachable only when the
-#: owner stated a bound themselves, and it stays in the vocabulary because rows
-#: written before that change still carry it. Resuming one releases the spent
-#: bound, so the state is never a dead end.
-GOAL_PAUSE_REASONS = (
-    "user",
-    "fork",
-    "needs_input",
-    "round_limit",
-    "execution_failed",
-    "cancelled",
-    "report_invalid",
-    "report_unavailable",
-    "runtime_unsupported",
-    "context_lost",
-    "access_denied",
-    "quota_unavailable",
-    "scheduling_failed",
-    "archived",
-)
+#: ``round_limit`` is not a default stop: it is reachable only when the owner
+#: stated a bound themselves. Resuming one releases the spent bound, so the
+#: state is never a dead end.
 GoalPauseReason = Literal[
     "user",
     "fork",

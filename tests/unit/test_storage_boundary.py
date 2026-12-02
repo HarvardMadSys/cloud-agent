@@ -34,10 +34,6 @@ STORAGE_PACKAGE = "cloud_agent.storage"
 #: What a caller outside storage is handed: the assembly, and nothing behind it.
 STORAGE_ENTRY = "cloud_agent.storage.assembly"
 
-#: Callers outside storage that still import a storage module, and why each one
-#: has not moved yet. An entry is a debt to pay down, never a way to add one.
-STORAGE_IMPORT_EXCEPTIONS: set[tuple[str, str]] = set()
-
 #: Where a concrete Postgres implementation may be named. The assembly, because
 #: assembling them is what it is for; the repositories, because they are them.
 ALLOWED_CONCRETE = {
@@ -82,28 +78,11 @@ def test_storage_modules_are_imported_only_inside_storage() -> None:
     for path in _python_files(PRODUCTION):
         if STORAGE in path.parents:
             continue
-        relative = path.relative_to(PRODUCTION.parent).as_posix()
         targets = file_imports(path, root=PRODUCTION, package_name="cloud_agent")
-        forbidden = sorted(
-            target
-            for target in targets
-            if _is_storage_internal(target) and (relative, target) not in STORAGE_IMPORT_EXCEPTIONS
-        )
+        forbidden = sorted(target for target in targets if _is_storage_internal(target))
         if forbidden:
             offenders.append(f"{path.relative_to(REPO_ROOT)}: {forbidden}")
     assert not offenders, f"a caller imports a storage module other than the assembly: {offenders}"
-
-
-def test_every_storage_import_exception_is_still_needed() -> None:
-    """An exception whose import is gone is removed, so the list only shrinks."""
-    stale = []
-    for relative, target in sorted(STORAGE_IMPORT_EXCEPTIONS):
-        path = PRODUCTION.parent / relative
-        if not path.exists() or target not in file_imports(
-            path, root=PRODUCTION, package_name="cloud_agent"
-        ):
-            stale.append((relative, target))
-    assert not stale, f"storage import exceptions no longer needed: {stale}"
 
 
 @pytest.mark.parametrize(
