@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from typing import TYPE_CHECKING, Any, TypeVar, overload
 
@@ -15,6 +16,7 @@ _Key = TypeVar("_Key")
 _Value = TypeVar("_Value")
 _Default = TypeVar("_Default")
 _MISSING = object()
+logger = logging.getLogger(__name__)
 
 
 class ChangeTrackedDict(dict[_Key, _Value]):
@@ -95,6 +97,7 @@ class QuestionHintRelay:
             raise ValueError("question-change frame has no job identity")
         if job_id != self._job_id:
             raise ValueError("question hint is for another job")
+        start_error: Exception | None = None
         with self._lock:
             if self._closed:
                 return
@@ -108,12 +111,26 @@ class QuestionHintRelay:
                 threading.Thread(
                     target=self._post_pending, name="question-hint", daemon=True
                 ).start()
-            except Exception:
+            except Exception as exc:
                 # A best-effort wake-up must not fail the authoritative turn
                 # stream. No worker was started, so discard the coalesced
                 # signal and allow the next mutation to try again.
                 self._pending = False
                 self._in_flight = False
+                start_error = exc
+        if start_error is not None:
+            # Never log while holding the relay lock, and never let a broken
+            # diagnostic handler fail the authoritative turn either.
+            try:
+                logger.warning(
+                    "question hint worker could not start",
+                    extra={
+                        "event": "question_hint_worker_start_failed",
+                        "error_type": type(start_error).__name__,
+                    },
+                )
+            except Exception:
+                pass
 
     def _post_pending(self) -> None:
         while True:

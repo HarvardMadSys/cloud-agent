@@ -128,7 +128,7 @@ def test_question_change_frame_only_reports_the_claimed_job():
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
 
-def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkeypatch):
+def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkeypatch, caplog):
     """A failed best-effort worker start is contained and the next hint recovers."""
     reported = threading.Event()
 
@@ -184,6 +184,11 @@ def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkey
     assert reported.wait(2)
     assert starts == 2
     assert control.question_hints == ["ajob_1"]
+    assert [
+        (getattr(record, "event", None), getattr(record, "error_type", None))
+        for record in caplog.records
+        if getattr(record, "event", None) == "question_hint_worker_start_failed"
+    ] == [("question_hint_worker_start_failed", "RuntimeError")]
     assert supervisor.interrupted is False
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
     assert len(relays) == 1
