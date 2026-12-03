@@ -37,6 +37,9 @@ from cloud_agent.domain.thread_stats import (
     AttemptStatsRollup,
     attempt_rollup_from_payload,
     attempt_rollup_payload,
+    normalized_runtime_input_tokens,
+    reported_token_totals,
+    reported_usage,
     summarize_thread,
     summarize_thread_rollups,
 )
@@ -313,6 +316,24 @@ def test_usage_from_resumed_rollups_equals_usage_from_events(runtime) -> None:
         events = _job(rng, "job-1", rng.randrange(1, 4))
         assert summarize_job_rollups(
             rollups=_resumed_rollups(rng, events), runtime=runtime
+        ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "pi", "codex", "opencode", None])
+def test_usage_read_in_one_pass_equals_each_figure_read_alone(runtime) -> None:
+    """Both figures come from one ordered, deduplicated pass, in any event order."""
+    rng = random.Random(f"one-pass-{runtime}")
+    for _ in range(60):
+        events = _job(rng, "job-1", rng.randrange(1, 4))
+        rng.shuffle(events)
+        expected = (
+            reported_token_totals(events),
+            normalized_runtime_input_tokens(runtime=runtime, events=events),
+        )
+        assert reported_usage(runtime=runtime, events=events) == expected
+        # One pass: even events that can be read only once give the same answer.
+        assert summarize_job_usage(
+            runtime_inputs={"events": iter(events)}, runtime=runtime
         ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
 
 

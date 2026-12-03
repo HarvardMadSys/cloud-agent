@@ -87,6 +87,8 @@ _CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
 #: Reasoning tokens, which only Codex reports. They are part of output, kept
 #: beside it and never added to it.
 _REASONING_KEYS = (REASONING_KEY,)
+#: Runtimes whose input counters establish cache-inclusive input.
+_NORMALIZED_INPUT_RUNTIMES = frozenset({"claude-code", "pi", "codex"})
 TOKEN_KEY_GROUPS = (
     _INPUT_KEYS,
     _OUTPUT_KEYS,
@@ -566,7 +568,7 @@ def rollup_normalized_input_tokens(
     events: an attempt that reported no usage adds nothing, and one whose
     calls lack a counter the runtime's convention needs leaves it unknown.
     """
-    if runtime not in {"claude-code", "pi", "codex"}:
+    if runtime not in _NORMALIZED_INPUT_RUNTIMES:
         return None
     values = [
         rollup.disjoint_input_tokens if runtime != "codex" else rollup.inclusive_input_tokens
@@ -744,23 +746,9 @@ def normalized_runtime_input_tokens(
     verified input convention. Keep the original counters alongside this
     nullable projection for diagnostics.
     """
-    if runtime not in {"claude-code", "pi", "codex"}:
+    if runtime not in _NORMALIZED_INPUT_RUNTIMES:
         return None
-    usages = list(_distinct_usage(sorted(events, key=_event_sort_key)))
-    if not usages:
-        return None
-    total = 0
-    for usage in usages:
-        keys = (
-            (_INPUT_KEYS, _CACHE_READ_KEYS, _CACHE_WRITE_KEYS)
-            if runtime in {"claude-code", "pi"}
-            else (_INPUT_KEYS,)
-        )
-        values = [_first_int(usage, group) for group in keys]
-        if any(value is None for value in values):
-            return None
-        total += sum(value for value in values if value is not None)
-    return total
+    return _normalized_input_tokens(runtime, _reported_usages(events))
 
 
 def reported_token_totals(events: Iterable[Mapping[str, Any]]) -> dict[str, int | None]:
@@ -769,8 +757,28 @@ def reported_token_totals(events: Iterable[Mapping[str, Any]]) -> dict[str, int 
     Every counter is ``None`` until some call reported it; reasoning is part of
     output and is not added to it.
     """
+    return _token_totals(_reported_usages(events))
+
+
+def reported_usage(
+    *, runtime: str | None, events: Iterable[Mapping[str, Any]]
+) -> tuple[dict[str, int | None], int | None]:
+    """:func:`reported_token_totals` and :func:`normalized_runtime_input_tokens` at once.
+
+    Both read the same calls, so the events are ordered and deduplicated once.
+    """
+    usages = _reported_usages(events)
+    return _token_totals(usages), _normalized_input_tokens(runtime, usages)
+
+
+def _reported_usages(events: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Each model call's usage once, in the store's order."""
+    return list(_distinct_usage(sorted(events, key=_event_sort_key)))
+
+
+def _token_totals(usages: Iterable[Mapping[str, Any]]) -> dict[str, int | None]:
     totals = _TokenTotals()
-    for usage in _distinct_usage(sorted(events, key=_event_sort_key)):
+    for usage in usages:
         totals.add(usage)
     return {
         "input_tokens": totals.input_tokens,
@@ -779,6 +787,25 @@ def reported_token_totals(events: Iterable[Mapping[str, Any]]) -> dict[str, int 
         "cache_write_tokens": totals.cache_write_tokens,
         "reasoning_tokens": totals.reasoning_tokens,
     }
+
+
+def _normalized_input_tokens(
+    runtime: str | None, usages: Sequence[Mapping[str, Any]]
+) -> int | None:
+    if runtime not in _NORMALIZED_INPUT_RUNTIMES or not usages:
+        return None
+    keys = (
+        (_INPUT_KEYS, _CACHE_READ_KEYS, _CACHE_WRITE_KEYS)
+        if runtime in {"claude-code", "pi"}
+        else (_INPUT_KEYS,)
+    )
+    total = 0
+    for usage in usages:
+        values = [_first_int(usage, group) for group in keys]
+        if any(value is None for value in values):
+            return None
+        total += sum(value for value in values if value is not None)
+    return total
 
 
 def _distinct_usage(events: Sequence[Mapping[str, Any]]) -> Iterable[Mapping[str, Any]]:
