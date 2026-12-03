@@ -74,6 +74,9 @@ function isTooLate(scheduledAt: Date | null): boolean {
 const WHEN_PAST: Message = { key: 'adminAccounts.mail.whenPast' };
 const WHEN_LATE: Message = { key: 'adminAccounts.mail.whenLate' };
 
+/** What a request on its way does: show a preview, or send the message or a test of it. */
+type RequestKind = 'preview' | 'send';
+
 function Choices<T extends string>({
   legend,
   all,
@@ -111,7 +114,7 @@ function MessageFields({
 }: {
   message: MailMessage;
   onMessage: (change: Partial<MailMessage>) => void;
-  /** While a request is on its way: an edit then would not be what is sent. */
+  /** While the message or a test of it is sent: an edit then would not be what is sent. */
   disabled: boolean;
 }) {
   const t = useT();
@@ -315,14 +318,19 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   // Said in the language on screen as they are shown, not when they are set.
   const [error, setError] = useState<Message | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The request on its way, if any. Every action waits for it, and the fields
+  // wait while the message or a test of it is sent: an edit then would not be
+  // what is sent. An edit during a preview only makes that preview stale.
+  const [pending, setPending] = useState<RequestKind | null>(null);
+  const busy = pending !== null;
+  const sending = pending === 'send';
   // Send at has passed: say so in place of a confirmation the server would refuse.
   const refusePast = () => {
     setConfirming(false);
     setError(WHEN_PAST);
   };
-  async function run(action: () => Promise<Message | null>) {
-    setBusy(true);
+  async function run(kind: RequestKind, action: () => Promise<Message | null>) {
+    setPending(kind);
     setError(null);
     setNotice(null);
     try {
@@ -331,7 +339,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
       if (cause instanceof APIError && cause.code === 'scheduled_in_past') refusePast();
       else setError({ text: getErrorMessage(cause) });
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
   const ready = message.target_statuses.length > 0 && message.target_admissions.length > 0;
@@ -348,7 +356,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
       <MessageFields
         message={message}
         onMessage={(change) => setMessage((previous) => ({ ...previous, ...change }))}
-        disabled={busy}
+        disabled={sending}
       />
       <label className="block text-sm" htmlFor="mail-when">
         {t('adminAccounts.mail.when')}
@@ -360,9 +368,10 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         min={localMinute(thisMinute())}
         max={LATEST}
         value={when}
-        // Held while a request is on its way: a time changed then would close
-        // the confirmation, while the message goes ahead at the time it was sent.
-        disabled={busy}
+        // Held while the message or a test of it is sent: a time changed then
+        // would close the confirmation, while the message goes ahead at the
+        // time it was sent.
+        disabled={sending}
         onChange={(e) => {
           setWhen(e.target.value);
           // A new time is confirmed afresh, and answers "That time has passed"
@@ -382,14 +391,14 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         canMail={canMail}
         scheduled={Boolean(when)}
         onPreview={() =>
-          void run(async () => {
+          void run('preview', async () => {
             setShown({ preview: await previewMail(message), key });
             setConfirming(false);
             return null;
           })
         }
         onTest={() =>
-          void run(async () => {
+          void run('send', async () => {
             await testMail(message);
             return { key: 'adminAccounts.mail.testSent' };
           })
@@ -417,7 +426,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
             // The server measures Send at when the message is created, so the
             // time spent confirming counts.
             if (hasPassed(scheduledAt)) return refusePast();
-            void run(async () => {
+            void run('send', async () => {
               const created = await createMail(message, scheduledAt?.toISOString() ?? null);
               setConfirming(false);
               setShown(null);

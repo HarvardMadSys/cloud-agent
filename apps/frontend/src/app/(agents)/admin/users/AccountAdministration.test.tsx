@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
+import type { MailPreview } from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -476,6 +477,27 @@ describe('mail to accounts', () => {
     answer({ ok: true });
     expect(await screen.findByText(/A test was sent/)).toBeInTheDocument();
     expect(when).toBeEnabled();
+  });
+  it('leaves the message open while a preview is on its way, which an edit then makes stale', async () => {
+    const { request, answer } = onItsWay<MailPreview>();
+    vi.mocked(admin.previewMail).mockReturnValue(request);
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(admin.previewMail).toHaveBeenCalledOnce();
+    // A preview sends nothing, so nothing is held but the actions.
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(screen.getByLabelText('Subject')).toBeEnabled();
+    expect(screen.getByLabelText('Body (Markdown)')).toBeEnabled();
+    expect(screen.getByLabelText('Send at (leave empty to send now)')).toBeEnabled();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeEnabled();
+    // An edit made meanwhile is not what the preview shows, so it asks for another.
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'y' } });
+    answer({ recipient_count: 2, subject: 'S', html: '<p>x</p>', text: 'x' });
+    expect(await screen.findByText(/changed since the preview/)).toBeInTheDocument();
+    expect(screen.queryByText(/2 recipients/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
   it('asks for a new preview once the message or its audience changes (review R2)', async () => {
     vi.mocked(admin.previewMail).mockResolvedValue({
