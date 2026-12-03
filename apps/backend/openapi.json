@@ -35749,6 +35749,8 @@
             "required": true,
             "schema": {
               "description": "owner/name",
+              "maxLength": 140,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
               "title": "Repo",
               "type": "string"
             }

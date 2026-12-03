@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from cloud_agent.source_control import entitlement
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     allowed_repos,
@@ -84,6 +85,42 @@ async def test_a_malformed_repo_is_refused_whatever_the_allowlist_says(repo: str
     assert repo_is_allowed(repo, env) is False
     with pytest.raises(RepoNotAllowed):
         await require_entitled_repo(repo, "user_1", env=env)
+
+
+async def test_a_trailing_newline_is_not_part_of_an_owner_and_name():
+    """``owner/name`` and a newline passed the shape check as ``owner/name``.
+
+    Under a rule for every repository of its owner it was then entitled, and
+    went on into GitHub API paths the HTTP client refuses: the branch picker
+    was answered with no branches, or a 503, instead of a refusal.
+    """
+    env = {"AGENT_REPO_ALLOWLIST": "owner/*"}
+    assert repo_is_allowed("owner/name\n", env) is False
+    with pytest.raises(RepoNotAllowed, match="must be 'owner/name'"):
+        await require_entitled_repo("owner/name\n", "user_1", env=env)
+
+
+async def test_a_listed_name_with_a_trailing_newline_is_not_offered(monkeypatch):
+    """What GitHub lists passes the same whole-name check before it is offered."""
+    monkeypatch.setattr(
+        entitlement, "user_access_token", AsyncMock(return_value=SimpleNamespace(value="t"))
+    )
+    store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
+
+    async def writable_repositories_for_user(token, installation_id):
+        return ["owner/name", "owner/other\n"]
+
+    app = SimpleNamespace(
+        cached_user_repositories=lambda *args: None,
+        remember_user_repositories=lambda *args: None,
+        cached_user_installation_repositories=lambda *args: None,
+        remember_user_installation_repositories=lambda *args: None,
+        writable_repositories_for_user=writable_repositories_for_user,
+    )
+
+    repos = await repos_for_user("user_1", store=store, app_credentials=app, env={})
+
+    assert repos == ["owner/name"]
 
 
 def test_a_list_is_read_with_whitespace_and_blanks_tolerated():

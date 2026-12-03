@@ -49,6 +49,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# Always `fullmatch`: the pattern ends in `$`, which `match` also lets match
+# before a final newline, so `owner/name\n` would pass as `owner/name`.
 _REPO_RE = re.compile(REPO_PATTERN)
 
 _ALLOWLIST_VAR = "AGENT_REPO_ALLOWLIST"
@@ -86,7 +88,7 @@ def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
 
 def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
     """Whether ``repo`` is one this deployment is configured to work on."""
-    if not _REPO_RE.match(repo or ""):
+    if not _REPO_RE.fullmatch(repo or ""):
         return False
     candidate = repo.lower()
     owner = candidate.split("/", 1)[0]
@@ -151,7 +153,7 @@ async def _connected_repos(
                 extra={"event": "agent_github_user_repositories_unavailable"},
             )
             continue
-        repos.update(name for name in result if _REPO_RE.match(name or ""))
+        repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
     return repos, False, complete
@@ -272,7 +274,7 @@ async def require_entitled_repo(
     env: dict[str, str] | None = None,
 ) -> None:
     """Verify access, distinguishing a definitive refusal from temporary unavailability."""
-    if not _REPO_RE.match(repo or ""):
+    if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
     # The allowlist half first, so an `owner/*` rule is honoured without needing
     # to enumerate every repository under that owner.

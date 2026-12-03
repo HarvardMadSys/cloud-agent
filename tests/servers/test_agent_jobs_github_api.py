@@ -1383,3 +1383,39 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
     assert mine.status_code == 200
     assert mine.json()["default"] == "main"
     assert theirs.status_code == 403
+
+
+async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
+    store: FakeStorage, monkeypatch
+):
+    """``owner/name`` and a newline is no repository, whatever the allowlist covers.
+
+    It passed as ``owner/name`` and went on into GitHub API paths the HTTP
+    client refuses, so the picker was answered with no branches, or a 503,
+    instead of a refusal. The parameter now has the shape every other
+    repository parameter has.
+    """
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/*")
+    from cloud_agent.api.deps import get_agent_app_credentials
+
+    asked: list[str] = []
+
+    class BranchApp(_FakeGitHubApp):
+        async def branches_for_repo(self, repo: str) -> dict[str, Any]:
+            asked.append(repo)
+            return {"default": "main", "branches": ["main"]}
+
+    app = _build_app(_store_with_grants(store))
+    app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(
+        installations=[], repos_by_installation={}
+    )
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        listed = await client.get("/v1/agent/branches", params={"repo": "owner/name"})
+        newline = await client.get("/v1/agent/branches", params={"repo": "owner/name\n"})
+
+    assert listed.status_code == 200
+    assert newline.status_code == 422, newline.text
+    [refusal] = newline.json()["detail"]
+    assert refusal["loc"] == ["query", "repo"]
+    assert asked == ["owner/name"]
