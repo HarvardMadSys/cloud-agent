@@ -106,6 +106,10 @@ class ComputeResourceRepository(Protocol):
         """Create or compare-and-swap encrypted connection metadata."""
         ...
 
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Mark the credential saved at ``revision`` rejected; False if changed or already so."""
+        ...
+
     async def create_allocation_operation(
         self,
         *,

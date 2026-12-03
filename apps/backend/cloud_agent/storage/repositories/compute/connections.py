@@ -99,3 +99,24 @@ class ConnectionsMixin(ComputeRepositoryBase):
             if row is None:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return _row(row)
+
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider refused the credential saved at ``revision``.
+
+        This is an observation, not an edit, so the revision stays: an
+        administrator already replacing the credential saves without a
+        conflict, and a credential saved since (a newer revision) is never
+        marked by its predecessor's failure.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            return bool(
+                await conn.fetchval(
+                    """UPDATE agent_compute_connections
+                       SET status='rejected', observed_at=NOW()
+                       WHERE id=$1 AND revision=$2 AND status<>'rejected'
+                       RETURNING TRUE""",
+                    connection_id,
+                    revision,
+                )
+            )

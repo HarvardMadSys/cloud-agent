@@ -33,6 +33,7 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
     RECLAIMED_QUIET_SECONDS,
     ComputeRefusal,
@@ -164,7 +165,9 @@ class ComputeReconciler:
             if row.get("observed_state") in {"terminated", "absent"}:
                 continue
             operations = snapshot.operations.get(row["id"], [])
-            if row.get("external_id"):
+            # A rejected credential fails every read the same way. Saving a
+            # new one queues the next read at once (update_connection).
+            if row.get("external_id") and row.get("connection_status") != CONNECTION_REJECTED:
                 await self._queue_due_inspection(row, operations, now, observation_seconds)
             if row.get("release_committed_at"):
                 continue
@@ -323,6 +326,7 @@ class ComputeReconciler:
 
     async def execute(self, operation: dict[str, Any]) -> None:  # noqa: C901, PLR0912 complexity baseline, #771
         """Execute one claimed operation; public diagnostics contain no remote output."""
+        allocation: dict[str, Any] | None = None
         try:
             kind = operation["kind"]
             allocation = await self.repository.get_allocation(operation["allocation_id"])
@@ -348,6 +352,7 @@ class ComputeReconciler:
         except (ProviderError, ComputeRefusal, ComputeSecretError) as exc:
             code = getattr(exc, "code", "credential_unavailable")
             retryable = bool(getattr(exc, "retryable", False))
+            await self._remember_credential_refusal(code, allocation)
             if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
                 # A failed move says nothing about the old node's lease; recording
                 # it would stop new chats there until the next observation.
@@ -820,6 +825,23 @@ class ComputeReconciler:
             observation = expired
         await self._save_observation(operation, allocation, observation)
         return observation
+
+    async def _remember_credential_refusal(
+        self, code: str, allocation: dict[str, Any] | None
+    ) -> None:
+        """Mark the provider account rejected when the provider refused its credential.
+
+        The revision is the one read with the allocation, before any provider
+        call, so a credential saved since then is never marked by this refusal.
+        """
+        if code != "credential_invalid" or allocation is None:
+            return
+        connection_id = allocation.get("connection_id")
+        revision = allocation.get("connection_revision")
+        if connection_id and revision is not None:
+            await self.repository.reject_connection(
+                connection_id=connection_id, revision=int(revision)
+            )
 
     def _expired_absence(
         self, allocation: dict[str, Any], exc: ProviderError

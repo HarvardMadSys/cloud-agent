@@ -1,0 +1,77 @@
+"""A provider's refusal is kept on exactly the credential revision it refused."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from tests.integration.storage.test_host_pool_store import db as db, store as store
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+async def _account(repo, *, revision: int | None = None, secret: str = "token-v1") -> dict:
+    return await repo.save_connection(
+        connection_id="rejected-account",
+        name="CloudLab account",
+        provider_id="cloudlab",
+        configuration={},
+        secret_ciphertext=secret,
+        masked_summary="API token configured",
+        status="verified" if revision is None else "unverified",
+        expected_revision=revision,
+    )
+
+
+async def test_a_refusal_marks_the_refused_revision_without_taking_a_new_one(db, store):
+    repo = store.compute_resources
+    saved = await _account(repo)
+
+    assert await repo.reject_connection(connection_id=saved["id"], revision=saved["revision"])
+    assert not await repo.reject_connection(connection_id=saved["id"], revision=saved["revision"])
+
+    row = await repo.get_connection(saved["id"])
+    assert row["status"] == "rejected"
+    # An observation, not an edit: an editor holding this revision still saves.
+    assert row["revision"] == saved["revision"]
+    assert row["observed_at"] is not None
+    replaced = await _account(repo, revision=saved["revision"], secret="token-v2")
+    assert replaced["status"] == "unverified"
+
+
+async def test_a_late_refusal_of_a_replaced_credential_leaves_the_new_one_alone(db, store):
+    repo = store.compute_resources
+    old = await _account(repo)
+    new = await _account(repo, revision=old["revision"], secret="token-v2")
+
+    assert not await repo.reject_connection(connection_id=old["id"], revision=old["revision"])
+
+    assert (await repo.get_connection(new["id"]))["status"] == "unverified"
+
+
+async def test_allocations_carry_their_accounts_status_and_revision(db, store):
+    repo = store.compute_resources
+    saved = await _account(repo)
+    request = str(uuid4())
+    operation = await repo.create_allocation_operation(
+        request_id=request,
+        fingerprint=request,
+        kind="import",
+        allocation={
+            "name": "tracked",
+            "provider_id": "cloudlab",
+            "mode": "attach",
+            "connection_id": saved["id"],
+        },
+        parameters={},
+        requested_by="admin",
+    )
+    await repo.reject_connection(connection_id=saved["id"], revision=saved["revision"])
+
+    single = await repo.get_allocation(operation["allocation_id"])
+    snapshot = await repo.scheduling_inventory()
+    (listed,) = [row for row in snapshot.allocations if row["id"] == operation["allocation_id"]]
+
+    for row in (single, listed):
+        assert row["connection_status"] == "rejected"
+        assert row["connection_revision"] == saved["revision"]

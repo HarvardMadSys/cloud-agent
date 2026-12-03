@@ -20,6 +20,7 @@ from cloud_agent.application.cloudlab_inventory import (
 )
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
     ComputeRefusal,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
@@ -32,6 +33,7 @@ from cloud_agent.domain.compute import (
 )
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
@@ -449,7 +451,15 @@ class ComputeCommands:
         entry.validate_secret(row["configuration"], secret)
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
-        await entry.validate_connection(connection_id, row["configuration"])
+        try:
+            await entry.validate_connection(connection_id, row["configuration"])
+        except ProviderError as exc:
+            if exc.code == "credential_invalid":
+                # Keep the refusal on the account, not only in this answer.
+                await self.repository.reject_connection(
+                    connection_id=connection_id, revision=row["revision"]
+                )
+            raise
         saved = await self.repository.save_connection(
             connection_id=connection_id,
             name=row["name"],
@@ -919,7 +929,14 @@ class ComputeCommands:
         deploy: bool,
     ) -> tuple[ComputeProviderRegistration, dict[str, Any]]:
         entry = self.registry.get(provider_id)
-        await self._connection(connection_id, provider_id)
+        account = await self._connection(connection_id, provider_id)
+        if account.get("status") == CONNECTION_REJECTED:
+            raise ComputeRefusal(
+                "connection_rejected",
+                f"The provider rejected the credential of {account['name']}. Save a working "
+                "one with Edit account and press Check, then try again.",
+                status=422,
+            )
         if not self.secrets.configured:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503

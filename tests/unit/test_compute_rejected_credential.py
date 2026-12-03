@@ -1,0 +1,217 @@
+"""A provider credential the provider refuses is shown, kept and not retried blindly.
+
+CloudLab answers a token whose user was removed with 401 "No such user". The
+token still decodes and has not expired, so the account looked healthy while
+every acquisition and lease read failed with an unexplained "denied access".
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from tests.unit.test_compute_providers import CONFIG, EXPERIMENT, TOKEN, provider
+from tests.unit.test_compute_reconcile import NOW, harness
+
+from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
+from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.domain.compute import public_connection
+from cloud_agent.ports.external.compute_provider import (
+    ProviderCapabilities,
+    ProviderError,
+    ResourceRef,
+)
+from cloud_agent.providers.compute.cloudlab_errors import TOKEN_REJECTED, TOKEN_USER_GONE
+
+
+async def _refusal(status: int, **body: object) -> ProviderError:
+    def respond(_request):
+        return httpx.Response(status, **body)
+
+    with pytest.raises(ProviderError) as error:
+        await provider(respond).inspect(ResourceRef(external_id=EXPERIMENT, config=CONFIG))
+    return error.value
+
+
+@pytest.mark.asyncio
+async def test_a_token_of_a_removed_cloudlab_user_asks_for_a_token_from_an_active_user():
+    error = await _refusal(401, json={"detail": "No such user: 1623059"})
+
+    assert error.code == "credential_invalid"
+    assert str(error) == TOKEN_USER_GONE
+    assert error.diagnostics["provider_reason_code"] == "account_not_found"
+    # The fixed text never repeats the Portal's own words or identifiers.
+    assert "1623059" not in str(error)
+    assert "1623059" not in repr(error.diagnostics)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"json": {"detail": "Token has been revoked"}},
+        {"text": TOKEN},
+        {"json": {"detail": [{"msg": "No such user", "input": TOKEN}]}},
+    ],
+)
+async def test_other_rejected_tokens_ask_for_a_current_token_without_echoing_it(body):
+    error = await _refusal(401, **body)
+
+    assert error.code == "credential_invalid"
+    assert TOKEN not in str(error)
+    assert TOKEN not in repr(error.diagnostics)
+    if "json" in body and isinstance(body["json"]["detail"], list):
+        # A validation entry's public message is read; its input never is.
+        assert str(error) == TOKEN_USER_GONE
+    else:
+        assert str(error) == TOKEN_REJECTED
+        assert error.diagnostics["provider_reason_code"] == "authorization_denied"
+
+
+@pytest.mark.asyncio
+async def test_a_forbidden_request_is_not_mistaken_for_a_removed_user():
+    error = await _refusal(403, json={"detail": "No such user: 1623059"})
+
+    assert error.code == "permission_denied"
+    assert str(error) == "CloudLab denied access"
+    assert error.diagnostics["provider_reason_code"] == "authorization_denied"
+
+
+def test_the_removed_user_reason_is_kept_on_the_operation():
+    error = ProviderError(
+        "credential_invalid",
+        TOKEN_USER_GONE,
+        diagnostics={"provider_reason_code": "account_not_found", "http_status": 401},
+    )
+    operation = {"id": "operation-a", "allocation_id": "allocation-a", "result": {}}
+
+    result = provider_diagnostic_result(error, operation, outcome="blocked")
+
+    assert result["provider_diagnostic"]["provider_reason_code"] == "account_not_found"
+
+
+def test_a_rejected_connection_says_what_to_do():
+    rejected = public_connection({"id": "c", "status": "rejected", "secret_ciphertext": "x"})
+    unverified = public_connection({"id": "c", "status": "unverified"})
+    verified = public_connection({"id": "c", "status": "verified"})
+
+    assert [reason["code"] for reason in rejected["blocked_reasons"]] == ["credential_rejected"]
+    assert "Edit account" in rejected["blocked_reasons"][0]["message"]
+    assert "secret_ciphertext" not in rejected
+    assert [reason["code"] for reason in unverified["blocked_reasons"]] == ["connection_unverified"]
+    assert verified["blocked_reasons"] == []
+
+
+def _rejecting_harness(monkeypatch, *, code="credential_invalid", revision=3):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(connection_id="account-1", connection_revision=revision)
+    h.provider.inspect.side_effect = ProviderError(code, TOKEN_USER_GONE)
+    h.repository.reject_connection = AsyncMock(return_value=True)
+    return h
+
+
+@pytest.mark.asyncio
+async def test_a_refused_credential_marks_the_account_at_the_revision_read_before_the_call(
+    monkeypatch,
+):
+    h = _rejecting_harness(monkeypatch)
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.reject_connection.assert_awaited_once_with(connection_id="account-1", revision=3)
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"] == [
+        {"code": "credential_invalid", "message": TOKEN_USER_GONE}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["permission_denied", "temporarily_unavailable", "not_found"])
+async def test_other_failures_leave_the_account_alone(monkeypatch, code):
+    h = _rejecting_harness(monkeypatch, code=code)
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.reject_connection.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_allocation_without_a_known_account_revision_marks_nothing(monkeypatch):
+    h = _rejecting_harness(monkeypatch, revision=None)
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.reject_connection.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "reads"), [("rejected", 0), ("verified", 1), (None, 1)])
+async def test_periodic_reads_pause_while_the_account_is_rejected(monkeypatch, status, reads):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(
+        connection_id="account-1",
+        connection_status=status,
+        observed_at=NOW - timedelta(minutes=10),
+    )
+
+    await h.reconciler.schedule()
+
+    assert h.commands.queue_inspection.await_count == reads
+
+
+def _view(**row: object) -> dict:
+    registry = SimpleNamespace(
+        entries={
+            "cloudlab": SimpleNamespace(
+                provider=SimpleNamespace(
+                    capabilities=lambda: ProviderCapabilities(
+                        acquisition_modes=("attach", "provision"),
+                        can_extend=True,
+                        can_release=True,
+                    )
+                )
+            )
+        }
+    )
+    queries = ServerQueries(
+        repository=SimpleNamespace(),
+        registry=registry,
+        secrets=SimpleNamespace(configured=True),
+        observation_seconds=120,
+    )
+    return queries.allocation_view(
+        {
+            "id": "allocation-a",
+            "name": "test",
+            "provider_id": "cloudlab",
+            "revision": 1,
+            "external_id": EXPERIMENT,
+            "observed_state": "unknown",
+            "observation_error": "credential_invalid",
+            "management_mode": "manage",
+            "connection_id": "account-1",
+            **row,
+        }
+    )
+
+
+def test_a_server_whose_account_is_rejected_says_so_and_promises_no_checks():
+    rejected = _view(connection_status="rejected", connection_revision=3)
+    verified = _view(connection_status="verified", connection_revision=3)
+
+    assert "credential_rejected" in [reason["code"] for reason in rejected["blocked_reasons"]]
+    assert rejected["check_interval_seconds"] is None
+    assert "credential_rejected" not in [reason["code"] for reason in verified["blocked_reasons"]]
+    assert verified["check_interval_seconds"] == 120
+    # The account's state is projected as a reason, not as a raw column.
+    assert "connection_status" not in rejected
+    assert "connection_revision" not in rejected
+
+
+def test_a_released_server_does_not_report_its_account():
+    released = _view(connection_status="rejected", observed_state="terminated")
+
+    assert "credential_rejected" not in [reason["code"] for reason in released["blocked_reasons"]]

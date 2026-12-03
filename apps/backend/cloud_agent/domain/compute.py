@@ -14,6 +14,19 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+#: Connection status recorded when the provider refuses the saved credential
+#: itself (``credential_invalid``). Saving a new credential or a passing check
+#: clears it; until then nothing new is acquired with it and periodic reads of
+#: its resources pause, since every one would be refused the same way.
+CONNECTION_REJECTED = "rejected"
+CREDENTIAL_REJECTED_REASON = {
+    "code": "credential_rejected",
+    "message": (
+        "The provider rejected this credential. Save a working one with Edit account, "
+        "then press Check."
+    ),
+}
+
 
 class ComputeRefusal(Exception):
     """A typed, intentionally public reason why a command cannot proceed."""
@@ -303,16 +316,18 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
             "updated_at",
         )
     }
-    result["blocked_reasons"] = (
-        [
+    status = record.get("status")
+    if status == CONNECTION_REJECTED:
+        result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
+    elif status != "verified":
+        result["blocked_reasons"] = [
             {
                 "code": "connection_unverified",
                 "message": "Validate this connection before deployment.",
             }
         ]
-        if record.get("status") != "verified"
-        else []
-    )
+    else:
+        result["blocked_reasons"] = []
     return result
 
 

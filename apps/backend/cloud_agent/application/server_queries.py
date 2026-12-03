@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.compute import CONNECTION_REJECTED, CREDENTIAL_REJECTED_REASON
 from cloud_agent.ports.external.compute_provider import UNCHECKED_CLOUDLAB_HOST_KEY_REF
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -99,6 +100,11 @@ class ServerQueries:
             reasons.append(
                 {"code": "observation_stale", "message": "Resource observation needs refresh."}
             )
+        # Periodic checks pause while the provider refuses the account's
+        # credential; say so, and why, instead of only that data is stale.
+        rejected = row.get("connection_status") == CONNECTION_REJECTED
+        if rejected and not terminal:
+            reasons.append(dict(CREDENTIAL_REJECTED_REASON))
         if not terminal and caps:
             self._lifecycle_actions(
                 row, caps, actions, reasons, autoscaling_owned=autoscaling_owned
@@ -170,7 +176,11 @@ class ServerQueries:
                     if callable(self.observation_seconds)
                     else self.observation_seconds
                 )
-                if not terminal and row.get("external_id") and entry and self.secrets.configured
+                if not terminal
+                and row.get("external_id")
+                and entry
+                and self.secrets.configured
+                and not rejected
                 else None
             ),
             "policy": policy.model_dump(),
