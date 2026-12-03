@@ -13,6 +13,11 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
+from tests.integration.storage.test_conversation_queries_store import (
+    _OWNER as _HEAVY_OWNER,
+    _seed_one_heavy_owner,
+)
+from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
@@ -995,3 +1000,40 @@ async def test_notification_state_never_hydrates_fork_history_jobs(pool, store: 
     )
     assert copy_job_id not in {row["id"] for row in delta["jobs"]}
     assert delta["deleted_job_ids"] == [copy_job_id]
+
+
+async def test_notification_state_is_planned_for_its_owner_on_every_read(pool):
+    """A connection that has served the read five times still plans it for its owner.
+
+    The generic plan hydrated a page by walking all of the owner's
+    conversations and reading their turns for each: with 10,000
+    conversations, 14 s for five active jobs, so the read ran into its 5 s
+    timeout instead of taking a millisecond. Seven bootstraps on one
+    connection: every statement is planned for the owner every time, and
+    nothing the read sets stays on the connection.
+    """
+    async with pool.acquire() as conn:
+        await _seed_one_heavy_owner(conn)
+        # Five conversations are working, so each bootstrap hydrates active
+        # turns as well as recent ones.
+        await conn.execute(
+            "UPDATE agent_jobs SET state = 'running' "
+            "WHERE user_id = $1 AND turn_no = 5 AND thread_id = ANY($2::text[])",
+            _HEAVY_OWNER,
+            [f"athr_heavy_{n}" for n in range(1, 6)],
+        )
+        await conn.execute("ANALYZE agent_jobs, agent_notification_changes")
+
+    answers, plans, setting = await read_on_one_connection(
+        lambda reading: notification_state_storage.read_notification_state(
+            reading, user_id=_HEAVY_OWNER, cursor_value=None, limit=200
+        ),
+        "agent_",
+    )
+
+    # Candidates, then their rows, for active turns and for recent ones.
+    assert plans == [PLANNED_EVERY_RUN] * 4
+    assert setting == "auto"
+    assert all(answer["jobs"] == answers[0]["jobs"] for answer in answers)
+    assert len(answers[0]["jobs"]) == 200
+    assert answers[0]["next_cursor"] is not None

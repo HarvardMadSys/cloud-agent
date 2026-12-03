@@ -10,9 +10,15 @@ import pytest
 from tests.integration.storage.test_admin_sandbox_queries import observation, seed
 from tests.integration.storage.test_agent_job_store import _create_job
 from tests.integration.storage.test_attempt_ledger import db as db, store as store
+from tests.integration.storage.test_conversation_queries_store import (
+    _OWNER as _HEAVY_OWNER,
+    _seed_one_heavy_owner,
+)
+from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 from tests.unit.test_sandbox_resource_protocol import sample
 
 from cloud_agent.domain.cursors import decode_cursor
+from cloud_agent.storage.repositories.owner_usage import PostgresOwnerUsageRepository
 from cloud_agent.usage.owner_usage import CONTAINER_CURSOR_SCOPE, OwnerContainerCursor
 from cloud_agent.usage.usage_range import buckets
 
@@ -497,3 +503,46 @@ async def test_a_sample_across_utc_midnight_counts_on_both_days(db, store):
         job["user_id"], buckets=days(DAY - timedelta(days=1), 2)
     )
     assert [day.measured_seconds for day in history.days] == pytest.approx([20.0, 10.0])
+
+
+async def test_containers_are_planned_for_their_owner_on_every_read(db):
+    """A connection that has served the read five times still plans it for its owner.
+
+    The generic plans went through all of the owner's conversations for each
+    of their containers: with 10,000 conversations a page took 1 s instead of
+    0.18 s. Seven reads on one connection: the counts, the current use and the
+    page are planned for the owner every time, and nothing the read sets stays
+    on the connection.
+    """
+    async with db.acquire() as conn:
+        await _seed_one_heavy_owner(conn)
+        # One container behind each conversation, its only member.
+        await conn.execute(
+            """INSERT INTO agent_sandboxes
+               (id, user_id, origin_thread_id, host, container_id, container_name,
+                runtime_id, execution_profile, state, created_at, last_activity_at, updated_at)
+               SELECT 'asbx' || substr(id, 5), user_id, id, 'runner-one',
+                      'container' || substr(id, 5), 'agent' || substr(id, 5), 'claude-code',
+                      'untrusted-kata-v1', 'stopped', $1, $1, $1
+               FROM agent_threads""",
+            DAY,
+        )
+        await conn.execute(
+            """INSERT INTO agent_thread_sandbox_memberships (thread_id, user_id, sandbox_id)
+               SELECT id, user_id, 'asbx' || substr(id, 5) FROM agent_threads"""
+        )
+        await conn.execute("ANALYZE agent_sandboxes, agent_thread_sandbox_memberships")
+
+    answers, plans, setting = await read_on_one_connection(
+        lambda reading: PostgresOwnerUsageRepository(reading).containers(
+            _HEAVY_OWNER, cursor=None, limit=50
+        ),
+        "FROM agent_sandboxes g",
+    )
+
+    assert plans == [PLANNED_EVERY_RUN] * 3
+    assert setting == "auto"
+    pages = [[container.id for container in answer.containers] for answer in answers]
+    assert all(page == pages[0] for page in pages)
+    assert len(pages[0]) == 50
+    assert answers[0].total_count == 200

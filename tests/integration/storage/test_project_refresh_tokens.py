@@ -15,10 +15,8 @@ from tests.integration.storage.test_conversation_queries_store import (
     store as store,
 )
 
-from cloud_agent.storage.repositories.conversation_queries import (
-    _CUSTOM_PLANS_SQL,
-    PostgresConversationQueries,
-)
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
+from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -117,7 +115,7 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(store, db, 
         await asyncio.sleep(0)
         conn.remove_query_logger(logs.append)
         # One grouped query, in the read-only transaction that plans it for its owner.
-        assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", _CUSTOM_PLANS_SQL]
+        assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", CUSTOM_PLANS_SQL]
         assert logs[-1].query == "COMMIT;"
         (read,) = logs[2:-1]
         measured = json.loads(
