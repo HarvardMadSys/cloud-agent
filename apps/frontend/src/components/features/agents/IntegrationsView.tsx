@@ -393,6 +393,9 @@ export function IntegrationsView({
       );
     } finally {
       setDisconnecting(null);
+      // As in `load`: the latest request ends the loading state, and this one
+      // overtook any reload still on its way, which will not clear it.
+      if (request === latestLoad.current) setLoading(false);
     }
   }
 

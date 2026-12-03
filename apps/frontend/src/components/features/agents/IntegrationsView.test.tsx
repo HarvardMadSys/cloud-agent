@@ -714,6 +714,38 @@ describe('IntegrationsView', () => {
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
   });
 
+  it('ends the skeleton of a reload that a disconnect overtook', async () => {
+    // The disconnect's answer is the page's state, so the reload sent before
+    // it is dropped when it arrives; the skeleton that reload put up must not
+    // stay on with it, hiding every action until the page is reloaded.
+    let answerReload: (value: AgentIntegrationsApi) => void = () => undefined;
+    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(
+      new Promise<AgentIntegrationsApi>((resolve) => {
+        answerReload = resolve;
+      }),
+    );
+    vi.mocked(disconnectGitHubAccount).mockResolvedValue({
+      providers: [
+        { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
+        integrations.providers[1],
+      ],
+    });
+    const view = render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    view.rerender(<IntegrationsView connectedProvider="github" />);
+    expect(screen.getByLabelText('Loading GitHub')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    await act(async () => answerReload(integrations));
+
+    expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading connection status…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
+  });
+
   it('asks before disconnecting GitHub or a GitLab account', async () => {
     const gitlab = {
       ...integrations.providers[1],
