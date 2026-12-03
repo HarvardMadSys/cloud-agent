@@ -245,17 +245,22 @@ async def repos_for_user(
     """
     # Only concrete entries seed the list a picker shows; a wildcard is a rule,
     # not a repository, and `require_entitled_repo` matches it separately.
-    repos: set[str] = {entry for entry in allowed_repos(env) if not entry.endswith("/*")}
+    # Keyed without case, as GitHub compares names: an entry the allowlist
+    # lowercased and the same repository from the connection are one choice,
+    # spelled as GitHub spells it, not two that save state under two names.
+    repos: dict[str, str] = {
+        entry.casefold(): entry for entry in allowed_repos(env) if not entry.endswith("/*")
+    }
     if store is None or app_credentials is None:
-        return sorted(repos)
+        return sorted(repos.values())
     try:
         connected, _, _ = await _connected_repos(
             user_id, store=store, app_credentials=app_credentials
         )
     except Exception:
-        return sorted(repos)
-    repos.update(connected)
-    return sorted(repos)
+        return sorted(repos.values())
+    repos.update((name.casefold(), name) for name in connected)
+    return sorted(repos.values())
 
 
 async def require_entitled_repo(

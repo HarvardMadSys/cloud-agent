@@ -9,12 +9,16 @@ reached and read it back through their own job's events and retained workspace.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     allowed_repos,
     repo_is_allowed,
+    repos_for_user,
     require_entitled_repo,
 )
 
@@ -87,3 +91,19 @@ def test_a_list_is_read_with_whitespace_and_blanks_tolerated():
     env = {"AGENT_REPO_ALLOWLIST": " owner/one , owner/two ,, "}
     assert allowed_repos(env) == ["owner/one", "owner/two"]
     assert repo_is_allowed("owner/two", env)
+
+
+async def test_a_repository_listed_and_connected_is_offered_once_as_github_spells_it():
+    """The allowlist is read lowercased, the connection keeps GitHub's spelling.
+
+    Offered under both, the picker showed the repository twice, and a job
+    started from the lowercased one missed what was saved for it under the
+    other, such as its default environment.
+    """
+    store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
+    app = SimpleNamespace(cached_user_repositories=lambda *args: ["Example-Org/Repo"])
+    env = {"AGENT_REPO_ALLOWLIST": "Example-Org/Repo,Example-Org/Listed"}
+
+    repos = await repos_for_user("user_1", store=store, app_credentials=app, env=env)
+
+    assert repos == ["Example-Org/Repo", "example-org/listed"]
