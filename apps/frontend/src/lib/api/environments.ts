@@ -306,7 +306,8 @@ export async function testEnvironment(
   if (pendingTests.get(scope) === key) pendingTests.delete(scope);
   return run;
 }
-export const getEnvironmentRun = (id: string) => call<EnvironmentRun>(`environment-runs/${id}`);
+export const getEnvironmentRun = (id: string, signal?: AbortSignal) =>
+  call<EnvironmentRun>(`environment-runs/${id}`, 'GET', undefined, undefined, signal);
 export const cancelEnvironmentRun = (id: string) =>
   call<EnvironmentRun>(`environment-runs/${id}/cancel`, 'POST');
 export const getWorkspaceEnvironment = (jobId: string, signal?: AbortSignal) =>

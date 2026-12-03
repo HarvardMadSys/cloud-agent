@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
+import { setPageHidden } from '@/test/pageVisibility';
 
 import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
 import {
@@ -78,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetAgentPush();
+  setPageHidden(false);
   vi.useRealTimers();
 });
 
@@ -189,6 +191,20 @@ describe('LedgerUsage', () => {
     await advance(14_999);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
     await advance(1);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a running turn on neither its clock nor a push while the page is hidden', async () => {
+    await mount({ ...job, state: 'running' });
+    act(() => setPageHidden(true));
+    await advance(60_000);
+    act(() => receiveHint('usage', 'ajob_1'));
+    await advance(PUSH_BATCH_MS);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+    act(() => setPageHidden(false));
+    await advance(0);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
+    await advance(14_999);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
   });
 
