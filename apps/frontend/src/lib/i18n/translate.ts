@@ -1,4 +1,4 @@
-import { ownWords } from '@/lib/utils/errors';
+import { noAnswer, ownWords } from '@/lib/utils/errors';
 import { en, type TranslationKey } from './dictionaries/en';
 import type { Locale } from './locales';
 
@@ -90,11 +90,13 @@ export type Message = { key: TranslationKey; vars?: TranslationVars } | { text: 
  * error body without a message, whose empty message would be shown as nothing,
  * and one whose words the client wrote itself, in English in every language:
  * the status line of a 5xx, 429 or timeout page that is not JSON, or
- * `safeFetch`'s for a request that got no answer.
+ * `safeFetch`'s for a request that got no answer. That last one says it got no
+ * answer (`noAnswer`), in the reader's language: they can check their connection.
  */
 export function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
   const text = ownWords(cause);
-  return text === null ? { key, vars } : { text };
+  if (text !== null) return { text };
+  return noAnswer(cause) ? { key: 'common.networkError' } : { key, vars };
 }
 
 /** `message` in the language `t` translates into. */

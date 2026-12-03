@@ -89,14 +89,13 @@ describe('failureText', () => {
       'Repository already exists',
     );
     // Shown as sent, these said nothing, or only the client's English.
-    for (const silent of [
-      new APIError('UNKNOWN_ERROR', '', 500),
-      new Error(' \n'),
-      new APIError('NETWORK_ERROR', 'Failed to fetch'),
-      'offline',
-    ]) {
+    for (const silent of [new APIError('UNKNOWN_ERROR', '', 500), new Error(' \n'), 'offline']) {
       expect(failureText(silent, 'Could not add it.')).toBe('Could not add it.');
     }
+    // A request that got no answer says so: the reader can check the connection.
+    expect(failureText(new APIError('NETWORK_ERROR', 'Failed to fetch'), 'Could not add it.')).toBe(
+      ERROR_MESSAGES.NETWORK_ERROR,
+    );
   });
 });
 

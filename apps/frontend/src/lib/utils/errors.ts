@@ -76,12 +76,23 @@ export function ownWords(cause: unknown): string | null {
 }
 
 /**
+ * Whether a request got no answer at all: the code `safeFetch` gives a fetch
+ * that failed before any response arrived. The reader can do something about
+ * that (check the connection), so a failure says so rather than the page's own
+ * words, as `getErrorMessage` does.
+ */
+export function noAnswer(cause: unknown): boolean {
+  return cause instanceof Error && (cause as Error & { code?: unknown }).code === 'NETWORK_ERROR';
+}
+
+/**
  * What a failure says where the page keeps its words as text: its error's own
- * words (`ownWords`), or else `fallback`. A page that keeps a `Message` uses
- * `failure()` from translate.ts, which follows the same rule.
+ * words (`ownWords`), that the request got no answer (`noAnswer`), or else
+ * `fallback`. A page that keeps a `Message` uses `failure()` from translate.ts,
+ * which follows the same rule.
  */
 export function failureText(cause: unknown, fallback: string): string {
-  return ownWords(cause) ?? fallback;
+  return ownWords(cause) ?? (noAnswer(cause) ? ERROR_MESSAGES.NETWORK_ERROR : fallback);
 }
 
 export class APIError extends Error {
