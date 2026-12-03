@@ -1134,7 +1134,15 @@ def _codex_item_rows(rng: random.Random, first_event: int, attempt: int) -> list
 
 
 def _reducer_corpus(seed: int) -> list[dict]:
-    """A fixed-seed conversation of Claude-style calls and Codex notifications."""
+    """A fixed-seed conversation of Claude-style calls and Codex notifications.
+
+    It is only as fixed as the draws of ``random.Random(seed)``. Python promises
+    only that ``random()`` repeats its sequence for a seed; ``choice``,
+    ``randint`` and ``randrange`` may draw differently after an interpreter
+    upgrade, which would change the corpora, and so the recorded digests, with
+    the reducer untouched. A change that only upgrades the interpreter then
+    re-records them.
+    """
     rng = random.Random(seed)
     rows: list[dict] = []
     event = 1
@@ -1185,10 +1193,13 @@ def _reduced(seed: int) -> dict[str, Any]:
     }
 
 
-#: SHA-256 of each corpus's reduction, recorded from the reducer that decoded
-#: every Codex body once per row and again for the newest row (dev 94e6c509).
-#: Decoding each body once must not change one operation, its order, or a
-#: single row's reading.
+def _reduction_digest(seed: int) -> str:
+    """The SHA-256 of one corpus's reduction, the value a recorded digest pins."""
+    return hashlib.sha256(json.dumps(_reduced(seed), sort_keys=True).encode()).hexdigest()
+
+
+#: SHA-256 of each corpus's reduction, as :func:`_reduction_digest` computes it.
+#: The test below says what they pin and how to re-record them.
 _RECORDED_REDUCTIONS: dict[int, str] = {
     0: "5dee9c46568673b04ae941206b3ab6a6a67d71e925ba6049930adb2ac83d4446",
     1: "1ceab7b2846e66a35faedd4c199fd4ac1cf0a85bf3c836489d4551d079d936ac",
@@ -1203,9 +1214,27 @@ _RECORDED_REDUCTIONS: dict[int, str] = {
 
 @pytest.mark.parametrize("seed", sorted(_RECORDED_REDUCTIONS))
 def test_decoding_each_codex_body_once_changes_no_operation(seed):
-    reduced = _reduced(seed)
-    digest = hashlib.sha256(json.dumps(reduced, sort_keys=True).encode()).hexdigest()
-    assert digest == _RECORDED_REDUCTIONS[seed]
+    """Decoding each Codex body once changes no operation, its order, or a row's reading.
+
+    The eight digests pin that refactor (#1311) against dev 94e6c509, whose
+    reducer decoded every Codex body once per row and again for the newest
+    row. They show the output did not move, not that it is right, so
+    re-recording them is expected when a change moves the output on purpose:
+    compare ``_reduced(seed)`` before and after to see what moved, paste what
+    ``uv run python -c "from tests.unit.test_file_activity import print_reduction_digests; print_reduction_digests()"``
+    prints over :data:`_RECORDED_REDUCTIONS`, and say here what they pin from
+    then on. If the digests fail after an interpreter upgrade alone, the
+    corpora moved, not the reducer: see :func:`_reducer_corpus`.
+    """
+    assert _reduction_digest(seed) == _RECORDED_REDUCTIONS[seed]
+
+
+def print_reduction_digests() -> None:
+    """Print :data:`_RECORDED_REDUCTIONS` as the current reducer records it."""
+    print("_RECORDED_REDUCTIONS: dict[int, str] = {")
+    for seed in sorted(_RECORDED_REDUCTIONS):
+        print(f'    {seed}: "{_reduction_digest(seed)}",')
+    print("}")
 
 
 def test_the_recorded_corpora_cover_what_the_reducer_branches_on():
