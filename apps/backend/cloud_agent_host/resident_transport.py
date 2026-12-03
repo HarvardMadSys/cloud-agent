@@ -227,6 +227,16 @@ class ResidentTurn(Generic[_RuntimeT_co]):
         """Reply to one native request through the activation that raised it."""
         return self._turn.answer_question(request_id, answers, reject=reject)
 
+    def claim_question_answer(
+        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
+    ) -> Any:
+        """Reserve one answer while the supervisor still verifies turn ownership."""
+        return self._turn.claim_question_answer(request_id, answers, reject=reject)
+
+    def deliver_question_answer(self, claim: Any) -> InputOutcome:
+        """Deliver a reserved answer after supervisor and question locks are released."""
+        return self._turn.deliver_question_answer(claim)
+
     def stderr_text(self) -> str:
         """Return bounded diagnostic stderr from the resident process."""
         return self._turn.stderr_text()

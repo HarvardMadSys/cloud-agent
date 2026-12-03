@@ -256,29 +256,34 @@ def test_native_answers_and_rejections_never_reach_a_replacement_attempt():
     assert supervisor.state.held_inputs == {}
 
 
-def test_native_answer_delivery_holds_the_owner_fence_against_expiry(monkeypatch):
+def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeypatch):
     manager, supervisor, lease = _question_activation()
     turn = supervisor.start_turn(
         "athr_source", lease.token, prompt="work", model="glm-5.1", reasoning_effort=None
     )
+    turn.questions = [_pending_question()]
     entered = threading.Event()
     release = threading.Event()
     stop_started = threading.Event()
     outcomes: list[InputOutcome] = []
     errors: list[BaseException] = []
 
-    def reply(request_id, answers, *, reject=False):
+    def reply(claim):
         entered.set()
         assert release.wait(timeout=2)
         return InputOutcome(True)
 
-    monkeypatch.setattr(turn, "answer_question", reply)
+    monkeypatch.setattr(turn, "deliver_question_answer", reply)
 
     def answer():
         try:
             outcomes.append(
                 supervisor.answer_question(
-                    "athr_source", owner="attempt:1", request_id="native-request", answers={}
+                    "athr_source",
+                    owner="attempt:1",
+                    request_id="native-request",
+                    answers={},
+                    reject=True,
                 )
             )
         except BaseException as exc:
@@ -298,7 +303,9 @@ def test_native_answer_delivery_holds_the_owner_fence_against_expiry(monkeypatch
         assert entered.wait(timeout=1)
         stopping.start()
         assert stop_started.wait(timeout=1)
-        assert manager.stop_count == 0
+        stopping.join(timeout=1)
+        assert not stopping.is_alive()
+        assert manager.stop_count == 1
     finally:
         release.set()
         answering.join(timeout=2)
@@ -306,7 +313,7 @@ def test_native_answer_delivery_holds_the_owner_fence_against_expiry(monkeypatch
             stopping.join(timeout=2)
     assert not answering.is_alive() and not stopping.is_alive()
     assert errors == []
-    assert outcomes == [InputOutcome(True)]
+    assert outcomes == [InputOutcome(False, "turn_ended")]
     assert manager.stop_count == 1
     assert supervisor.pending_questions("athr_source", owner="attempt:1") == []
     assert supervisor.answer_question(

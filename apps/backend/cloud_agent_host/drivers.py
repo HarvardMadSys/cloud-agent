@@ -175,6 +175,19 @@ class _PendingQuestion:
     respond: Callable[[dict[str, list[str]], bool], None]
 
 
+@dataclass(frozen=True)
+class _QuestionAnswerClaim:
+    """A one-shot reservation removed from the public question set before I/O."""
+
+    owner: object
+    token: object
+    request_id: str
+    native_key: str
+    pending: _PendingQuestion
+    answers: dict[str, list[str]]
+    reject: bool
+
+
 def question_choices(value: Any, *, dialect: str) -> list[dict[str, Any]]:
     """Read native questions without giving their identifiers transport authority."""
     if not isinstance(value, list) or not value or len(value) > 10:
@@ -338,6 +351,8 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._final_messages: list[str] = []
         self._result: TurnResult | None = None
         self._questions_lock = threading.Lock()
+        self._answer_claim_owner = object()
+        self._answer_claims: set[object] = set()
         self._questions: dict[str, _PendingQuestion] = {}
         self._question_records: dict[str, _PendingQuestion] = {}
         self._question_keys: dict[str, str] = {}
@@ -364,6 +379,7 @@ class HarnessTurn(Generic[_RuntimeT]):
             self._questions_closed = True
             self._questions.clear()
             self._question_records.clear()
+            self._answer_claims.clear()
 
     def forget_question(self, native_key: str) -> None:
         """Drop the request the CLI resolved or withdrew itself."""
@@ -395,7 +411,16 @@ class HarnessTurn(Generic[_RuntimeT]):
     def answer_question(
         self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
     ) -> InputOutcome:
-        """Reply once to an exact active request, even when two tabs submit together."""
+        """Reply once to an exact active request without holding state over pipe I/O."""
+        claim = self.claim_question_answer(request_id, answers, reject=reject)
+        if isinstance(claim, InputOutcome):
+            return claim
+        return self.deliver_question_answer(claim)
+
+    def claim_question_answer(
+        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
+    ) -> _QuestionAnswerClaim | InputOutcome:
+        """Validate and reserve a pending request without performing transport I/O."""
         with self._questions_lock:
             if self._questions_closed or self._cancelled or self._result is not None:
                 return InputOutcome(False, INPUT_TURN_ENDED)
@@ -427,12 +452,47 @@ class HarnessTurn(Generic[_RuntimeT]):
                         )
                     ):
                         return InputOutcome(False, INPUT_REFUSED)
-            try:
-                pending.respond(answers, reject)
-            except (DriverError, OSError):
-                return InputOutcome(False, INPUT_PROCESS_GONE)
             self._questions.pop(request_id)
-            return InputOutcome(True)
+            native_key = next(
+                (key for key, question in self._question_records.items() if question is pending),
+                "",
+            )
+            token = object()
+            self._answer_claims.add(token)
+            return _QuestionAnswerClaim(
+                self._answer_claim_owner,
+                token,
+                request_id,
+                native_key,
+                pending,
+                copy.deepcopy(answers),
+                reject,
+            )
+
+    def deliver_question_answer(self, claim: _QuestionAnswerClaim) -> InputOutcome:
+        """Write a claimed answer with no supervisor or question-state lock held."""
+        with self._questions_lock:
+            if (
+                claim.owner is not self._answer_claim_owner
+                or claim.token not in self._answer_claims
+                or self._questions_closed
+                or self._cancelled
+                or self._result is not None
+            ):
+                return InputOutcome(False, INPUT_TURN_ENDED)
+            self._answer_claims.remove(claim.token)
+        try:
+            claim.pending.respond(claim.answers, claim.reject)
+        except (DriverError, OSError):
+            # A write can fail after the kernel accepted a prefix. Keep this
+            # request consumed; automatically offering it again could deliver
+            # the answer twice.
+            return InputOutcome(False, INPUT_PROCESS_GONE)
+        # Keep the private native-key record until the runtime confirms it was
+        # answered or explicitly reports a known pre-delivery failure. Bridge
+        # protocols use that acknowledgement to restore eligibility safely;
+        # other protocols use it to suppress a duplicate native request.
+        return InputOutcome(True)
 
     def iter_events(self) -> Iterator[HarnessEvent]:
         """Yield floor and dialect events as the harness produces them."""
