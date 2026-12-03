@@ -35,7 +35,9 @@ An account with no conversations, archived ones included, sees a **Getting
 started** row: **Connect a model**, **Connect GitHub**, **Grant a repository**
 and **Run your first task**, with state from `/config`. The model step appears
 while `model_connections_enabled` is true and is done once
-`model_connection_required` is false. The GitHub steps are left out while the
+`model_connection_required` is false. Until then, while a disabled connection of
+the owner's could run (`disabled_model_connections` is above zero), it reads
+**Enable your model connection** instead. The GitHub steps are left out while the
 deployment has no usable GitHub App, and the row is hidden when nothing is
 left to offer. The sidebar, the new-task page and the conversation
 explanations share one first-run check,
