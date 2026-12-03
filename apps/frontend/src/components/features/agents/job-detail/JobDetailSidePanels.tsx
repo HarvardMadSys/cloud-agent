@@ -308,7 +308,7 @@ export function JobDetailSidePanels({
       {workspaceOpen ? (
         <PaneResizer
           pane={workspacePane}
-          label="Resize workspace"
+          label={t('workspace.resize')}
           controls="job-workspace-pane"
           className="hidden lg:block"
         />
@@ -318,7 +318,7 @@ export function JobDetailSidePanels({
         key={workspaceScope}
         id="job-workspace-pane"
         role="region"
-        aria-label="Job workspace"
+        aria-label={t('workspace.region')}
         hidden={!workspaceOpen}
         style={{ '--job-workspace-width': `${workspacePane.width}px` } as CSSProperties}
         className={`${

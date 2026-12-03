@@ -153,6 +153,10 @@ export const taskPageEn = {
 
   'workspaceTabs.views': 'Workspace views',
   'workspaceTabs.back': 'Back to conversation',
+  'workspaceTabs.close': 'Close sidebar',
+  // The pane that holds the workspace beside the conversation, and its seam.
+  'workspace.region': 'Job workspace',
+  'workspace.resize': 'Resize workspace',
 
   'workspaceFiles.region': 'Workspace files',
   'workspaceFiles.unavailable': 'Unavailable',

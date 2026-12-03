@@ -194,6 +194,23 @@ describe('the trajectory’s details in Chinese', () => {
   });
 });
 
+describe('the workspace in Chinese', () => {
+  it('names the pane and the seam that resizes it', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
+
+    expect(screen.getByRole('region', { name: '任务工作区' })).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: '调整工作区宽度' })).toHaveAttribute(
+      'title',
+      '调整工作区宽度（双击复位）',
+    );
+  });
+});
+
 describe('the chat in Chinese', () => {
   it('names the subagent each delegation switches to as the subagents window does', async () => {
     render(

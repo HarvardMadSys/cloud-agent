@@ -145,6 +145,9 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
 
   'workspaceTabs.views': '工作区视图',
   'workspaceTabs.back': '返回对话',
+  'workspaceTabs.close': '关闭侧边栏',
+  'workspace.region': '任务工作区',
+  'workspace.resize': '调整工作区宽度',
 
   'workspaceFiles.region': '工作区文件',
   'workspaceFiles.unavailable': '不可用',
