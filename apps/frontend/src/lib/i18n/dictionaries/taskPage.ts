@@ -72,6 +72,7 @@ export const taskPageEn = {
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
   'transcript.waitingResult': 'Waiting for the tool result…',
+  'transcript.sendFailed': 'Could not send the message.',
   'turnResults.region': 'Recorded turn results',
   'turnResults.title': 'Recorded changes',
   'turnResults.files': '{count} changed files',

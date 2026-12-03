@@ -16,7 +16,7 @@ import { useJobRunActions } from './job-detail/useJobRunActions';
 import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -356,7 +356,7 @@ export function JobDetail({
       return result;
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return null;
-      setActionError(cause instanceof Error ? cause.message : 'Could not send the message');
+      setActionError(failureText(cause, t('transcript.sendFailed')));
       return null;
     } finally {
       sendRequestedRef.current = false;
@@ -610,7 +610,7 @@ export function JobDetail({
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
       if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
-      setActionError(cause instanceof Error ? cause.message : t('watchPr.sendFailed'));
+      setActionError(failureText(cause, t('watchPr.sendFailed')));
     } finally {
       watchPrRequestedRef.current = false;
       if (composerMounted.current) setSubmitting(false);

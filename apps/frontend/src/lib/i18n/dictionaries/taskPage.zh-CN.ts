@@ -67,6 +67,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.result': '结果',
   'transcript.noOutputText': '没有记录输出文本。',
   'transcript.waitingResult': '正在等待工具结果…',
+  'transcript.sendFailed': '无法发送这条消息。',
   'turnResults.region': '本轮记录的结果',
   'turnResults.title': '记录的改动',
   'turnResults.files': '{count} 个改动文件',
