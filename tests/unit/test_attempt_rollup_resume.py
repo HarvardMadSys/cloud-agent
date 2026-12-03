@@ -367,6 +367,109 @@ def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
         )
 
 
+def _small_job() -> list[dict[str, Any]]:
+    """Two attempts whose usage is worked out by hand in the test below.
+
+    Attempt 1 has no attempt total. Its first response is reported twice, its
+    output growing, and counts once at its largest counters; its second uses
+    the other key spellings. Attempt 2 ends with its attempt total, which
+    replaces its responses.
+    """
+    first = {"input_tokens": 10, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}
+    rows: list[tuple[int, str, dict[str, Any]]] = [
+        (1, "message", {"usage_id": "r1", "usage": {**first, "output_tokens": 3}}),
+        (1, "tool_use", {"usage_id": "r1", "id": "t1", "usage": {**first, "output_tokens": 7}}),
+        (1, "tool_result", {"tool_use_id": "t1", "is_error": False}),
+        (
+            1,
+            "usage",
+            {
+                "usage_id": "r2",
+                "input_token_count": 20,
+                "cache_read_tokens": 200,
+                "cache_write_tokens": 0,
+                "output_token_count": 11,
+            },
+        ),
+        (
+            2,
+            "message",
+            {
+                "usage_id": "r3",
+                "usage": {
+                    "input_tokens": 30,
+                    "cache_read_input_tokens": 300,
+                    "cache_creation_input_tokens": 7,
+                    "output_tokens": 13,
+                },
+            },
+        ),
+        (
+            2,
+            "lifecycle",
+            {
+                "phase": "result",
+                "usage_scope": "attempt",
+                "usage": {
+                    "input_tokens": 40,
+                    "cache_read_input_tokens": 400,
+                    "cache_creation_input_tokens": 9,
+                    "output_tokens": 17,
+                    "reasoning_output_tokens": 4,
+                },
+            },
+        ),
+    ]
+    return [
+        {
+            "job_id": "job-1",
+            "attempt_id": attempt_id,
+            "seq": seq,
+            "event_type": kind,
+            "payload": payload,
+            "created_at": _T0 + timedelta(seconds=seq),
+        }
+        for seq, (attempt_id, kind, payload) in enumerate(rows, start=1)
+    ]
+
+
+#: Attempt 1's responses (10 + 20 input) and attempt 2's total (40 input).
+_SMALL_JOB_TOTALS = {
+    "input_tokens": 70,
+    "output_tokens": 35,
+    "cache_read_tokens": 700,
+    "cache_write_tokens": 14,
+    "reasoning_tokens": 4,
+}
+
+
+@pytest.mark.parametrize(
+    ("runtime", "normalized"),
+    [
+        # Disjoint counters: (10 + 100 + 5) + (20 + 200 + 0) + (40 + 400 + 9).
+        ("claude-code", 784),
+        ("pi", 784),
+        # Input already includes cache hits: 10 + 20 + 40.
+        ("codex", 70),
+        ("opencode", None),
+        (None, None),
+    ],
+)
+def test_usage_of_a_small_job_matches_its_hand_worked_figures(runtime, normalized) -> None:
+    """Pinned figures, so a bug in a helper both paths share cannot pass on both."""
+    events = _small_job()
+    assert reported_usage(runtime=runtime, events=events) == (_SMALL_JOB_TOTALS, normalized)
+    expected = {"source": "runtime", **_SMALL_JOB_TOTALS, "normalized_input_tokens": normalized}
+    from_events = summarize_job_usage(
+        runtime_inputs={"events": list(reversed(events))}, runtime=runtime
+    )
+    from_rollups = summarize_job_rollups(
+        rollups=_resumed_rollups(random.Random(5), events), runtime=runtime
+    )
+    assert from_events.runtime.model_dump() == expected
+    assert from_rollups.runtime.model_dump() == expected
+
+
 def test_thread_stats_from_resumed_rollups_equal_the_legacy_reducer() -> None:
     rng = random.Random(23)
     for _ in range(25):
