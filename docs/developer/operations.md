@@ -1854,7 +1854,12 @@ stored like a checkpoint.
   keeps the reason it failed or was retired in `detail`.
 - **Deletion.** Hosts poll `/v1/agent/worker/environment-snapshots/deletions`
   every 10 minutes and ask `/v1/agent/worker/environment-snapshots/retired`
-  which local `freeinference-environment/*` images to drop. Without the optional
+  which local `freeinference-environment/*` images to drop. A deletion handed to
+  a host is leased to it for 15 minutes, so no other host is handed it
+  meanwhile, and only that host's confirmation closes it. Any other
+  confirmation, such as one from a host whose lease ran out and whose deletion
+  was handed on, is answered 409 `snapshot_deletion_not_held`; the host logs
+  `environment_snapshot_deletion_not_held` and goes on. Without the optional
   delete permissions, the host logs `environment_snapshot_delete_failed` and
   retries; as a backstop, give the `cloud-agent/sandbox/env/` prefix a lifecycle
   rule that expires current versions after 30 days and noncurrent ones after 1
