@@ -128,6 +128,77 @@ def test_question_change_frame_only_reports_the_claimed_job():
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
 
+def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkeypatch):
+    """A failed best-effort worker start is contained and the next hint recovers."""
+    reported = threading.Event()
+
+    class _QuestionControl(_Control):
+        def __init__(self):
+            super().__init__()
+            self.question_hints = []
+
+        def report_question_change(self, job_id):
+            self.question_hints.append(job_id)
+            reported.set()
+
+    control = _QuestionControl()
+    relay_type = question_change_signals.QuestionHintRelay
+    relays = []
+
+    def capture_relay(*args):
+        relay = relay_type(*args)
+        relays.append(relay)
+        return relay
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", capture_relay)
+    original_start = threading.Thread.start
+    starts = 0
+
+    def fail_first_hint_start(thread):
+        nonlocal starts
+        if thread.name == "question-hint":
+            starts += 1
+            if starts == 1:
+                raise RuntimeError("can't start new thread")
+        return original_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_first_hint_start)
+    supervisor = _Supervisor(
+        [
+            {"kind": "question_changed"},
+            {"kind": "question_changed"},
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+
+    result = turn_stream._stream_shared_agent_turn(
+        supervisor=supervisor,
+        job=_JOB,
+        control=control,
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+        lease_token="lease",
+        timeout_s=30,
+    )
+
+    assert result[0] == 0
+    assert reported.wait(2)
+    assert starts == 2
+    assert control.question_hints == ["ajob_1"]
+    assert supervisor.interrupted is False
+    assert control.events == [("lifecycle", {"phase": "turn_started"})]
+    assert len(relays) == 1
+    relay = relays[0]
+    deadline = threading.Event()
+    for _ in range(200):
+        with relay._lock:
+            if not relay._in_flight and not relay._pending:
+                break
+        deadline.wait(0.005)
+    with relay._lock:
+        assert relay._in_flight is False
+        assert relay._pending is False
+
+
 def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
     """The loop reads the relay's fence beside the heartbeat's, before any frame."""
 

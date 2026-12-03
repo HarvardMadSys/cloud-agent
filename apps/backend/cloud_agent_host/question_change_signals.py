@@ -102,7 +102,18 @@ class QuestionHintRelay:
             if self._in_flight:
                 return
             self._in_flight = True
-        threading.Thread(target=self._post_pending, name="question-hint", daemon=True).start()
+            try:
+                # Keep startup serialized with reports and close. The new
+                # worker waits for this lock before consuming pending state.
+                threading.Thread(
+                    target=self._post_pending, name="question-hint", daemon=True
+                ).start()
+            except Exception:
+                # A best-effort wake-up must not fail the authoritative turn
+                # stream. No worker was started, so discard the coalesced
+                # signal and allow the next mutation to try again.
+                self._pending = False
+                self._in_flight = False
 
     def _post_pending(self) -> None:
         while True:
