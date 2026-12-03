@@ -144,6 +144,31 @@ it('owes a read that ignored the abort once, when it ends after the page returns
   poll();
 });
 
+it('keeps a null delay when a later read throws, instead of reading every 5 s', async () => {
+  const read = vi.fn().mockResolvedValueOnce(null).mockRejectedValue(new Error('offline'));
+  const poll = pollWhileVisible(read);
+  await vi.advanceTimersByTimeAsync(0);
+  poll.now();
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(read).toHaveBeenCalledTimes(2);
+  poll.now();
+  expect(read).toHaveBeenCalledTimes(3);
+  poll();
+});
+
+it('keeps the last delay returned when a read throws', async () => {
+  const read = vi.fn().mockResolvedValueOnce(30000).mockRejectedValue(new Error('offline'));
+  const poll = pollWhileVisible(read);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(29999);
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toHaveBeenCalledTimes(3);
+  poll();
+});
+
 it('waits on return for a read not yet due, and reads at once for one that fell due', async () => {
   const read = vi.fn().mockResolvedValue(30000);
   const poll = pollWhileVisible(read);

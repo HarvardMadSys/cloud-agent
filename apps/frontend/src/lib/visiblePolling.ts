@@ -12,7 +12,8 @@ export interface VisiblePoll {
  * A single-flight poll that reads only while the page is visible.
  *
  * `read` returns the delay before the next read, or `null` when nothing needs
- * reading until `now()` asks.
+ * reading until `now()` asks. A read that throws keeps the last delay `read`
+ * returned (5 s before any), so a `null` stays `null`.
  *
  * Hiding the page aborts `signal` and holds the clock. `read` should pass
  * `signal` to every request it makes, so that hiding really cancels it: the
@@ -36,6 +37,8 @@ export function pollWhileVisible(
   let resume = false;
   // When the next read is due, or null when none is until `now()`.
   let due: number | null = Date.now() + initialDelay;
+  // The last delay `read` returned, which a read that throws keeps.
+  let delay: number | null = 5000;
 
   const wake = () => {
     clearTimeout(timer);
@@ -48,7 +51,6 @@ export function pollWhileVisible(
     if (stopped || document.hidden || controller) return;
     const current = new AbortController();
     controller = current;
-    let delay: number | null = 5000;
     try {
       delay = await read(current.signal);
     } catch {
