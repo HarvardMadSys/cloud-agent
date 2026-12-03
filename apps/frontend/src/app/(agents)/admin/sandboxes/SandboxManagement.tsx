@@ -95,7 +95,7 @@ export function SandboxManagement({
   useEffect(() => {
     void load();
     const timer = setInterval(() => {
-      if (autoRefreshEnabled.current) void load();
+      if (autoRefreshEnabled.current && !document.hidden) void load();
     }, REFRESH_MS);
     return () => {
       clearInterval(timer);

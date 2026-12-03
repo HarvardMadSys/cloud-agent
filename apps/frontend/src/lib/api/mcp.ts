@@ -364,6 +364,8 @@ export interface McpInvocationQuery {
   pendingOnly?: boolean;
   limit?: number;
   beforeId?: number;
+  /** Cancels the request: a poll passes its own, so hiding the page ends the read. */
+  signal?: AbortSignal;
 }
 
 /** Every MCP connection this user has added, with the offered templates. */
@@ -572,7 +574,9 @@ export async function listMcpInvocations(query: McpInvocationQuery): Promise<Mcp
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.beforeId !== undefined) params.set('before_id', String(query.beforeId));
   return jsonOrThrow(
-    await fetchWithAuth(API_BASE, `/v1/agent/mcp/invocations?${params.toString()}`),
+    await fetchWithAuth(API_BASE, `/v1/agent/mcp/invocations?${params.toString()}`, {
+      signal: query.signal,
+    }),
   );
 }
 

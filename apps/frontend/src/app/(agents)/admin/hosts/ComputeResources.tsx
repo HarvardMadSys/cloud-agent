@@ -185,7 +185,7 @@ export default function ComputeResources({
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = setInterval(() => void refresh(), 10_000);
+    const timer = setInterval(() => document.hidden || void refresh(), 10_000);
     return () => {
       mounted.current = false;
       generation.current += 1;

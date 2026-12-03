@@ -7,7 +7,7 @@ closes it before the storage and HTTP clients it uses are released.
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
+import contextlib
 from typing import TYPE_CHECKING, Protocol
 
 from cloud_agent.logging_utils import get_logger
@@ -15,7 +15,10 @@ from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.mcp.net_policy import policy_from_environment
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from cloud_agent.ports import CredentialQueries, McpConnectionRepository
+    from cloud_agent.ports.credential_queries import AttemptFence
 
 # Keep the deployment's existing log selection for MCP session maintenance.
 logger = get_logger("cloud_agent.api.mcp_relay")
@@ -41,54 +44,74 @@ _HOST_MAINTENANCE_INTERVAL_S = 30.0
 
 
 async def reap_host_sessions(store: McpRuntimeStorage) -> None:
-    """Reclaim sockets whose job or selected connection is no longer live."""
-    live_connections: dict[tuple[str, str, int], set[str]] = {}
-    locks: defaultdict[tuple[str, str, int], asyncio.Lock] = defaultdict(asyncio.Lock)
+    """Reclaim sockets whose job or selected connection is no longer live.
+
+    One fenced read answers for every attempt holding a session when the pass
+    checks its first one, and a session opened since adds its own attempt.
+    The answers serve this pass only: authority is never cached across them.
+    """
+    built = _HOST_INSTANCE
+    if built is None:
+        return
+    asked: set[AttemptFence] = set()
+    live: dict[AttemptFence, set[str]] = {}
+    lock = asyncio.Lock()
 
     async def is_live(key: SessionKey) -> bool:
-        job_id, attempt_id = key.job_attempt
-        owner = (job_id, attempt_id, key.owner_lease_generation)
-        # Share a fresh authority snapshot only within this maintenance pass.
-        # The lookup already joins each binding's connection status/ownership.
-        async with locks[owner]:
-            if owner not in live_connections:
-                identity = await store.credential_queries.resolve_model_credential(
-                    job_id=job_id,
-                    attempt_id=int(attempt_id),
-                    lease_generation=key.owner_lease_generation,
+        # A member that names no attempt raises here, before any read, so its
+        # session is kept and the failed check logged, as one read failing.
+        attempt = _attempt(key)
+        async with lock:
+            if attempt not in asked:
+                attempts = _attempts(built.session_keys()) | {attempt}
+                found = await store.credential_queries.live_mcp_connections(attempts - asked)
+                live.update(
+                    (fence, {str(connection) for connection in connections})
+                    for fence, connections in found.items()
                 )
-                live_connections[owner] = (
-                    {
-                        str(row["connection_id"])
-                        for row in (identity.get("mcp_bindings") or [])
-                        if row.get("enabled", True)
-                        and row.get("deleted_at") is None
-                        and row.get("owner_id") == identity["user_id"]
-                        and row.get("connection_status") != "disabled"
-                    }
-                    if identity is not None
-                    else set()
-                )
-        return key.connection_id in live_connections[owner]
+                asked.update(attempts)
+        return key.connection_id in live.get(attempt, ())
 
-    if _HOST_INSTANCE is not None:
-        await _HOST_INSTANCE.reap_inactive(is_live)
+    await built.reap_inactive(is_live)
 
 
-async def maintain_host_sessions(store: McpRuntimeStorage) -> None:
-    """Maintain upstream sessions, expire approvals, and apply remembered permissions."""
+def _attempt(key: SessionKey) -> AttemptFence:
+    """The attempt a session belongs to, as the relay's fence names it."""
+    job_id, attempt_id = key.job_attempt
+    return job_id, int(attempt_id), key.owner_lease_generation
+
+
+def _attempts(keys: Iterable[SessionKey]) -> set[AttemptFence]:
+    """The attempts these sessions belong to, less any a member does not name."""
+    attempts: set[AttemptFence] = set()
+    for key in keys:
+        with contextlib.suppress(ValueError):
+            attempts.add(_attempt(key))
+    return attempts
+
+
+async def maintain_host_sessions(store: McpRuntimeStorage, *, background: bool) -> None:
+    """Maintain this listener's upstream sessions, and with ``background`` the approvals.
+
+    Expiring approvals and applying remembered permissions read and write
+    every conversation's calls, not only this listener's. Only the listener
+    that runs the control plane's background work runs them, rather than
+    every listener racing for the same rows. Each listener still reaps the
+    upstream sessions its own process holds.
+    """
     while True:
         await asyncio.sleep(_HOST_MAINTENANCE_INTERVAL_S)
-        try:
-            async with asyncio.timeout(5.0):
-                await store.mcp.expire_mcp_invocations()
-        except Exception:
-            logger.warning("agent_mcp_invocation_expiry_failed", exc_info=True)
-        try:
-            async with asyncio.timeout(5.0):
-                await store.mcp.apply_pending_mcp_allow_rules()
-        except Exception:
-            logger.warning("agent_mcp_remembered_approval_failed", exc_info=True)
+        if background:
+            try:
+                async with asyncio.timeout(5.0):
+                    await store.mcp.expire_mcp_invocations()
+            except Exception:
+                logger.warning("agent_mcp_invocation_expiry_failed", exc_info=True)
+            try:
+                async with asyncio.timeout(5.0):
+                    await store.mcp.apply_pending_mcp_allow_rules()
+            except Exception:
+                logger.warning("agent_mcp_remembered_approval_failed", exc_info=True)
         await reap_host_sessions(store)
 
 

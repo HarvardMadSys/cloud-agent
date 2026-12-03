@@ -19,10 +19,7 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_independent_accounts_acceptance import (
-    _ADMIN as ADMIN_TOKEN,
-    _mail_token,
-)
+from tests.support.independent_accounts import ADMIN as ADMIN_TOKEN, mail_token as _mail_token
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, open_pool
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
 from tests.unit.test_model_connection_compat_check import _KEY as PROVIDER_KEY, _chunk, _sse

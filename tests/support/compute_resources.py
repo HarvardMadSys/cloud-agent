@@ -1,0 +1,154 @@
+"""Compute records set up directly, for the storage tests of compute.
+
+Each helper writes through the compute repository the way its worker would,
+with no provider call: a resource observed ready (with a Host enrolled on it
+when given the host repository), an operation a worker has claimed and the
+fence it holds, a later observation of a machine's nodes, and an owned
+autoscale acquisition.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from cloud_agent.domain.host_pool import hash_secret
+
+
+def node_identity(node: dict) -> dict:
+    """A stored node as the provider reports it again."""
+    return {key: node[key] for key in ("provider_node_id", "instance_identity", "name")}
+
+
+async def observe_nodes(repo, allocation_id: str, *nodes: dict) -> None:
+    """A later observation of a ready machine reporting ``nodes``, as reconciliation saves it."""
+    await repo.observe_allocation(
+        allocation_id=allocation_id,
+        observation={
+            "observed_state": "ready",
+            "expiration_known": True,
+            "expires_at": datetime.now(UTC) + timedelta(hours=4),
+            "scope_complete": True,
+            "nodes": list(nodes),
+        },
+    )
+
+
+async def resource(store, hosts=None, *, name="machine", provision=False):
+    """Create one observed resource; optionally bind an enrolled ready Host."""
+    repo = store.compute_resources
+    request = str(uuid4())
+    op = await repo.create_allocation_operation(
+        request_id=request,
+        fingerprint=request,
+        kind="add",
+        allocation={
+            "name": name,
+            "provider_id": "cloudlab",
+            "mode": "provision" if provision else "attach",
+            "management_mode": "manage",
+            "lease_managed": True,
+            "release_supported": True,
+        },
+        parameters={},
+        requested_by="admin",
+    )
+    allocation_id = op["allocation_id"]
+    claimed = await repo.claim_operation(worker_id="fixture")
+    assert claimed["id"] == op["id"]
+    await repo.observe_allocation(
+        allocation_id=allocation_id,
+        observation={
+            "external_id": request,
+            "observed_state": "ready",
+            "expiration_known": True,
+            "expires_at": datetime.now(UTC) + timedelta(hours=4),
+            "scope_complete": True,
+            "nodes": [{"provider_node_id": "node-1", "instance_identity": request, "name": name}],
+        },
+    )
+    (node,) = (await repo.get_allocation(allocation_id))["nodes"]
+    if hosts:
+        await repo.prepare_bootstrap_binding(node_id=node["id"], host=name, operation_id=op["id"])
+        await hosts.register_host(
+            host=name, credential_hash=hash_secret("cred-" + name), slots_total=2
+        )
+        await hosts.record_host_heartbeat(host=name)
+        assert await repo.clear_bootstrap_hold(node_id=node["id"], host=name, operation_id=op["id"])
+    assert await repo.finish_operation(
+        operation_id=op["id"],
+        generation=claimed["generation"],
+        worker_id="fixture",
+        state="succeeded",
+        step="ready",
+    )
+    return allocation_id, node, op
+
+
+async def operation(repo, allocation_id, kind="retire"):
+    request = str(uuid4())
+    await repo.create_operation(
+        request_id=request,
+        fingerprint=request,
+        kind=kind,
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+    return await repo.claim_operation(worker_id="worker")
+
+
+def fence(op):
+    return {"operation_id": op["id"], "generation": op["generation"], "worker_id": "worker"}
+
+
+async def autoscale_acquisition(
+    db,
+    store,
+    *,
+    request_id: str,
+    state: str | None = "blocked",
+    result: dict | None = None,
+):
+    """Create and optionally finish one owned acquisition without a provider call."""
+    repo = store.compute_resources
+    async with db.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_compute_connections
+               (id,name,provider_id,secret_ciphertext,status)
+               VALUES ('cancel-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
+                      ('cancel-ssh','SSH','existing_ssh','ciphertext','verified')"""
+        )
+        await conn.execute(
+            """UPDATE agent_cloudlab_autoscaling_policy
+               SET enabled=TRUE,min_hosts=0,max_hosts=1,
+                   connection_id='cancel-cloudlab',ssh_connection_id='cancel-ssh',
+                   deployment_profiles=ARRAY['cancel-route']"""
+        )
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
+               (deployment_profile,profile_snapshot)
+               VALUES ('cancel-route','{"id":"cancel-route"}')"""
+        )
+    created = await repo.create_autoscale_allocation_operation(
+        expected_revision=0,
+        expected_generation=0,
+        request_id=request_id,
+        fingerprint=request_id,
+        allocation={"name": "cancel candidate"},
+        parameters={},
+        requested_by="system:cloudlab-autoscaler",
+        decision={"action": "scale_up"},
+        cooldown_seconds=60,
+    )
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == created["operation"]["id"]
+    if state is not None:
+        assert await repo.finish_operation(
+            **fence(claimed),
+            state=state,
+            step="pending",
+            message="provider rejected before submission",
+            result=result or {},
+        )
+    return created["operation"]["allocation_id"], claimed

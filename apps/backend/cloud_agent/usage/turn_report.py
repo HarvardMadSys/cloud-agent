@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from cloud_agent.domain.thread_stats import (
-    normalized_runtime_input_tokens,
-    reported_token_totals,
+    reported_usage,
     rollup_normalized_input_tokens,
     rollup_token_totals,
 )
@@ -71,15 +70,12 @@ def summarize_job_usage(
 
     Callers authorize their own read and supply explicitly projected inputs.
     """
-    events = runtime_inputs["events"]
+    totals, normalized_input_tokens = reported_usage(
+        runtime=runtime, events=runtime_inputs["events"]
+    )
     return JobUsageResponse(
         runtime=RuntimeUsage.model_validate(
-            {
-                **reported_token_totals(events),
-                "normalized_input_tokens": normalized_runtime_input_tokens(
-                    runtime=runtime, events=events
-                ),
-            }
+            {**totals, "normalized_input_tokens": normalized_input_tokens}
         ),
         external_provider=external_provider,
         source=source,

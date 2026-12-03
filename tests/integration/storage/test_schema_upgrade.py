@@ -11,42 +11,20 @@ been tested against the database it will actually run on.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import asyncpg
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
-from tests.support.db import db_config, reset_agent_tables
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
-from cloud_agent.storage.assembly import Storage
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _PREVIOUS_REVISION = "0003_thread_level_config"
-
-
-@pytest_asyncio.fixture
-async def store():
-    """A store over the test database, always left at head for the next test."""
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
-    try:
-        yield Storage(pool)
-    finally:
-        # These tests walk the schema backwards. Whatever happened, the shared
-        # per-worker database is expected at head by every other test.
-        apply_migrations(config)
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        await pool.close()
 
 
 async def _prepared_fork(store: Storage) -> dict[str, str]:
@@ -93,9 +71,9 @@ async def _prepared_fork(store: Storage) -> dict[str, str]:
     }
 
 
-async def test_a_failed_fork_from_the_previous_revision_upgrades(store: Storage):
+async def test_a_failed_fork_from_the_previous_revision_upgrades(upgrade_store: Storage):
     """A failure 0003 left behind is a name, not a row; 0004 has to cope."""
-    fork = await _prepared_fork(store)
+    fork = await _prepared_fork(upgrade_store)
     config = db_config()
     downgrade_to(config, _PREVIOUS_REVISION)
 
@@ -157,9 +135,9 @@ async def test_a_failed_fork_from_the_previous_revision_upgrades(store: Storage)
     assert key == 1, "the foreign key the whole revision exists for must be present"
 
 
-async def test_an_in_flight_fork_refuses_the_upgrade(store: Storage):
+async def test_an_in_flight_fork_refuses_the_upgrade(upgrade_store: Storage):
     """Tombstoning a fork the coordinator has not finished is not a migration's call."""
-    fork = await _prepared_fork(store)
+    fork = await _prepared_fork(upgrade_store)
     config = db_config()
     downgrade_to(config, _PREVIOUS_REVISION)
 

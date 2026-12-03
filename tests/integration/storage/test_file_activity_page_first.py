@@ -27,13 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from tests.integration.storage.test_attempt_ledger import db as db
-from tests.integration.storage.test_file_activity_queries import (
-    OTHER,
-    OWNER,
-    conversation,
-    store as store,
-)
+from tests.support.file_activity import OTHER, OWNER, conversation
 
 from cloud_agent.file_activity.models import FILTERS, SORTS
 from cloud_agent.storage._sql.file_activity import (
@@ -298,9 +292,9 @@ async def _page(conn, sql: str, *args: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in await conn.fetch(sql, *args)]
 
 
-async def test_every_page_and_cursor_reads_the_same_rows(db, store):
-    await _ledger(db, store)
-    async with db.acquire() as conn:
+async def test_every_page_and_cursor_reads_the_same_rows(ledger_db, ledger_store):
+    await _ledger(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
         ids = [row["id"] for row in await conn.fetch("SELECT id FROM agent_job_events ORDER BY id")]
         cursors = [TOP, *ids, ids[-1] + 1, ids[0]]
         pages = 0
@@ -323,10 +317,10 @@ async def test_every_page_and_cursor_reads_the_same_rows(db, store):
             assert new == await _page(conn, _PAIRED_BEFORE_PAGED_SQL, *args), args
 
 
-async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(db, store):
+async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_db, ledger_store):
     """What the oracle answers on this ledger, so the comparison is not vacuous."""
-    await _ledger(db, store)
-    async with db.acquire() as conn:
+    await _ledger(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
         rows = await _page(conn, FILE_ACTIVITY_EVENT_SQL, "fa_eq", OWNER, 60_000, TOP, 500)
     pairs: dict[tuple[int, str], list[str | None]] = {}
     for row in rows:
@@ -365,9 +359,9 @@ async def _scan(conn, sql: str, limit: int) -> list[tuple[list[dict[str, Any]], 
             return pages
 
 
-async def test_the_scan_continues_through_the_same_pages(db, store):
-    await _ledger(db, store)
-    async with db.acquire() as conn:
+async def test_the_scan_continues_through_the_same_pages(ledger_db, ledger_store):
+    await _ledger(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
         [(whole, _)] = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, 500)
         for limit in (1, 2, 3, 4, 7, 500):
             new = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, limit)
@@ -384,10 +378,10 @@ def _operations(scan) -> dict[str, Any]:
 
 
 async def test_the_scanned_operations_are_the_same_at_every_page_size_and_bound(
-    db, store, monkeypatch
+    ledger_db, ledger_store, monkeypatch
 ):
-    await _ledger(db, store)
-    queries = store.file_activity_queries
+    await _ledger(ledger_db, ledger_store)
+    queries = ledger_store.file_activity_queries
     for page_size in (1, 2, 3, 500):
         for bound in (9, 20_000):
             monkeypatch.setattr(f"{REPOSITORY}.EVENT_PAGE", page_size)
@@ -479,9 +473,11 @@ async def _everything(queries) -> list[Any]:
     return read
 
 
-async def test_every_sort_filter_search_and_load_more_reads_the_same(db, store, monkeypatch):
-    await _ledger(db, store)
-    queries = store.file_activity_queries
+async def test_every_sort_filter_search_and_load_more_reads_the_same(
+    ledger_db, ledger_store, monkeypatch
+):
+    await _ledger(ledger_db, ledger_store)
+    queries = ledger_store.file_activity_queries
     new = await _everything(queries)
     monkeypatch.setattr(f"{REPOSITORY}.FILE_ACTIVITY_EVENT_SQL", _PAIRED_BEFORE_PAGED_SQL)
     old = await _everything(queries)

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
 from cloud_agent.usage.sums import USAGE_METRICS, UsageSums, UsageUnknownRows
 
 if TYPE_CHECKING:
@@ -40,10 +41,6 @@ if TYPE_CHECKING:
 RUNTIME_USAGE_SOURCE: Literal["runtime_reported"] = "runtime_reported"
 #: Why an attempt has no usage: its agent reported none.
 NO_RUNTIME_REPORT = "not_reported_by_agent"
-#: Agents whose input counter excludes cache reads and writes.
-_DISJOINT_INPUT = frozenset({"claude-code", "pi"})
-#: Agents whose input counter already includes cache reads.
-_INCLUSIVE_INPUT = frozenset({"codex"})
 
 RuntimeUsageStatus = Literal["pending", "available", "partial", "unavailable"]
 
@@ -79,9 +76,9 @@ def _count(value: Any) -> int | None:
 def cache_inclusive_input(runtime: str | None, attempt: Mapping[str, Any]) -> int | None:
     """Every input token of one attempt, where the agent's counters establish it."""
     uncached = _count(attempt.get("input_tokens"))
-    if runtime in _INCLUSIVE_INPUT:
+    if runtime in INCLUSIVE_INPUT_RUNTIMES:
         return uncached
-    if runtime in _DISJOINT_INPUT:
+    if runtime in DISJOINT_INPUT_RUNTIMES:
         parts = (
             uncached,
             _count(attempt.get("cache_read_tokens")),

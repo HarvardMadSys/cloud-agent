@@ -183,7 +183,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     let request: AbortController | null = null;
 
     async function poll() {
-      if (request) return;
+      if (request || document.hidden) return;
       const controller = new AbortController();
       request = controller;
       try {

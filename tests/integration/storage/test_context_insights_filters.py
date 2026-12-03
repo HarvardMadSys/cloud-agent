@@ -24,16 +24,14 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.storage.test_attempt_ledger import db as db
-from tests.integration.storage.test_context_queries import (
+from tests.support.context_queries import (
     BASE,
     OTHER,
     OWNER,
-    _bulk_history,
-    _claude,
-    _events,
-    _thread,
-    store as store,
+    bulk_history as _bulk_history,
+    claude as _claude,
+    events as _events,
+    thread as _thread,
 )
 
 from cloud_agent.context.context_insights import (
@@ -147,9 +145,9 @@ def _threads(result) -> list[str]:
     return [row["thread_id"] for row in result["page"]]
 
 
-async def test_search_project_and_day_narrow_the_whole_range(db, store):
-    await _seed(db, store)
-    everything = await _read(store)
+async def test_search_project_and_day_narrow_the_whole_range(ledger_db, ledger_store):
+    await _seed(ledger_db, ledger_store)
+    everything = await _read(ledger_store)
     assert everything["pending"] == 0
     assert _threads(everything) == ["athr_web", "athr_api", "athr_tmp"]
     assert [(row["day"], row["turns"]) for row in everything["activity"]] == [
@@ -172,23 +170,23 @@ async def test_search_project_and_day_narrow_the_whole_range(db, store):
     assert projects[None]["conversations"] == 1 and projects["acme/web"]["turns"] == 2
 
     # Case-insensitive, title or repository; never another owner's or a deleted one.
-    login = await _read(store, InsightsFilters(q="login"))
+    login = await _read(ledger_store, InsightsFilters(q="login"))
     assert _threads(login) == ["athr_web"]
-    acme = await _read(store, InsightsFilters(q="ACME"))
+    acme = await _read(ledger_store, InsightsFilters(q="ACME"))
     assert _threads(acme) == ["athr_web", "athr_api"]
     assert acme["summary"]["conversations"] == 2
     # The project groups follow the search but not the project filter.
-    one = await _read(store, InsightsFilters(q="acme", repo="acme/api"))
+    one = await _read(ledger_store, InsightsFilters(q="acme", repo="acme/api"))
     assert _threads(one) == ["athr_api"]
     assert {row["repo"] for row in one["projects"]} == {"acme/web", "acme/api"}
 
-    temporary = await _read(store, InsightsFilters(temporary=True))
+    temporary = await _read(ledger_store, InsightsFilters(temporary=True))
     assert _threads(temporary) == ["athr_tmp"]
     assert temporary["summary"]["conversations"] == 1
 
     # One day narrows the list and the totals, not the heatmap it was picked from.
     day = await _read(
-        store,
+        ledger_store,
         InsightsFilters(
             day_since=BASE + DAY - timedelta(hours=9), day_until=BASE + 2 * DAY - timedelta(hours=9)
         ),
@@ -197,15 +195,15 @@ async def test_search_project_and_day_narrow_the_whole_range(db, store):
     assert len(day["activity"]) == 3
     assert day["summary"]["turns"] == 1
 
-    nothing = await _read(store, InsightsFilters(q="login", temporary=True))
+    nothing = await _read(ledger_store, InsightsFilters(q="login", temporary=True))
     assert nothing["page"] == [] and nothing["summary"]["conversations"] == 0
 
 
-async def test_filtered_pages_continue_without_overlap(db, store):
-    await _seed(db, store)
+async def test_filtered_pages_continue_without_overlap(ledger_db, ledger_store):
+    await _seed(ledger_db, ledger_store)
     filters = InsightsFilters(q="acme")
-    await _read(store, filters)  # profile everything first
-    first = await _read(store, filters, limit=1)
+    await _read(ledger_store, filters)  # profile everything first
+    first = await _read(ledger_store, filters, limit=1)
     assert len(first["page"]) == 2  # one listed, one more beyond it
     last = first["page"][0]
     cursor = ContextInsightsCursor(
@@ -216,16 +214,16 @@ async def test_filtered_pages_continue_without_overlap(db, store):
         at=last["last_turn_at"],
         thread_id=last["thread_id"],
     )
-    rest = await _read(store, filters, cursor=cursor, limit=1)
+    rest = await _read(ledger_store, filters, cursor=cursor, limit=1)
     assert _threads(rest) == ["athr_api"]
     assert "activity" not in rest and "projects" not in rest
     # A later page reads only its own conversations' composition.
     assert [row["thread_id"] for row in rest["composition"]] == ["athr_api"]
 
 
-async def test_composition_counts_each_item_once_and_every_request(db, store):
-    await _seed(db, store)
-    result = await _read(store)
+async def test_composition_counts_each_item_once_and_every_request(ledger_db, ledger_store):
+    await _seed(ledger_db, ledger_store)
+    result = await _read(ledger_store)
     rows = {row["thread_id"]: row for row in result["composition"]}
     assert set(rows) == {"athr_web", "athr_tmp", "athr_api"}
 
@@ -252,7 +250,7 @@ async def test_composition_counts_each_item_once_and_every_request(db, store):
     assert total.provider.prompt_tokens == 5_010 + 9_010 + 2_010 + 1_010 + 3_010
 
 
-async def test_composition_estimates_each_prompt_as_the_shared_estimator(db, store):
+async def test_composition_estimates_each_prompt_as_the_shared_estimator(ledger_db, ledger_store):
     # ASCII prompts take a shortcut past the two character-class rewrites;
     # every kind of prompt must still read as the Python estimator counts it.
     prompts = {
@@ -264,10 +262,10 @@ async def test_composition_estimates_each_prompt_as_the_shared_estimator(db, sto
         "empty": "",
     }
     for name, prompt in prompts.items():
-        [job] = await _thread(db, store, f"athr_prompt_{name}")
-        async with db.acquire() as conn:
+        [job] = await _thread(ledger_db, ledger_store, f"athr_prompt_{name}")
+        async with ledger_db.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET task_prompt = $2 WHERE id = $1", job, prompt)
-    result = await _read(store)
+    result = await _read(ledger_store)
     rows = {row["thread_id"]: row for row in result["composition"]}
     for name, prompt in prompts.items():
         assert rows[f"athr_prompt_{name}"]["prompt_tokens"] == estimate_from_counts(
@@ -305,11 +303,11 @@ class _SettingsSeen:
         return await self.conn.fetchval(sql, *args, **kwargs)
 
 
-async def test_every_insights_statement_runs_without_jit_on_any_pool(db, store):
+async def test_every_insights_statement_runs_without_jit_on_any_pool(ledger_db, ledger_store):
     # The service's pool opens sessions with JIT off; the dbtest pools keep
     # the server's default. The read must run the same way on either.
-    await _seed(db, store)
-    async with db.acquire() as conn:
+    await _seed(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
         before = (await conn.fetchval("SHOW jit"), await conn.fetchval("SHOW plan_cache_mode"))
         watched = _SettingsSeen(conn)
         result = await PostgresContextQueries(_OneConnection(watched)).insights_page(
@@ -352,9 +350,9 @@ class _OneConnection:
         yield self.conn
 
 
-async def test_repeated_reads_stay_planned_for_their_filters(db, store):
-    await _bulk_history(db, store, user_id=OWNER, runs=12_000, span_days=900)
-    async with db.acquire() as conn:
+async def test_repeated_reads_stay_planned_for_their_filters(ledger_db, ledger_store):
+    await _bulk_history(ledger_db, ledger_store, user_id=OWNER, runs=12_000, span_days=900)
+    async with ledger_db.acquire() as conn:
         # Some of the runs were profiled, as a long history is part way through.
         await conn.execute(
             """
@@ -375,9 +373,9 @@ async def test_repeated_reads_stay_planned_for_their_filters(db, store):
         )
         await conn.execute("ANALYZE")
         profiled = await conn.fetchval("SELECT COUNT(*) FROM agent_attempt_context_profiles")
-    first = await store.owner_usage.first_record_at(OWNER)
+    first = await ledger_store.owner_usage.first_record_at(OWNER)
     since = first.replace(hour=0, minute=0, second=0, microsecond=0)
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         queries = PostgresContextQueries(_OneConnection(conn))
         # Postgres may switch a prepared statement to a generic plan after
         # five runs; the sixth and seventh are the reads that timed out.
@@ -422,14 +420,14 @@ def _repeated_thread_scans(node: dict) -> list[dict]:
     ]
 
 
-async def test_composition_stays_linear_whatever_the_planner_knows(db, store):
+async def test_composition_stays_linear_whatever_the_planner_knows(ledger_db, ledger_store):
     # A range's runs are often underestimated: freshly written, or one owner's
     # share of the table. With a row estimate of one, the composition once
     # joined whole-range sets with a nested loop that rescanned one for every
     # row of the other; CI timed out when only the attempts had statistics.
     runs = 3_000
-    await _bulk_history(db, store, user_id=OWNER, runs=runs, span_days=400)
-    async with db.acquire() as conn:
+    await _bulk_history(ledger_db, ledger_store, user_id=OWNER, runs=runs, span_days=400)
+    async with ledger_db.acquire() as conn:
         # Every fifth run was retried, and every attempt has a stored profile,
         # so both the kept attempt and every attempt's requests have rows.
         await conn.execute(
@@ -457,7 +455,7 @@ async def test_composition_stays_linear_whatever_the_planner_knows(db, store):
             CONTEXT_PROFILE_VERSION,
         )
         retried = await conn.fetchval("SELECT COUNT(*) FROM agent_attempts WHERE attempt_no = 2")
-        first = await store.owner_usage.first_record_at(OWNER)
+        first = await ledger_store.owner_usage.first_record_at(OWNER)
         since = first.replace(hour=0, minute=0, second=0, microsecond=0)
         params = [
             OWNER,
@@ -523,10 +521,10 @@ async def test_composition_stays_linear_whatever_the_planner_knows(db, store):
             assert total.provider.prompt_tokens == 1000 * (runs + retried)
 
 
-async def test_dna_bands_are_the_items_each_request_carried(db, store):
-    [job] = await _thread(db, store, "athr_dna")
+async def test_dna_bands_are_the_items_each_request_carried(ledger_db, ledger_store):
+    [job] = await _thread(ledger_db, ledger_store, "athr_dna")
     await _events(
-        db,
+        ledger_db,
         job,
         [
             _claude("d1", 1_000, text="a" * 400),
@@ -535,9 +533,9 @@ async def test_dna_bands_are_the_items_each_request_carried(db, store):
             _claude("d2", 2_000, text="b" * 40),
         ],
     )
-    view = await store.context_queries.thread_context(job_id=job, user_id=OWNER)
+    view = await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
     assert view is not None
-    bands = await store.context_queries.dna_bands(job_id=job, user_id=OWNER, first=0, last=1)
+    bands = await ledger_store.context_queries.dna_bands(job_id=job, user_id=OWNER, first=0, last=1)
     assert bands is not None and [r.index for r in bands.requests] == [0, 1]
     first, second = bands.requests
     assert [item[1] for item in first.items] == ["user_messages"]  # its own answer is not in it
@@ -546,5 +544,7 @@ async def test_dna_bands_are_the_items_each_request_carried(db, store):
     assert keys[0] == f"p{job}" and len(keys) == 4
     assert set(keys[1:]).isdisjoint(item[0] for item in first.items)
     assert {item[1] for item in second.items} >= {"assistant", "tool_calls", "tool_results"}
-    stranger = await store.context_queries.dna_bands(job_id=job, user_id=OTHER, first=0, last=1)
+    stranger = await ledger_store.context_queries.dna_bands(
+        job_id=job, user_id=OTHER, first=0, last=1
+    )
     assert stranger is None

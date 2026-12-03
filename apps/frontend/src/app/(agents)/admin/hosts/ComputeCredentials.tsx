@@ -160,7 +160,10 @@ export function CredentialPicker({
           }}
           options={[
             { value: '', label: 'Select…' },
-            ...saved.map((item) => ({ value: item.id, label: item.name })),
+            ...saved.map((item) => ({
+              value: item.id,
+              label: item.status === 'rejected' ? `${item.name} (rejected)` : item.name,
+            })),
             {
               value: NEW_CREDENTIAL,
               label: `Add a new ${provider.id === 'existing_ssh' ? 'SSH key' : 'account'}…`,

@@ -23,7 +23,8 @@ import type {
   EnvironmentTeam,
   VariableEdit,
 } from '@/lib/api/environments';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 
@@ -47,7 +48,11 @@ const SCRIPTS = [
   ['verify_script', 'environment.verifyScript', 'environment.verifyHelp'],
 ] as const;
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+/** A run read each second, one read at a time, while it works or still holds its host. */
+const runToWatch = (run: EnvironmentRun | null) =>
+  run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
+    ? run.id
+    : null;
 
 function ArrowIcon({ up }: { up: boolean }) {
   return (
@@ -137,7 +142,8 @@ export function EnvironmentDialog({
   );
   const [tab, setTab] = useState<Tab>('variables');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  // Said as it is shown: the effects that set it need no `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -196,33 +202,24 @@ export function EnvironmentDialog({
         if (active) setHistory(result.versions);
       })
       .catch((cause) => {
-        if (active) setError(message(cause));
+        if (active) setError(failure(cause, 'common.failed'));
       });
     return () => {
       active = false;
     };
   }, [tab, history, value.id, global]);
+  const watchedRun = runToWatch(run);
   useEffect(() => {
-    if (
-      !run ||
-      (!ACTIVE_STATES.includes(run.state) && (run.cleanup_complete !== false || !run.host))
-    )
-      return;
-    let active = true;
-    const timer = setInterval(() => {
-      void getEnvironmentRun(run.id)
-        .then((next) => {
-          if (active) setRun(next);
-        })
-        .catch((cause) => {
-          if (active) setError(message(cause));
-        });
+    if (!watchedRun) return;
+    return pollWhileVisible(async (signal) => {
+      const next = await getEnvironmentRun(watchedRun, signal).catch((cause) => {
+        if (!signal.aborted) setError(failure(cause, 'common.failed'));
+        return null;
+      });
+      if (next && !signal.aborted) setRun(next);
+      return 1000;
     }, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [run]);
+  }, [watchedRun]);
 
   function change(next: EnvironmentConfig) {
     setValue(next);
@@ -253,12 +250,12 @@ export function EnvironmentDialog({
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     setSaved(false);
     try {
       await action();
     } catch (cause) {
-      setError(message(cause));
+      setError(failure(cause, 'common.failed'));
     } finally {
       setBusy(false);
     }
@@ -919,12 +916,13 @@ export function EnvironmentDialog({
                 role={error ? 'alert' : 'status'}
                 className={`mr-auto min-w-0 whitespace-pre-wrap text-sm ${error ? 'text-status-error' : 'text-muted'}`}
               >
-                {error ||
-                  (dirty
+                {error
+                  ? say(t, error)
+                  : dirty
                     ? t('environment.unsaved')
                     : saved
                       ? t(global ? 'environment.savedGlobal' : 'environment.savedForNew')
-                      : '')}
+                      : ''}
               </p>
               {global ? null : (
                 <button

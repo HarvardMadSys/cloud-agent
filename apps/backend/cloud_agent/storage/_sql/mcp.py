@@ -7,6 +7,15 @@ from typing import Any
 
 from cloud_agent.storage._sql.rows import load_json as _load_json
 
+#: Binding ``b`` of job ``j``'s chat to connection ``c`` is one the relay may
+#: still hold an upstream session for: enabled, to a server the relay dials
+#: rather than the sandbox's own, and to a connection that is not deleted, is
+#: the job owner's own and is not disabled.
+LIVE_RELAY_BINDING = """b.enabled AND c.location <> 'sandbox'
+                  AND c.deleted_at IS NULL
+                  AND c.user_id = j.user_id
+                  AND c.status <> 'disabled'"""
+
 
 def mcp_binding_row(row: Any) -> dict[str, Any]:
     """Decode one binding row, rules included."""

@@ -9,7 +9,9 @@ import pytest
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage._sql.events import payload_json
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_shared import event_payloads
 from cloud_agent_shared.event_payloads import (
+    TRUNCATION_NOTICE,
     EncodedEventPayload,
     bound_event_payload,
     encode_event_payload,
@@ -186,3 +188,60 @@ def test_an_encoded_payload_cannot_change_under_its_text():
     for copied in (copy.copy(encoded), copy.deepcopy(encoded), pickle.loads(pickle.dumps(encoded))):
         assert type(copied) is EncodedEventPayload
         assert copied == encoded and copied.json == encoded.json
+
+
+#: Every kind of character the cut counts differently: one to four UTF-8
+#: bytes, two-byte and six-byte escapes, runs of backslashes, and a literal
+#: backslash before ``u`` that is no escape of its own.
+_CUT_TEXTS = (
+    'abc 界😀é " \\ \n\t \x01\x1f \x7f \u2028 end',
+    '\\\\\\u0041\\"\x00😀\\',
+    "😀" * 9 + "\x1f" * 5,
+    "plain ascii text, nothing escaped",
+)
+
+
+def _longest_fitting_preview(text: str, byte_budget: int) -> str:
+    """The longest prefix of ``text`` whose JSON string, notice included, fits."""
+    fitting = (
+        cut
+        for cut in range(len(text), -1, -1)
+        if _size(text[:cut] + TRUNCATION_NOTICE) <= byte_budget
+    )
+    return text[: next(fitting, 0)] + TRUNCATION_NOTICE
+
+
+@pytest.mark.parametrize("text", _CUT_TEXTS)
+def test_a_preview_keeps_the_longest_prefix_that_fits_whatever_the_cut_splits(text):
+    """Through every budget, so the cut lands in each character and each escape."""
+    largest = _size(text + TRUNCATION_NOTICE) + 2
+    for budget in range(_size(TRUNCATION_NOTICE), largest):
+        assert event_payloads._preview(text, budget) == _longest_fitting_preview(text, budget)
+    nested = {"text": text, "items": [text, 1]}
+    nested_text = json.dumps(nested, ensure_ascii=False)
+    for budget in range(_size(TRUNCATION_NOTICE), _size(nested_text) + 2):
+        expected = _longest_fitting_preview(nested_text, budget)
+        assert event_payloads._preview(nested, budget) == expected
+
+
+def test_a_preview_encodes_its_text_once_however_long(monkeypatch):
+    """The cut is found in one pass, not by a search that encodes again at each step.
+
+    The search encoded a prefix as long as the budget for each of its about
+    eighteen steps, some 21 ms for each preview of a megabyte of text.
+    """
+    encode = event_payloads._json
+    encodings = 0
+
+    def counted(value):
+        nonlocal encodings
+        encodings += 1
+        return encode(value)
+
+    monkeypatch.setattr(event_payloads, "_json", counted)
+    text = '界"' * (2 * _LIMIT)
+    preview = event_payloads._preview(text, _LIMIT)
+    assert encodings == 1
+    kept = len(preview) - len(TRUNCATION_NOTICE)
+    assert preview == text[:kept] + TRUNCATION_NOTICE
+    assert _size(preview) <= _LIMIT < _size(text[: kept + 1] + TRUNCATION_NOTICE)

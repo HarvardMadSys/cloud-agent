@@ -103,6 +103,19 @@ describe('jsonOrThrow', () => {
     });
   });
 
+  it('writes a status line that ends at the status when there is no reason phrase', async () => {
+    // HTTP/2 carries no reason phrase; "HTTP 413: " read as a sentence cut off.
+    const bare = new Response('<html>too large</html>', { status: 413 });
+    await expect(jsonOrThrow(bare)).rejects.toMatchObject({ message: 'HTTP 413' });
+    const phrased = new Response('<html>too large</html>', {
+      status: 413,
+      statusText: 'Payload Too Large',
+    });
+    await expect(jsonOrThrow(phrased)).rejects.toMatchObject({
+      message: 'HTTP 413: Payload Too Large',
+    });
+  });
+
   it('carries a FastAPI detail message through verbatim', async () => {
     const resp = jsonResponse(400, { detail: 'repo is not connected' });
 

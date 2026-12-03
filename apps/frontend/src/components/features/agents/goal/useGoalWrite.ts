@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { useT } from '@/components/providers';
+import { failure, type Message } from '@/lib/i18n/translate';
 import { isGoalRevisionConflict } from './goalApi';
 
 /**
@@ -20,9 +20,9 @@ import { isGoalRevisionConflict } from './goalApi';
  * retry and they have to stay on screen until the server has them.
  */
 export function useGoalWrite(onChanged: () => void) {
-  const t = useT();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Said as it is shown, so a change of language says it again.
+  const [error, setError] = useState<Message | null>(null);
 
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -33,7 +33,7 @@ export function useGoalWrite(onChanged: () => void) {
         onChanged();
         return true;
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : t('goal.actionFailed'));
+        setError(failure(cause, 'goal.actionFailed'));
         if (isGoalRevisionConflict(cause)) onChanged();
         // A caller holding a draft — the band's inline editor, above all —
         // needs to know the write did not land, because the draft is the retry.
@@ -42,7 +42,7 @@ export function useGoalWrite(onChanged: () => void) {
         setBusy(false);
       }
     },
-    [onChanged, t],
+    [onChanged],
   );
 
   const clearError = useCallback(() => setError(null), []);

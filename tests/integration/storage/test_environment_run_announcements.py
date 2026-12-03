@@ -17,16 +17,15 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import pytest
-from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_environment_snapshot_store import (
-    SOURCE,
-    _binding,
-    _enable_archives,
-    _host,
-)
-from tests.integration.storage.test_environment_store import _save
 from tests.support.change_wakes import RecordedWakes
 from tests.support.db import db_config
+from tests.support.environment_snapshots import (
+    SOURCE,
+    enable_archives as _enable_archives,
+    environment_binding as _binding,
+    host as _host,
+)
+from tests.support.environments import save as _save
 
 from cloud_agent.environments.environments import EnvironmentBusy
 from cloud_agent.storage.assembly import Storage
@@ -70,13 +69,13 @@ class _ClaimableWakes(RecordedWakes):
 
 
 @pytest.fixture
-def wakes(pool):
-    return _ClaimableWakes(pool)
+def wakes(job_pool):
+    return _ClaimableWakes(job_pool)
 
 
 @pytest.fixture
-def store(pool, wakes):
-    return Storage(pool, wakes)
+def store(job_pool, wakes):
+    return Storage(job_pool, wakes)
 
 
 def _test_queuer(store: Storage, environment_id: str):
@@ -108,12 +107,12 @@ async def test_a_queued_test_is_announced_once_it_has_committed(store, wakes, mo
 
 
 async def test_a_queued_prebuild_is_announced_once_it_has_committed(
-    store, wakes, pool, monkeypatch
+    store, wakes, job_pool, monkeypatch
 ):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     await _enable_archives(store)
     await _host(store)
-    binding = await _binding(store, pool, await _save(store, script="npm ci"))
+    binding = await _binding(store, job_pool, await _save(store, script="npm ci"))
     wakes.clear()
 
     async def queue() -> str | None:
@@ -124,7 +123,7 @@ async def test_a_queued_prebuild_is_announced_once_it_has_committed(
     snapshot_id = await queue()
 
     assert snapshot_id is not None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         run_id = await conn.fetchval(
             "SELECT run_id FROM agent_environment_snapshots WHERE id = $1", snapshot_id
         )
@@ -136,7 +135,7 @@ async def test_a_queued_prebuild_is_announced_once_it_has_committed(
 
 
 async def test_a_queued_test_wakes_a_waiting_environment_host_through_the_listener(
-    pool, monkeypatch
+    job_pool, monkeypatch
 ):
     """Without a process notifier the store notifies at once, as every other process hears it."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
@@ -146,7 +145,7 @@ async def test_a_queued_test_wakes_a_waiting_environment_host_through_the_listen
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
         f"{config['database']}"
     )
-    store = Storage(pool)
+    store = Storage(job_pool)
     queue = _test_queuer(store, (await _save(store))["id"])
     signal = WorkSignal()
     before_listening = signal.token
