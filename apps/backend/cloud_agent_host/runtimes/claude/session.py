@@ -543,6 +543,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         activation: ClaudeCodeLiveTurn | None = None,
         activate: bool = False,
         end_activation: bool = False,
+        allow_ended_activation: bool = False,
     ) -> None:
         if self._process is None or self._input_writer is None:
             raise DriverError("Claude resident process is not started")
@@ -551,6 +552,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             activation=activation,
             activate=activate,
             end_activation=end_activation,
+            allow_ended_activation=allow_ended_activation,
         )
 
     def end_activation(self, turn: HarnessTurn[Any]) -> None:
@@ -748,7 +750,12 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if turn is None:
             self._write_line(line)
         else:
-            self._write_line(line, activation=turn, end_activation=True)
+            self._write_line(
+                line,
+                activation=turn,
+                end_activation=True,
+                allow_ended_activation=True,
+            )
 
     def process_alive(self) -> bool:
         """Whether the resident process is spawned and still running.

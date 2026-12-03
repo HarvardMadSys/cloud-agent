@@ -148,6 +148,7 @@ class NativeProcessInput:
         self._write_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._activation: object | None = None
+        self._last_activation: object | None = None
         self._writing_activation: object | None = None
         self._retired = False
         self._kill_started = False
@@ -165,6 +166,7 @@ class NativeProcessInput:
         activation: object | None = None,
         activate: bool = False,
         end_activation: bool = False,
+        allow_ended_activation: bool = False,
     ) -> None:
         """Write one complete line, admitting it only for its activation."""
         if activate and activation is None:
@@ -178,8 +180,19 @@ class NativeProcessInput:
                     raise DriverError("resident process input is retired")
                 if activate:
                     self._activation = activation
+                    self._last_activation = activation
                 elif activation is not None and self._activation is not activation:
-                    raise StaleActivationWrite("resident activation no longer owns process input")
+                    # A terminal interrupt may follow the result frame before
+                    # the caller finishes draining that activation. Admit it
+                    # only while no successor has claimed this process input.
+                    if not (
+                        allow_ended_activation
+                        and self._activation is None
+                        and self._last_activation is activation
+                    ):
+                        raise StaleActivationWrite(
+                            "resident activation no longer owns process input"
+                        )
                 self._writing_activation = activation
             try:
                 self._write_line(line)

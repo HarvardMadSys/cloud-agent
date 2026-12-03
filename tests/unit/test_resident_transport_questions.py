@@ -19,6 +19,7 @@ from cloud_agent_host.drivers import (
     InputOutcome,
     JsonResidentTurn,
     NativeProcessInput,
+    StaleActivationWrite,
 )
 from cloud_agent_host.resident_transport import (
     ResidentLaunch,
@@ -375,6 +376,25 @@ def test_stale_answer_cannot_enter_a_successor_activation_on_the_same_pipe():
         if child.poll() is None:
             child.kill()
             child.wait(timeout=2)
+
+
+def test_terminal_interrupt_admission_cannot_cross_successor_activation():
+    writes: list[str] = []
+    writer = NativeProcessInput(writes.append, lambda: None)
+    first, successor = object(), object()
+    writer.write("prompt A", activation=first, activate=True)
+    writer.end_activation(first)
+    writer.write("prompt B", activation=successor, activate=True)
+
+    with pytest.raises(StaleActivationWrite):
+        writer.write(
+            "interrupt A",
+            activation=first,
+            end_activation=True,
+            allow_ended_activation=True,
+        )
+
+    assert writes == ["prompt A", "prompt B"]
 
 
 def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_it():
