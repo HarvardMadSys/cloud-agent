@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
-from tests.integration.storage.test_agent_job_store import Storage, _create_job, pytest
+import pytest
+from tests.integration.storage.test_agent_job_store import _create_job
 
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
@@ -14,6 +16,9 @@ from cloud_agent.storage import notification_state as notification_state_storage
 from cloud_agent.storage.repositories import (
     notification_maintenance as notification_maintenance_storage,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

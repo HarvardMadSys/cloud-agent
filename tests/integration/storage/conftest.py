@@ -24,7 +24,9 @@ module it came from:
 - ``mcp_pool`` and ``mcp_store``, from the MCP connections' tests, which also
   walk the schema back.
 
-No test uses two families.
+A test that asks for two families fails before either sets up. Each family
+empties its database when it sets up, and they can all be the same database,
+so a test's second family would delete what its first set up.
 """
 
 from __future__ import annotations
@@ -41,6 +43,30 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
+
+# The fixture each family is built on. A test's fixturenames is its whole
+# fixture closure, so asking for ``hosts`` counts as ``host_pool_db``.
+_FAMILY_ROOTS = frozenset(
+    {
+        "job_pool",
+        "upgrade_store",
+        "host_pool_db",
+        "conversation_db",
+        "credential_db",
+        "ledger_db",
+        "mcp_pool",
+    }
+)
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Fail a test that asks for two families, before either sets up."""
+    roots = _FAMILY_ROOTS.intersection(getattr(item, "fixturenames", ()))
+    if len(roots) > 1:
+        pytest.fail(
+            f"{item.nodeid} uses more than one storage fixture family: {', '.join(sorted(roots))}",
+            pytrace=False,
+        )
 
 
 @pytest_asyncio.fixture(name="job_pool")

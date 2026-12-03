@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
+import pytest
 from tests.integration.storage.test_agent_job_store import (
-    Storage,
     _claim,
     _create_job,
     _expire_attempt,
-    pytest,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
