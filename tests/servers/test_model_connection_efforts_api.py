@@ -152,6 +152,67 @@ async def test_a_refresh_overtaken_by_an_edit_writes_nothing(listings):
     assert kept["efforts"]["chat_completions"]["status"] == "unknown"
 
 
+async def _rotate(connections: FakeModelConnections, connection_id: str) -> None:
+    row = copy.deepcopy(connections.rows[connection_id])
+    await connections.commit_verified_update(
+        user_id="owner-1",
+        connection_id=connection_id,
+        expected=row,
+        changes={"api_key_ciphertext": "a-newer-key-ciphertext"},
+        model_checks=row["model_checks"],
+    )
+
+
+async def _disable(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.update_model_connection(
+        user_id="owner-1", connection_id=connection_id, changes={"enabled": False}
+    )
+
+
+async def _remove_a_model(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.update_model_connection(
+        user_id="owner-1", connection_id=connection_id, changes={"models": ["gpt-4.1"]}
+    )
+
+
+async def _delete(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.delete_model_connection(user_id="owner-1", connection_id=connection_id)
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "kind"),
+    [
+        (_rotate, 409, "model_connection_changed"),
+        (_disable, 409, "model_connection_changed"),
+        (_remove_a_model, 409, "model_connection_changed"),
+        (_delete, 404, "model_connection_not_found"),
+    ],
+    ids=["key-rotated", "disabled", "model-removed", "deleted"],
+)
+async def test_a_refresh_that_reads_nothing_answers_for_the_connection_as_it_is_now(
+    listings, change, status, kind
+):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    listings.answers.clear()
+    # Both listings refuse the key the refresh reads with: on its own, the
+    # owner would be told to update that key.
+    listings.failures = (401, 401)
+
+    async def changed_meanwhile(kwargs):
+        await change(store.model_connections, view["id"])
+
+    listings.during = changed_meanwhile
+    async with await _client(_settings_app(store)) as client:
+        late = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    # As a refresh that read something would answer: the 422 would speak of a
+    # key, models or a connection that are no longer this connection's.
+    assert late.status_code == status, late.text
+    assert late.json()["detail"]["error"]["type"] == kind
+
+
 #: What a read stores for an API whose listing could not be read.
 _UNREAD = {"status": "unknown", "levels": [], "source": "", "reason": "listing_unavailable"}
 
@@ -238,6 +299,7 @@ _ANTHROPIC_READ = {**_DECLARED, **dict.fromkeys(OPENAI_LISTING_PROTOCOLS, _UNREA
 _NONE_READ = dict.fromkeys(PROTOCOLS, _UNREAD)
 _KEY_REFUSED = ("model_connection_key_refused", "update the key")
 _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
+_UNUSABLE = ("model_connection_listing_unusable", "trying again will not help")
 
 
 @pytest.mark.parametrize(
@@ -254,9 +316,9 @@ _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
         # ... or one failing for a while (503).
         (_BOTH_READ, (503, 401), _KEY_REFUSED),
         # A 403 from one listing alone may be a firewall's or a region block's,
-        # even from one that answered before.
+        # even from one that answered before; neither goes away by itself.
         (_BOTH_READ, (503, 403), _UNAVAILABLE),
-        (_OPENAI_READ, (403, 404), _UNAVAILABLE),
+        (_OPENAI_READ, (403, 404), _UNUSABLE),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
         # the key, so that listing never answered: beside a 503 the key is not
         # the cause ...
@@ -264,8 +326,9 @@ _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
         # ... nor at an Anthropic-native endpoint, where the OpenAI-style
         # listing never answered.
         (_ANTHROPIC_READ, (401, 503), _UNAVAILABLE),
-        # Nothing answered this key before: one refusal says nothing about it.
-        (_NONE_READ, (401, 404), _UNAVAILABLE),
+        # Nothing answered this key before: one refusal says nothing about it,
+        # and the same key at the same Base URL is refused the same way again.
+        (_NONE_READ, (401, 404), _UNUSABLE),
         (_BOTH_READ, ("unreachable", "unreachable"), _UNAVAILABLE),
     ],
     ids=[
@@ -302,6 +365,71 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
     assert advice in error["message"]
     assert store.model_connections.rows[view["id"]] == before
     assert _KEY not in refused.text
+
+
+@pytest.mark.parametrize(
+    ("saved", "failures", "answer"),
+    [
+        # A provider with no model list at all: nothing was read at the save
+        # either, and no read ever will be.
+        (_NONE_READ, (404, 404), _UNUSABLE),
+        # The list read at the save is gone, and the other was never served.
+        (_OPENAI_READ, (404, 404), _UNUSABLE),
+        # The Base URL now resolves to an address a read may not use, ...
+        (_BOTH_READ, ("blocked_address", "blocked_address"), _UNUSABLE),
+        # ... or redirects elsewhere.
+        (_BOTH_READ, (302, 302), _UNUSABLE),
+        # Both lists answer with something a read cannot use: larger than it
+        # reads, or a rejected request.
+        (_BOTH_READ, ("too_large", "too_large"), _UNUSABLE),
+        (_BOTH_READ, (400, 422), _UNUSABLE),
+        # One list failing for a while may answer the next read, whatever the
+        # other did: a 5xx, a rate limit or no answer in time.
+        (_OPENAI_READ, (503, 404), _UNAVAILABLE),
+        (_BOTH_READ, ("too_large", 429), _UNAVAILABLE),
+        (_BOTH_READ, ("unreachable", "endpoint_missing"), _UNAVAILABLE),
+        # So may one answering a status no category covers, such as 408, or
+        # with something that is not a model list: some gateways send their
+        # errors with a 200, passing ones too.
+        (_BOTH_READ, (408, 404), _UNAVAILABLE),
+        (_BOTH_READ, ("invalid_response", "invalid_response"), _UNAVAILABLE),
+        (_OPENAI_READ, ("invalid_response", "endpoint_missing"), _UNAVAILABLE),
+    ],
+    ids=[
+        "no-listing-at-all",
+        "listing-gone",
+        "blocked-address",
+        "redirected",
+        "too-large",
+        "request-rejected",
+        "503-beside-404",
+        "429-beside-too-large",
+        "unreachable-beside-404",
+        "unexpected-status-beside-404",
+        "not-a-model-list",
+        "not-a-model-list-beside-404",
+    ],
+)
+async def test_a_refresh_that_reads_no_listing_says_whether_trying_again_can_help(
+    listings, saved, failures, answer
+):
+    kind, advice = answer
+    listings.answers["gpt-4.1"] = copy.deepcopy(saved)
+    store = _Store()
+    view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    listings.answers.clear()
+    listings.failures = failures
+
+    async with await _client(_settings_app(store)) as client:
+        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == kind
+    assert "Nothing was changed" in error["message"]
+    assert advice in error["message"]
+    assert store.model_connections.rows[view["id"]] == before
 
 
 async def test_a_task_runs_at_a_declared_level_and_stores_it():

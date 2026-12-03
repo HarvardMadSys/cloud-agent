@@ -43,7 +43,7 @@ class MemoryStore:
         self.claimed_lease_seconds: int | None = None
 
     @asynccontextmanager
-    async def serialize_gitlab_account(self, *, user_id: str):
+    async def try_serialize_gitlab_account(self, *, user_id: str):
         assert user_id == "user-a"
         yield self
 

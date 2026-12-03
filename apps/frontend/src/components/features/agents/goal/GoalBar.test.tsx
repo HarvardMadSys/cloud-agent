@@ -558,6 +558,14 @@ describe('GoalBar controls', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it('words a refused write whose error came with no words of its own', async () => {
+    // An error body without a message: shown as its text, it showed nothing.
+    vi.mocked(pauseAgentGoal).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the goal');
+  });
+
   it('reads the goal back after a version conflict instead of overwriting', async () => {
     const onChanged = vi.fn();
     vi.mocked(setAgentGoal).mockRejectedValue(

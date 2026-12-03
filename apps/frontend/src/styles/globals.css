@@ -92,6 +92,15 @@
     accent-color: rgb(var(--ui-accent));
   }
 
+  /* A placeholder with no class of its own takes the muted ink, which reads at
+     AA on a field's ground in both themes; Tailwind's preflight gives it
+     gray-400, 2.6:1 on white. The selectors are preflight's, so this rule
+     follows it in the cascade, and a `placeholder:` class still overrides it. */
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--ui-muted));
+  }
+
   /* A disclosure's default triangle, quieted to the muted ink. */
   summary {
     cursor: pointer;

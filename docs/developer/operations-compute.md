@@ -223,7 +223,7 @@ images or use manual setup.
 revision and installation directory, the Host environment, the two tunnel keys
 and verified known-hosts files. The control plane validates the archive and
 encrypts every environment and credential value in Postgres; profile read APIs
-expose only IDs and labels. Create a new profile to change tunnel credentials,
+expose IDs, labels and status, never settings. Create a new profile to change tunnel credentials,
 the install directory or the Host environment.
 
 Start the Host environment from
@@ -265,6 +265,44 @@ for your network; the sample range is only an example. Keep the release's
 per-group nftables policy. Environment values are single-line dotenv data,
 never sourced as shell. The supported substitutions are `{deploy_root}`,
 `{host}`, `{node_id}` and `{allocation_id}`.
+
+### Removing an unused setup or account
+
+`GET /admin/agent/compute-deployment-profiles` lists every saved setup, ready or
+not, with its `revision` and what keeps it: the servers that use it, whether
+CloudLab autoscaling lists or reserves it, and whether a setup run is still
+preparing it (`pending`). It never shows the settings. The Servers form picks
+the oldest free setup, so remove one whose tunnels no longer work.
+`DELETE /admin/agent/compute-deployment-profiles/{profile_id}` with
+`{"expected_revision": N}` removes a setup marked `removable`.
+
+A server's record names its setup; it does not hold the setup's bundle, inputs
+or keys, so nothing deploys from a removed setup again. A server therefore keeps
+its setup until it has ended and no acquisition, upgrade or rotation of it is in
+flight (`deployment_profile_has_server`). Autoscaling keeps it while it lists or
+reserves it (`deployment_profile_reserved`). The saved automatic setup request
+keeps a setup it is still preparing (`deployment_profile_pending`) until its run
+finishes or you start a new setup; an earlier request's unfinished setups can be
+removed. A server or autoscaling reservation that chose a setup removed meanwhile
+is refused (`deployment_profile_removed`).
+
+Removing an automatic setup leaves the control-plane machine as it is. The
+answer's `control_plane` names the tunnel accounts the setup creates there and
+their sshd policy files, and the list shows the same names beforehand. A machine
+holding the setup's tunnel keys can use those accounts until you delete them:
+end their sessions (`sudo pkill -KILL -u <account>`), run
+`sudo userdel --remove <account>`, delete the files, then
+`sudo sshd -t && sudo systemctl reload ssh`. Skip any that does not exist: a run
+that stopped before it authorized the tunnels created none.
+
+`DELETE /admin/agent/compute-connections/{connection_id}`, with the revision
+from `GET /admin/agent/compute-connections`, removes an account or SSH key and
+its encrypted credential. It is refused (`connection_in_use`) while a server's
+records name it, even after the server has ended, and while the autoscaling
+policy names it, even when paused: remove the server, or choose another account
+for autoscaling, first. A saved automatic setup request may still name a removed
+SSH key; its next run is refused until you choose another
+(`ssh_configuration`). Both removals are audited by ID.
 
 ### Two tunnels and the sandbox manager route
 
@@ -399,6 +437,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |

@@ -12,12 +12,16 @@ the ``dbtest`` tier, against a real database.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from tests.support.observers import open_changes
+import httpx
+from tests.support.observers import kept_wake_ups, open_changes
 
 from cloud_agent.workers import work_signal
 from cloud_agent.workers.work_signal import WAKE_HOSTS, WorkSignal
+from cloud_agent_host.service import host_control
 
 if TYPE_CHECKING:
     import pytest
@@ -284,6 +288,277 @@ async def test_a_change_no_host_was_waiting_for_answers_the_next_late_wait_at_on
     signal.claim_answered("runner-a", claimed=None)
 
     assert await asyncio.wait_for(late, 1) == signal.token_for("runner-b")
+
+
+async def test_each_change_no_host_was_parked_for_keeps_its_own_wake_up():
+    """Codex on #1253: a Kata-only chat, then a trusted one, while every claim is in flight.
+
+    The host that cannot run Kata comes back first and takes the trusted chat.
+    It was woken for the Kata chat, the older change, so it still answers for
+    it, and its next empty claim wakes the Kata-capable host, which came back
+    after it with a token from before both chats.
+    """
+    signal = WorkSignal()
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-kata")}
+    signal.notify(turn="ajob_kata")
+    signal.notify(turn="ajob_trusted")
+
+    assert await asyncio.wait_for(signal.wait(held["runner-a"], 30, host="runner-a"), 1) == (
+        signal.token_for("runner-a")
+    )
+    signal.claim_answered("runner-a", claimed="ajob_trusted")
+    kata = asyncio.create_task(signal.wait(held["runner-kata"], 30, host="runner-kata"))
+    await asyncio.sleep(0.01)
+    signal.claim_answered("runner-a", claimed=None)
+
+    assert await asyncio.wait_for(kata, 1) == signal.token_for("runner-kata")
+    signal.claim_answered("runner-kata", claimed="ajob_kata")
+    assert open_changes(signal) == 0
+
+
+async def _a_third_chat_after_the_trusted_one(signal: WorkSignal) -> tuple[dict[str, str], str]:
+    """The review of #1289: the Kata and trusted chats as above, then a third.
+
+    runner-a took the Kata chat's wake-up and claimed the trusted chat, so it
+    still answers for the Kata chat; the third arrives with every claim in
+    flight. Returns the tokens held before every chat, and the one runner-a
+    held before its claim, which its next wait passes.
+    """
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-kata")}
+    signal.notify(turn="ajob_kata")
+    signal.notify(turn="ajob_trusted")
+    before_claim = await asyncio.wait_for(signal.wait(held["runner-a"], 30, host="runner-a"), 1)
+    signal.claim_answered("runner-a", claimed="ajob_trusted")
+    signal.notify(turn="ajob_third")
+    return held, before_claim
+
+
+async def test_a_host_that_still_owes_an_answer_leaves_a_later_change_its_wake_up():
+    """Behind on the third chat, runner-a claims at once, and the third chat's wake-up stays.
+
+    So the Kata-capable host, back with a token from before every chat, is
+    still woken.
+    """
+    signal = WorkSignal()
+    held, before_claim = await _a_third_chat_after_the_trusted_one(signal)
+
+    assert await asyncio.wait_for(signal.wait(before_claim, 30, host="runner-a"), 1) == (
+        signal.token_for("runner-a")
+    )
+    kata = signal.wait(held["runner-kata"], 30, host="runner-kata")
+    assert await asyncio.wait_for(kata, 1) == signal.token_for("runner-kata")
+    signal.claim_answered("runner-kata", claimed="ajob_kata")
+    signal.claim_answered("runner-a", claimed="ajob_third")
+    assert open_changes(signal) == 0
+
+
+async def test_a_host_that_took_a_later_turn_still_answers_for_the_change_it_was_woken_for():
+    """runner-a takes the third chat, then finds nothing: that wakes the Kata-capable host."""
+    signal = WorkSignal()
+    held, before_claim = await _a_third_chat_after_the_trusted_one(signal)
+    await asyncio.wait_for(signal.wait(before_claim, 30, host="runner-a"), 1)
+    signal.claim_answered("runner-a", claimed="ajob_third")
+    kata = asyncio.create_task(signal.wait(held["runner-kata"], 30, host="runner-kata"))
+    await asyncio.sleep(0.01)
+    assert not kata.done(), "the third chat's turn is taken, so nothing is kept for it"
+
+    signal.claim_answered("runner-a", claimed=None)
+
+    assert await asyncio.wait_for(kata, 1) == signal.token_for("runner-kata")
+
+
+async def test_the_turns_a_host_takes_give_it_no_longer_to_answer_for_its_wake_up(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Review of #1292: each turn runner-a took gave it another second to answer.
+
+    It owes the Kata chat an answer, then takes three more chats, each less than
+    ``CLAIM_ANSWER_S`` after the last, and each closes the wake-up its chat
+    kept. A second after runner-a was woken, the Kata chat's change is passed
+    on all the same, so the Kata-capable host is woken when it is back.
+    """
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(work_signal, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    signal = WorkSignal()
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-kata")}
+    signal.notify(turn="ajob_kata")
+    signal.notify(turn="ajob_trusted")
+    token = await asyncio.wait_for(signal.wait(held["runner-a"], 30, host="runner-a"), 1)
+    signal.claim_answered("runner-a", claimed="ajob_trusted")
+    for turn in ("ajob_3", "ajob_4", "ajob_5"):
+        clock.now += 0.4 * work_signal.CLAIM_ANSWER_S
+        signal.notify(turn=turn)
+        token = await asyncio.wait_for(signal.wait(token, 30, host="runner-a"), 1)
+        signal.claim_answered("runner-a", claimed=turn)
+
+    kata = signal.wait(held["runner-kata"], 30, host="runner-kata")
+    assert await asyncio.wait_for(kata, 1) == signal.token_for("runner-kata")
+
+
+async def test_two_changes_no_host_was_parked_for_wake_two_late_hosts():
+    """One wake-up kept per change, not one for all of them."""
+    signal = WorkSignal()
+    held = {host: signal.token_for(host) for host in ("runner-a", "runner-b")}
+    signal.notify(turn="ajob_one")
+    signal.notify(turn="ajob_two")
+
+    for host, token in held.items():
+        assert await asyncio.wait_for(signal.wait(token, 30, host=host), 1) == (
+            signal.token_for(host)
+        )
+
+
+async def test_a_kept_wake_up_whose_turn_was_taken_wakes_no_one():
+    """A timeout's claim took the turn first: the late host is not sent to claim it again."""
+    signal = WorkSignal()
+    held = signal.token_for("runner-a")
+    signal.notify(turn="ajob_new")
+    signal.claim_answered("runner-z", claimed="ajob_new")
+
+    late = asyncio.create_task(signal.wait(held, 30, host="runner-a"))
+    await asyncio.sleep(0.01)
+
+    assert not late.done()
+    late.cancel()
+
+
+async def test_a_kept_wake_up_lasts_no_longer_than_a_claim_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Past a claim's own timeout nobody is left to wake with it."""
+    monkeypatch.setattr(work_signal, "SPARE_KEPT_S", -1.0)
+    signal = WorkSignal()
+    held = signal.token_for("runner-a")
+    signal.notify(turn="ajob_new")
+
+    late = asyncio.create_task(signal.wait(held, 30, host="runner-a"))
+    await asyncio.sleep(0.01)
+
+    assert not late.done()
+    late.cancel()
+
+
+async def test_a_change_every_host_tried_still_wakes_a_host_whose_claim_was_in_flight():
+    """Its claim began before the change, so it may have missed the turn: it claims at once."""
+    signal = WorkSignal()
+    in_flight = signal.token_for("runner-b")
+    parked = await _park(signal, ["runner-a"])
+    signal.notify(turn="ajob_new")
+    assert await _woken(parked) == ["runner-a"]
+    signal.claim_answered("runner-a", claimed=None)
+    assert open_changes(signal) == 0
+
+    assert await asyncio.wait_for(signal.wait(in_flight, 30, host="runner-b"), 1) == (
+        signal.token_for("runner-b")
+    )
+
+
+def test_a_wake_up_is_kept_as_long_as_a_claim_in_flight_may_take() -> None:
+    """``SPARE_KEPT_S`` is the timeout of the host's claim, so its host is back by then."""
+    timeouts: list[dict[str, float]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200, content=b"null")
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        claimed = host_control.claim_payload(
+            base_url="http://control-plane",
+            host_credential="aht.host",
+            worker_id="w",
+            lease_ttl=120.0,
+            client=client,
+        )
+    assert claimed is None
+    assert set(timeouts[0].values()) == {work_signal.SPARE_KEPT_S}
+
+
+async def test_changes_every_host_tried_keep_one_wake_up_between_them():
+    """Review of #1289: one claim covers every change closed before it, as before that PR.
+
+    Each change closes with every waiting host tried while two hosts' claims
+    are in flight. The first of them back is still woken, for the newest; the
+    second finds nothing kept and parks.
+    """
+    signal = WorkSignal()
+    in_flight = {host: signal.token_for(host) for host in ("runner-b", "runner-c")}
+    for index in range(5):
+        parked = await _park(signal, ["runner-a"])
+        signal.notify(turn=f"ajob_{index}")
+        assert await _woken(parked) == ["runner-a"]
+        signal.claim_answered("runner-a", claimed=None)
+    assert open_changes(signal) == 0
+
+    first = signal.wait(in_flight["runner-b"], 30, host="runner-b")
+    assert await asyncio.wait_for(first, 1) == signal.token_for("runner-b")
+    second = asyncio.create_task(signal.wait(in_flight["runner-c"], 30, host="runner-c"))
+    await asyncio.sleep(0.01)
+    assert not second.done()
+    second.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await second
+    assert kept_wake_ups(signal) == 0
+
+
+async def test_changes_that_close_out_of_order_keep_the_wake_up_for_the_newest():
+    """Review of #1292: an older change that closed last dropped the newer one's wake-up.
+
+    runner-a is woken for the first change, runner-c's claim goes out, and
+    runner-b is woken for the second. runner-b finds nothing before runner-a
+    does, so the second change closes first. runner-c's claim began before the
+    second change and may have missed its turn, so runner-c is woken when it
+    is back.
+    """
+    signal = WorkSignal()
+    parked = await _park(signal, ["runner-a"])
+    signal.notify(turn="ajob_1")
+    assert await _woken(parked) == ["runner-a"]
+    in_flight = signal.token_for("runner-c")
+    parked = await _park(signal, ["runner-b"])
+    signal.notify(turn="ajob_2")
+    assert await _woken(parked) == ["runner-b"]
+
+    signal.claim_answered("runner-b", claimed=None)
+    signal.claim_answered("runner-a", claimed=None)
+
+    assert open_changes(signal) == 0
+    assert kept_wake_ups(signal) == 1, "still one between them"
+    assert await asyncio.wait_for(signal.wait(in_flight, 30, host="runner-c"), 1) == (
+        signal.token_for("runner-c")
+    )
+
+
+async def test_kept_wake_ups_past_their_time_or_whose_turn_was_taken_are_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The rest keep their order: a late host takes the oldest it may use."""
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(work_signal, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    signal = WorkSignal()
+
+    def notify_at(at: float, turn: str) -> None:
+        clock.now = at
+        signal.notify(turn=turn)
+
+    held = signal.token_for("runner-a")
+    notify_at(100.0, "ajob_1")
+    notify_at(110.0, "ajob_2")
+    after_two = signal.token_for("runner-b")
+    notify_at(120.0, "ajob_3")
+    notify_at(125.0, "ajob_4")
+    signal.claim_answered("runner-z", claimed="ajob_3")
+    clock.now = 100.0 + work_signal.SPARE_KEPT_S + 5
+
+    # The first change's wake-up is past its time: the late host is woken for the second.
+    assert await asyncio.wait_for(signal.wait(held, 30, host="runner-a"), 1) == (
+        signal.token_for("runner-a")
+    )
+    assert kept_wake_ups(signal) == 1, "the third change's turn was taken"
+    # The fourth change's is still kept, for a host that saw the second.
+    assert await asyncio.wait_for(signal.wait(after_two, 30, host="runner-b"), 1) == (
+        signal.token_for("runner-b")
+    )
+    assert kept_wake_ups(signal) == 0
 
 
 async def test_a_host_that_claimed_since_the_change_is_not_woken_for_it_again():

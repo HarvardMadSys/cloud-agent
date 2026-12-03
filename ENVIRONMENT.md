@@ -330,7 +330,7 @@ lists the permissions, retention and verification requirements.
 | `AGENT_SESSION_COOKIE_SECURE` | *Initial import*, default on. Set `false` **only** for a whole stack on plain `http://localhost`: a cookie without `Secure` can be taken by anyone on the network path. On, the session and device cookies are `__Host-cloud_agent_local_session` and `__Host-cloud_agent_device`, names another host on the same site cannot set. Off, they use the plain names `cloud_agent_local_session` and `cloud_agent_device`, which are never read while it is on. |
 | `AGENT_API_DOCS` | *Initial import.* Saved as **Serve API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
 | `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Live streams per account** in Admin → Settings → Operations, under Advanced (default `24`), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
-| `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. Set `true` only when a proxy you control sits directly in front of the control plane and writes `X-Forwarded-For`; both shipped nginx configurations overwrite it with the peer address. The audit trail records only the rightmost entry, the one that proxy wrote. Behind a further hop, such as a tunnel or load balancer in front of the edge, the recorded address is that hop's unless the edge uses nginx's realip module as its configuration describes. |
+| `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. Set `true` only when a proxy you control sits directly in front of the control plane and writes `X-Forwarded-For`; both shipped nginx configurations overwrite it with the peer address. Only the rightmost entry, the one that proxy wrote, is read, as an address, for the audit trail and the per-address rate limits: a port after it is dropped, with the brackets around an IPv6 address (`198.51.100.7:40001` and `[2001:db8::7]:40001` count as `198.51.100.7` and `2001:db8::7`), the address is recorded in one spelling (`::ffff:198.51.100.7` as `198.51.100.7`, `2001:DB8:0::7` as `2001:db8::7`), and an entry that still names no IP address counts as the socket peer, as a request without the header does. Behind a further hop, such as a tunnel or load balancer in front of the edge, the recorded address is that hop's unless the edge uses nginx's realip module as its configuration describes. |
 | `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Agent package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
 | `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
@@ -671,15 +671,17 @@ installed binary; a dist-tag (`latest`) or range (`^2.1`) fails the build.
 be updated from the admin Settings page (_Agent versions_ → _Update to …_).
 Every host downloads that exact npm release into a local image beside the
 sandbox image, checks it with one real turn against a model on loopback, and
-reports progress on its heartbeat. Once every online host holds it, new chats
-use it and existing chats keep their version; _Roll back_ returns new chats to
-the previous one. Kilo runs only its pin, a source build carrying a reviewed
-isolation patch.
+reports progress on its heartbeat. The download's containers and the check are
+sized like the host's next sandbox, by its **Container CPU** and **Container
+memory** settings as each download starts, with no more CPUs than Docker counts
+on the host. Once every online host holds it, new chats use it and existing
+chats keep their version; _Roll back_ returns new chats to the previous one.
+Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 | Variable | Notes |
 |---|---|
 | `AGENT_RUNTIME_REGISTRY_URL` | Host side of the control-plane row above: the registry a host uses before its first heartbeat answer. Default `https://registry.npmjs.org`. |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | The Docker network the download step runs on. Default `bridge`. Only npm runs there, with install scripts disabled; the packages' own scripts and the check run later with no network. Name another network only when the host's default bridge cannot reach the registry. |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | The Docker network the download step runs on. Default `bridge`. Only npm runs there, with install scripts disabled and `/bin/false` as its script shell, so a script npm would run all the same, such as a git dependency's `prepare`, fails the download instead. On `bridge` the step runs under the sandboxes' runtime, as the later steps do. A Kata guest can neither join the host's network nor resolve names on a network you create, so on any other network the step runs on Docker's default runtime, as it can with no package code in it. The packages' own scripts and the check run later with no network, under the sandboxes' runtime. Name another network only when the host's default bridge cannot reach the registry. |
 
 Changing a pin claims that the new version's event stream still fits its adapter
 in `cloud_agent_host/runtimes/`. `tests/external/test_runtime_stream_conformance.py`

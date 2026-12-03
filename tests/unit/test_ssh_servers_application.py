@@ -31,8 +31,12 @@ _HOST_KEY = (
 )
 
 
-def _resolver(monkeypatch, answers: list[str] | Exception) -> None:
+def _resolver(monkeypatch, answers: list[str] | Exception) -> list[str]:
+    """Answer every lookup with ``answers``; return the names it is asked for."""
+    asked: list[str] = []
+
     async def getaddrinfo(self, host, port, **kwargs):
+        asked.append(host)
         if isinstance(answers, Exception):
             raise answers
         return [
@@ -41,6 +45,7 @@ def _resolver(monkeypatch, answers: list[str] | Exception) -> None:
         ]
 
     monkeypatch.setattr("asyncio.unix_events._UnixSelectorEventLoop.getaddrinfo", getaddrinfo)
+    return asked
 
 
 @pytest.mark.parametrize(
@@ -74,6 +79,28 @@ async def test_anything_but_a_public_ipv4_is_refused(monkeypatch, address, answe
     with pytest.raises(CheckFailed) as caught:
         await app.resolve_public_ipv4(address)
     assert caught.value.error == error
+
+
+@pytest.mark.parametrize(
+    ("address", "read_as"),
+    [
+        ("8.8", "8.0.0.8"),
+        ("0x5db8d822", "93.184.216.34"),
+        ("93.184.55074", "93.184.215.34"),
+        ("010.0.0.5", "8.0.0.5"),
+    ],
+)
+async def test_an_address_saved_in_shorthand_is_not_resolved(monkeypatch, address, read_as):
+    """A row saved before a save refused these is checked under the same rule.
+
+    A resolver reads each as the public address beside it, so resolving it
+    pinned a server to an address its owner never wrote as one.
+    """
+    asked = _resolver(monkeypatch, [read_as])
+    with pytest.raises(CheckFailed) as caught:
+        await app.resolve_public_ipv4(address)
+    assert caught.value.error == "unresolvable"
+    assert asked == []
 
 
 async def test_the_deployments_own_protected_blocks_are_refused_too(monkeypatch) -> None:
