@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
-import { useComposerConfig } from './useComposerConfig';
+import { RETURN_REFRESH_MS, useComposerConfig } from './useComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 import { agentConfig } from '@/test/connectionConfig';
 
@@ -78,17 +78,74 @@ it('a late failure cannot erase a newer config from another tab', async () => {
   expect(result.current.config?.repos).toEqual(['new-model']);
 });
 
+function returnToTab() {
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
+}
+
 it('returning from provider setup refreshes choices and unmount fences a pending read', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
   const next = deferred<AgentConfigApi>();
   vi.mocked(getAgentConfig).mockResolvedValueOnce(snapshot('first')).mockReturnValue(next.promise);
   const loaded = vi.fn();
   const { unmount } = renderHook(() => useComposerConfig(loaded, vi.fn()));
   await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
+  // Setting up a provider elsewhere takes longer than the throttle on returns.
+  vi.setSystemTime(Date.now() + RETURN_REFRESH_MS);
   act(() => window.dispatchEvent(new Event('focus')));
   expect(getAgentConfig).toHaveBeenCalledTimes(2);
   unmount();
   await act(async () => next.resolve(snapshot('late')));
   expect(loaded).toHaveBeenCalledTimes(1);
+});
+
+it('one return to the tab reads the choices once, however many events announce it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('choices'));
+  const loaded = vi.fn();
+  renderHook(() => useComposerConfig(loaded, vi.fn()));
+  await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
+  vi.setSystemTime(Date.now() + RETURN_REFRESH_MS);
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(loaded).toHaveBeenCalledTimes(2));
+  // That read answered the return, so switching windows again reads nothing.
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+it('a return soon after a read waits for the window, while a changed connection or a refresh reads at once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('choices'));
+  const { result } = renderHook(() => useScreen());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  vi.setSystemTime(Date.now() + RETURN_REFRESH_MS - 1);
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenCalledTimes(1);
+  act(() => window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED)));
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(result.current.refreshing).toBe(false));
+  await act(async () => {
+    await result.current.refresh({ fresh: true });
+  });
+  expect(getAgentConfig).toHaveBeenCalledTimes(3);
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenCalledTimes(3);
+  vi.setSystemTime(Date.now() + RETURN_REFRESH_MS);
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenCalledTimes(4);
+});
+
+it('after a failed read, the next return reads again at once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(getAgentConfig)
+    .mockRejectedValueOnce(new Error('outage'))
+    .mockResolvedValue(snapshot('recovered'));
+  const { result } = renderHook(() => useScreen());
+  await waitFor(() => expect(result.current.error).not.toBeNull());
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(result.current.config?.repos).toEqual(['recovered']));
 });
 
 it('waits for a slow recovery poll across timer ticks and applies its successful response', async () => {
