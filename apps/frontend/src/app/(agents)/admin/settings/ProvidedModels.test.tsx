@@ -2,9 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/adminOperatorModels';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 
 import ProvidedModelsSettings from './ProvidedModels';
 import {
@@ -550,5 +553,61 @@ describe('enabling, disabling and deleting', () => {
       'Turns are still running on it.',
     );
     expect(screen.getByRole('article', { name: 'House models' })).toBeInTheDocument();
+  });
+});
+
+// A change of language re-renders the section from what it holds. Reading the
+// list again sent a second request, and left an error in the old language
+// until that request answered.
+describe('through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <ProvidedModelsSettings />
+      </LocaleProvider>,
+    );
+  }
+
+  it('changes language in place, without reading the list again', async () => {
+    renderSwitchable();
+    const house = await card();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: '本部署提供的模型' })).toBeInTheDocument();
+    expect(house).toBeInTheDocument();
+  });
+
+  it('keeps a failed read on screen, and says its own words again in the new language', async () => {
+    // Not an APIError, so the section words the failure itself.
+    vi.mocked(api.listOperatorModelConnections).mockRejectedValue(new Error('boom'));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Try again.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('请求失败，请重试。');
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it("keeps the service's words as sent", async () => {
+    vi.mocked(api.listOperatorModelConnections).mockRejectedValue(
+      refusal('provided_unavailable', 'The relay is down.', 503),
+    );
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The relay is down.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('The relay is down.');
   });
 });

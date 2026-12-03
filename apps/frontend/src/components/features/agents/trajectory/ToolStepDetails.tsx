@@ -24,6 +24,7 @@ import {
 } from './StepDetailParts';
 import { formatDuration } from '../conversation/TurnFooter';
 import { isTruncatedPayload, type TrajectoryStep } from './trajectorySteps';
+import { stepLabel } from './trajectoryStepText';
 import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
 
@@ -227,7 +228,7 @@ export function ToolStepDetails({
       <TabPanel idPrefix={idPrefix} tab="schema">
         <DetailRows>
           <DetailRow label={t('stepDetails.tool')}>
-            <span className="font-mono">{step.toolName ?? step.label}</span>
+            <span className="font-mono">{step.toolName ?? stepLabel(t, step)}</span>
           </DetailRow>
         </DetailRows>
         <EmptyNote>{t('stepDetails.noSchema')}</EmptyNote>
@@ -246,14 +247,12 @@ export function ToolStepDetails({
   }
 
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
-  const activity = parseToolActivity(
-    step.toolName ?? step.label,
-    step.payloadValue,
-    step.mcpServer,
-  );
+  // The parsers read the name the call recorded, never a word shown on the page.
+  const recordedName = step.toolName ?? 'tool';
+  const activity = parseToolActivity(recordedName, step.payloadValue, step.mcpServer);
   const resultPayload = resultEvents[0]?.payload ?? {};
   const reply = recordedDelegationReply({
-    tool: step.toolName ?? step.label,
+    tool: recordedName,
     input: step.payloadValue,
     mcpServer: step.mcpServer,
     resultState:
@@ -317,7 +316,7 @@ export function ToolStepDetails({
                     {t('stepDetails.step', { step: child.stepNo })}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">
-                    {child.label}
+                    {stepLabel(t, child)}
                   </span>
                   <span className="shrink-0 text-gray-500 dark:text-gray-400">
                     {t(STATUS_LABEL[child.status])}
@@ -370,7 +369,7 @@ export function ToolStepDetails({
 
       <DetailSection title={t('stepDetails.schema')} onOpen={() => onSelectTab('schema')}>
         <p className="text-[12px] text-gray-800 dark:text-gray-200">
-          <span className="font-mono">{step.toolName ?? step.label}</span>
+          <span className="font-mono">{step.toolName ?? stepLabel(t, step)}</span>
           <span className="text-muted">
             {' · '}
             {t('stepDetails.noDescription')}

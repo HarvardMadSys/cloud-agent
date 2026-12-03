@@ -9,10 +9,11 @@ import {
   type OperatorModelConnection,
   type OperatorModelConnectionList,
 } from '@/lib/api/adminOperatorModels';
+import { say, type Message } from '@/lib/i18n/translate';
 
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
 import { ProvidedConnectionForm, type SavedConnection } from './ProvidedConnectionForm';
-import { isAccessDenied, providedFailure } from './providedModelsForm';
+import { isAccessDenied, providedProblem } from './providedModelsForm';
 import { PROVIDED_MODELS_TARGET } from './settingsSearchIndex';
 
 /** `list` with one connection replaced, or added when it is new. */
@@ -56,11 +57,11 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
 }
 
 /** What went wrong reading or changing the list; Retry is offered while there is no list. */
-function LoadProblem({ error, onRetry }: { error: string; onRetry?: () => void }) {
+function LoadProblem({ error, onRetry }: { error: Message; onRetry?: () => void }) {
   const t = useT();
   return (
     <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-      <span className="text-status-error">{error}</span>
+      <span className="text-status-error">{say(t, error)}</span>
       {onRetry ? (
         <button type="button" className="ui-button ui-button-secondary min-h-11" onClick={onRetry}>
           {t('common.retry')}
@@ -72,10 +73,10 @@ function LoadProblem({ error, onRetry }: { error: string; onRetry?: () => void }
 
 /** The provided connections as the server holds them, and how the page changes its copy. */
 function useProvidedConnections(onAccessDenied?: (cause: unknown) => void) {
-  const t = useT();
   const [list, setList] = useState<OperatorModelConnectionList | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // A key and its values, or the service's words, translated as it is shown.
+  const [error, setError] = useState<Message | null>(null);
   const request = useRef(0);
 
   const load = useCallback(
@@ -87,16 +88,19 @@ function useProvidedConnections(onAccessDenied?: (cause: unknown) => void) {
         const answer = await listOperatorModelConnections(signal);
         if (stale()) return;
         setList(answer);
-        setError('');
+        setError(null);
       } catch (cause) {
         if (stale()) return;
         if (isAccessDenied(cause)) onAccessDenied?.(cause);
-        setError(providedFailure(cause, t));
+        setError(providedProblem(cause));
       } finally {
         if (!stale()) setLoading(false);
       }
     },
-    [onAccessDenied, t],
+    // Not `t`: a change of language re-renders the section from what it
+    // holds. Reading the list again sent a second request, aborting one still
+    // on its way, and left an error in the old language until it answered.
+    [onAccessDenied],
   );
 
   useEffect(() => {

@@ -16,6 +16,7 @@ import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentJob } from '../types';
 import type { ThreadContextApi } from '@/lib/api/agents';
+import { say, type Message } from '@/lib/i18n/translate';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
 import { ContextOverview } from './ContextOverview';
@@ -153,15 +154,18 @@ function ContextState({
   retry,
 }: {
   missing: boolean;
-  error: string | null;
+  error: Message | null;
   retry: () => void;
 }) {
   const { t } = useLocale();
   if (error) {
+    const heading = t('context.loadError');
+    // A failure with no words of its own says the heading's sentence: say it once.
+    const detail = say(t, error);
     return (
       <div role="alert" className="ui-card p-4 text-sm">
-        <p className="text-foreground">{t('context.loadError')}</p>
-        <p className="mt-1 text-xs text-muted">{error}</p>
+        <p className="text-foreground">{heading}</p>
+        {detail === heading ? null : <p className="mt-1 text-xs text-muted">{detail}</p>}
         <button
           type="button"
           onClick={retry}

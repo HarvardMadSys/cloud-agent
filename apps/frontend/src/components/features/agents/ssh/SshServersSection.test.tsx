@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import {
   createSshServer,
   deleteSshServer,
@@ -203,5 +206,90 @@ describe('SshServersSection', () => {
     render(<SshServersSection />);
     expect(await screen.findByText(/credential encryption key/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add server' })).toBeDisabled();
+  });
+});
+
+// A change of language re-renders the section from what it holds. Reading the
+// servers again sent a second request, disabled Add server while it was on its
+// way, and cleared an error on screen.
+describe('SshServersSection through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    // The language menu stores the choice, which the next test would open in.
+    localStorage.clear();
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <SshServersSection />
+      </LocaleProvider>,
+    );
+  }
+
+  it('changes language in place, without reading the servers again', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
+    renderSwitchable();
+    await screen.findByRole('button', { name: 'Manage' });
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(listSshServers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '管理' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '添加服务器' })).toBeEnabled();
+  });
+
+  it("keeps a failed read on screen through a change of language, in the service's words", async () => {
+    vi.mocked(listSshServers).mockRejectedValue(new Error('SSH servers are unavailable.'));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(listSshServers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it.each<[string, unknown]>([
+    // getErrorMessage has only its generic English sentence for it.
+    ['not an Error', 'offline'],
+    // getErrorMessage keeps the message, which reads as nothing.
+    ['an Error of only spaces', new Error('   ')],
+  ])(
+    'says a failed read with no words of its own in its own sentence, in either language: %s',
+    async (_, cause) => {
+      vi.mocked(listSshServers).mockRejectedValue(cause);
+      renderSwitchable();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load SSH servers.');
+
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+      expect(listSshServers).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent('无法加载 SSH 服务器。');
+    },
+  );
+
+  it('says a deletion notice already on screen again in the new language', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
+    vi.mocked(deleteSshServer).mockResolvedValue(undefined);
+    renderSwitchable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('gpu deleted.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('已删除 gpu。');
   });
 });

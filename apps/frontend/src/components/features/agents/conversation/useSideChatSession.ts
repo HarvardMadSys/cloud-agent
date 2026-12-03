@@ -6,11 +6,24 @@ import { forkAgentJob, getAgentJob, getAgentJobThread, type AgentJobApi } from '
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { useT } from '@/components/providers/LocaleProvider';
 import { hasLostContext, isBusyJob, latestJob } from '../conversationJob';
 import { sideChatKeys } from './sideChatStorage';
 import { sideChatAnchor, type SideChatTab } from '../workspace/useWorkspaceTabs';
 import type { AgentJob } from '../types';
+
+/**
+ * What a failed side chat step says: its error's own words, or else `fallback`,
+ * which the side chat's alert translates. An error with no words of its own
+ * says `fallback` too, as `failure()` does: an empty message would show no alert.
+ */
+export function sideChatFailure(
+  cause: unknown,
+  fallback: Extract<TranslationKey, `sideChat.${string}`>,
+): string {
+  return cause instanceof Error && cause.message.trim() ? cause.message : fallback;
+}
 
 /** What a side chat reads from the conversation it was opened beside. */
 export type SideChatSource = Pick<
@@ -93,6 +106,12 @@ export function useSideChatSession(
   const [revision, setRevision] = useState(0);
   const sourceRef = useRef({ source, sourceJobs, tab });
   sourceRef.current = { source, sourceJobs, tab };
+  // The effect below needs `t` only to word the toast. Depending on it ran the
+  // whole opening again on a change of language: a second read, the side chat
+  // shown as preparing, an error on screen cleared and a wait for a busy turn
+  // started over. Read through a ref, the toast is in the language on screen.
+  const tRef = useRef(t);
+  tRef.current = t;
   const retry = useCallback(() => setRevision((n) => n + 1), []);
 
   useEffect(() => {
@@ -202,7 +221,7 @@ export function useSideChatSession(
             const validated = childSession(snapshot.source, saved, child);
             if (!validated) throw new Error('sideChat.invalidChild');
             announceAgentSessionsChanged({ threadIds: [child.thread_id!] });
-            if (canStart()) toast.success(t('sideChat.created'));
+            if (canStart()) toast.success(tRef.current('sideChat.created'));
             return startReview(validated);
           } catch (cause) {
             if (
@@ -229,7 +248,7 @@ export function useSideChatSession(
         }
       } catch (cause) {
         if (disposed) return;
-        const message = cause instanceof Error ? cause.message : 'sideChat.openFailed';
+        const message = sideChatFailure(cause, 'sideChat.openFailed');
         setStatus('error');
         setError(message);
         setRecoverable(
@@ -277,7 +296,7 @@ export function useSideChatSession(
       window.removeEventListener('storage', storage);
       unsubscribe();
     };
-  }, [active, key, revision, t]);
+  }, [active, key, revision]);
 
   const advance = useCallback(
     (job: AgentJobApi): boolean => {

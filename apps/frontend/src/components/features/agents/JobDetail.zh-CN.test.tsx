@@ -7,11 +7,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { optionNames } from '@/components/ui/__tests__/select';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { JobDetail } from './JobDetail';
-import type { AgentJob } from './types';
+import type { AgentEvent, AgentJob } from './types';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -149,5 +150,42 @@ describe('the trajectory’s details in Chinese', () => {
     fireEvent.click(screen.getByRole('button', { name: '运行详情 ›' }));
     expect(screen.getByRole('region', { name: '运行详情' })).toBe(step);
     expect(screen.queryByRole('region', { name: '步骤详情' })).not.toBeInTheDocument();
+  });
+
+  it('names the agents its steps can come from in Chinese', async () => {
+    // Two delegations: one the model described, and one it only asked for.
+    const delegations: AgentEvent[] = [
+      {
+        kind: 'tool_use',
+        tool: 'Agent',
+        id: 'toolu_audit',
+        detail: 'Audit old code',
+        input: { description: 'Audit old code', prompt: 'Look for dead code.' },
+        attemptNo: 1,
+        sourceEventId: 501,
+      },
+      {
+        kind: 'tool_use',
+        tool: 'spawn_agent',
+        id: 'spawn_tests',
+        detail: '',
+        input: { prompt: 'Check the tests.' },
+        attemptNo: 1,
+        sourceEventId: 502,
+      },
+    ];
+    render(
+      <LocaleProvider>
+        <JobDetail job={{ ...JOB, events: delegations }} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '轨迹' }));
+
+    const source = await screen.findByRole('combobox', { name: '步骤来源' });
+    expect(optionNames(source)).toEqual([
+      '全部 Agent',
+      '第 1 轮 · Audit old code',
+      '第 1 轮 · 启动子 Agent',
+    ]);
   });
 });

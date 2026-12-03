@@ -11,9 +11,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import {
   cancelAgentJob,
   forkAgentJob,
@@ -1033,4 +1037,94 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
   fireEvent.submit(screen.getByRole('textbox').closest('form')!);
   expect(submitThreadMessage).not.toHaveBeenCalled();
+});
+
+// A change of language re-renders the side chat from what it holds. Opening it
+// again read the conversation a second time, showed it as preparing, cleared an
+// error on screen and started its wait for a busy turn over.
+describe('Side Chat through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <SideChat {...props()} />
+      </LocaleProvider>,
+    );
+  }
+
+  /** Change the language, then let anything it started run to its end. */
+  async function switchToChinese() {
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+
+  const reads = () =>
+    [getAgentJob, getAgentJobThread, forkAgentJob].map((read) => vi.mocked(read).mock.calls.length);
+
+  it('changes language in place, without opening the side chat again', async () => {
+    renderSwitchable();
+    await ready();
+    const before = reads();
+
+    await switchToChinese();
+
+    expect(reads()).toEqual(before);
+    expect(screen.getByRole('button', { name: '发送侧聊消息' })).toBeEnabled();
+  });
+
+  it("keeps a failed opening on screen through a change of language, in the service's words", async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new Error('The conversation could not be read.'));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The conversation could not be read.',
+    );
+
+    await switchToChinese();
+
+    expect(getAgentJob).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('The conversation could not be read.');
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it('says a failed stop again in the new language', async () => {
+    // Not an Error, so the side chat words the failure itself.
+    vi.mocked(cancelAgentJob).mockRejectedValueOnce('offline');
+    renderSwitchable();
+    await send();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop side chat' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop side chat.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法停止侧聊。');
+  });
+
+  // An error with an empty message, as for an error body without one, used to
+  // store '' and show no alert at all.
+  it('says an opening that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new Error(''));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open side chat.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法打开侧聊。');
+  });
+
+  it('says a send that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('   '));
+    renderSwitchable();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send this message.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法发送这条消息。');
+  });
 });
