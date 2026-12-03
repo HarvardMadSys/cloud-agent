@@ -165,6 +165,10 @@ SHARED_SANDBOX_HELPER_PINS = {
     # observer publishes v2 here, and a host whose pin still said v1 refused to
     # attest at all rather than reporting a mismatch.
     "guest-observer": "2",
+    # 2 answers window requests one per line under ``serve``, which is how the
+    # host takes its once-a-second census of every running member: on one
+    # exec per container, instead of one exec per member per census.
+    "member-window": "2",
     "tool-mark": "1",
 }
 
