@@ -120,6 +120,30 @@ it('owes a read cut short by hiding, whatever it answered', async () => {
   poll();
 });
 
+it('owes a read that ignored the abort once, when it ends after the page returns', async () => {
+  let finish!: (delay: number) => void;
+  const read = vi
+    .fn<(signal: AbortSignal) => Promise<number | null>>()
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValue(30000);
+  const poll = pollWhileVisible(read);
+  setPageHidden(true);
+  setPageHidden(false);
+  expect(read).toHaveBeenCalledTimes(1);
+  finish(30000);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(29999);
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toHaveBeenCalledTimes(3);
+  poll();
+});
+
 it('waits on return for a read not yet due, and reads at once for one that fell due', async () => {
   const read = vi.fn().mockResolvedValue(30000);
   const poll = pollWhileVisible(read);

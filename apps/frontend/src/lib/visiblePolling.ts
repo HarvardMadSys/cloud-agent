@@ -12,9 +12,19 @@ export interface VisiblePoll {
  * A single-flight poll that reads only while the page is visible.
  *
  * `read` returns the delay before the next read, or `null` when nothing needs
- * reading until `now()` asks. Hiding the page cancels the read that is out and
- * holds the clock; showing it again reads at once if a read fell due meanwhile
- * (or was cut short), and otherwise waits for the one scheduled.
+ * reading until `now()` asks.
+ *
+ * Hiding the page aborts `signal` and holds the clock. `read` should pass
+ * `signal` to every request it makes, so that hiding really cancels it: the
+ * read cut short is owed, and showing the page again reads at once. Otherwise
+ * showing it reads at once if a read fell due meanwhile, and else waits for
+ * the one scheduled.
+ *
+ * A read whose request cannot take `signal` runs on to its end, and the poll
+ * waits for it. It should still drop an answer that arrives once `signal` is
+ * aborted, since `stop()` aborts it too. Not knowing whether the answer was
+ * used, the poll owes that read all the same: a quick hide and show then costs
+ * a second round trip, and the user waits for it.
  */
 export function pollWhileVisible(
   read: (signal: AbortSignal) => Promise<number | null>,

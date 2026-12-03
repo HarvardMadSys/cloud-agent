@@ -212,7 +212,7 @@ export function EnvironmentDialog({
   useEffect(() => {
     if (!watchedRun) return;
     return pollWhileVisible(async (signal) => {
-      const next = await getEnvironmentRun(watchedRun).catch((cause) => {
+      const next = await getEnvironmentRun(watchedRun, signal).catch((cause) => {
         if (!signal.aborted) setError(failure(cause, 'common.failed'));
         return null;
       });

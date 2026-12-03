@@ -24,10 +24,11 @@ export function McpApprovalNotice({
     setCount(0);
     if (!active) return;
     const interval = pushLive ? PUSH_FALLBACK_POLL_MS : 3000;
-    // One read at a time, and none while the page is hidden.
+    // One read at a time, and none while the page is hidden: hiding it
+    // cancels the read that is out.
     const poll = pollWhileVisible(async (signal) => {
       try {
-        const result = await listMcpInvocations({ jobId, pendingOnly: true });
+        const result = await listMcpInvocations({ jobId, pendingOnly: true, signal });
         if (!signal.aborted)
           setCount(result.invocations.filter((call) => call.status === 'pending').length);
       } catch {

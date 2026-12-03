@@ -675,6 +675,57 @@ describe('McpSessionPanel', () => {
     expect(mockedInvocations.mock.calls.length).toBeGreaterThan(reads);
   });
 
+  it('cancels every page a poll is reading when the page is hidden, then reads once on return', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    });
+    const signals: (AbortSignal | undefined)[] = [];
+    mockedInvocations.mockImplementation(
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signals.push(signal);
+          signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+        }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    act(() => setPageHidden(true));
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+    mockedInvocations.mockImplementation(async ({ pendingOnly }) => ({
+      invocations: pendingOnly ? [invocation] : [],
+    }));
+    const reads = mockedInvocations.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads);
+    await act(async () => setPageHidden(false));
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads + 2);
+    expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(2999));
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads + 2);
+  });
+
+  it('drops a late answer to a poll the page was hidden during, and reads once more', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    });
+    const answers: ((value: { invocations: McpInvocationApi[] }) => void)[] = [];
+    const answerAll = () =>
+      answers.splice(0).forEach((answer) => answer({ invocations: [invocation] }));
+    mockedInvocations.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    const reads = mockedInvocations.mock.calls.length;
+    act(() => setPageHidden(true));
+    act(() => setPageHidden(false));
+    await act(async () => answerAll());
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads + 2);
+    expect(screen.queryByText('Team wiki wants to call search')).not.toBeInTheDocument();
+    await act(async () => answerAll());
+    expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(2999));
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads + 2);
+  });
+
   it('waits to be opened before reading anything', () => {
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active={false} />);
 

@@ -152,6 +152,7 @@ async function readInvocationPages(
   jobId: string,
   pendingOnly: boolean,
   pages = Infinity,
+  signal?: AbortSignal,
 ): Promise<McpInvocationsApi> {
   const invocations: McpInvocationApi[] = [];
   let beforeId: number | undefined;
@@ -161,6 +162,7 @@ async function readInvocationPages(
       jobId,
       ...(pendingOnly ? { pendingOnly: true } : {}),
       ...(beforeId === undefined ? {} : { beforeId }),
+      ...(signal ? { signal } : {}),
     });
     invocations.push(...response.invocations);
     const cursor = response.next_before_id;
@@ -172,12 +174,12 @@ async function readInvocationPages(
   return { ...response, invocations };
 }
 
-async function readInvocations(jobId: string, historyPages = 1) {
+async function readInvocations(jobId: string, historyPages = 1, signal?: AbortSignal) {
   // Pending calls have their own complete scan: recent history must never
-  // hide an old request that still blocks the agent.
+  // hide an old request that still blocks the agent. `signal` cancels both.
   const [recent, pending] = await Promise.all([
-    readInvocationPages(jobId, false, historyPages),
-    readInvocationPages(jobId, true),
+    readInvocationPages(jobId, false, historyPages, signal),
+    readInvocationPages(jobId, true, Infinity, signal),
   ]);
   return {
     invocations: [
@@ -411,12 +413,13 @@ function McpSessionPanelContent({
   useEffect(() => {
     if (!active) return;
     const interval = pushLive ? PUSH_FALLBACK_POLL_MS : 3000;
-    // One read at a time, and none while the page is hidden.
+    // One read at a time, and none while the page is hidden: hiding it
+    // cancels the pages still being read.
     const poll = pollWhileVisible(async (signal) => {
       try {
         // Follow approved calls through dispatch and completion as well.
         const historyVersion = ++historyReadVersion.current;
-        const response = await readInvocations(jobId, historyPages.current);
+        const response = await readInvocations(jobId, historyPages.current, signal);
         if (!signal.aborted) applyInvocationSnapshot(response, historyVersion);
       } catch {
         // Keep the last known state through transient polling failures.

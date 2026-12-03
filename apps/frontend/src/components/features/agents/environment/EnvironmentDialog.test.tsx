@@ -161,7 +161,7 @@ async function startTest() {
   await act(async () =>
     fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' })),
   );
-  return async () => act(async () => answers.at(-1)!(running));
+  return async (run = running) => act(async () => answers.at(-1)!(run));
 }
 
 it('follows a running test one read at a time', async () => {
@@ -183,6 +183,45 @@ it('reads a running test not at all while the page is hidden, then at once on re
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(getEnvironmentRun).toHaveBeenCalledOnce();
   act(() => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+});
+
+it('cancels the read the page is hidden during, and reads the run once on return', async () => {
+  await startTest();
+  const signals: (AbortSignal | undefined)[] = [];
+  vi.mocked(getEnvironmentRun).mockImplementation(
+    (_id, signal) =>
+      new Promise((_resolve, reject) => {
+        signals.push(signal);
+        signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+      }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  act(() => setPageHidden(true));
+  expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+  vi.mocked(getEnvironmentRun).mockResolvedValue({ ...running, state: 'paused' });
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await act(async () => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText('environment.state.paused').length).toBeGreaterThan(0);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+});
+
+it('drops a late answer to a read the page was hidden during, and reads once more', async () => {
+  const answer = await startTest();
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  act(() => setPageHidden(true));
+  act(() => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await answer({ ...running, state: 'paused' });
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('environment.state.paused')).not.toBeInTheDocument();
+  await answer({ ...running, state: 'suspended' });
+  expect(screen.getAllByText('environment.state.suspended').length).toBeGreaterThan(0);
+  await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
 });
 

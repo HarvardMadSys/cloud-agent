@@ -32,7 +32,11 @@ it('shows a pending approval beside the conversation and opens its tools pane', 
     render(<McpApprovalNotice jobId="job-1" active onReview={onReview} />);
   });
   expect(screen.getByRole('status')).toHaveTextContent('A tool call needs your approval.');
-  expect(list).toHaveBeenCalledWith({ jobId: 'job-1', pendingOnly: true });
+  expect(list).toHaveBeenCalledWith({
+    jobId: 'job-1',
+    pendingOnly: true,
+    signal: expect.any(AbortSignal),
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Review tools' }));
   expect(onReview).toHaveBeenCalledOnce();
   list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
@@ -115,6 +119,50 @@ it('reads nothing while the page is hidden, then once when it returns', async ()
   expect(list).toHaveBeenCalledTimes(1);
   await act(async () => setPageHidden(false));
   expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(2_999));
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+const onePending = {
+  invocations: [{ status: 'pending' }],
+  has_more: false,
+  next_before_id: null,
+} as Awaited<ReturnType<typeof list>>;
+
+it('cancels the read the page is hidden during, and reads once when it returns', async () => {
+  const signals: (AbortSignal | undefined)[] = [];
+  list.mockImplementationOnce(
+    ({ signal }) =>
+      new Promise((_resolve, reject) => {
+        signals.push(signal);
+        signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+      }),
+  );
+  render(<McpApprovalNotice jobId="job-1" active onReview={() => {}} />);
+  act(() => setPageHidden(true));
+  expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+  list.mockResolvedValue(onePending);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(list).toHaveBeenCalledOnce();
+  await act(async () => setPageHidden(false));
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('status')).toHaveTextContent('A tool call needs your approval.');
+  await act(async () => vi.advanceTimersByTimeAsync(2_999));
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+it('drops a late answer to a read the page was hidden during, and reads once more', async () => {
+  const answers: ((value: Awaited<ReturnType<typeof list>>) => void)[] = [];
+  list.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+  render(<McpApprovalNotice jobId="job-1" active onReview={() => {}} />);
+  act(() => setPageHidden(true));
+  act(() => setPageHidden(false));
+  expect(list).toHaveBeenCalledOnce();
+  await act(async () => answers[0](onePending));
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  await act(async () => answers[1](onePending));
+  expect(screen.getByRole('status')).toHaveTextContent('A tool call needs your approval.');
   await act(async () => vi.advanceTimersByTimeAsync(2_999));
   expect(list).toHaveBeenCalledTimes(2);
 });

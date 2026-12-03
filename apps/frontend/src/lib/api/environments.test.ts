@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   copyEnvironment,
+  getEnvironmentRun,
   saveEnvironment,
   saveGlobalVariables,
   startEnvironmentAction,
@@ -164,5 +165,16 @@ describe('environment credentials and commands', () => {
     );
     expect(keys[1]).toBe(keys[0]);
     expect(new Set(keys).size).toBe(3);
+  });
+  it("reads a test run with the caller's signal, so a poll can cancel it", async () => {
+    const fetch = vi
+      .spyOn(client, 'fetchWithAuth')
+      .mockResolvedValue(
+        new Response('{"id":"run-1"}', { headers: { 'Content-Type': 'application/json' } }),
+      );
+    const { signal } = new AbortController();
+    await expect(getEnvironmentRun('run-1', signal)).resolves.toEqual({ id: 'run-1' });
+    expect(fetch.mock.calls[0][1]).toBe('/v1/agent/environment-runs/run-1');
+    expect(fetch.mock.calls[0][2]?.signal).toBe(signal);
   });
 });
