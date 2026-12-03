@@ -31,7 +31,7 @@ import json
 import posixpath
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.file_activity.models import (
@@ -708,7 +708,7 @@ def _codex_item_id(item: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
     return f"event:{payload['id']}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class CodexNotification:
     """One raw row's ``fileChange`` notification, its body decoded at most once.
 
@@ -718,15 +718,20 @@ class CodexNotification:
     decodes nothing. The bounded body is decoded only for the change list, or
     for the item's id when the projection carries none; that decode is kept on
     this row and read again by :meth:`change`, never repeated.
+
+    Build one with :meth:`read`. It is a handle on one row for one read, so it
+    compares and hashes by identity rather than by its payload.
     """
 
     payload: Mapping[str, Any]
     method: str
     item_id: str
     native_status: str | None
-    #: The decoded body, when finding the item's id already needed it.
-    item: dict[str, Any] | None = None
-    decoded: bool = False
+    #: The decoded body, when finding the item's id already needed it. Only
+    #: :meth:`read` sets these two, so no caller can hand in a body that
+    #: :meth:`change` would ignore.
+    item: dict[str, Any] | None = field(default=None, init=False)
+    decoded: bool = field(default=False, init=False)
 
     @classmethod
     def read(cls, payload: Mapping[str, Any]) -> CodexNotification | None:
@@ -741,9 +746,12 @@ class CodexNotification:
             return cls(payload, method, native_id, native_status)
         # The projection names no item, so its id is the body's own.
         item = _codex_item(payload)
-        return cls(
-            payload, method, _codex_item_id(item or {}, payload), native_status, item, decoded=True
-        )
+        notification = cls(payload, method, _codex_item_id(item or {}, payload), native_status)
+        # ``object.__setattr__`` because the dataclass is frozen: the body
+        # decoded for the id is kept for :meth:`change`, not decoded again.
+        object.__setattr__(notification, "item", item)
+        object.__setattr__(notification, "decoded", True)
+        return notification
 
     def change(self) -> CodexChange:
         """This row's state of the item; ``clipped`` says its change list is incomplete."""
