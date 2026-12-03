@@ -281,10 +281,13 @@ export function RunDetails({
   const repo = job ? projectKey(job.repo) : turnFallback?.repo;
   const prompt = (job?.task_prompt ?? turnFallback?.prompt ?? '').trim();
   const model = job?.model ?? turnFallback?.model;
-  const restartable = state === 'failed' && Boolean(repo && prompt && model) && !restarting;
+  // The button stays while a restart is on its way, says so and refuses a
+  // second one, so focus stays on it then and after a failure. It is marked
+  // aria-disabled rather than disabled, which a browser may take focus from.
+  const restartable = state === 'failed' && Boolean(repo && prompt && model);
 
   async function restartInNewSession() {
-    if (!repo || !prompt || !model) return;
+    if (restarting || !repo || !prompt || !model) return;
     setRestarting(true);
     setRestartError(null);
     try {
@@ -432,8 +435,8 @@ export function RunDetails({
             <button
               type="button"
               onClick={restartInNewSession}
-              disabled={restarting}
-              className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 disabled:opacity-60 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10"
+              aria-disabled={restarting || undefined}
+              className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 aria-disabled:opacity-60 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10"
             >
               {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
             </button>
