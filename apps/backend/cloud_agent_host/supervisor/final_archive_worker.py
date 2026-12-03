@@ -17,7 +17,10 @@ The thread goes on to the next final after one that raises an ``Exception``,
 but a ``BaseException`` ends it, as it ends any thread: a ``SystemExit`` or
 ``KeyboardInterrupt`` that a library raises during an upload. The finals it
 had not reached stay queued, each still holding its group. The next hand-off
-starts a thread that runs them first, and quiescing finishes them itself.
+starts a thread that runs them first, and quiescing finishes them itself. A
+drain on the caller's thread that a ``BaseException`` ends, the hand-off's
+after a failed start or quiesce's, gives back the finals it did not reach the
+same way.
 
 The thread is a daemon, as the sweep's is: a process that exits without
 quiescing does not wait for the uploads still queued. Each final it leaves is
@@ -32,10 +35,24 @@ import queue
 import threading
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal
+
+
+class FinalArchiveWorkerUnavailable(RuntimeError):
+    """The worker's thread could not start, so it did not take the final: the caller finishes it.
+
+    The start error is the cause. ``error_type`` is its bounded type name,
+    for the caller's log: its message can hold what no log may.
+    """
+
+    def __init__(self, error_type: str) -> None:
+        super().__init__(f"final archive worker thread could not start ({error_type})")
+        self.error_type = error_type
 
 
 class FinalArchiveWorker:
@@ -46,7 +63,9 @@ class FinalArchiveWorker:
         self._lock = threading.Lock()
         #: The thread and the queue it drains, created with the first final;
         #: ``None`` in the queue ends the thread. A thread that died stays here
-        #: with its queue until a new thread takes that queue over.
+        #: with its queue until a new thread takes that queue over. The queue
+        #: can be here with no thread, holding finals a drain on a caller's
+        #: thread gave back: the next thread runs them first.
         self._thread: threading.Thread | None = None
         self._queue: queue.SimpleQueue[StoppedFinal | None] | None = None
         self._closed = False
@@ -67,9 +86,9 @@ class FinalArchiveWorker:
             # goes behind every final handed before the close.
             finals.put(None)
             thread.join()
-            # A thread that died stopped short of the end: the finals it did
-            # not reach are finished here.
-            self._finish_left(finals)
+        # A thread that died stopped short of the end, and a queue kept with
+        # no thread has none: the finals still in it are finished here.
+        self._finish_left(finals)
 
     def hand_off(self, final: StoppedFinal) -> None:
         """Queue ``final``; a closed worker has it finished on the caller's thread instead.
@@ -78,35 +97,48 @@ class FinalArchiveWorker:
         left its queue, and the new thread takes that queue over: it runs the
         finals still in it first, in the order they were handed.
 
-        A thread that cannot start raises here and leaves nothing behind: the
-        caller finishes ``final`` itself, the finals a dead thread left are
-        finished here before the error is raised, and the next final tries to
-        start a thread again. Under sustained thread exhaustion, then, each
-        expired group's final is uploaded inline on the sweep's thread, one
-        after another, as before this worker: safe and slower, not a hang.
+        A thread that cannot start raises :class:`FinalArchiveWorkerUnavailable`
+        and leaves nothing behind: the caller finishes ``final`` itself, the
+        finals left queued are finished here before the error is raised, and
+        the next final tries to start a thread again. Under sustained thread
+        exhaustion, then, each expired group's final is uploaded inline on
+        the sweep's thread, one after another, as before this worker: safe
+        and slower, not a hang.
+
+        Only that error leaves ``final`` to the caller. With any other, the
+        worker has taken it: queued it, finished it, or, when a
+        ``BaseException`` ended the drain of the finals left, given it back
+        behind the ones that drain did not reach.
         """
         start_error: Exception | None = None
+        left: queue.SimpleQueue[StoppedFinal | None] | None = None
         with self._lock:
             if not self._closed:
                 try:
-                    self._running_queue_locked().put(final)
+                    finals = self._running_queue_locked()
                 except Exception as exc:
                     start_error = exc
                     left, self._thread, self._queue = self._queue, None, None
                 else:
+                    finals.put(final)
                     return
-        if start_error is not None:
-            # Outside the handler: an upload that failed in it would carry the
-            # start error as its context, and its failure log would name that.
+        if start_error is None:
+            self._finish(final)
+            return
+        # Outside the handler: an upload that failed in it would carry the
+        # start error as its context, and its failure log would name that.
+        try:
             self._finish_left(left)
-            raise start_error
-        self._finish(final)
+        except BaseException:
+            self._give_back([final])
+            raise
+        raise FinalArchiveWorkerUnavailable(_safe_error_type(start_error)) from start_error
 
     def _running_queue_locked(self) -> queue.SimpleQueue[StoppedFinal | None]:
         """The queue of a running thread, started here if none runs; the caller holds the lock.
 
-        A new thread takes over a dead thread's queue, or a new one, and both
-        are kept only once it runs. A queue kept for a thread that never
+        A new thread takes over a dead thread's queue, or one kept with no
+        thread, or a new one, and both are kept only once it runs. A queue kept for a thread that never
         started would hold every later final, and its group, with nothing to
         run it, and quiesce would fail joining that thread.
         """
@@ -126,10 +158,36 @@ class FinalArchiveWorker:
         return finals
 
     def _finish_left(self, finals: queue.SimpleQueue[StoppedFinal | None] | None) -> None:
-        """Finish each final a dead thread left in ``finals``, here and in order."""
-        if finals is not None:
+        """Finish each final left in ``finals``, here and in order.
+
+        A ``BaseException`` from one ends this drain, as it ends the thread,
+        and the finals it did not reach go back to the worker. Nothing else
+        references ``finals``, so left there they would hold their groups
+        with nothing to run them.
+        """
+        if finals is None:
+            return
+        try:
             for final in _queued(finals):
                 self._finish_one(final)
+        finally:
+            self._give_back(_queued(finals))
+
+    def _give_back(self, finals: Iterable[StoppedFinal]) -> None:
+        """Queue finals a drain on a caller's thread did not reach, behind any already queued.
+
+        They join the queue of the thread a concurrent hand-off started, never
+        replacing it, or wait in one of their own for the next hand-off's
+        thread or quiesce. Each is in one queue only, so it runs exactly once.
+        """
+        rest = list(finals)
+        if not rest:
+            return
+        with self._lock:
+            if self._queue is None:
+                self._queue = queue.SimpleQueue()
+            for final in rest:
+                self._queue.put(final)
 
     def _run(self, finals: queue.SimpleQueue[StoppedFinal | None]) -> None:
         while (final := finals.get()) is not None:
@@ -149,4 +207,4 @@ def _queued(finals: queue.SimpleQueue[StoppedFinal | None]) -> Iterator[StoppedF
             yield final
 
 
-__all__ = ["FinalArchiveWorker"]
+__all__ = ["FinalArchiveWorker", "FinalArchiveWorkerUnavailable"]

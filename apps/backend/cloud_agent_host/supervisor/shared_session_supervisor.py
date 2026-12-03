@@ -49,7 +49,10 @@ from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
 )
-from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
+from cloud_agent_host.supervisor.final_archive_worker import (
+    FinalArchiveWorker,
+    FinalArchiveWorkerUnavailable,
+)
 from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy, NullArchivePolicy
 from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPreparation
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -360,13 +363,14 @@ class SharedChatSessionSupervisor:
     def _hand_off_final(self, final: StoppedFinal) -> None:
         """Give the archive worker one final the sweep's stop owes; log why it could not take it.
 
-        The error goes on, and the stop uploads the final itself. That stop
-        succeeds, so only the worker's failure is logged: a thread that could
-        not start, under its own event.
+        A thread that could not start leaves the final to the stop, which
+        uploads it itself: the error goes on to say so. That stop succeeds, so
+        only the worker's failure is logged, under its own event. Any other
+        error means the worker took the final; it goes on unlogged here.
         """
         try:
             self._finals.hand_off(final)
-        except Exception as exc:
+        except FinalArchiveWorkerUnavailable as exc:
             _log_final_worker_start_failure(
                 final.requested.thread_id, final.check.spec.generation, exc
             )
@@ -807,7 +811,9 @@ def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> N
     )
 
 
-def _log_final_worker_start_failure(thread_id: str, generation: int, exc: Exception) -> None:
+def _log_final_worker_start_failure(
+    thread_id: str, generation: int, exc: FinalArchiveWorkerUnavailable
+) -> None:
     """Log an archive worker whose thread could not start for an idle stop's final; by type only.
 
     The stop uploads that final itself: it is not a stop that failed. A
@@ -819,7 +825,7 @@ def _log_final_worker_start_failure(thread_id: str, generation: int, exc: Except
             "event": "shared_chat_final_archive_worker_start_failed",
             "thread_id": thread_id,
             "generation": generation,
-            "error_type": _safe_error_type(exc),
+            "error_type": exc.error_type,
         },
     )
 

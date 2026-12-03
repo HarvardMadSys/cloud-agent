@@ -5,6 +5,7 @@ uploads, groups that expire together all stop before the first final is
 stored, and a handed final keeps its group stopping until it is stored, once,
 whether it fails, the worker cannot take it, its thread dies, the host rules
 fail meanwhile, the supervisor quiesces, or the sandbox manager restarts.
+Only a worker that could not start its thread leaves a final to its stop.
 """
 
 from __future__ import annotations
@@ -20,7 +21,10 @@ from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy
-from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
+from cloud_agent_host.supervisor.final_archive_worker import (
+    FinalArchiveWorker,
+    FinalArchiveWorkerUnavailable,
+)
 
 #: The background passes run this often here, so a test sees many at once.
 _INTERVAL_S = 0.01
@@ -470,7 +474,7 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
 def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A hand-off that raises leaves the final, its stop and its check with the stop.
+    """A worker that cannot start its thread leaves the final, its stop and its check with the stop.
 
     The stop uploads the final itself, as one that hands nothing on does, so
     the group is not left stopping, and the sweep counts it among its stops.
@@ -486,7 +490,8 @@ def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
     _idle_groups(manager, supervisor, [spec])
 
     def refuse(_final) -> None:
-        raise RuntimeError("cannot schedule new futures after interpreter shutdown")
+        cause = RuntimeError("cannot schedule new futures after interpreter shutdown")
+        raise FinalArchiveWorkerUnavailable("RuntimeError") from cause
 
     monkeypatch.setattr(supervisor._finals, "hand_off", refuse)
     now[0] = 1000.0
@@ -820,19 +825,29 @@ def test_a_worker_thread_a_base_exception_ends_is_replaced_and_what_it_left_stor
     supervisor.close()
 
 
-def _worker_killed_with_a_final_left(deaths, ran: list[tuple[str, str]]) -> FinalArchiveWorker:
-    """A worker whose thread a ``KeyboardInterrupt`` ended mid-final, with ``left`` queued behind."""
+def _worker_killed_with_a_final_left(
+    deaths, ran: list[tuple[str, str]], *left: str, gate: threading.Event | None = None
+) -> FinalArchiveWorker:
+    """A worker whose thread a ``KeyboardInterrupt`` ended mid-final, with ``left`` queued behind.
+
+    Each final is recorded with the thread that ran it, but ``interrupt``,
+    which raises a ``KeyboardInterrupt`` wherever it runs, once ``gate`` is set.
+    """
     release = threading.Event()
 
     def finish(final) -> None:
         if final == "fatal":
             assert release.wait(timeout=_WAIT_S)
             raise KeyboardInterrupt
+        if final == "interrupt":
+            assert gate is None or gate.wait(timeout=_WAIT_S)
+            raise KeyboardInterrupt
         ran.append((final, threading.current_thread().name))
 
     worker = FinalArchiveWorker(finish)
     worker.hand_off("fatal")
-    worker.hand_off("left")
+    for final in left or ("left",):
+        worker.hand_off(final)
     killed = worker._thread
     assert killed is not None
     release.set()
@@ -872,8 +887,10 @@ def test_a_hand_off_whose_thread_cannot_start_finishes_the_finals_a_dead_thread_
     refused = _refuse_worker_start(monkeypatch)
     caller = threading.current_thread().name
 
-    with pytest.raises(RuntimeError, match="can't start new thread"):
+    with pytest.raises(FinalArchiveWorkerUnavailable) as unavailable:
         worker.hand_off("refused")
+    assert unavailable.value.error_type == "RuntimeError"
+    assert "can't start new thread" in str(unavailable.value.__cause__)
     assert len(refused) == 1
     assert ran == [("left", caller)]
     assert (worker._thread, worker._queue) == (None, None)
@@ -882,3 +899,166 @@ def test_a_hand_off_whose_thread_cannot_start_finishes_the_finals_a_dead_thread_
     worker.quiesce()
     assert ran == [("left", caller), ("next", _WORKER_THREAD)]
     assert deaths == [(_WORKER_THREAD, KeyboardInterrupt)]
+
+
+def _drain_ended_by_a_base_exception(monkeypatch, ran: list[tuple[str, str]]) -> FinalArchiveWorker:
+    """A failed start whose drain of what a dead thread left a ``KeyboardInterrupt`` ended.
+
+    The drain reached ``interrupt`` first, with ``left`` behind it, so it ran
+    neither ``left`` nor the hand-off's own final, ``refused``.
+    """
+    deaths = _thread_deaths(monkeypatch)
+    worker = _worker_killed_with_a_final_left(deaths, ran, "interrupt", "left")
+    _refuse_worker_start(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        worker.hand_off("refused")
+    assert ran == []
+    assert worker._thread is None
+    assert deaths == [(_WORKER_THREAD, KeyboardInterrupt)]
+    return worker
+
+
+def test_quiesce_finishes_the_finals_a_drain_a_base_exception_ended_gave_back(
+    monkeypatch,
+) -> None:
+    """They wait in a queue with no thread, which quiesce drains, the refused final last.
+
+    The drain took them out of the worker first, so they stayed in a queue
+    nothing referenced, each holding its group: quiesce returned without them.
+    """
+    ran: list[tuple[str, str]] = []
+    worker = _drain_ended_by_a_base_exception(monkeypatch, ran)
+
+    worker.quiesce()
+    caller = threading.current_thread().name
+    assert ran == [("left", caller), ("refused", caller)]
+    assert (worker._thread, worker._queue) == (None, None)
+
+
+def test_the_next_thread_runs_the_finals_a_drain_a_base_exception_ended_gave_back_first(
+    monkeypatch,
+) -> None:
+    """The next hand-off's thread takes over the queue they wait in, ahead of its own final."""
+    ran: list[tuple[str, str]] = []
+    worker = _drain_ended_by_a_base_exception(monkeypatch, ran)
+
+    worker.hand_off("next")
+    worker.quiesce()
+    assert ran == [("left", _WORKER_THREAD), ("refused", _WORKER_THREAD), ("next", _WORKER_THREAD)]
+
+
+def test_finals_a_drain_gives_back_join_the_thread_a_concurrent_hand_off_started(
+    monkeypatch,
+) -> None:
+    """They queue behind that thread's own final, which still runs, and each runs exactly once.
+
+    Kept in place of that thread's queue, they would leave its final and every
+    later one where no hand-off or quiesce reaches them, and quiesce would
+    wait for an end that thread never got.
+    """
+    deaths = _thread_deaths(monkeypatch)
+    ran: list[tuple[str, str]] = []
+    gate = threading.Event()
+    worker = _worker_killed_with_a_final_left(deaths, ran, "interrupt", "left", gate=gate)
+    refused = _refuse_worker_start(monkeypatch)
+    raised: list[type[BaseException]] = []
+
+    def sweep() -> None:
+        try:
+            worker.hand_off("refused")
+        except BaseException as exc:
+            raised.append(type(exc))
+
+    caller = threading.Thread(target=sweep, name="sweep")
+    caller.start()
+    try:
+        # The failed start took what the dead thread left; its drain waits in
+        # ``interrupt`` while another hand-off starts a thread of its own.
+        assert _wait_until(lambda: refused and worker._queue is None)
+        worker.hand_off("concurrent")
+        assert _wait_until(lambda: ran == [("concurrent", _WORKER_THREAD)])
+    finally:
+        gate.set()
+    caller.join(timeout=_WAIT_S)
+    assert not caller.is_alive()
+    assert raised == [KeyboardInterrupt]
+
+    worker.quiesce()
+    assert ran == [
+        ("concurrent", _WORKER_THREAD),
+        ("left", _WORKER_THREAD),
+        ("refused", _WORKER_THREAD),
+    ]
+    assert deaths == [(_WORKER_THREAD, KeyboardInterrupt)]
+
+
+def test_a_hand_off_that_raises_after_taking_the_final_leaves_it_stored_once(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Any error but an unavailable worker leaves the final with the receiver, not the stop.
+
+    Every ``Exception`` read as a final not taken, so the stop finished again
+    a final its receiver had already finished, ending its stop and check a
+    second time, and the error was logged as a worker that could not start.
+    """
+    manager = _Manager()
+    now = [100.0]
+    stored: list[str] = []
+    supervisor = _sweeping(manager, lambda spec, *_args: stored.append(spec.sandbox_id), now)
+    (spec,) = _groups(1)
+    _idle_groups(manager, supervisor, [spec])
+    finish = supervisor._finish_final
+
+    def take_then_fail(final) -> None:
+        finish(final)
+        raise RuntimeError("the receiver failed after it took the final")
+
+    monkeypatch.setattr(supervisor._finals, "hand_off", take_then_fail)
+    now[0] = 1000.0
+    with caplog.at_level(logging.ERROR):
+        assert supervisor.sweep(background=True) == []
+
+    group = supervisor.state.groups[spec.sandbox_id]
+    assert stored == [spec.sandbox_id]
+    assert manager.items[spec.container_name].networks == ()
+    assert group.life.final_archive_pending is False
+    assert group.life.stop is None
+    assert group.life.check is None
+    assert _events(caplog) == [(_STOP_FAILED, "RuntimeError")]
+    supervisor.close()
+
+
+def test_a_base_exception_from_a_final_a_closed_worker_runs_inline_stores_it_once(
+    monkeypatch,
+) -> None:
+    """The stop does not upload the final again: a closed worker had already run it.
+
+    Every ``BaseException`` from the hand-off read as a final not taken, so
+    the stop uploaded it a second time, in that error's handler, and ended its
+    stop and check twice; the error the sweep then saw was that second end's.
+    """
+    manager = _Manager()
+    now = [100.0]
+    attempts: list[str] = []
+
+    def upload(spec, inspection, _members) -> None:
+        assert inspection.running is False
+        attempts.append(spec.sandbox_id)
+        raise SystemExit("a library exited during the upload")
+
+    supervisor = _sweeping(manager, upload, now)
+    (spec,) = _groups(1)
+    _idle_groups(manager, supervisor, [spec])
+    supervisor._finals.quiesce()
+    now[0] = 1000.0
+    with pytest.raises(SystemExit):
+        supervisor.sweep(background=True)
+
+    group = supervisor.state.groups[spec.sandbox_id]
+    assert attempts == [spec.sandbox_id]
+    assert manager.items[spec.container_name].running is False
+    assert manager.items[spec.container_name].networks == ("agent-net",)
+    assert group.life.final_archive_pending is True
+    assert group.life.stop is None
+    assert group.life.check is None
+    supervisor.close()
