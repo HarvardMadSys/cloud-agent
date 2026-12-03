@@ -63,7 +63,13 @@ from cloud_agent_host.runtime_images import (
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ProbeResult, probe_runtime
+from cloud_agent_host.runtime_probe import (
+    ContainerBounds,
+    ProbeResult,
+    probe_runtime,
+    sandbox_bounds,
+)
+from cloud_agent_host.service.local_settings import _sandbox_resource_setting
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
@@ -77,7 +83,7 @@ from cloud_agent_shared.runtime_downloads import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from cloud_agent_host.runtime_images import RuntimeImage
 
@@ -129,10 +135,6 @@ _FETCH = (
     '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
-#: What an install container may use. Its scripts are a package's and its
-#: dependencies' code, so it gets a sandbox's bounds, not the host's.
-_INSTALL_MEMORY = "4g"
-_INSTALL_CPUS = "2"
 
 
 class _StepError(Exception):
@@ -165,6 +167,8 @@ class RuntimeDownloads:
     runs on a thread of its own, one version at a time, so a long fetch never
     delays a beat. ``on_change`` is called when a report changes, or a version
     is removed, so the heartbeat can carry it now rather than an interval later.
+    ``sandbox_settings`` reads the settings this host's next sandbox is sized
+    by; without it, the host's own values (its environment, or the defaults).
     """
 
     def __init__(
@@ -177,6 +181,7 @@ class RuntimeDownloads:
         network: str = "bridge",
         registry: str | None = None,
         container_runtime: str | None = None,
+        sandbox_settings: Callable[[], Mapping[str, float]] | None = None,
         probe: Callable[..., ProbeResult] = probe_runtime,
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -188,6 +193,7 @@ class RuntimeDownloads:
         self._network = network
         self._registry = registry
         self._container_runtime = container_runtime
+        self._sandbox_settings = sandbox_settings
         self._probe = probe
         self._on_change = on_change
         self._clock = clock
@@ -459,8 +465,40 @@ class RuntimeDownloads:
         except subprocess.TimeoutExpired as exc:
             raise _StepError(f"docker {args[0]} timed out after {int(timeout)}s") from exc
 
+    def _bounds(self) -> ContainerBounds:
+        """What package code may use here: the size of this host's next sandbox.
+
+        Install scripts and the check are a package's and its dependencies'
+        code, so they get a sandbox's bounds, not the host's: the memory and
+        CPU an admin set for this host's sandboxes, as a turn would create one
+        now. Never more CPUs than Docker counts, though, since it refuses to
+        create a container that asks for more.
+        """
+        settings = {} if self._sandbox_settings is None else self._sandbox_settings()
+        try:
+            memory_mib = _sandbox_resource_setting("sandbox_memory_mib", settings)
+            millicores = _sandbox_resource_setting("sandbox_cpu_millicores", settings)
+        except ValueError as exc:
+            raise _StepError(str(exc)) from exc
+        # A daemon that cannot say leaves the size as set, and answers for
+        # itself when the container is created.
+        counted = self._docker_run(["info", "--format", "{{.NCPU}}"])
+        try:
+            cpus = int(counted.stdout) if counted.returncode == 0 else 0
+        except ValueError:
+            cpus = 0
+        if cpus > 0:
+            millicores = min(millicores, cpus * 1000)
+        return sandbox_bounds(memory_mib, millicores)
+
     def _container(
-        self, image: str, network: str, script: str, *args: str, runtime: str | None
+        self,
+        image: str,
+        network: str,
+        script: str,
+        *args: str,
+        runtime: str | None,
+        bounds: ContainerBounds,
     ) -> str:
         created = self._docker_run(
             [
@@ -481,12 +519,12 @@ class RuntimeDownloads:
                 "--pids-limit",
                 "1024",
                 "--memory",
-                _INSTALL_MEMORY,
+                bounds.memory,
                 # No swap beyond it: the memory limit is the whole allowance.
                 "--memory-swap",
-                _INSTALL_MEMORY,
+                bounds.memory,
                 "--cpus",
-                _INSTALL_CPUS,
+                bounds.cpus,
                 "--label",
                 f"{WORK_LABEL}={self._namespace}",
                 "--env",
@@ -525,6 +563,7 @@ class RuntimeDownloads:
         candidate = final.replace(
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
+        bounds = self._bounds()
 
         # Docker's default runtime: the fetch runs no package code, and the
         # network a host names for it may be the host's own, or one whose names
@@ -537,6 +576,7 @@ class RuntimeDownloads:
             target.before,
             f"{definition.npm_package}@{target.version}",
             runtime=None,
+            bounds=bounds,
         )
         try:
             fetched = self._attach(fetch, FETCH_TIMEOUT_S)
@@ -565,6 +605,7 @@ class RuntimeDownloads:
                 prefix,
                 definition.binary,
                 runtime=self._container_runtime,
+                bounds=bounds,
             )
             ran = self._attach(scripts, SCRIPTS_TIMEOUT_S)
             if ran.returncode != 0:
@@ -595,6 +636,7 @@ class RuntimeDownloads:
                 version=target.version,
                 label=f"{WORK_LABEL}={self._namespace}",
                 container_runtime=self._container_runtime,
+                bounds=bounds,
             )
             if not result.ok:
                 raise _StepError(result.detail or f"{name} failed its check")

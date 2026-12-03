@@ -769,6 +769,9 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
             network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip() or "bridge",
             registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
             container_runtime=backend.runtime or None,
+            # Package code there gets what this host's next sandbox would: the
+            # size an admin set, read as each download starts.
+            sandbox_settings=runtime_settings.turn_settings,
             on_change=downloaded,
         )
         # A menu too long to report keeps these first (``version_stamp``).
