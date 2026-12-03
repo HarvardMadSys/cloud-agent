@@ -229,6 +229,16 @@ const SAMPLES: Record<string, string> = {
     '',
     'Last.',
   ].join('\r\n'),
+  'byte order marks': [
+    'Text before a line that starts with U+FEFF.',
+    '',
+    '\uFEFF```python',
+    'not a fence: inside a text the mark is a character',
+    '',
+    '\uFEFF# not a heading either',
+    '',
+    'Last.',
+  ].join('\n'),
   'reference definitions': [
     'See [the docs][docs] and [docs].',
     '',
@@ -465,6 +475,16 @@ describe('what is parsed again', () => {
         settledBlocks ? `Para three.${eol}`.length : text.length,
       );
     }
+  });
+
+  it('renders a text holding U+FEFF whole', () => {
+    // The parser drops a U+FEFF that starts what it parses: parsed on its own,
+    // a block starting with one would be a heading here.
+    const text = 'Text.\n\n\uFEFF# Not a heading\n';
+    const outline = outlineMarkdown(outlineMarkdown(null, 'Text.'), text);
+    expect([outline.whole, outline.blocks]).toEqual([true, [{ key: 0, source: text }]]);
+    const first = outlineMarkdown(outlineMarkdown(null, '\uFEFFText.'), '\uFEFFText.\n\nMore.\n');
+    expect(first.whole).toBe(true);
   });
 
   it('renders a text that defines references whole', () => {

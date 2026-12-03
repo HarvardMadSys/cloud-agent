@@ -10,7 +10,9 @@
 // only behind a boundary that no appended text can move (`settledLine`), and a
 // text that defines a link reference or a footnote is rendered whole, because
 // a definition changes how references anywhere in the text render and
-// footnotes are numbered and collected across all of it.
+// footnotes are numbered and collected across all of it. So is a text holding
+// U+FEFF: the parser drops one that starts the text it parses, so a block that
+// starts with one would parse as something else on its own.
 
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -47,7 +49,7 @@ export interface MarkdownOutline {
   settledBlocks: number;
   /** Where those blocks end in the text, which is where the next parse starts. */
   settledLength: number;
-  /** The text defines references, so it stays whole for as long as it grows. */
+  /** The text defines references or holds U+FEFF, so it stays whole while it grows. */
   whole: boolean;
 }
 
@@ -163,6 +165,7 @@ export function outlineMarkdown(previous: MarkdownOutline | null, text: string):
   if (!grew || previous.whole) return wholeText(text, grew);
   const offset = previous.settledLength;
   const tail = text.slice(offset);
+  if (tail.includes('\uFEFF')) return wholeText(text, true);
   const tree = parser.parse(tail);
   const starts = tree.children.map((node) => node.position?.start.offset);
   if (definesReferences(tree) || starts.includes(undefined)) return wholeText(text, true);
