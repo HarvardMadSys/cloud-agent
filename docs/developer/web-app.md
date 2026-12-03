@@ -368,6 +368,12 @@ scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
 identifier or request text is embedded, and no image service or model is
 used.
 
+An owner uploads or removes the photo, with their names, under **My Settings →
+Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
+a picture the server will not keep, such as one that is not a PNG, JPEG or
+WebP image of up to 2 MB). Any other field it refuses, such as a name with a
+control character, gets a 422 without a type. Nothing is saved either way.
+
 ## Workspace files
 
 The **Files** pane shows the retained sandbox's repository, read-only. Paths

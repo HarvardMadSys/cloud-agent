@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 02:09+0000\n"
+"POT-Creation-Date: 2026-12-03 02:55+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -100,10 +100,10 @@ msgstr ""
 "没有任何对话（包括已归档的）的账号会看到 **Getting started** 一行：**Connect a model**、**Connect"
 " GitHub**、**Grant a repository** 和 **Run your first task**，状态来自 "
 "`/config`。`model_connections_enabled` 为 true "
-"时显示模型这一步，`model_connection_required` 变为 false 即算完成。在此之前，如果所有者有一个已停用、但启用后可以运行的连接"
-"（`disabled_model_connections` 大于零），这一步改为显示 **Enable your model "
-"connection**。部署没有可用的 GitHub App 时省略"
-" GitHub 相关步骤，没有可做的步骤时整行隐藏。侧边栏、新建任务页面和对话说明共用一个首次使用检查：`GET "
+"时显示模型这一步，`model_connection_required` 变为 false "
+"即算完成。在此之前，如果所有者有一个已停用、但启用后可以运行的连接（`disabled_model_connections` "
+"大于零），这一步改为显示 **Enable your model connection**。部署没有可用的 GitHub App 时省略 "
+"GitHub 相关步骤，没有可做的步骤时整行隐藏。侧边栏、新建任务页面和对话说明共用一个首次使用检查：`GET "
 "/v1/agent/conversations?include_archived=true&limit=2`。**Skip** "
 "会在该浏览器中为该账号隐藏这一行；设置页面可以把它找回来。"
 
@@ -902,10 +902,24 @@ msgstr ""
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
 #: ../developer/web-app.md:371
+msgid ""
+"An owner uploads or removes the photo, with their names, under **My "
+"Settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
+"`invalid_profile_image` (422: a picture the server will not keep, such as"
+" one that is not a PNG, JPEG or WebP image of up to 2 MB). Any other "
+"field it refuses, such as a name with a control character, gets a 422 "
+"without a type. Nothing is saved either way."
+msgstr ""
+"所有者在 **My Settings → Profile** 中上传或移除头像照片，姓名也一起保存（`PATCH "
+"/v1/agent/profile`）。拒绝原因：`invalid_profile_image`（422：服务器不接受这张图片，比如它不是 2 "
+"MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
+"不带类型。无论哪种拒绝，都不会保存任何内容。"
+
+#: ../developer/web-app.md:377
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:373
+#: ../developer/web-app.md:379
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -923,11 +937,11 @@ msgstr ""
 " 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md#temporary-"
 "workspaces)）。"
 
-#: ../developer/web-app.md:383
+#: ../developer/web-app.md:389
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:385
+#: ../developer/web-app.md:391
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -936,7 +950,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:387
+#: ../developer/web-app.md:393
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -948,7 +962,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:392
+#: ../developer/web-app.md:398
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -958,7 +972,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:396
+#: ../developer/web-app.md:402
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -968,7 +982,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:400
+#: ../developer/web-app.md:406
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
