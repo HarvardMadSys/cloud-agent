@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -55,7 +56,8 @@ if TYPE_CHECKING:
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPER_SOURCE = REPO_ROOT / "deploy" / "sandbox" / "member-window.c"
 OBSERVER_HEADER = REPO_ROOT / "deploy" / "sandbox" / "guest-observer.h"
-SOCKET_DEFINE = '#define FI_WINDOW_SOCKET "/run/freeinference-observer/member-window.sock"'
+#: The observer's window socket, which the test helper is built to use in a temporary directory.
+SOCKET_DEFINE = re.compile(r'^#define FI_WINDOW_SOCKET "[^"]*"$', re.MULTILINE)
 #: ``struct fi_window_request``: version, kind, uid, sample_seq, measurement_id.
 REQUEST = struct.Struct("=IIII64s")
 CENSUS = ["sample", "11001", "measurement-1", "7"]
@@ -100,11 +102,11 @@ def built() -> Iterator[tuple[pathlib.Path, str]]:
     root = pathlib.Path(tempfile.mkdtemp(prefix="mw", dir="/tmp"))
     socket_path = str(root / "w.sock")
     header = OBSERVER_HEADER.read_text(encoding="utf-8")
-    assert SOCKET_DEFINE in header
-    (root / "guest-observer.h").write_text(
-        header.replace(SOCKET_DEFINE, f'#define FI_WINDOW_SOCKET "{socket_path}"'),
-        encoding="utf-8",
+    built, replaced = SOCKET_DEFINE.subn(
+        lambda _: f'#define FI_WINDOW_SOCKET "{socket_path}"', header, count=1
     )
+    assert replaced == 1
+    (root / "guest-observer.h").write_text(built, encoding="utf-8")
     shutil.copy(HELPER_SOURCE, root / "member-window.c")
     binary = root / "member-window"
     compiled = subprocess.run(
