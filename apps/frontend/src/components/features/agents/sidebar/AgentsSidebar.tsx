@@ -103,6 +103,7 @@ export function AgentsSidebar({
     active,
     reload,
     reloadProjects,
+    pathname,
   );
 
   const [selected, setSelected] = useState<{
@@ -257,13 +258,6 @@ export function AgentsSidebar({
       cancelled = true;
     };
   }, [active, pathname, userId, updatePreferences, knownRows, sessionRefresh, reads]);
-  const mountPath = useRef(pathname);
-  useEffect(() => {
-    if (!active || mountPath.current === pathname) return;
-    mountPath.current = pathname;
-    reload();
-    reloadProjects();
-  }, [active, pathname, reload, reloadProjects]);
   // The owner's change stream says when a conversation or turn changed; the
   // clock below is the backstop for when it is not flowing.
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -944,6 +938,9 @@ export function AgentsSidebar({
         <div className="shrink-0 space-y-0.5 border-t border-border/70 px-2 py-2">
           <Link
             href="/archived"
+            // No prefetch, as for the conversation rows (`SidebarRows.tsx` says
+            // why): it would fetch only the route tree.
+            prefetch={false}
             aria-current={pathname === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-8 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'

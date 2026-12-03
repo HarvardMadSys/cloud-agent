@@ -59,6 +59,11 @@ describe('changesSidebarRows', () => {
     ['a pin', { threads: [{ ...thread, pinned_at: '2026-10-14T10:01:00Z' }] }],
     ['an archive', { threads: [{ ...thread, archived_at: '2026-10-14T10:01:00Z' }] }],
     ['a deletion', { threads: [{ id: 'thread-a', deleted: true }] }],
+    // Delete keeps the row, and the stream sends it with its tombstone.
+    [
+      'a deletion kept as a tombstone',
+      { threads: [{ ...thread, deleted_at: '2026-10-14T10:01:00Z' }] },
+    ],
     ['a turn ending', { jobs: [{ ...job, state: 'succeeded' as const }] }],
     ['a publication', { jobs: [{ ...job, published_pr_url: 'https://example.test/pr/1' }] }],
     ['a new turn', { jobs: [{ ...job, id: 'b' }] }],
@@ -67,6 +72,17 @@ describe('changesSidebarRows', () => {
     const seen = new Map<string, string>();
     changesSidebarRows(change({ threads: [thread], jobs: [job] }), seen);
     expect(changesSidebarRows(change(update), seen)).toBe(true);
+  });
+
+  it.each([
+    ['an unpin', 'pinned_at'],
+    ['an unarchive', 'archived_at'],
+  ] as const)('counts %s', (_label, field) => {
+    const seen = new Map<string, string>();
+    const held = { ...thread, [field]: '2026-10-14T10:01:00Z' };
+    changesSidebarRows(change({ threads: [held] }), seen);
+    const undone = { ...held, revision: 2, [field]: null };
+    expect(changesSidebarRows(change({ threads: [undone] }), seen)).toBe(true);
   });
 
   it('remembers every record in a batch, not only the first that changed', () => {
