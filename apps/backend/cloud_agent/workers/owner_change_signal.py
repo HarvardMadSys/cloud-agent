@@ -106,6 +106,15 @@ class SharedReads:
     is answering: one that started earlier may not include what it was told
     changed. The read runs as its own task, so a stream that goes away does not
     cancel it for the others.
+
+    A read that fails is made once more before its error reaches the streams.
+    Shared, one failure (a dropped connection, say) would otherwise end every
+    tab waiting on it at once, and each would reconnect and read its lists
+    again. If the second read fails too, the trouble is more than one read,
+    and its error ends them.
+
+    Every stream that shares a read gets the same answer, so they only read it
+    and never change it.
     """
 
     def __init__(self, clock: Callable[[], int]) -> None:
@@ -118,7 +127,7 @@ class SharedReads:
         running = self._running.get(key)
         if running is None or running[0] < after:
             started = self._clock()
-            task: asyncio.Task[Any] = asyncio.ensure_future(read())
+            task: asyncio.Task[Any] = asyncio.ensure_future(_read_again_on_failure(read))
             running = (started, task)
             self._running[key] = running
             task.add_done_callback(partial(self._finished, key))
@@ -133,6 +142,19 @@ class SharedReads:
             # Every stream that wanted it may be gone; the error is not lost
             # on them, so do not report it as never retrieved.
             task.exception()
+
+
+async def _read_again_on_failure(read: Callable[[], Awaitable[_T]]) -> _T:
+    """``read()``, made once more if it fails; see :class:`SharedReads`."""
+    try:
+        return await read()
+    except Exception:
+        logger.warning(
+            "agent_owner_shared_read_retried",
+            extra={"event": "agent_owner_shared_read_retried"},
+            exc_info=True,
+        )
+        return await read()
 
 
 class OwnerChangeSignal:
