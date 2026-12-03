@@ -67,9 +67,17 @@ const ROW =
 const INPUT =
   'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
 
-/** Whether `draft` is the picture the server refused at Save, `refused`. */
-function isRefused(draft: string | null, refused: string | null): boolean {
-  return refused !== null && draft === refused;
+/**
+ * Whether Save would send `draft`, the picture the server refused at Save,
+ * `refused`. Save sends no picture while the draft is the `saved` one, so the
+ * saved picture holds nothing back, even when it is the one once refused.
+ */
+function isRefused(
+  draft: string | null,
+  refused: string | null,
+  saved: string | null | undefined,
+): boolean {
+  return refused !== null && draft === refused && draft !== saved;
 }
 
 type ImageError = 'type' | 'size' | 'read';
@@ -131,7 +139,7 @@ function ProfileEditor({ userId }: { userId: string }) {
   // it is still the draft: another picture, or none, frees it; the same file
   // picked again does not. A reload forgets it.
   const [refusedImage, setRefusedImage] = useState<string | null>(null);
-  const imageRefused = isRefused(image, refusedImage);
+  const imageRefused = isRefused(image, refusedImage, saved?.image_data_url);
   const [notice, setNotice] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const reader = useRef<FileReader | null>(null);

@@ -344,6 +344,47 @@ describe('Profile settings', () => {
     );
   });
 
+  it('never holds Save back for the saved picture, even one the server once refused', async () => {
+    const avatar = `data:image/png;base64,${btoa(`${PNG}avatar`)}`;
+    // The server refuses the avatar, then keeps a photo as those very bytes:
+    // what it saved, Save no longer sends.
+    vi.mocked(saveUserProfile).mockImplementation(async (value) => ({
+      ...profile,
+      ...value,
+      image_data_url: avatar,
+      revision: value.expected_revision + 1,
+    }));
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(pictureRefused());
+    await openProfile();
+    const upload = (body: string) =>
+      fireEvent.change(screen.getByLabelText('Upload image'), {
+        target: { files: [new File([bytes(PNG, body)], `${body}.png`, { type: 'image/png' })] },
+      });
+    const shown = (src: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', src),
+      );
+    upload('avatar');
+    await shown(avatar);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
+    upload('photo');
+    await shown(`data:image/png;base64,${btoa(`${PNG}photo`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', avatar);
+
+    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Tian' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(saveUserProfile).toHaveBeenLastCalledWith(
+      { first_name: 'Alice', last_name: 'Tian', expected_revision: 4 },
+      expect.any(AbortSignal),
+    );
+  });
+
   it('blames a name the server refuses on the save, and saves the picture once it is fixed', async () => {
     vi.mocked(saveUserProfile).mockRejectedValueOnce(nameRefused());
     await openProfile();
