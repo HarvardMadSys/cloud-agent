@@ -77,6 +77,32 @@ describe('failure', () => {
     }
     expect(failure('offline', 'gitPanel.loadFailed')).toEqual({ key: 'gitPanel.loadFailed' });
   });
+
+  it("says the page's words for what the client wrote itself", async () => {
+    const { failure } = await freshTranslate();
+    const { jsonOrThrow, safeFetch } = await import('@/lib/api/client');
+    const refused = (resp: Response) => jsonOrThrow(resp).catch((cause: unknown) => cause);
+    // An edge's HTML 502 while the service restarts, the service's plain-text
+    // 500, and a request that got no answer: "HTTP 502", "HTTP 500" and
+    // "Failed to fetch" said nothing of the page's own, and only in English.
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    try {
+      for (const cause of [
+        await refused(new Response('<html>bad gateway</html>', { status: 502 })),
+        await refused(new Response('Internal Server Error', { status: 500 })),
+        await safeFetch('/v1/agent/terminals').catch((error: unknown) => error),
+      ]) {
+        expect(failure(cause, 'terminal.loadFailed')).toEqual({ key: 'terminal.loadFailed' });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // What the service said is still shown as it said it.
+    const said = await refused(
+      new Response(JSON.stringify({ detail: 'The workspace has stopped.' }), { status: 409 }),
+    );
+    expect(failure(said, 'terminal.loadFailed')).toEqual({ text: 'The workspace has stopped.' });
+  });
 });
 
 /**

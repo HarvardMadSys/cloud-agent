@@ -148,6 +148,11 @@ function detailMessage(detail: unknown): string {
   return (Array.isArray(detail) ? validationMessage(detail) : null) ?? JSON.stringify(detail);
 }
 
+/** `HTTP 502: Bad Gateway`, or `HTTP 502` over HTTP/2, which has no reason phrase. */
+function statusLine(resp: Response): string {
+  return resp.statusText ? `HTTP ${resp.status}: ${resp.statusText}` : `HTTP ${resp.status}`;
+}
+
 export async function jsonOrThrow<T>(resp: Response): Promise<T> {
   if (resp.ok) return resp.json() as Promise<T>;
 
@@ -159,11 +164,7 @@ export async function jsonOrThrow<T>(resp: Response): Promise<T> {
     // not a connectivity failure (the response arrived). Classify by status so
     // the user sees a timeout / unavailable / server-error message instead of a
     // misleading "check your connection".
-    throw new APIError(
-      httpStatusToErrorCode(resp.status),
-      `HTTP ${resp.status}: ${resp.statusText}`,
-      resp.status,
-    );
+    throw new APIError(httpStatusToErrorCode(resp.status), statusLine(resp), resp.status);
   }
 
   // Handle backend error format: { error: { type: "...", message: "...", code: 500 } },
