@@ -295,7 +295,16 @@ export function TrajectoryInspector({
           className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
         >
           {t('stepDetails.hiddenBySearch')}{' '}
-          <button type="button" onClick={onClearQuery} className="font-medium underline">
+          <button
+            type="button"
+            // Clearing the search takes this note away, and the button with
+            // it: focus moves to Close, as when another link in here goes.
+            onClick={() => {
+              onClearQuery();
+              closeButtonRef.current?.focus();
+            }}
+            className="font-medium underline"
+          >
             {t('stepDetails.clearSearch')}
           </button>
         </p>
