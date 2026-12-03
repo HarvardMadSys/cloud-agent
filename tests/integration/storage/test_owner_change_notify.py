@@ -12,7 +12,9 @@ one heard, nothing was sent before it.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import asyncpg
@@ -26,12 +28,24 @@ from tests.integration.storage.test_agent_job_store import (
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
+from cloud_agent.api import changes
+from cloud_agent.domain.goals import GoalAction
+from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
+from cloud_agent.schemas.goals import GoalInput
+from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import CHANNEL, OwnerChangeSignal
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
+
+#: What a tab leaves out when it compares two pushes of one conversation
+#: (``onlyActivityMoved`` in the web app's ``agentPush.ts``).
+_ACTIVITY_FIELDS = frozenset({"revision", "updated_at"})
 
 
 class Heard:
@@ -143,6 +157,144 @@ async def test_the_owner_reads_current_values_and_only_their_own(store):
     assert read is not None
     assert read["thread_revision"] == rows["threads"][0]["revision"]
     assert read["revision"] == rows["jobs"][0]["revision"]
+
+
+async def _pushed(store, user: str, thread: str) -> dict:
+    """The conversation as its owner's change stream would push it now."""
+    rows = await store.conversation_queries.owner_changes(
+        user_id=user, job_ids=[], thread_ids=[thread]
+    )
+    return changes._thread(rows["threads"][0])
+
+
+def _beyond_activity(shown: dict, pushed: dict) -> set[str]:
+    """The fields of a conversation's push, besides its activity time, that moved."""
+    return {
+        field
+        for field in shown.keys() | pushed.keys()
+        if field not in _ACTIVITY_FIELDS and shown.get(field) != pushed.get(field)
+    }
+
+
+async def _running_turn(store) -> tuple[str, str, Callable[[], Awaitable[None]]]:
+    """A claimed turn's owner and conversation, and a call that stores one answer in it."""
+    job = await _create_job(store)
+    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None
+    fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
+    sequence = itertools.count(1)
+
+    async def answer() -> None:
+        assert await store.attempt_commands.append_events(
+            **fence, events=[("message", {"text": "Still working"}, next(sequence))]
+        )
+
+    return job["user_id"], job["thread_id"], answer
+
+
+async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(store, pool):
+    """A tab reads nothing for a push that moved only the activity time.
+
+    That is what each stored answer pushes, and a tab skips its reads for it.
+    Every goal write moves ``updated_at`` too, so its push must show something
+    an answer's does not. Otherwise a goal set, paused, resumed or cleared in
+    one tab never reaches another tab holding the conversation: the first goal
+    set on a running conversation stayed out of view until a reload.
+    """
+    user, thread, answer = await _running_turn(store)
+
+    async def goal_revision() -> int:
+        state = await store.goals.get_thread_goal_state(user_id=user, thread_id=thread)
+        return int(state["revision"])
+
+    async def platform_pause() -> None:
+        # The statement the archive, the stall sweep, a lost context, a deleted
+        # conversation and a revoked owner pause a goal with.
+        async with pool.acquire() as conn:
+            assert await conn.fetchval(
+                PAUSE_GOALS_SQL, [thread], "context_lost", "the conversation's session is gone"
+            )
+
+    async def resume() -> None:
+        assert await store.goals.resume_goal(
+            thread_id=thread, user_id=user, revision=await goal_revision()
+        )
+
+    async def set_goal(objective: str, **bound: int) -> None:
+        assert await store.goals.set_goal(
+            thread_id=thread, user_id=user, goal=GoalInput(objective=objective, **bound)
+        )
+
+    async def owner_pause() -> None:
+        assert await store.goals.pause_goal(
+            thread_id=thread, revision=await goal_revision(), reason="user"
+        )
+
+    async def decision_pause() -> None:
+        assert await store.goals.apply_action(
+            thread_id=thread,
+            revision=await goal_revision(),
+            action=GoalAction(kind="pause", reason="needs_input", message="Which database?"),
+        )
+
+    async def clear() -> None:
+        assert await store.goals.clear_goal(thread_id=thread, user_id=user)
+
+    writes = [
+        ("an answer", answer),
+        ("the first goal", lambda: set_goal("Make the tests pass")),
+        ("an answer under the goal", answer),
+        ("a new objective", lambda: set_goal("Make the build pass")),
+        ("a bound and nothing else", lambda: set_goal("Make the build pass", max_rounds=5)),
+        ("the owner's pause", owner_pause),
+        ("the owner's resume", resume),
+        ("a platform pause", platform_pause),
+        ("the resume after it", resume),
+        ("the decision's pause", decision_pause),
+        ("the clear", clear),
+    ]
+    for name, write in writes:
+        shown = await _pushed(store, user, thread)
+        await write()
+        pushed = await _pushed(store, user, thread)
+        assert pushed["updated_at"] != shown["updated_at"], f"{name} moves the activity time"
+        assert pushed["revision"] == shown["revision"] + 1, f"{name} is one write"
+        if name.startswith("an answer"):
+            assert not _beyond_activity(shown, pushed), f"{name} moves the activity time only"
+        else:
+            assert _beyond_activity(shown, pushed), f"{name} is pushed as a stored answer"
+
+
+async def test_the_queue_resumed_while_a_turn_runs_shows_only_in_the_revision(store, pool):
+    """Resuming the queue while a turn runs writes only the conversation's pause.
+
+    The push leaves the pause out, and no queue row is written, so no hint is
+    sent: the push is the revision moving while the activity time stays, which
+    a tab reads its queue for. An answer stored before the stream reads the
+    row goes out in the same push, which then differs from an answer's only in
+    being two revisions on, and a tab reads for that as well.
+    """
+    user, thread, answer = await _running_turn(store)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET queue_paused_reason = $2 WHERE id = $1",
+            thread,
+            QUEUE_PAUSED_STOPPED,
+        )
+    shown = await _pushed(store, user, thread)
+
+    resumed = await store.pending_messages.resume_queue(thread_id=thread, user_id=user)
+    assert resumed == {"queue_paused_reason": None}
+    alone = await _pushed(store, user, thread)
+    assert alone["revision"] == shown["revision"] + 1
+    assert alone["updated_at"] == shown["updated_at"], "a resume keeps the activity time"
+    assert not _beyond_activity(shown, alone), "a resume moves nothing else the push shows"
+
+    await answer()
+    merged = await _pushed(store, user, thread)
+    assert merged["updated_at"] != shown["updated_at"]
+    assert not _beyond_activity(shown, merged)
+    assert merged["revision"] == shown["revision"] + 2, "only the revision tells it apart"
 
 
 async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(store, pool):

@@ -72,9 +72,10 @@ class ConversationQueries(Protocol):
     ) -> dict[str, list[dict[str, Any]]]:
         """The current values an owner's tabs show for these jobs and threads.
 
-        ``jobs`` and ``threads``, each row with its ``revision``. Only rows the
-        owner holds are returned; an id that is missing was removed or is not
-        theirs, and the caller reports it as gone.
+        ``jobs`` and ``threads``, each row with its ``revision``; a thread also
+        with its goal's ``goal_revision``, which every goal write moves. Only
+        rows the owner holds are returned; an id that is missing was removed or
+        is not theirs, and the caller reports it as gone.
         """
         ...
 
