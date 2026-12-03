@@ -12,6 +12,7 @@ import {
   type SkillApi,
   type SkillImportPreviewApi,
 } from '@/lib/api/skills';
+import { MAX_SKILL_BYTES } from '@/lib/skillLimits';
 import { useSkillLimits } from './useSkillLimits';
 import {
   SkillDefault,
@@ -73,10 +74,11 @@ export function SkillImportDialog({
         input = { url: url.trim() };
       } else {
         if (!file) throw new Error('Choose a SKILL.md file.');
-        if (limits && file.size > limits.max_skill_bytes)
-          throw new Error(
-            `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
-          );
+        // Before reading it: while /config has not answered, or could not,
+        // the API's own cap still bounds what is read and sent.
+        const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
+        if (file.size > maxBytes)
+          throw new Error(`SKILL.md must be no larger than ${formatBytes(maxBytes)}.`);
         input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);

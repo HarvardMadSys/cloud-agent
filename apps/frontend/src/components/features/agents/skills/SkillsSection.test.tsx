@@ -91,6 +91,23 @@ it('checks the current server upload limit before reading a skill document', asy
   expect(read).not.toHaveBeenCalled();
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
+it('bounds an upload by the largest skill the API takes while the limits are unknown', async () => {
+  // /config has not answered (or could not): the file was read whole and sent,
+  // and the API refused it with a pattern instead of this reason.
+  vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+  render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
+  const file = new File([new Uint8Array(64 * 1024 + 1)], 'SKILL.md', { type: 'text/markdown' });
+  const read = vi.fn().mockResolvedValue(new ArrayBuffer(0));
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
+  fireEvent.change(screen.getByLabelText(/^Skill file/), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'SKILL.md must be no larger than 64 KB.',
+  );
+  expect(read).not.toHaveBeenCalled();
+  expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
 /** Choose a SKILL.md of exactly these bytes, and ask for its preview. */
 async function previewUpload(bytes: number[]) {
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
