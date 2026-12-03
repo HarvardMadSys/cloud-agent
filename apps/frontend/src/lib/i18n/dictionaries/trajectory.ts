@@ -123,6 +123,7 @@ export const trajectoryEn = {
   'stepDetails.recordedAt': 'Recorded at',
   'stepDetails.seq': 'Seq',
   'stepDetails.attempt': 'Attempt',
+  'stepDetails.attemptId': 'Attempt ID',
   'stepDetails.notRecorded': 'Not recorded',
   'stepDetails.state.completed': 'Completed',
   'stepDetails.state.failed': 'Failed',

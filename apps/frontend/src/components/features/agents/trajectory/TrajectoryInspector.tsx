@@ -25,7 +25,7 @@ import {
   ValueBlock,
   recordedAt,
 } from './StepDetailParts';
-import { RunDetails } from './RunDetails';
+import { RunDetails, turnAttemptNumbers } from './RunDetails';
 import { ToolStepDetails, type ToolCallTelemetry } from './ToolStepDetails';
 import {
   RUN_TABS,
@@ -96,14 +96,32 @@ function useToolCallTelemetry(
   return loaded?.key === key ? loaded.value : null;
 }
 
+/**
+ * The number the attempt that recorded `step` has within its turn, when the
+ * page knows it: as Run details numbers it, from the turn's row and the turn
+ * the page has loaded.
+ */
+function stepAttemptNo(
+  step: TrajectoryStep,
+  jobs: AgentJobApi[],
+  currentJob: AgentJob,
+): number | undefined {
+  const record = jobs.find((job) => job.id === step.jobId);
+  const loaded = currentJob.id === step.jobId ? currentJob : null;
+  return turnAttemptNumbers(record, loaded).get(step.attemptId);
+}
+
 function EventStepDetails({
   step,
   tab,
   idPrefix,
+  attemptNo,
 }: {
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
+  /** The attempt's number within its turn; without one, the attempt is called by its id. */
+  attemptNo?: number;
 }) {
   const t = useT();
   const payload = step.sourceEvents[0]?.payload ?? {};
@@ -156,7 +174,11 @@ function EventStepDetails({
             <DetailRow label={t('stepDetails.seq')}>
               {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
             </DetailRow>
-            <DetailRow label={t('stepDetails.attempt')}>{step.attemptId}</DetailRow>
+            {attemptNo === undefined ? (
+              <DetailRow label={t('stepDetails.attemptId')}>{step.attemptId}</DetailRow>
+            ) : (
+              <DetailRow label={t('stepDetails.attempt')}>{attemptNo}</DetailRow>
+            )}
           </>
         ) : null}
       </DetailRows>
@@ -237,7 +259,7 @@ export function TrajectoryInspector({
           turnNo={turnNo}
           tab={selection.tab}
           job={threadJob}
-          fallback={threadJob ? null : currentJob}
+          fallback={currentJob}
           events={events}
           onOpenGitDiff={onOpenGitDiff}
         />
@@ -351,7 +373,12 @@ export function TrajectoryInspector({
       ) : activeTab === 'systemPrompt' || activeTab === 'tools' ? (
         <HarnessDetails step={step} tab={activeTab} />
       ) : (
-        <EventStepDetails step={step} tab={activeTab as EventTab} idPrefix={idPrefix} />
+        <EventStepDetails
+          step={step}
+          tab={activeTab as EventTab}
+          idPrefix={idPrefix}
+          attemptNo={stepAttemptNo(step, jobs, currentJob)}
+        />
       )}
     </div>
   );

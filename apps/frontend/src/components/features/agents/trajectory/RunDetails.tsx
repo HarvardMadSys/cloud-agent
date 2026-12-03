@@ -17,7 +17,6 @@ import { failure, say, type Message, type Translator } from '@/lib/i18n/translat
 import {
   createAgentJob,
   getAgentJobUsage,
-  type AgentAttemptSummaryApi,
   type AgentJobApi,
   type AgentJobApiState,
   type AgentJobUsageApi,
@@ -173,27 +172,53 @@ function elapsedLabel(started: string | null, finished: string | null, t: Transl
 }
 
 /**
- * The heading of one attempt's events in the Raw tab. The events name their
- * attempt by its id, which counts every attempt the service has run, so the
- * heading numbers it within its turn, as Overview does, and says it is an id
- * when the turn's record has no number for it. One event is "1 event".
+ * The number each of a turn's attempts has within the turn, by its id, as far
+ * as the page knows it. Events name their attempt by its id, which counts
+ * every attempt the service has run.
+ *
+ * The turn's record numbers the attempts it lists, as Overview shows them,
+ * but only the turn's own read carries them: a row from the thread's read
+ * lists none. The turn the page has loaded numbers the attempts its events
+ * show, as the conversation does, and fills in what the record leaves out:
+ * all of it while the turn's row is not in hand, or an attempt that started
+ * after the row was read. A number the record gives one attempt is never
+ * given to another.
+ */
+export function turnAttemptNumbers(
+  record: AgentJobApi | null | undefined,
+  loaded: AgentJob | null | undefined,
+): Map<number, number> {
+  const numbers = new Map(
+    (record?.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt.attempt_no]),
+  );
+  const recorded = new Set(numbers.values());
+  for (const attempt of loaded?.attempts ?? []) {
+    if (attempt.id === undefined || numbers.has(attempt.id) || recorded.has(attempt.no)) continue;
+    numbers.set(attempt.id, attempt.no);
+  }
+  return numbers;
+}
+
+/**
+ * The heading of one attempt's events in the Raw tab: numbered within its
+ * turn, or, when the page has no number for it, called by its id. One event
+ * is "1 event".
  */
 function attemptEventsTitle(
   t: Translator,
   attemptId: number,
   count: number,
-  attempts: readonly AgentAttemptSummaryApi[],
+  attemptNo: number | undefined,
 ): string {
-  const recorded = attempts.find((attempt) => attempt.attempt_id === attemptId);
   const one = count === 1;
-  if (!recorded) {
+  if (attemptNo === undefined) {
     return t(one ? 'runDetails.attemptIdEvents.one' : 'runDetails.attemptIdEvents.other', {
       id: attemptId,
       count,
     });
   }
   return t(one ? 'runDetails.attemptEvents.one' : 'runDetails.attemptEvents.other', {
-    attempt: recorded.attempt_no,
+    attempt: attemptNo,
     count,
   });
 }
@@ -211,6 +236,7 @@ export function RunDetails({
   turnNo: number;
   tab: RunTab;
   job?: AgentJobApi | null;
+  /** The turn the page has loaded, which may be another one. */
   fallback?: AgentJob | null;
   events: StoredEvent[];
   onOpenGitDiff: () => void;
@@ -241,11 +267,15 @@ export function RunDetails({
 
   // The loaded conversation can describe a different turn while a historical
   // row is unavailable. It must never supply that turn's status or metadata.
-  const turnFallback = !job && fallback?.id === jobId ? fallback : null;
+  // When it is this turn, it stands in for a missing row, and numbers the
+  // attempts the row does not list.
+  const loadedTurn = fallback?.id === jobId ? fallback : null;
+  const turnFallback = job ? null : loadedTurn;
   const state = job?.state ?? (turnFallback ? FALLBACK_STATE[turnFallback.state] : null);
   const startedAt = job ? (job.started_at ?? null) : (turnFallback?.startedAt ?? null);
   const finishedAt = job ? (job.finished_at ?? null) : (turnFallback?.finishedAt ?? null);
   const attemptRows = job?.attempt_telemetry ?? [];
+  const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
   const openUrl = job ? job.published_pr_url : (turnFallback?.prUrl ?? null);
   const contextLost = job
     ? job.native_state === 'lost' || job.context_status === 'lost'
@@ -370,7 +400,7 @@ export function RunDetails({
           attempts.map(([attemptId, list]) => (
             <DetailSection
               key={attemptId}
-              title={attemptEventsTitle(t, attemptId, list.length, attemptRows)}
+              title={attemptEventsTitle(t, attemptId, list.length, attemptNumbers.get(attemptId))}
             >
               <div className="space-y-1.5">
                 {list.map((event) => (

@@ -112,7 +112,8 @@
     {
       "files": [
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
-        "src/lib/api/agents/events.ts"
+        "src/lib/api/agents/events.ts",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {
         "complexity": ["error", 22]
@@ -124,7 +125,6 @@
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/lib/api/agents/terminals.ts",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": {

@@ -588,6 +588,73 @@ describe('RunDetails', () => {
     expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 
+  /** The Raw tab of turn 2, `ajob_0`, with the page's own turn loaded beside it. */
+  function renderRaw(job: AgentJobApi | undefined, loaded: AgentJob, attemptIds: number[]) {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={job}
+        fallback={loaded}
+        events={attemptIds.map((attemptId, index) =>
+          event({ id: index + 1, attempt_id: attemptId }),
+        )}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+  }
+
+  it('numbers the attempts of the turn the page has loaded while its row is not in hand', () => {
+    renderRaw(
+      undefined,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 48213, no: 1, status: 'finished' }] },
+      [48213],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers an attempt that started after the turn’s row was read', () => {
+    // The row lists attempt 4; the page has since seen attempt 9 start.
+    const loaded: AgentJob = {
+      ...CURRENT_JOB,
+      id: 'ajob_0',
+      attempts: [
+        { id: 4, no: 1, status: 'superseded' },
+        { id: 9, no: 2, status: 'live' },
+      ],
+    };
+    renderRaw(HISTORY_JOB, loaded, [4, 9]);
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt 2 · 1 event')).toBeInTheDocument();
+  });
+
+  it('never gives two attempts one number', () => {
+    // The page saw no event of attempt 4, which the row numbers 1, so it numbers 9 as 1 too.
+    renderRaw(
+      HISTORY_JOB,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [4, 9],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers no attempt from a loaded turn that is another one', () => {
+    // A row from the thread's read, which lists no attempts.
+    renderRaw(
+      { ...HISTORY_JOB, attempt_telemetry: [] },
+      { ...CURRENT_JOB, attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [9],
+    );
+
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
   it('reuses a settled snapshot when the same account reopens the panel', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
     const panel = (
