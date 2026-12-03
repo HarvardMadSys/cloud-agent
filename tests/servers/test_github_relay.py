@@ -213,6 +213,28 @@ async def test_a_method_override_header_does_not_reach_github():
     }
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["X_HTTP_Method_Override", "x_http_method", "X_Method_Override", "X-HTTP_Method-Override"],
+)
+async def test_a_method_override_header_spelled_with_underscores_does_not_reach_github(name):
+    """Rack and other CGI-style servers file ``_`` and ``-`` under one name."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        json={"title": "t", "head": "feature", "base": "dev"},
+        headers={name: "DELETE"},
+    )
+    assert response.status_code == 200
+    (sent,) = github.requests
+    assert sent.method == "POST"
+    assert name.lower() not in {header.lower() for header in sent.headers}
+
+
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
     """Every owner's requests share one client, which keeps nothing between them.
 

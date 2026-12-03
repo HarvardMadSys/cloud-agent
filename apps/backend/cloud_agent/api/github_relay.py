@@ -102,7 +102,9 @@ _HOP_HEADERS = frozenset(
 )
 
 #: Never forwarded to GitHub: each asks a server to treat the request as
-#: another method than the one the policy decided on.
+#: another method than the one the policy decided on. A name is compared with
+#: each ``_`` read as ``-``, since Rack and other CGI-style servers file
+#: ``X_HTTP_Method_Override`` and ``X-HTTP-Method-Override`` under one key.
 _METHOD_OVERRIDE_HEADERS = frozenset(
     {"x-http-method-override", "x-http-method", "x-method-override"}
 )
@@ -233,7 +235,7 @@ def _upstream_headers(request: Request, *, authorization: str | None) -> dict[st
         name: value
         for name, value in request.headers.items()
         if name.lower() not in _HOP_HEADERS
-        and name.lower() not in _METHOD_OVERRIDE_HEADERS
+        and name.lower().replace("_", "-") not in _METHOD_OVERRIDE_HEADERS
         and name.lower() != "authorization"
     }
     if authorization is not None:
