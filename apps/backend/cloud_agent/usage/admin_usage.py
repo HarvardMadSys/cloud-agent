@@ -325,13 +325,6 @@ def _aggregate(prepared: list[Prepared]) -> AdminUsageAggregate:
     return cohort.finish()
 
 
-def aggregate_jobs(
-    rows: list[dict[str, Any]], *, terminal_states: tuple[str, ...]
-) -> AdminUsageAggregate:
-    """Account for a cohort of jobs, each through the shared per-turn reduction."""
-    return _aggregate(prepare_jobs(rows, terminal_states=terminal_states))
-
-
 def _key_order(key: str | None) -> tuple[int, bytes]:
     """Order groups by their complete key, with an unknown key last."""
     return (1, b"") if key is None else (0, key.encode("utf-8"))
@@ -361,24 +354,20 @@ def _ranked(groups: dict[str | None, AdminUsageAggregate]) -> list[AdminUsageGro
 
 
 def breakdown(
-    rows: list[dict[str, Any]],
+    prepared: list[Prepared],
     *,
     dimension: BreakdownDimension,
-    terminal_states: tuple[str, ...],
     top: int = BREAKDOWN_TOP_GROUPS,
-    prepared: list[Prepared] | None = None,
 ) -> AdminUsageBreakdown:
     """Group a cohort by one stored job field and rank the groups by reported tokens.
 
     The remainder is aggregated from its own jobs rather than by subtracting the
     shown groups from the summary, so a group with no reported usage still
     contributes its coverage and statuses. A group whose key is missing or empty
-    is kept as one explicit unknown group instead of being guessed at. Pass
-    ``prepared`` to reuse summaries this request already resolved.
+    is kept as one explicit unknown group instead of being guessed at.
     """
-    entries = prepare_jobs(rows, terminal_states=terminal_states) if prepared is None else prepared
     cohorts: dict[str | None, list[Prepared]] = {}
-    for entry in entries:
+    for entry in prepared:
         cohorts.setdefault(entry[0].get(dimension) or UNKNOWN_MODEL_GROUP, []).append(entry)
     groups = {key: _aggregate(group) for key, group in cohorts.items()}
     ranked = _ranked(groups)
@@ -393,17 +382,10 @@ def breakdown(
     )
 
 
-def days_breakdown(
-    rows: list[dict[str, Any]],
-    *,
-    buckets: list[DayBucket],
-    terminal_states: tuple[str, ...],
-    prepared: list[Prepared] | None = None,
-) -> list[AdminUsageDay]:
+def days_breakdown(prepared: list[Prepared], *, buckets: list[DayBucket]) -> list[AdminUsageDay]:
     """Bucket a cohort by UTC creation day, keeping empty days visible."""
-    entries = prepare_jobs(rows, terminal_states=terminal_states) if prepared is None else prepared
     by_day: dict[str, list[Prepared]] = {start.date().isoformat(): [] for start, _ in buckets}
-    for entry in entries:
+    for entry in prepared:
         created = entry[0].get("created_at")
         if created is None:
             continue

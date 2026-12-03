@@ -206,43 +206,6 @@ async def test_a_hot_residency_carries_a_lease(pool, store: Storage) -> None:
     )
 
 
-async def test_a_snapshot_includes_only_existing_jobs(pool, store: Storage) -> None:
-    job, _claim_row, sandbox = await _reserve_shared_chat(store)
-    async with pool.acquire() as conn:
-        with pytest.raises(asyncpg.ForeignKeyViolationError):
-            async with conn.transaction():
-                snapshot_id = await conn.fetchval(
-                    "INSERT INTO agent_sandbox_snapshots (sandbox_id, workspace_epoch, "
-                    "anchor_job_id, base_sha) VALUES ($1, 1, $2, 'base') RETURNING id",
-                    sandbox["sandbox_id"],
-                    job["id"],
-                )
-                await conn.execute(
-                    "INSERT INTO agent_snapshot_jobs (snapshot_id, job_id) VALUES ($1, $2)",
-                    snapshot_id,
-                    job["id"],
-                )
-                await conn.execute(
-                    "INSERT INTO agent_snapshot_jobs (snapshot_id, job_id) VALUES ($1, 'ajob_missing')",
-                    snapshot_id,
-                )
-
-
-async def test_a_snapshots_anchor_is_one_of_its_included_jobs(pool, store: Storage) -> None:
-    """The deferred key is checked at commit, so the whole transaction is refused."""
-    job, _claim_row, sandbox = await _reserve_shared_chat(store)
-    async with pool.acquire() as conn:
-        with pytest.raises(asyncpg.ForeignKeyViolationError):
-            async with conn.transaction():
-                await conn.execute(
-                    "INSERT INTO agent_sandbox_snapshots (sandbox_id, workspace_epoch, "
-                    "anchor_job_id, base_sha) VALUES ($1, 1, $2, 'base')",
-                    sandbox["sandbox_id"],
-                    job["id"],
-                )
-        assert await conn.fetchval("SELECT COUNT(*) FROM agent_sandbox_snapshots") == 0
-
-
 async def test_a_succeeded_job_carries_its_native_turn(pool, store: Storage) -> None:
     job = await _create_job(store)
     await _refused(

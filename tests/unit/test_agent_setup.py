@@ -6,10 +6,11 @@ import threading
 
 import pytest
 
+from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.setup import run_setup
 
 
-class _Process:
+class _Process(SandboxProcess):
     def __init__(self, *, lines: list[str], exit_code: int = 0, silent: bool = False) -> None:
         self._lines = lines
         self._exit_code = exit_code

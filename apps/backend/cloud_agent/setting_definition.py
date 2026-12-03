@@ -27,7 +27,16 @@ SettingKind = Literal["string", "boolean", "integer", "number"]
 ApplyMode = Literal["next_operation", "new_session", "restart", "host_reenroll", "unverified"]
 
 
-class SettingTooShort(ValueError):
+class InvalidSetting(ValueError):
+    """A value one setting refuses. ``key`` names the setting; nothing names the value."""
+
+    def __init__(self, key: str, message: str) -> None:
+        """Keep the refused setting's key beside a message that holds no supplied data."""
+        super().__init__(message)
+        self.key = key
+
+
+class SettingTooShort(InvalidSetting):
     """A value shorter than its setting's minimum length; otherwise acceptable."""
 
 
@@ -127,8 +136,8 @@ class Setting:
                 and (self.check is None or self.check(value))
             )
         if not valid:
-            hint = f". {self.hint}" if self.hint else ""
-            raise ValueError(f"Invalid value for {self.label} ({self.key}){hint}")
+            hint = f". {self.refusal_hint}" if self.refusal_hint else ""
+            raise InvalidSetting(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
         # Last, and its own error: a stored key saved before its minimum
         # existed is still the key everything was signed or encrypted with.
         if (
@@ -138,10 +147,26 @@ class Setting:
             and not (saved and self.minimum_bytes_new_values_only)
         ):
             raise SettingTooShort(
+                self.key,
                 f"Invalid value for {self.label} ({self.key}): "
-                f"use at least {self.minimum_bytes} bytes"
+                f"use at least {self.minimum_bytes} bytes",
             )
         return value
+
+    @property
+    def refusal_hint(self) -> str:
+        """What a valid value looks like, for the message that refuses one.
+
+        The setting's ``hint`` when it has one; otherwise, for a link, the link
+        rule as ``https_only`` and ``mailto`` shape it. A link with a ``check``
+        of its own takes less than that rule, so it gives its own ``hint``.
+        """
+        if self.hint or not self.url or self.check is not None:
+            return self.hint
+        if self.https_only:
+            return "Use an https:// address without a query or fragment."
+        web = "Use an http:// or https:// address without a fragment"
+        return f"{web}, or mailto: and one address." if self.mailto else f"{web}."
 
     def _accepts_link(self, value: str, *, saved: bool) -> bool:
         """Whether a value that is set is a link this setting may hold."""

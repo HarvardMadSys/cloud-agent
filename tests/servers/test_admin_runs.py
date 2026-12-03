@@ -121,7 +121,7 @@ def setup(monkeypatch):
             return None
         return {
             "job": run,
-            "inputs": {"job_ids": [run["id"]], "attempts": [], "events": []},
+            "rollups": [],
             "version": "00000000000000000001.000000",
         }
 

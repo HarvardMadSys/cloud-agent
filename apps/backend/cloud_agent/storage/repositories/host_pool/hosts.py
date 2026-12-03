@@ -32,6 +32,7 @@ from cloud_agent.storage._sql.move_out import (
     move_out_possible,
 )
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import (
     HostPoolBase,
     _changed_settings,
@@ -498,14 +499,16 @@ class HostAdminMixin(HostPoolBase):
         pinning to one would park every chat without a sandbox on a host that
         may not exist. Existing groups remain on their owning hosts.
 
-        Takes the policy row exclusively *first*, then the host row it is about
-        to point at. Every writer here uses that order, and the claim takes the
-        policy row shared, so the paths serialize with no cycle to deadlock on:
+        Takes the policy lock exclusively *first*, with the policy row, then the
+        host row it is about to point at. Every writer here uses that order, and
+        the claim holds the policy lock shared, so the paths serialize with no
+        cycle to deadlock on:
         a claim past its own read finishes before this commits, one that has
         not reached it waits and then sees this value, and a concurrent removal
         of the host being pinned cannot slip in between the check and the write.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             await conn.execute("SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE")
             await lock_compute_topology(conn)
             # Checked before anything is written — and locked, not merely read:
@@ -560,6 +563,7 @@ class HostAdminMixin(HostPoolBase):
         policy. Same policy row, same order as the switch, so the two serialize.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             active = await conn.fetchval(
                 "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
             )

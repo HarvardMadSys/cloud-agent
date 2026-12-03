@@ -1303,7 +1303,6 @@ class WindowAccumulator:
             uid=uid,
         )
         self._offset = 0
-        self._cycles = 0
         self.measurement_id = measurement_id
         self.uid = uid
         self.opened_guest_mono_ns = opened_guest_mono_ns
@@ -1313,12 +1312,6 @@ class WindowAccumulator:
         """How far into the journal this window has consumed."""
         with self._lock:
             return self._offset
-
-    @property
-    def cycles(self) -> int:
-        """How many census cycles have been folded in."""
-        with self._lock:
-            return self._cycles
 
     def at(self, offset: int) -> None:
         """Start consuming from a known fence, for a window opened elsewhere."""
@@ -1357,7 +1350,6 @@ class WindowAccumulator:
                 self._reducer.observe_sample(sample)
             for event in exits:
                 self._reducer.observe_exit(event)
-            self._cycles += len(samples)
             self._offset = max(self._offset, upto_offset)
             return len(samples)
 

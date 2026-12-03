@@ -187,7 +187,7 @@ export function concurrencyFacts(
     'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
-  const requested = host.slots_desired ?? null;
+  const requested = host.slots_desired;
   const reported = host.slots_total;
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
@@ -361,8 +361,8 @@ function storageNumber(bytes: number, unitDivisor: number): string {
  * Used for the *available* figure, which is small when the disk is nearly full
  * and would otherwise be printed in the total's unit as `0 TiB`.
  */
-export function formatStorageSize(bytes: number | null | undefined): string | null {
-  if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return null;
+export function formatStorageSize(bytes: number | null): string | null {
+  if (bytes === null || !Number.isFinite(bytes)) return null;
   const [unit, divisor] = storageUnit(bytes);
   return `${storageNumber(bytes, divisor)} ${unit}`;
 }
@@ -377,11 +377,8 @@ export function formatStorageSize(bytes: number | null | undefined): string | nu
  * is not a coarser reading than 0.5 TiB — it is the same one in the unit the
  * total chose.
  */
-export function formatStoragePair(
-  used: number | null | undefined,
-  total: number | null | undefined,
-): string | null {
-  if (used === null || used === undefined || total === null || total === undefined) return null;
+export function formatStoragePair(used: number | null, total: number | null): string | null {
+  if (used === null || total === null) return null;
   if (!Number.isFinite(used) || !Number.isFinite(total)) return null;
   const [unit, divisor] = storageUnit(total);
   return `${storageNumber(used, divisor)} / ${storageNumber(total, divisor)} ${unit}`;
@@ -502,7 +499,6 @@ const OTHER_CONTAINER_STATES = ['created', 'paused', 'restarting', 'removing', '
  * client cannot translate is still better than no reason at all.
  */
 const REASON_LABELS: Record<string, string> = {
-  unscoped_legacy_containers: 'Legacy containers carry no namespace label',
   namespace_unset: 'This runner has no sandbox namespace configured',
   unknown_state: 'A container reported a state outside the fixed vocabulary',
   docker_timeout: 'The Docker container listing timed out',
@@ -526,7 +522,6 @@ export interface SandboxSourceLine {
   /** ISO-8601 UTC of the observation behind this line, or null. */
   sampledAt: string | null;
   reason: string | null;
-  unscopedLegacyContainers: number;
   duplicateSandboxId: boolean;
 }
 
@@ -687,7 +682,6 @@ function sourceLine(report: InventoryReport): SandboxSourceLine {
     counts: countsPhrase(report.inventory),
     sampledAt: report.capacity.sampled_at,
     reason: report.inventory.reason,
-    unscopedLegacyContainers: report.inventory.unscoped_legacy_containers ?? 0,
     duplicateSandboxId: report.inventory.duplicate_sandbox_id,
   };
 }
@@ -788,14 +782,8 @@ export function summarizeSandboxes(
   for (const report of reports) {
     if (report.inventory.reason) reasons.add(report.inventory.reason);
     if (report.inventory.duplicate_sandbox_id) reasons.add('duplicate_sandbox_id');
-    if ((report.inventory.unscoped_legacy_containers ?? 0) > 0) {
-      reasons.add('unscoped_legacy_containers');
-    }
   }
-  if (unscoped.length > 0) {
-    reasons.add('namespace_unset');
-    reasons.add('unscoped_legacy_containers');
-  }
+  if (unscoped.length > 0) reasons.add('namespace_unset');
   if (unreported > 0) reasons.add('inventory_not_reported');
   if (stale.length > 0) reasons.add('source_stale');
 
@@ -897,8 +885,7 @@ export function summarizeSandboxes(
     unreported === 0 &&
     missing.length === 0 &&
     countable.length === contributing.length &&
-    countable.every((report) => report.inventory.status === 'available') &&
-    reports.every((report) => (report.inventory.unscoped_legacy_containers ?? 0) === 0);
+    countable.every((report) => report.inventory.status === 'available');
   if (complete) {
     return {
       text: countPhrase(total),

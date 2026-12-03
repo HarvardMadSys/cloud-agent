@@ -59,20 +59,6 @@ ONCALL_METADATA_KEY = "oncall"
 #: stop choosing one.
 RESET_REASONING_EFFORT = "auto"
 
-#: The reasoning-effort levels this platform offers, weakest first.
-#:
-#: **Fixed, not derived per model.** Deriving them was tried and withdrawn: the
-#: providers' documented domains disagreed with what their APIs accept — Z.AI
-#: documents low/high/max for glm-5.3 and its API accepts all seven, saying so
-#: itself when handed a bad value ("reasoning_effort must be one of: none,
-#: minimal, low, medium, high, xhigh, max") — so a domain copied from a doc is
-#: a guess wearing a citation. Four levels everywhere is a claim that holds.
-#:
-#: Still narrowed by what a runtime can express, which is verified per pinned
-#: CLI and load-bearing: claude-code turns a level it does not know into
-#: `high` without complaint.
-PLATFORM_REASONING_EFFORTS = ("low", "medium", "high", "max")
-
 #: Caller metadata is stored on the first turn, copied onto every later turn of
 #: the conversation and returned with every job read, so it is bounded by key
 #: count and by its serialized size rather than left to the proxy in front.
@@ -299,9 +285,9 @@ class AgentJobResponse(BaseModel):
     """One agent job as returned to its owner."""
 
     id: str
-    thread_id: str | None = None
+    thread_id: str
     parent_job_id: str | None = None
-    turn_no: int = 1
+    turn_no: int
     #: Null for a temporary workspace, which has no repository.
     repo: str | None
     task_prompt: str
@@ -323,7 +309,7 @@ class AgentJobResponse(BaseModel):
     base_sha: str | None = None
     output_branch: str | None = None
     state: str
-    conversation_state: Literal["queued", "running", "idle", "failed"] | None = None
+    conversation_state: Literal["queued", "running", "idle", "failed"]
     cancel_requested: bool = False
     current_attempt_id: int | None = None
     published_pr_url: str | None = Field(
@@ -333,7 +319,7 @@ class AgentJobResponse(BaseModel):
     # Raised by one each time the row changes. A tab that also receives this
     # row from the owner's change stream keeps whichever revision is higher;
     # the conversation's fields (title, pin) follow ``thread_revision``.
-    revision: int = 0
+    revision: int
     thread_revision: int = 0
     # Set on turns created by a fork: the original turn this row copies.
     forked_from_job_id: str | None = None

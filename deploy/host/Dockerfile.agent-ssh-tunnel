@@ -5,7 +5,7 @@
 # Small on purpose: it sits on every group bridge. The host rules open only its
 # service port to a sandbox there, but the less installed here, the less to
 # reason about. openssh-client and a shell, nothing else.
-FROM alpine:3.21
+FROM alpine:3.21.10@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 RUN apk add --no-cache openssh-client
 

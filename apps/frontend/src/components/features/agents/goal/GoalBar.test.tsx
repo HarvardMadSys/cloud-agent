@@ -670,7 +670,7 @@ describe('hasLiveWork', () => {
     // that read only the viewed job would look idle with work in the queue.
     expect(hasLiveWork({ state: 'done', conversationState: 'queued' })).toBe(true);
     expect(hasLiveWork({ state: 'done', conversationState: 'idle' })).toBe(false);
-    expect(hasLiveWork({ state: 'running' })).toBe(true);
+    expect(hasLiveWork({ state: 'running', conversationState: 'running' })).toBe(true);
   });
 });
 

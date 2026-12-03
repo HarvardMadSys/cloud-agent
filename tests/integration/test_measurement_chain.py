@@ -24,14 +24,17 @@ from tests.servers.test_agent_jobs_api import (
     _create_job,
 )
 from tests.support.owners import use_session_secret
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measured_interactions,
+    forget_profiling,
+)
 
 from cloud_agent.measurement import measurement_ingest
-from cloud_agent.measurement.operation_measurement import (
-    reset as reset_selections,
-)
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 RUN_ID = "e2e-run-1"
 # Frozen for the module: a helper that re-derived it per call would state a
@@ -44,13 +47,13 @@ def _deployment(monkeypatch, tmp_path):
     """One experiment, its sink, and the secrets the routes need."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "session-test-secret-32-bytes-minimum!")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "session-test-secret-32-bytes-minimum!")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
     monkeypatch.setenv("ADMIN_TOKEN", "admin-e2e-test")
     use_session_secret(monkeypatch)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": RUN_ID,
@@ -61,12 +64,12 @@ def _deployment(monkeypatch, tmp_path):
             }
         ),
     )
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
-    operation_profiling.reset_cache()
-    reset_selections()
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    forget_profiling()
+    forget_measured_interactions()
     yield
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
 
 
 class _SandboxManager:
@@ -125,8 +128,8 @@ async def collector_client(store: FakeStorage, monkeypatch):
 
 def _emitted() -> list[dict[str, object]]:
     """Return every record the collector froze, draining the exporter first."""
-    operation_profiling.flush_sink()
-    sink = os.environ[operation_profiling.ENV_PROFILING_SINK]
+    flush_profiling_sink()
+    sink = os.environ[ENV_PROFILING_SINK]
     if not os.path.exists(sink):
         return []
     with open(sink) as handle:

@@ -32,7 +32,7 @@ vi.mock('@/lib/api/adminGitHubApp', async (original) => ({
 }));
 
 function snapshot(values: Record<string, string>): AgentAdminSettings {
-  return { revision: 3, definitions: [], values, secret_configured: {}, bootstrap: [] };
+  return { revision: 3, definitions: [], values, secret_configured: {} };
 }
 
 const STARTED = {

@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
-import { Card, LoadError, RangeSelect, Tile, errorText } from './UsageParts';
+import { Card, LoadError, RangeSelect, Tile, errorKey } from './UsageParts';
 import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
 
 /** Hosts sample every 15 seconds; reading faster shows nothing new. */
@@ -102,7 +102,7 @@ function Containers() {
   const [list, setList] = useState<OwnerContainerList | null>(null);
   const [containers, setContainers] = useState<OwnerContainer[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<TranslationKey | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Only the most recently sent read may land: a refresh sent before "Show
@@ -143,11 +143,13 @@ function Containers() {
         setError(null);
       } catch (cause) {
         if (request === latest.current && !quiet) {
-          setError(errorText(cause, t));
+          setError(errorKey(cause));
         }
       }
     },
-    [t],
+    // Not `t`: a change of language re-renders the list from what it holds.
+    // Reading it again sent a second request and restarted the refresh.
+    [],
   );
 
   useEffect(() => {
@@ -172,7 +174,7 @@ function Containers() {
       });
       setCursor(page.next_cursor);
     } catch (cause) {
-      if (request === latest.current) setError(errorText(cause, t));
+      if (request === latest.current) setError(errorKey(cause));
     } finally {
       setLoadingMore(false);
     }
@@ -183,7 +185,7 @@ function Containers() {
     return (
       <Card id="settings-usage-containers" title={title}>
         {error ? (
-          <LoadError message={error} onRetry={() => void refresh()} />
+          <LoadError error={error} onRetry={() => void refresh()} />
         ) : (
           <div
             className="mt-3 h-24 animate-pulse rounded-lg bg-surface-muted"
@@ -217,7 +219,7 @@ function Containers() {
           {t('settings.usage.unmeasured', { count: current.unmeasured })}
         </p>
       ) : null}
-      {error ? <LoadError message={error} onRetry={() => void refresh()} /> : null}
+      {error ? <LoadError error={error} onRetry={() => void refresh()} /> : null}
       {containers.length === 0 ? (
         <p className="mt-3 text-sm text-muted">{t('settings.usage.empty')}</p>
       ) : (

@@ -51,7 +51,6 @@ REASON_DOCKER_OUTPUT_LIMIT = "docker_output_limit"
 REASON_DOCKER_LINE_LIMIT = "docker_line_limit"
 REASON_DOCKER_MALFORMED_OUTPUT = "docker_malformed_output"
 REASON_UNKNOWN_STATE = "unknown_state"
-REASON_UNSCOPED_LEGACY_CONTAINERS = "unscoped_legacy_containers"
 
 
 class CommandStatus(StrEnum):
@@ -242,9 +241,6 @@ class SandboxInventory:
         other_states: Fixed-key breakdown of every other Docker state, with
             ``None`` where the count could not be established.
         reason: Bounded identifier explaining a non-available status.
-        unscoped_legacy_containers: Chat containers carrying no namespace
-            label. They cannot be attributed safely and are therefore not in
-            any count above.
         duplicate_sandbox_id: A sandbox id observed on more than one
             container. Both containers are counted, because both hold
             resources, but the condition is worth surfacing.
@@ -256,7 +252,6 @@ class SandboxInventory:
     stopped: int | None
     other_states: dict[str, int | None] = field(default_factory=dict)
     reason: str | None = None
-    unscoped_legacy_containers: int | None = None
     duplicate_sandbox_id: bool = False
 
     def as_payload(self) -> dict[str, Any]:
@@ -268,7 +263,6 @@ class SandboxInventory:
             "stopped": self.stopped,
             "other_states": {name: self.other_states.get(name) for name in OTHER_STATES},
             "reason": self.reason,
-            "unscoped_legacy_containers": self.unscoped_legacy_containers,
             "duplicate_sandbox_id": self.duplicate_sandbox_id,
         }
 
@@ -365,32 +359,20 @@ def build_inventory(rows: Sequence[Mapping[str, Any]], *, namespace: str) -> San
         namespace: This deployment's namespace. Only exact matches count.
 
     Returns:
-        The inventory. Foreign namespaces are excluded silently — they belong
-        to a sibling stack on the same daemon and are not this deployment's
-        business — while containers carrying *no* namespace cannot be
-        attributed at all and mark the result partial.
+        The inventory. Containers labelled with another namespace, or with
+        none, are excluded silently: every chat container this deployment
+        creates carries its own namespace, so the others belong to another
+        stack on the same daemon and are not this deployment's business.
     """
     if not namespace:
         return unavailable_inventory(namespace=None, reason=REASON_NAMESPACE_UNSET)
     counts: dict[str, int] = {RUNNING_STATE: 0, STOPPED_STATE: 0}
     counts.update(dict.fromkeys(OTHER_STATES, 0))
-    unscoped = 0
     unknown = False
     seen_sandbox_ids: set[str] = set()
     duplicate = False
     for row in rows:
-        reported = row.get("namespace")
-        if isinstance(reported, str) and reported:
-            if reported != namespace:
-                continue
-        elif reported == "" or reported is None:
-            # No namespace label: either a container from before the label
-            # existed, or one a sibling stack created. Counting it into this
-            # deployment would be a guess, and deleting it to remove the
-            # ambiguity is not monitoring's call to make.
-            unscoped += 1
-            continue
-        else:  # pragma: no cover - ``parse_docker_rows`` rejects these
+        if row.get("namespace") != namespace:
             continue
         sandbox_id = row.get("sandbox_id")
         if isinstance(sandbox_id, str) and sandbox_id:
@@ -410,18 +392,6 @@ def build_inventory(rows: Sequence[Mapping[str, Any]], *, namespace: str) -> San
             stopped=counts[STOPPED_STATE],
             other_states={name: counts[name] for name in OTHER_STATES},
             reason=REASON_UNKNOWN_STATE,
-            unscoped_legacy_containers=unscoped,
-            duplicate_sandbox_id=duplicate,
-        )
-    if unscoped:
-        return SandboxInventory(
-            namespace=namespace,
-            status=INVENTORY_PARTIAL,
-            running=counts[RUNNING_STATE],
-            stopped=counts[STOPPED_STATE],
-            other_states={name: counts[name] for name in OTHER_STATES},
-            reason=REASON_UNSCOPED_LEGACY_CONTAINERS,
-            unscoped_legacy_containers=unscoped,
             duplicate_sandbox_id=duplicate,
         )
     return SandboxInventory(
@@ -430,6 +400,5 @@ def build_inventory(rows: Sequence[Mapping[str, Any]], *, namespace: str) -> San
         running=counts[RUNNING_STATE],
         stopped=counts[STOPPED_STATE],
         other_states={name: counts[name] for name in OTHER_STATES},
-        unscoped_legacy_containers=0,
         duplicate_sandbox_id=duplicate,
     )

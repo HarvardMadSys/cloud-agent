@@ -56,11 +56,6 @@ def _helpers(runtime: str) -> list[_Helper]:
     return helpers
 
 
-def install_mcp_helpers(manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime: str) -> None:
-    """Atomically install only the adapter files shipped by this trusted host."""
-    _install(manager, spec, runtime, _helpers(runtime))
-
-
 def install_mcp_helpers_once(
     manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime: str
 ) -> None:

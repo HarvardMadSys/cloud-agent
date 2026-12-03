@@ -228,6 +228,36 @@ describe('FirstRunProvider', () => {
     );
   });
 
+  it('gives a step the enable key only when it is one Enable away', async () => {
+    vi.mocked(listAgentConversations).mockResolvedValue(page([]));
+    const steps: unknown[] = [];
+    function Probe() {
+      steps.push(useFirstRun().step);
+      return null;
+    }
+    const probe = () => (
+      <FirstRunProvider userId="alice">
+        <Probe />
+      </FirstRunProvider>
+    );
+    // The page's JSON drops a key set to undefined; a strict comparison does not.
+    const view = render(probe());
+    await waitFor(() => expect(steps.at(-1)).not.toBeNull());
+    expect(steps.at(-1)).toStrictEqual({ next: 'connect', done: 0, total: 3 });
+
+    view.unmount();
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({
+        model_connections_enabled: true,
+        model_connection_required: true,
+        disabled_model_connections: 1,
+      }),
+    );
+    render(probe());
+    await waitFor(() => expect(steps.at(-1)).not.toBeNull());
+    expect(steps.at(-1)).toStrictEqual({ next: 'model', done: 0, total: 4, enable: true });
+  });
+
   it('counts a model the deployment provides as the model connection', async () => {
     vi.mocked(listAgentConversations).mockResolvedValue(page([]));
     // No connection of the owner's own: the provided model is what runs.
@@ -318,6 +348,30 @@ describe('firstRunSteps', () => {
         provided_sources: provided,
       }),
     ).toEqual(['model (done)', 'connect', 'repository', 'task']);
+  });
+
+  it('asks to enable a disabled connection that could run, rather than to add one', () => {
+    const model = { model_connections_enabled: true, model_connection_required: true };
+    expect(firstRunSteps(config({ ...model, disabled_model_connections: 1 }))[0]).toEqual({
+      id: 'model',
+      done: false,
+      enable: true,
+    });
+    // None of theirs could run once enabled: a connection is still to be added.
+    expect(firstRunSteps(config({ ...model, disabled_model_connections: 0 }))[0]).toEqual({
+      id: 'model',
+      done: false,
+    });
+    // Something runs already: the step is behind them, whatever else is disabled.
+    expect(
+      firstRunSteps(
+        config({
+          model_connections_enabled: true,
+          model_connection_required: false,
+          disabled_model_connections: 1,
+        }),
+      )[0],
+    ).toEqual({ id: 'model', done: true });
   });
 
   it('still asks for a connection where the provided source offers this owner nothing', () => {

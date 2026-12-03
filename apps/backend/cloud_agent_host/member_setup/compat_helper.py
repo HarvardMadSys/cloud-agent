@@ -36,9 +36,8 @@ from cloud_agent_shared.protocol_compat import ENV_TOKEN
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
-#: What a translated member's argv starts with: the image's own interpreter,
-#: isolated from the environment and the working directory, running the helper.
-LAUNCHER = COMPAT_LAUNCHER
+#: Where the helper is installed: the last word of a translated member's
+#: launcher (``COMPAT_LAUNCHER``), after the image's own isolated interpreter.
 HELPER_PATH = COMPAT_LAUNCHER[-1]
 HELPER_DIRECTORY, HELPER_NAME = HELPER_PATH.rsplit("/", 1)
 

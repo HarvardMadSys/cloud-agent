@@ -87,6 +87,7 @@ async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
                 {"queued": 2, "unavailable": 1, "running": 0},
             ]
         ),
+        execute=AsyncMock(),
         transaction=Transaction,
     )
 

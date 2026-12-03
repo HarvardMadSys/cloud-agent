@@ -66,7 +66,8 @@ class TestJsonRpc:
     def test_a_notification_is_never_answered(self) -> None:
         """A notification has no id and gets no reply."""
         message = jsonrpc.decode('{"jsonrpc":"2.0","method":"notifications/progress"}')[0]
-        assert message.is_notification and not message.is_response
+        assert message.method == "notifications/progress"
+        assert not message.is_request and not message.is_response
 
     def test_a_server_request_is_not_mistaken_for_a_response(self) -> None:
         """``elicitation/create`` arrives with an id and expects one back."""
@@ -231,7 +232,7 @@ class TestProtocol:
 
     def test_prefers_this_platforms_newest_shared_revision(self) -> None:
         """A server's own ordering states its preference, not ours."""
-        assert protocol.negotiate_version(["2024-11-05", "2025-11-25"]) == "2025-11-25"
+        assert protocol.negotiate_version(["2025-06-18", "2025-11-25"]) == "2025-11-25"
 
     def test_refuses_a_server_that_shares_no_revision(self) -> None:
         """Continuing would fail later in a way that looks like our bug."""
@@ -586,7 +587,7 @@ class TestAuthorization:
             user_id="u1",
         )
         assert decision.code == "capability_changed"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_reconfigured_connection_invalidates_its_bindings(self) -> None:
         """The owner approved a different target, not this one."""
@@ -600,7 +601,7 @@ class TestAuthorization:
             user_id="u1",
         )
         assert decision.code == "binding_stale"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_disabled_connection_is_refused_whatever_the_binding_says(self) -> None:
         """Turning a connection off takes effect immediately."""
@@ -639,7 +640,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_disallowed_tool_is_not_advertised(self) -> None:
         """A model cannot be talked into calling a tool it was never offered."""
@@ -758,7 +759,7 @@ class TestHostRendering:
             async def request(self, method: str, params: dict | None = None) -> object:
                 return {
                     "resultType": "input_required",
-                    "inputRequests": {"q": {"method": protocol.SAMPLING_CREATE_MESSAGE}},
+                    "inputRequests": {"q": {"method": "sampling/createMessage"}},
                 }
 
             async def notify(self, method: str, params: dict | None = None) -> None:
@@ -895,7 +896,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -919,7 +920,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         first = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -944,7 +945,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -966,7 +967,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append((connection, secret))
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -1002,7 +1003,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append(connection)
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -1039,7 +1040,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")

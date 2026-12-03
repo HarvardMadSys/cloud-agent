@@ -14,7 +14,7 @@ from cloud_agent.application.prompt_injections import claim_prompt
 from cloud_agent.context.context_events import assemble_context_events, event_capabilities
 from cloud_agent.context.context_insights import RECORDED_CATEGORIES, compose
 from cloud_agent.context.context_profile import ContextProfileAccumulator
-from cloud_agent_shared.text_tokens import estimate_text_tokens, split_counts
+from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
 
@@ -159,7 +159,7 @@ def test_profile_events_carry_only_their_records_sizes():
         ("prune", "opencode_prune"),
     ]
     assert events[0]["tokens"] == 30 and events[0]["items"] == 2
-    assert events[2]["tokens"] == estimate_text_tokens(text)
+    assert events[2]["tokens"] == estimate_from_counts(*split_counts(text))
     # A prune is listed with what the record names; no size was recorded.
     assert "chars" not in events[4] and "tokens" not in events[4]
     categories = profile["content"]["categories"]

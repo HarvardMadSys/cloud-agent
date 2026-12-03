@@ -106,7 +106,6 @@ async def byok(monkeypatch):
         "AGENT_DEFAULT_MODEL": _MODEL,
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     monkeypatch.delenv("AGENT_EGRESS_PROTECTED_CIDRS", raising=False)
 
     async def forbidden_network(*args, **kwargs):

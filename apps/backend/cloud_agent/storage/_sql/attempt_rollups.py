@@ -1,9 +1,19 @@
-"""Per-attempt thread-stats rollups: reuse a cached one, refresh a stale one.
+"""Per-attempt thread-stats rollups: reuse a cached one, advance a stale one.
 
 A rollup is one attempt's tool, timing and runtime-reported token facts,
-cached against the attempt's newest event sequence. Thread statistics and the
-usage pages read through these, so a turn's numbers are one reduction
-wherever they are shown.
+cached against the attempt's newest event sequence. Thread statistics, the
+owner's usage reads and pushes, and the usage pages read through these, so a
+turn's numbers are one reduction wherever they are shown.
+
+Each row also keeps the reduction's state (migration ``0131``), stamped with
+the sequence it reached. A stale attempt resumes from that state and reads only
+the events after it: an attempt's events are appended in sequence under its
+lock and never change, so the result is what reducing from the first event
+gives (:mod:`cloud_agent.domain.attempt_rollup_state`). An attempt without a
+usable state, or whose state meets an event it cannot reduce exactly, is
+reduced from its first event, and that state is replaced: kept, every later
+read would resume from it, meet the same event and start over. Both fallbacks
+are logged at debug level with their cause.
 """
 
 from __future__ import annotations
@@ -12,6 +22,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from cloud_agent.domain.attempt_rollup_state import RollupRebuildRequired
 from cloud_agent.domain.thread_stats import (
     ATTEMPT_ROLLUP_VERSION,
     AttemptStatsAccumulator,
@@ -19,16 +30,79 @@ from cloud_agent.domain.thread_stats import (
     attempt_rollup_from_payload,
     attempt_rollup_payload,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.ledger import USAGE_EVENT_PAYLOAD_SQL
 from cloud_agent.storage._sql.rows import load_json
 
+logger = get_logger(__name__)
+
 THREAD_STATS_EVENT_PAGE_SIZE = 1_000
+
+#: How many events a state must spare a later read before it is written. A
+#: read then reduces at most this many events more than it must: an attempt
+#: shorter than this has no state and is reduced from its first event, and a
+#: stored state is written again only once it lags its rollup by this many. In
+#: return the state, which keeps a fingerprint of every model call it folded, is
+#: written once per this many events rather than on every read, and the many
+#: short attempts a usage selection reduces store none.
+STATE_REWRITE_EVENTS = 256
+
+#: A stale attempt's stored state, which every read of these rows selects beside
+#: the rollup: ``rollup`` is the cache row and ``latest`` the attempt's newest
+#: event. A current row needs no state, so none is transferred for it.
+STALE_STATE_SQL = (
+    "CASE WHEN rollup.event_seq IS DISTINCT FROM latest.event_seq THEN rollup.state END AS state"
+)
+
+#: One job's attempts, each with its newest event, its cached rollup and, when
+#: that is stale, the state to resume it from.
+_JOB_ROLLUPS_SQL = f"""
+    /* job_usage_rollups */
+    SELECT a.job_id,
+           a.id AS attempt_id,
+           latest.event_seq,
+           rollup.event_seq AS rollup_event_seq,
+           rollup.reducer_version,
+           rollup.rollup,
+           {STALE_STATE_SQL}
+    FROM agent_attempts a
+    LEFT JOIN LATERAL (
+        SELECT e.seq AS event_seq
+        FROM agent_job_events e
+        WHERE e.attempt_id = a.id
+        ORDER BY e.seq DESC
+        LIMIT 1
+    ) latest ON TRUE
+    LEFT JOIN agent_attempt_thread_stats rollup ON rollup.attempt_id = a.id
+    WHERE a.job_id = $1
+    ORDER BY a.id
+"""
+
+_STALE_EVENTS_SQL = f"""
+    /* thread_stats_stale_events */
+    SELECT e.job_id,
+           e.attempt_id,
+           e.seq,
+           e.event_type,
+           e.created_at,
+           {USAGE_EVENT_PAYLOAD_SQL} AS payload
+    FROM agent_job_events e
+    WHERE e.attempt_id = $1
+      AND e.seq >= COALESCE($2::integer, -2147483648)
+      AND ($2::integer IS NULL OR e.seq > $2)
+      AND e.seq <= $3
+    ORDER BY e.seq
+    LIMIT $4
+"""
 
 
 def partition_attempt_rollups(
     rows: list[Any],
 ) -> tuple[list[AttemptStatsRollup], list[dict[str, Any]]]:
-    """Separate reusable cache rows from attempts whose sequence changed."""
+    """Separate reusable cache rows from attempts whose sequence changed.
+
+    A stale attempt carries the state its row stored, to resume from.
+    """
     cached: list[AttemptStatsRollup] = []
     stale: list[dict[str, Any]] = []
     for row in rows:
@@ -40,82 +114,180 @@ def partition_attempt_rollups(
             "attempt_id": int(attempt_id),
             "job_id": str(row["job_id"]),
             "event_seq": int(event_seq),
+            "resume": load_json(row["state"]),
         }
-        if row["rollup_event_seq"] != event_seq or row["reducer_version"] != ATTEMPT_ROLLUP_VERSION:
+        rollup = _current_rollup(row, target)
+        if rollup is None:
             stale.append(target)
-            continue
-        payload = load_json(row["rollup"])
-        if not isinstance(payload, Mapping):
-            stale.append(target)
-            continue
-        try:
-            cached.append(
-                attempt_rollup_from_payload(
-                    attempt_id=target["attempt_id"],
-                    job_id=target["job_id"],
-                    payload=payload,
-                )
-            )
-        except (TypeError, ValueError):
-            stale.append(target)
+        else:
+            cached.append(rollup)
     return cached, stale
+
+
+def _current_rollup(row: Any, target: dict[str, Any]) -> AttemptStatsRollup | None:
+    """The row's rollup when it covers the attempt's newest event, by this reducer."""
+    if (
+        row["rollup_event_seq"] != target["event_seq"]
+        or row["reducer_version"] != ATTEMPT_ROLLUP_VERSION
+    ):
+        return None
+    payload = load_json(row["rollup"])
+    if not isinstance(payload, Mapping):
+        return None
+    try:
+        return attempt_rollup_from_payload(
+            attempt_id=target["attempt_id"], job_id=target["job_id"], payload=payload
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+async def read_job_rollups(
+    conn: Any, job_id: str
+) -> tuple[list[AttemptStatsRollup], list[dict[str, Any]], list[AttemptStatsRollup]]:
+    """One job's attempt rollups, read in the caller's transaction.
+
+    Returns every attempt's rollup, then the stale attempts and the rollups
+    advanced for them, which :func:`store_attempt_rollups` keeps. An attempt
+    without events has no rollup: it reported nothing.
+    """
+    rows = await conn.fetch(_JOB_ROLLUPS_SQL, job_id)
+    rollups, stale = partition_attempt_rollups(rows)
+    refreshed = await refresh_attempt_rollups(conn, stale) if stale else []
+    return [*rollups, *refreshed], stale, refreshed
 
 
 async def refresh_attempt_rollups(
     conn: Any, stale: list[dict[str, Any]]
 ) -> list[AttemptStatsRollup]:
-    """Reduce stale attempts from fixed-sequence, bounded ordered pages."""
+    """Advance stale attempts from fixed-sequence, bounded ordered pages.
+
+    Each resumes from its stored state where it can, and otherwise starts at its
+    first event. Each target is left holding the ``state`` that
+    :func:`store_attempt_rollups` writes, or ``None`` to keep the stored one,
+    and ``replace_state``: whether the stored state is replaced even by
+    ``None``, because this refresh could not resume it to the end.
+    """
     rollups: list[AttemptStatsRollup] = []
     for target in stale:
-        accumulator = AttemptStatsAccumulator(
-            attempt_id=target["attempt_id"],
-            job_id=target["job_id"],
-        )
-        after_seq: int | None = None
-        while True:
-            events = await conn.fetch(
-                f"""
-                /* thread_stats_stale_events */
-                SELECT e.job_id,
-                       e.attempt_id,
-                       e.seq,
-                       e.event_type,
-                       e.created_at,
-                       {USAGE_EVENT_PAYLOAD_SQL} AS payload
-                FROM agent_job_events e
-                WHERE e.attempt_id = $1
-                  AND e.seq >= COALESCE($2::integer, -2147483648)
-                  AND ($2::integer IS NULL OR e.seq > $2)
-                  AND e.seq <= $3
-                ORDER BY e.seq
-                LIMIT $4
-                """,
-                target["attempt_id"],
-                after_seq,
-                target["event_seq"],
-                THREAD_STATS_EVENT_PAGE_SIZE,
+        accumulator, after_seq = await _resumed(conn, target)
+        if accumulator is None:
+            accumulator = AttemptStatsAccumulator(
+                attempt_id=target["attempt_id"], job_id=target["job_id"]
             )
-            if not events:
-                break
-            accumulator.extend(
-                {
-                    "job_id": row["job_id"],
-                    "attempt_id": row["attempt_id"],
-                    "seq": row["seq"],
-                    "event_type": row["event_type"],
-                    "created_at": row["created_at"],
-                    "payload": load_json(row["payload"]),
-                }
-                for row in events
-            )
-            page_end = int(events[-1]["seq"])
-            if after_seq is not None and page_end <= after_seq:
-                raise RuntimeError("thread stats event cursor did not advance")
-            after_seq = page_end
-            if len(events) < THREAD_STATS_EVENT_PAGE_SIZE or page_end >= target["event_seq"]:
-                break
+            await _reduce_pages(conn, accumulator, target, after_seq=None)
         rollups.append(accumulator.finish())
+        # Reduced from its first event, the state would spare a later read every
+        # event; resumed, only those since the stored state.
+        target["state"] = (
+            accumulator.state(event_seq=target["event_seq"])
+            if target["event_seq"] - (after_seq or 0) >= STATE_REWRITE_EVENTS
+            else None
+        )
+        # Kept, a state that failed would send every later read the same way:
+        # resume, meet the same event, and reduce from the first event again.
+        target["replace_state"] = after_seq is None and target["resume"] is not None
     return rollups
+
+
+async def _resumed(
+    conn: Any, target: dict[str, Any]
+) -> tuple[AttemptStatsAccumulator | None, int | None]:
+    """The stored reduction advanced through the target, with the sequence it resumed at.
+
+    ``(None, None)`` when the attempt must be reduced from its first event.
+    """
+    resumed = _resume(target)
+    if resumed is None:
+        return None, None
+    accumulator, after_seq = resumed
+    try:
+        await _reduce_pages(conn, accumulator, target, after_seq=after_seq)
+    except RollupRebuildRequired as exc:
+        _log_rebuild(target, cause=exc.cause, state_seq=after_seq)
+        return None, None
+    return accumulator, after_seq
+
+
+def _resume(target: dict[str, Any]) -> tuple[AttemptStatsAccumulator, int] | None:
+    """The stored reduction to continue, with the sequence it reached; ``None`` if unusable."""
+    state = target["resume"]
+    if state is None:
+        return None
+    if not isinstance(state, Mapping):
+        _log_rebuild(target, cause="state_malformed")
+        return None
+    if state.get("reducer_version") != ATTEMPT_ROLLUP_VERSION:
+        _log_rebuild(target, cause="state_reducer_version")
+        return None
+    try:
+        accumulator, event_seq = AttemptStatsAccumulator.resume(
+            attempt_id=target["attempt_id"], job_id=target["job_id"], state=state
+        )
+    except (TypeError, ValueError):
+        _log_rebuild(target, cause="state_malformed")
+        return None
+    if event_seq > target["event_seq"]:
+        _log_rebuild(target, cause="state_ahead", state_seq=event_seq)
+        return None
+    return accumulator, event_seq
+
+
+def _log_rebuild(target: dict[str, Any], *, cause: str, state_seq: int | None = None) -> None:
+    """Note an attempt reduced from its first event although it had a stored state.
+
+    A turn shaped like a real one should never need it, so each one is logged
+    with its cause: the event a resumed state could not take
+    (:class:`~cloud_agent.domain.attempt_rollup_state.RollupRebuildRequired`),
+    or a state that cannot be resumed at all.
+    """
+    logger.debug(
+        "agent_thread_stats_rollup_rebuilt",
+        extra={
+            "attempt_id": target["attempt_id"],
+            "job_id": target["job_id"],
+            "cause": cause,
+            "state_seq": state_seq,
+            "event_seq": target["event_seq"],
+        },
+    )
+
+
+async def _reduce_pages(
+    conn: Any,
+    accumulator: AttemptStatsAccumulator,
+    target: dict[str, Any],
+    *,
+    after_seq: int | None,
+) -> None:
+    """Fold the attempt's events after ``after_seq``, through its target sequence."""
+    while True:
+        events = await conn.fetch(
+            _STALE_EVENTS_SQL,
+            target["attempt_id"],
+            after_seq,
+            target["event_seq"],
+            THREAD_STATS_EVENT_PAGE_SIZE,
+        )
+        if not events:
+            break
+        accumulator.extend(
+            {
+                "job_id": row["job_id"],
+                "attempt_id": row["attempt_id"],
+                "seq": row["seq"],
+                "event_type": row["event_type"],
+                "created_at": row["created_at"],
+                "payload": load_json(row["payload"]),
+            }
+            for row in events
+        )
+        page_end = int(events[-1]["seq"])
+        if after_seq is not None and page_end <= after_seq:
+            raise RuntimeError("thread stats event cursor did not advance")
+        after_seq = page_end
+        if len(events) < THREAD_STATS_EVENT_PAGE_SIZE or page_end >= target["event_seq"]:
+            break
 
 
 async def store_attempt_rollups(
@@ -123,14 +295,24 @@ async def store_attempt_rollups(
     stale: list[dict[str, Any]],
     rollups: list[AttemptStatsRollup],
 ) -> None:
-    """Persist refreshed attempts in one statement without regressing a newer cache."""
-    sequences = {target["attempt_id"]: target["event_seq"] for target in stale}
+    """Persist refreshed attempts in one statement without regressing a newer cache.
+
+    A row keeps its stored state unless the refresh left one to write: the
+    state it has still covers a prefix of the attempt's events, unless the
+    refresh could not resume it to the end: then it is replaced, with ``NULL``
+    when the refresh left none.
+    """
+    targets = {target["attempt_id"]: target for target in stale}
+    replaced = [
+        rollup.attempt_id for rollup in rollups if targets[rollup.attempt_id].get("replace_state")
+    ]
     records = [
         {
             "attempt_id": rollup.attempt_id,
-            "event_seq": sequences[rollup.attempt_id],
+            "event_seq": targets[rollup.attempt_id]["event_seq"],
             "reducer_version": ATTEMPT_ROLLUP_VERSION,
             "rollup": attempt_rollup_payload(rollup),
+            "state": targets[rollup.attempt_id].get("state"),
         }
         for rollup in rollups
     ]
@@ -138,21 +320,27 @@ async def store_attempt_rollups(
         """
         /* thread_stats_store_rollups */
         INSERT INTO agent_attempt_thread_stats
-            (attempt_id, event_seq, reducer_version, rollup)
-        SELECT attempt_id, event_seq, reducer_version, rollup
+            (attempt_id, event_seq, reducer_version, rollup, state)
+        SELECT attempt_id, event_seq, reducer_version, rollup, state
         FROM jsonb_to_recordset($1::jsonb)
              AS refreshed(
                  attempt_id bigint,
                  event_seq integer,
                  reducer_version integer,
-                 rollup jsonb
+                 rollup jsonb,
+                 state jsonb
              )
         ON CONFLICT (attempt_id) DO UPDATE
         SET event_seq = EXCLUDED.event_seq,
             reducer_version = EXCLUDED.reducer_version,
             rollup = EXCLUDED.rollup,
+            state = CASE
+                WHEN EXCLUDED.attempt_id = ANY($2::bigint[]) THEN EXCLUDED.state
+                ELSE COALESCE(EXCLUDED.state, agent_attempt_thread_stats.state)
+            END,
             updated_at = NOW()
         WHERE agent_attempt_thread_stats.event_seq <= EXCLUDED.event_seq
         """,
         json.dumps(records),
+        replaced,
     )

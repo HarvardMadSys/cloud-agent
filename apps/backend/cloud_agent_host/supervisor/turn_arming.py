@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import MemberWindowSampler
 from cloud_agent_host.observe.member_window_census import MemberWindow, window_boot_id
 from cloud_agent_shared.turn_resources import parse_cpu_capacity
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.observe.guest_observer import GuestObserverCursor
     from cloud_agent_host.observe.member_resources import MemberWindowHandle
     from cloud_agent_host.observe.tool_windows import ToolMarkReader
 
@@ -168,10 +168,9 @@ def _arm(
         )
 
     kata = manager.backend.runtime == KATA_RUNTIME
-    mark_reader_factory = getattr(manager, "tool_mark_reader", None)
-    if mark_reader_factory is not None and runtime_id == "claude-code" and not kata:
+    if runtime_id == "claude-code" and not kata:
         fences.activation_processes, fences.tool_mark_reader = run_beside(
-            census, lambda: mark_reader_factory(spec), name="turn-member-census"
+            census, lambda: manager.tool_mark_reader(spec), name="turn-member-census"
         )
         return
     fences.activation_processes = census()
@@ -188,17 +187,11 @@ def _open_guest_window(
     sample_interval_s: float,
 ) -> None:
     """Fence the guest observer's journal, then open the member window on that fence."""
-    begin_observation = getattr(manager, "begin_guest_observation", None)
-    if begin_observation is None:
-        fences.observer_cursor = GuestObserverCursor.unavailable(
-            uid, "sandbox manager has no guest observer client"
-        )
-        return
     # The window opens on the same fence as the turn: the measurement
     # identifier travels with the cursor so the observation's journal slice
     # contains the opening census as well as everything after it.
     measurement_id = uuid.uuid4().hex
-    cursor = begin_observation(spec, user_uid=uid, measurement_id=measurement_id)
+    cursor = manager.begin_guest_observation(spec, user_uid=uid, measurement_id=measurement_id)
     fences.observer_cursor = cursor
     if not cursor.available:
         return

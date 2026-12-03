@@ -89,31 +89,6 @@ class SharedTurnTelemetry:
     #: capability. None is "not measured here", never a zero.
     turn_resources: dict[str, Any] | None = None
 
-    @property
-    def complete(self) -> bool:
-        """Compatibility view for callers that previously received only it."""
-        return self.observation.complete
-
-    @property
-    def source(self) -> str | None:
-        """Observer identifier from the process result."""
-        return self.observation.source
-
-    @property
-    def lost_events(self) -> int:
-        """Lost event count from the process result."""
-        return self.observation.lost_events
-
-    @property
-    def truncated(self) -> bool:
-        """Whether the bounded process journal was truncated."""
-        return self.observation.truncated
-
-    @property
-    def processes(self) -> tuple[Any, ...]:
-        """Observed process rows before wire serialization."""
-        return self.observation.processes
-
 
 class SharedTurnBoundaryError(SandboxError):
     """A failed activation boundary that still carries its closed telemetry."""
@@ -227,11 +202,10 @@ class MemberSessions:
             facts=facts,
             observer=recorder,
         )
-        warm_observer = getattr(self._manager, "warm_guest_observer", None)
-        if warm_observer is not None and facts.container_action in ("create", "start"):
+        if facts.container_action in ("create", "start"):
             # This activation booted the guest and proved it: its observer
             # starts now, beside the member's preparation, not in the prompt.
-            warm_observer(group.spec, inspection.container_id)
+            self._manager.warm_guest_observer(group.spec, inspection.container_id)
         with self._state.lock:
             current_group = self._state.members.get(thread_id)
             current_member = (
@@ -621,31 +595,18 @@ class MemberSessions:
         """Close the turn's guest process observation, or say why there is none."""
         observation = GuestObservation.unavailable("sandbox is not a Kata guest")
         if self._manager.backend.runtime == KATA_RUNTIME:
-            finish_observation = getattr(self._manager, "finish_guest_observation", None)
-            if finish_observation is None:
+            try:
+                finished = self._manager.finish_guest_observation(group.spec, observer_cursor)
+                observation = (
+                    finished
+                    if finished.source is not None
+                    else replace(finished, source=GUEST_OBSERVER_SOURCE)
+                )
+            except Exception as exc:
                 observation = GuestObservation.unavailable(
-                    "sandbox manager has no guest observer client",
+                    str(exc),
                     source=GUEST_OBSERVER_SOURCE,
                 )
-            else:
-                try:
-                    finished = finish_observation(group.spec, observer_cursor)
-                    if isinstance(finished, GuestObservation):
-                        observation = (
-                            finished
-                            if finished.source is not None
-                            else replace(finished, source=GUEST_OBSERVER_SOURCE)
-                        )
-                    else:
-                        observation = GuestObservation.unavailable(
-                            "sandbox manager returned invalid process telemetry",
-                            source=GUEST_OBSERVER_SOURCE,
-                        )
-                except Exception as exc:
-                    observation = GuestObservation.unavailable(
-                        str(exc),
-                        source=GUEST_OBSERVER_SOURCE,
-                    )
         return observation
 
     def _enforce_activation_boundary(

@@ -27,7 +27,7 @@ under the MIT license; bugs and questions go to its
 | Translate a page, or update a translation after an English edit | [Translating the docs](translations.md) |
 | Change the owner web app, and see the rules and APIs behind each feature | [The owner web app](web-app.md) |
 | Set up sign-up and the waiting list, and see how a request is admitted | [Accounts and the waiting list](local-accounts.md) |
-| See what each context status means, and why an answer can seem to forget earlier turns | [Native conversation recall](context-recall.md) |
+| See how sandbox groups and Fork work, what each context status means, and why an answer can seem to forget earlier turns | [Native conversation recall](context-recall.md) |
 | Report a vulnerability, or see what a deployment must not assume | [Security](security.md) |
 | Configure credentials, enroll hosts, qualify Kata, deploy, and migrate | [Operations runbook](operations.md) |
 | Add SSH or CloudLab servers, manage their leases, and choose where new sandboxes run | [Compute resources](operations-compute.md) |

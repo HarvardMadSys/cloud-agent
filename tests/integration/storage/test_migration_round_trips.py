@@ -14,7 +14,7 @@ import asyncpg
 import pytest
 from alembic.config import Config
 from alembic.script import Script, ScriptDirectory
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -38,7 +38,7 @@ async def _empty_schema(config: dict[str, object]) -> None:
 
 async def test_every_revision_rolls_back_one_step_and_applies_again() -> None:
     """Upgrade to each revision, step down to its parent, and upgrade again."""
-    config = _db_config()
+    config = db_config()
     await _empty_schema(config)
     try:
         for revision in _oldest_first():

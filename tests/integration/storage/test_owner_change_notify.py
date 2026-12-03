@@ -23,7 +23,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.workers.notifications import listen
@@ -53,7 +53,7 @@ class Heard:
 
 
 async def _listen() -> Heard:
-    heard = Heard(await asyncpg.connect(**_db_config()))
+    heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
         CHANNEL, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
@@ -146,7 +146,7 @@ async def test_the_owner_reads_current_values_and_only_their_own(store):
 
 
 async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(store, pool):
-    config = _db_config()
+    config = db_config()
 
     async def installed() -> set[str]:
         async with pool.acquire() as conn:
@@ -178,7 +178,7 @@ async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(
 
 
 async def test_a_change_reaches_the_owners_subscription_through_the_shared_listener(store):
-    config = _db_config()
+    config = db_config()
     dsn = (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"

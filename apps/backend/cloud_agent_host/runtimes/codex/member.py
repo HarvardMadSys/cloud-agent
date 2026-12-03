@@ -17,7 +17,6 @@ from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_B
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
-    legacy_member_state_dir,
     member_state_dir,
 )
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
@@ -37,7 +36,7 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
-        return member_state_argv(manager, launch, state_dir)
+        return member_state_argv(manager, state_dir)
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
@@ -80,12 +79,10 @@ class CodexMember(MemberLaunch):
         return [*argv[:at], *option, *argv[at:]], env
 
 
-def member_state_argv(
-    manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
-) -> tuple[str, ...]:
+def member_state_argv(manager: ChatSandboxManager, state_dir: str) -> tuple[str, ...]:
     """The member command that creates its Codex home from the image's bootstrap config."""
     script = (
-        'set -eu; source="$1"; target="$2"; legacy="$3"; trusted="$4"; '
+        'set -eu; source="$1"; target="$2"; trusted="$3"; '
         'marker="$target/.freeinference-member-state-v1"; '
         + PRIVATE_MEMBER_HOME_PROLOGUE
         + 'if test ! -e "$marker"; then '
@@ -102,7 +99,6 @@ def member_state_argv(
         "sh",
         CHAT_STATE_DIR,
         state_dir,
-        legacy_member_state_dir(launch),
         str(manager.backend.uid),
     )
 

@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 
 from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
-from cloud_agent.schemas import RetainedSandboxStop
+from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
@@ -266,7 +266,7 @@ class _SuspendableTerminalProcess(_TerminalProcess):
 
 class _WorkspaceBackend(RetainedChatBackend):
     def __init__(self) -> None:
-        self.spec = SimpleNamespace(thread_id="athr_source", shared_live=True)
+        self.spec = SimpleNamespace(thread_id="athr_source")
         self.manager = SimpleNamespace(
             require_network=lambda _spec: None,
             import_base_bundle=self._import_base_bundle,
@@ -291,7 +291,7 @@ class _WorkspaceBackend(RetainedChatBackend):
     def spawn(self, spec):
         self.spawned.append(spec)
         return SimpleNamespace(
-            lines=lambda: iter(()),
+            chunks=lambda: iter(()),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -947,7 +947,6 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
     assert "base-bundle-stream-v1" not in health.json()["capabilities"]
     rows = listed.json()["sandboxes"]
     assert len(rows) == 1
-    assert rows[0]["shared_live"] is True
     assert {member["thread_id"] for member in rows[0]["members"]} == {
         "athr_source",
         "athr_child",
@@ -2023,7 +2022,7 @@ async def test_git_metadata_endpoint_skips_patch_and_commit_log(monkeypatch):
     def spawn(spec):
         scripts.append(spec.argv[-1])
         return SimpleNamespace(
-            lines=lambda: iter(_git_transcript(spec)),
+            chunks=lambda: iter(_git_transcript(spec)),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2067,10 +2066,8 @@ def test_lower_terminal_output_limits_apply_to_existing_terminals():
         limits=_TerminalLimits(buffer_bytes=100, buffer_events=2, output_bytes=150, streams=1),
     )
 
-    assert [(event.kind, event.data) for event in session.events_after(0, wait_s=0)] == [
-        ("reset", b""),
-        ("output", b"b" * 100),
-    ]
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
+    assert [(e.kind, e.data) for e in events] == [("reset", b""), ("output", b"b" * 100)]
     with pytest.raises(HTTPException) as refused:
         session.open_stream()
     assert refused.value.status_code == 429
@@ -2083,7 +2080,7 @@ async def test_lower_command_output_limit_stops_an_oversized_command(monkeypatch
 
     def spawn(_spec):
         return SimpleNamespace(
-            lines=lambda: iter(["x" * (1024 * 1024 + 1)]),
+            chunks=lambda: iter(["x" * (1024 * 1024 + 1)]),
             kill=lambda: killed.append(True),
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2124,7 +2121,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
     def spawn(spec):
         release.wait(10)
         return SimpleNamespace(
-            lines=lambda: iter(_git_transcript(spec)),
+            chunks=lambda: iter(_git_transcript(spec)),
             kill=lambda: None,
             wait=lambda: 0,
             stderr_text=lambda: "",
@@ -2490,7 +2487,7 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     session._pump()
 
     assert process.killed
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert any(b"output limit exceeded" in event.data for event in events)
     assert events[-1].kind == "exit"
 
@@ -2623,7 +2620,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     caller.join(5)
 
     assert not stuck, f"a blocked {blocked} held the session's viewers"
-    assert [event.data for event in session.events_after(0, wait_s=0)] == [b"output"]
+    assert [e.data for e in asyncio.run(session.events_after_async(0, wait_s=0))] == [b"output"]
 
 
 @pytest.mark.parametrize(
@@ -2897,7 +2894,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
     for _ in range(MAX_TERMINAL_BUFFER_EVENTS + 1):
         session._append_output(b"x")
 
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert len(events) == MAX_TERMINAL_BUFFER_EVENTS
     assert events[0].kind == "reset"
     assert events[0].reason == "output_truncated"
@@ -2912,7 +2909,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
         now=0,
     )
     session._append_output(b"a" + b"b" * MAX_TERMINAL_BUFFER_BYTES)
-    events = session.events_after(0, wait_s=0)
+    events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert [(event.kind, len(event.data)) for event in events] == [
         ("reset", 0),
         ("output", MAX_TERMINAL_BUFFER_BYTES),
@@ -3256,7 +3253,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     assert result["status"] == ("failed" if failed else "completed")
     resources = result["resources"]
     assert resources["sampler_version"] == "shared-member-v1"
-    assert resources["coverage"] == 0.0
+    assert not {"coverage", "sample_count", "cpu_usec"} & set(resources)
+    WorkerResourcesRequest.model_validate(resources)  # what the worker route accepts
     assert resources["process_observer"] == "kata-guest-ebpf-v1"
     assert resources["process_observation_complete"] is True
     assert resources["processes"][0]["pid"] == 412

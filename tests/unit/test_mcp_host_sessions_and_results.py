@@ -52,7 +52,7 @@ async def test_next_explicit_call_reconnects_after_transport_failure_without_rep
     async def connect(connection, *, secret):
         transport = BrokenTransport() if not opened else Transport()
         opened.append(transport)
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -130,7 +130,7 @@ async def test_concurrent_first_calls_share_one_upstream_session(monkeypatch):
         opened.append(transport)
         entered.set()
         await release.wait()
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -155,7 +155,7 @@ async def test_close_during_connect_does_not_leave_a_resurrected_session(monkeyp
     async def connect(connection, *, secret):
         entered.set()
         await release.wait()
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -178,7 +178,7 @@ async def test_a_slow_connection_does_not_block_another_member(monkeypatch):
         if secret == "slow":
             entered.set()
             await release.wait()
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     slow_key = host.SessionKey(connection_id="7", member="slow:1")
@@ -200,7 +200,7 @@ async def test_a_new_attempt_reaps_old_transports_without_closing_a_fork(monkeyp
     built = host.McpHost()
 
     async def connect(connection, *, secret):
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     old = host.SessionKey(connection_id="7", member="job:1")
@@ -224,7 +224,7 @@ async def test_a_changed_target_or_authorization_closes_the_old_session(monkeypa
     built = host.McpHost()
 
     async def connect(connection, *, secret):
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -243,7 +243,7 @@ async def test_credential_rotation_does_not_interrupt_an_inflight_tool(monkeypat
     async def connect(connection, *, secret):
         transport = Transport()
         opened.append(transport)
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")

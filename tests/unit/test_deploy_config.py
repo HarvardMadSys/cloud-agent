@@ -69,7 +69,7 @@ def test_local_dev_script_uses_an_existing_env_without_rotating_it(tmp_path: Pat
     written = (
         "AGENT_LOCAL_SESSION_SECRET=keep-this-secret\n"
         "AGENT_SANDBOX_MANAGER_TOKEN=keep-this-sandbox-manager-token\n"
-        "AGENT_DEPLOYMENT_SHA=local-freeinference-local\n"
+        "AGENT_DEPLOYMENT_SHA=unknown\n"
         "LOCAL_EDGE_PORT=23002\n"
         "AGENT_WEB_BASE_URL=http://127.0.0.1:23002\n"
         "AGENT_PUBLIC_API_URL=http://127.0.0.1:23002/api\n"
@@ -504,9 +504,9 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
 def test_shipped_proxies_overwrite_the_forwarded_address(file):
     """The audit trail must not record an address the caller wrote.
 
-    With ``AGENT_TRUST_PROXY_HEADERS`` on, ``get_client_ip`` takes the first
+    With ``AGENT_TRUST_PROXY_HEADERS`` on, ``get_client_ip`` takes the last
     ``X-Forwarded-For`` entry. ``$proxy_add_x_forwarded_for`` appends to the
-    header the caller sent, so that first entry would be the caller's choice.
+    header the caller sent, so the entries before it are the caller's choice.
     Each shipped proxy replaces it with the one peer address nginx knows.
     """
     config = (REPO_ROOT / file).read_text()

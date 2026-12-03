@@ -170,7 +170,6 @@ def _spec() -> ChatSandboxSpec:
         runtime_id="claude-code",
         runtime_version="2.1.220",
         sandbox_image_digest="sha256:image",
-        shared_live=True,
         resident_slot_capacity=4,
     )
 

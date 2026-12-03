@@ -21,7 +21,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 
 from cloud_agent.storage.assembly import Storage
 
@@ -103,7 +103,7 @@ async def test_a_claim_reads_no_sandbox_of_the_turns_it_passes(store, pool):
         conn.add_query_logger(captured.append)
 
     claim_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     try:
         claimed = await _claim(Storage(claim_pool), worker_id="w1", lease_ttl_seconds=60)

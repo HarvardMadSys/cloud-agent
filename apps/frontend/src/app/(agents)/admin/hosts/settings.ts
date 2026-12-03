@@ -10,7 +10,7 @@
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
 /** Where the value a server should use comes from. */
-type SettingSource = 'server' | 'global' | 'own';
+type SettingSource = 'server' | 'global' | 'default';
 
 /** Whether the server has taken that value up. */
 type SettingState = 'applied' | 'applying' | 'unreported';
@@ -22,12 +22,10 @@ interface SettingFact {
   source: SettingSource;
   /** What the server reports using now, or null when it has not said. */
   inUse: number | null;
-  /** Legacy local value reported by the server, retained for diagnostics only. */
-  own: number | null;
   state: SettingState;
 }
 
-function valueOf(values: HostSettingValues | null | undefined, key: string): number | null {
+function valueOf(values: HostSettingValues | null, key: string): number | null {
   const value = values?.[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -41,19 +39,17 @@ export function settingFact(
   const server = valueOf(host.settings_desired, definition.key);
   const global = valueOf(globalValues, definition.key);
   const admin = server ?? global;
-  const source: SettingSource = server !== null ? 'server' : global !== null ? 'global' : 'own';
+  const source: SettingSource = server !== null ? 'server' : global !== null ? 'global' : 'default';
   const inUse = valueOf(host.settings_applied, definition.key);
-  const own = valueOf(host.settings_local, definition.key);
   let state: SettingState;
   if (inUse === null) {
     state = 'unreported';
   } else {
-    // Reset restores the deployment default; a pre-migration local value is
-    // diagnostic information and must never become the desired value again.
+    // Reset restores the deployment default, never the server's own environment value.
     const target = admin ?? definition.default;
     state = inUse === target ? 'applied' : 'applying';
   }
-  return { definition, admin, source, inUse, own, state };
+  return { definition, admin, source, inUse, state };
 }
 
 interface GlobalRollout {

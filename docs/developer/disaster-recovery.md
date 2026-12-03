@@ -45,8 +45,8 @@ privately:
   identity namespace, hosts, placement, jobs, attempts, connections and compute
   records; never just the conversation tables.
 - **The deployment keys, apart from the database.** The `agent-keys` volume
-  holds `AGENT_SETTINGS_ENCRYPTION_KEY` (or the original `AGENT_SESSION_SECRET`
-  root), the account key and the database connection. Export them only to the
+  holds `AGENT_SETTINGS_ENCRYPTION_KEY`, the account key and the database
+  connection. Export them only to the
   encrypted backup storage:
 
   ```bash
@@ -143,10 +143,8 @@ snapshot from another time as a coherent native-session restore.
 
    A deployment that serves the restored database on the bundled `postgres`
    service sets `AGENT_POSTGRES_DB` to its name along with `AGENT_DATABASE_URL`.
-   The database must be bound to the account system; a Gateway-era one is
-   refused and stays an archive
-   ([old databases](upgrade-notes.md#independent-accounts-cutover)). Do not
-   improvise an Alembic downgrade.
+   The database must be bound to the account system. Do not improvise an
+   Alembic downgrade.
 3. Restore the complete stopped host state with a compatible Docker and storage
    driver and the right mounts, checking the mounts before starting Docker. Keep
    the matching enrollment credential, namespace and container IDs. Start and

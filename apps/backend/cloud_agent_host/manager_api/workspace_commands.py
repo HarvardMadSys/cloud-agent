@@ -68,12 +68,9 @@ def _run_sandbox(
             env={**backend.base_env(), "GIT_CONFIG_NOSYSTEM": "1", **env},
         )
     )
-    # Real sandbox adapters read fixed-size chunks; injected line-only adapters
-    # remain supported without turning protocol frames into command records.
-    chunks_source = getattr(process, "chunks", process.lines)
 
     def output_then_status() -> Iterator[str | int]:
-        yield from chunks_source()
+        yield from process.chunks()
         # Queued behind the output, so the deadline also covers a command
         # that closed its stdout and kept running.
         yield process.wait()

@@ -70,7 +70,6 @@ async def test_a_native_fork_the_host_fails_is_answered_like_any_sandbox_manager
             "runtime_id": "claude-code",
             "runtime_version": "2.1.220",
             "native_session_id": "native-session-source",
-            "shared_live": True,
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }

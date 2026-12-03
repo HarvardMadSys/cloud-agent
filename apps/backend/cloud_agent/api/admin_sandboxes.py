@@ -90,12 +90,11 @@ async def _refresh_terminal_activity(
         or row.get("generation") != sandbox.generation
         or row.get("origin_thread_id") != sandbox.origin_thread_id
         or row.get("running") is not True
-        or row.get("shared_live") is not True
     ):
         return "The host's container changed. Refresh details before stopping it."
     count = row.get("terminal_count")
     if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 4096:
-        return "The host cannot report terminal activity. Update its sandbox manager and refresh details."
+        return "The host's sandbox manager reported no usable terminal count. Refresh details."
     recorded = await storage.sandbox.record_terminal_observation(
         sandbox_id=sandbox.id,
         host=sandbox.host,

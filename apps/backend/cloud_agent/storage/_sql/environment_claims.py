@@ -25,6 +25,7 @@ from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_topology,
 )
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,10 +37,9 @@ async def claim_environment_run(
     credential_hash: str,
     attestation: dict[str, Any],
     *,
-    snapshot_capable: bool = False,
     run_view: Callable[[Any], dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """Lease a test, or a prebuild to a snapshot-capable host, within slot capacity."""
+    """Lease a test or a prebuild within slot capacity."""
     if not shared_sandbox_claim_attested(
         attestation, expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA")
     ):
@@ -59,9 +59,8 @@ async def claim_environment_run(
         ):
             return None
     async with pool.acquire() as conn, conn.transaction():
-        policy = await conn.fetchrow(
-            "SELECT active_host FROM agent_runner_policy WHERE id FOR SHARE"
-        )
+        await lock_runner_policy(conn)
+        policy = await conn.fetchrow("SELECT active_host FROM agent_runner_policy WHERE id")
         await lock_compute_topology(conn)
         resource_new, resource_claims = await host_compute_admission(conn, host)
         if (
@@ -99,11 +98,10 @@ async def claim_environment_run(
         # A prebuild whose snapshot was deleted since would install for nothing.
         row = await conn.fetchrow(
             "SELECT * FROM agent_environment_runs WHERE state='queued' AND (execution_profile='trusted-v1' OR $1) "
-            "AND (purpose='test' OR ($2 AND EXISTS (SELECT 1 FROM agent_environment_snapshots s "
-            "WHERE s.id=agent_environment_runs.snapshot_id AND s.state IN ('queued','building')))) "
+            "AND (purpose='test' OR EXISTS (SELECT 1 FROM agent_environment_snapshots s "
+            "WHERE s.id=agent_environment_runs.snapshot_id AND s.state IN ('queued','building'))) "
             "ORDER BY purpose='prebuild', created_at FOR UPDATE SKIP LOCKED LIMIT 1",
             kata,
-            snapshot_capable,
         )
         if row is None:
             return None

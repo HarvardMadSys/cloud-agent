@@ -539,7 +539,6 @@ class TestTokenResponses:
         """``None`` means "no expiry we were told about", not "never expires"."""
         tokens = oauth.parse_token_response({"access_token": "a"})
         assert tokens.expires_at is None
-        assert tokens.needs_refresh() is False
 
     def test_a_token_with_no_access_token_is_refused(self) -> None:
         """There is nothing to store, so the flow did not succeed."""
@@ -553,14 +552,6 @@ class TestTokenResponses:
             {"access_token": "a", "scope": "read write", "expires_in": 60}
         )
         assert tokens.scopes == ("read", "write")
-
-    def test_the_margin_is_what_decides_a_refresh_not_the_expiry(self) -> None:
-        """A tool call can take minutes, so renewal is not left to the boundary."""
-        now = datetime.now(UTC)
-        soon = oauth.TokenSet(access_token="a", expires_at=now + timedelta(seconds=30))
-        assert soon.needs_refresh(now=now)
-        comfortable = oauth.TokenSet(access_token="a", expires_at=now + timedelta(hours=1))
-        assert not comfortable.needs_refresh(now=now)
 
     def test_a_rotating_issuer_that_sent_a_new_token_records_that_it_rotates(self) -> None:
         """Receiving one is the evidence; the flag has to follow it, or the next

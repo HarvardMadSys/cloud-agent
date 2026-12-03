@@ -64,7 +64,7 @@ export function useJobDetailPanels({
   threadJobs: AgentJobApi[];
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const workspaceScope = JSON.stringify([userId, job.threadId ?? job.id]);
+  const workspaceScope = JSON.stringify([userId, job.threadId]);
   const [tab, setTab] = useState<ConversationView>('chat');
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
@@ -141,7 +141,7 @@ export function useJobDetailPanels({
         ...(context.inputs ?? []),
         {
           jobId: job.id,
-          turnNo: job.turnNo ?? 1,
+          turnNo: job.turnNo,
           text: job.prompt,
           at: job.createdAt ?? null,
         },
@@ -295,8 +295,9 @@ export function useJobDetailPanels({
   useEffect(() => {
     if (!inspector || !focusInspectorRef.current) return;
     focusInspectorRef.current = false;
+    // By its marker, not its label, which is in the reader's language.
     document
-      .querySelector<HTMLButtonElement>('#job-inspector-pane button[aria-label="Close details"]')
+      .querySelector<HTMLButtonElement>('#job-inspector-pane [data-inspector-close]')
       ?.focus();
   }, [inspector]);
 

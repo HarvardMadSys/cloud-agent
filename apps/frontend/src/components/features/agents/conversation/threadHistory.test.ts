@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { RUNNING_JOB } from '@/test/agentJobs';
 import { createThreadHistoryReader, mergeThreadHistory } from './threadHistory';
+
+/** A stored turn. The reader looks only at its id, number, revision and preview flag. */
+function turnRow(turn: number, fields: Partial<AgentJobApi> = {}): AgentJobApi {
+  return { ...RUNNING_JOB, id: `job-${turn}`, turn_no: turn, revision: 1, ...fields };
+}
 
 function page(turns: number[], next: string | null, sync = 'tail'): AgentThreadApi {
   return {
     thread_id: 'thread',
     next_cursor: next,
     sync_cursor: sync,
-    jobs: turns.map((turn) => ({ id: `job-${turn}`, turn_no: turn, revision: 1 }) as AgentJobApi),
+    jobs: turns.map((turn) => turnRow(turn)),
     messages: turns.flatMap((turn) => [
       {
         id: turn * 10 + 3,
@@ -103,7 +109,7 @@ describe('bounded thread history cache', () => {
       ...page([2], 'older'),
       current_job_id: 'job-2000',
     });
-    reads.getAgentJob.mockResolvedValue({ id: 'job-2000', turn_no: 2000 } as AgentJobApi);
+    reads.getAgentJob.mockResolvedValue(turnRow(2000));
     const found = await createThreadHistoryReader(reads).read('job-2');
     expect(found?.jobs.map((job) => job.turn_no)).toEqual([2, 2000]);
     expect(reads.getAgentJob).toHaveBeenCalledWith('job-2000');
@@ -114,13 +120,9 @@ describe('bounded thread history cache', () => {
     reads.getAgentJobThread.mockResolvedValue({
       ...page([2000], 'older'),
       current_job_id: 'job-2000',
-      jobs: [{ id: 'job-2000', turn_no: 2000, thread_preview: true } as AgentJobApi],
+      jobs: [turnRow(2000, { thread_preview: true })],
     });
-    const complete = {
-      id: 'job-2000',
-      turn_no: 2000,
-      metadata: { complete: true },
-    } as unknown as AgentJobApi;
+    const complete = turnRow(2000, { metadata: { complete: true } });
     reads.getAgentJob.mockResolvedValue(complete);
     const found = await createThreadHistoryReader(reads).read('job-2000');
     expect(found?.jobs).toEqual([complete]);

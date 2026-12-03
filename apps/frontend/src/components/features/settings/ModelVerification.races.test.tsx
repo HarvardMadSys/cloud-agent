@@ -6,6 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // Verification runs inside the save request, so every race here is a save
@@ -29,6 +30,8 @@ const ready = (model: string): api.ModelStatus => ({
   paths: [],
   protocols: {},
   checked_at: '2026-10-28T00:00:00Z',
+  efforts: {},
+  efforts_checked_at: null,
 });
 const connection: api.ModelConnection = {
   id: `mconn_${'e'.repeat(32)}`,
@@ -71,11 +74,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    connections: [connection],
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));
 });
 afterEach(cleanup);
 
@@ -135,11 +134,7 @@ it('an edit answered after the connection was deleted cannot resurrect it', asyn
   await waitFor(() =>
     expect(screen.queryByRole('article', { name: 'My provider' })).not.toBeInTheDocument(),
   );
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    connections: [],
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([]));
   await act(async () => {
     save.resolve({ ...connection, base_url: 'https://new.example/v1', updated_at: 'later' });
     await save.promise;
@@ -227,11 +222,7 @@ it.each(['edit-first', 'disable-first', 'same-batch'])(
     editBaseUrl(edited.base_url);
     fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [disabled],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([disabled]));
     if (order === 'same-batch') {
       await act(async () => {
         edit.resolve(edited);
@@ -272,7 +263,7 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   vi.mocked(api.listModelConnections)
     .mockReturnValueOnce(refresh.promise)
-    .mockResolvedValue({ configured: true, enabled: true, connections: [] });
+    .mockResolvedValue(connectionList([]));
   await act(async () => {
     edit.resolve(connection);
     disable.resolve({ ...connection, enabled: false });
@@ -285,7 +276,7 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
     expect(screen.queryByRole('article', { name: 'My provider' })).not.toBeInTheDocument(),
   );
   await act(async () => {
-    refresh.resolve({ configured: true, enabled: true, connections: [connection] });
+    refresh.resolve(connectionList([connection]));
     await refresh.promise;
   });
   await waitFor(() => expect(api.listModelConnections).toHaveBeenCalledTimes(3));
@@ -326,7 +317,7 @@ it('a delayed list refresh cannot discard a connection created after the read be
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   vi.mocked(api.listModelConnections)
     .mockReturnValueOnce(refresh.promise)
-    .mockResolvedValue({ configured: true, enabled: true, connections: [connection, added] });
+    .mockResolvedValue(connectionList([connection, added]));
   await act(async () => {
     edit.resolve(connection);
     disable.resolve({ ...connection, enabled: false });
@@ -341,7 +332,7 @@ it('a delayed list refresh cannot discard a connection created after the read be
   fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
   await screen.findByRole('article', { name: added.name });
   await act(async () => {
-    refresh.resolve({ configured: true, enabled: true, connections: [connection] });
+    refresh.resolve(connectionList([connection]));
     await refresh.promise;
   });
   await waitFor(() => expect(api.listModelConnections).toHaveBeenCalledTimes(3));

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import pool as pool
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = pytest.mark.dbtest
@@ -37,7 +37,7 @@ async def _present(pool: asyncpg.Pool) -> set[str]:
 
 @pytest.mark.asyncio
 async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool) -> None:
-    config = _db_config()
+    config = db_config()
     # A later revision drops one of these tables; this one's downgrade is what is tested.
     downgrade_to(config, _THIS)
     try:

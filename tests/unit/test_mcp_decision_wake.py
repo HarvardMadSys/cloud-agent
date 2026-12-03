@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.observers import subscribers
 
 from cloud_agent.api import _mcp_relay_approval
 from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
@@ -119,7 +120,7 @@ async def test_an_approval_dispatches_the_call_at_once(monkeypatch):
 
     assert await asyncio.wait_for(held, 0.5) is None
     assert held.authorized.dispatches == [(INVOCATION, 3)]  # type: ignore[attr-defined]
-    assert signal.subscribers(str(INVOCATION)) == 0
+    assert subscribers(signal, str(INVOCATION)) == 0
 
 
 async def test_a_refusal_answers_the_caller_at_once(monkeypatch):

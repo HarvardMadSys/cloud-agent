@@ -106,15 +106,14 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     if not version:
         # No selection reached this attempt: the image default is exactly right.
         return None
-    stamper = getattr(backend, "version_stamp", None)
-    if stamper is None:
-        return None
-    available = (stamper(downloads="skip").get("runtime_versions_available") or {}).get(job.runtime)
+    available = (
+        backend.version_stamp(downloads="skip").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is not None and version in available:
         return None
-    available = (stamper(downloads="fresh").get("runtime_versions_available") or {}).get(
-        job.runtime
-    )
+    available = (
+        backend.version_stamp(downloads="fresh").get("runtime_versions_available") or {}
+    ).get(job.runtime)
     if available is None or version in available:
         return None
     return (
@@ -322,7 +321,6 @@ class _SharedLiveAttempt:
         settings: Mapping[str, float],
     ) -> None:
         job = plan.job
-        seed_spec = plan.seed_spec
         self.job = job
         self.runtime = runtime
         self.control = control
@@ -341,12 +339,11 @@ class _SharedLiveAttempt:
             runtime_id=str(reservation["runtime_id"]),
             runtime_version=reservation.get("runtime_version"),
             sandbox_image_digest=reservation.get("sandbox_image_digest"),
-            shared_live=True,
-            resident_slot_capacity=int(reservation.get("resident_slot_capacity") or plan.capacity),
-            memory_limit=str(reservation.get("memory_limit") or seed_spec.memory_limit),
-            cpu_limit=str(reservation.get("cpu_limit") or seed_spec.cpu_limit),
-            disk_limit_mib=int(reservation.get("disk_limit_mib", seed_spec.disk_limit_mib)),
-            stop_timeout_s=int(reservation.get("stop_timeout_seconds") or seed_spec.stop_timeout_s),
+            resident_slot_capacity=int(reservation["resident_slot_capacity"]),
+            memory_limit=str(reservation["memory_limit"]),
+            cpu_limit=str(reservation["cpu_limit"]),
+            disk_limit_mib=int(reservation["disk_limit_mib"]),
+            stop_timeout_s=int(reservation["stop_timeout_seconds"]),
         )
         self.activation_generation = int(reservation["activation_generation"])
         # A group the control plane moved here is recreated from its checkpoint,
@@ -545,8 +542,8 @@ class _SharedLiveAttempt:
             context_status=self.context_status,
         )
         # The sandbox manager proved the group bridge inside that call, the same check
-        # the turn's commands would repeat. A sandbox manager that does not say so leaves
-        # every command to check for itself, as before.
+        # the turn's commands would repeat. A lease that does not say so leaves every
+        # command to check for itself.
         self.retained = RetainedChatBackend(
             self.manager,
             self.spec,
@@ -1086,17 +1083,21 @@ class _SharedLiveAttempt:
         # died before a terminal frame, retain an explicit zero-coverage
         # row rather than inventing a share of the container total.
         with contextlib.suppress(Exception):
-            fallback = shared_member_resource_rollup()
             observed = result_frame.get("resources") if isinstance(result_frame, dict) else None
-            self.control.report_resources(observed if isinstance(observed, dict) else fallback)
+            # The turn summary in the same object goes to its own endpoint, below.
+            self.control.report_resources(
+                {key: value for key, value in observed.items() if key != "turn_resources"}
+                if isinstance(observed, dict)
+                else shared_member_resource_rollup()
+            )
         # The whole-turn member window travels with the same terminal
         # frame. It is posted here, before the terminal transition below,
         # because the report is fenced on this attempt's live lease -- the
-        # same reason the legacy rollup above is posted here. A frame
+        # same reason the resource rollup above is posted here. A frame
         # without the key is a turn nobody measured, and is left absent
         # rather than filled with zeros.
         with contextlib.suppress(Exception):
-            # The sandbox manager ships the legacy rollup and the turn summary
+            # The sandbox manager ships the resource rollup and the turn summary
             # inside one ``resources`` object; reading the frame's top
             # level found nothing and silently reported no turn at all.
             turn_resources = (
