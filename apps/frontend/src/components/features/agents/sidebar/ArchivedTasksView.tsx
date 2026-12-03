@@ -15,7 +15,7 @@ import {
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { projectKey } from '@/lib/temporaryWorkspace';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import {
   ARCHIVE_FOCUS,
@@ -201,7 +201,7 @@ export function ArchivedTasksView() {
     const key = Object.hasOwn(SESSION_ERROR_KEYS, cause.code)
       ? SESSION_ERROR_KEYS[cause.code as keyof typeof SESSION_ERROR_KEYS]
       : undefined;
-    return key ? t(key) : cause.message;
+    return key ? t(key) : failureText(cause, fallback);
   }
 
   function refreshAfterConflict(cause: unknown): boolean {

@@ -14,6 +14,8 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   'common.loading': '加载中…',
   'common.retry': '重试',
   'common.refreshFailed': '刷新失败，正在显示上次成功读取的内容。',
+  'common.failed': '出了点问题，请重试。',
+  'common.networkError': '网络错误，请检查网络连接。',
 
   'account.login': '登录',
   'signup.stepAccount': '账号',

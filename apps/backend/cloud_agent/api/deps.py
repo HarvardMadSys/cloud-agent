@@ -26,7 +26,9 @@ property worth re-reading a diff of this file for.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import os
+import re
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -547,6 +549,29 @@ async def _local_admin(
 
 # ── The admin audit trail ──────────────────────────────────────────────
 
+#: An ``X-Forwarded-For`` entry that carries the caller's port as well:
+#: ``198.51.100.7:40001``, or ``[2001:db8::7]:40001``. A bracketed address may
+#: come without one.
+_ENTRY_WITH_PORT = re.compile(r"\[(?P<bracketed>[^\]]+)\](?::[0-9]+)?|(?P<host>[^:\[\]]+):[0-9]+")
+
+
+def _forwarded_address(entry: str) -> str | None:
+    """The IP address an ``X-Forwarded-For`` entry names, in one spelling; ``None`` if none.
+
+    Without its port, compressed and in lower case, and an IPv4 address mapped
+    into IPv6 (``::ffff:198.51.100.7``) as the IPv4 address: one caller is
+    recorded one way, as the abuse limits already key it (``client_bucket``).
+    """
+    with_port = _ENTRY_WITH_PORT.fullmatch(entry)
+    address = entry if with_port is None else with_port["bracketed"] or with_port["host"]
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ip)
+
 
 def get_client_ip(request: Request) -> str:
     """Return the best-effort originating client IP for a request.
@@ -564,6 +589,13 @@ def get_client_ip(request: Request) -> str:
     header lines count as one list in order: HAProxy appends a line of its own
     rather than editing the caller's, and the first line is then all theirs.
 
+    The entry is read as an address. A port some proxies write after it (Azure
+    Application Gateway does, by default) is dropped, the address is recorded
+    in one spelling, and an entry that names no address records the socket
+    peer. The address keys the per-address sign-in, sign-up and code limits,
+    and kept as written, each new connection of one caller, or any text at
+    all, would get windows of its own.
+
     ``X-Real-IP`` is never read. The setting says which header the proxy
     writes; falling back to another one would believe a header the proxy may
     pass through untouched, so a request without ``X-Forwarded-For`` records
@@ -571,7 +603,7 @@ def get_client_ip(request: Request) -> str:
     """
     if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
         forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
-        nearest_hop = forwarded.split(",")[-1].strip()
+        nearest_hop = _forwarded_address(forwarded.split(",")[-1].strip())
         if nearest_hop:
             return nearest_hop
     client = getattr(request, "client", None)

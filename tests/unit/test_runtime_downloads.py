@@ -12,12 +12,20 @@ import errno
 import json
 import logging
 import re
+import shlex
 import subprocess
 import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.runner_fakes import NoRuntimeDownloads
+from tests.unit.test_runner_host_service import (
+    FakeHeartbeat,
+    _qualifications,
+    _qualified_backend,
+    service as service,
+)
 
 from cloud_agent_host import runtime_downloads, runtime_images
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
@@ -35,7 +43,8 @@ from cloud_agent_host.runtime_images import (
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ProbeResult
+from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
+from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
@@ -92,6 +101,10 @@ class FakeDocker:
         self.hang_rmi: set[str] = set()
         #: What ``ps`` exits with; not 0 is a daemon that cannot answer.
         self.ps_exit = 0
+        #: The CPUs ``info`` counts, as Docker does before it refuses a
+        #: ``--cpus`` above them, and what ``info`` exits with.
+        self.ncpu = 8
+        self.info_exit = 0
         #: What listing this deployment's downloaded versions exits with.
         self.held_ls_exit = 0
         #: The daemon's clock, in seconds, and when each container was made,
@@ -132,6 +145,10 @@ class FakeDocker:
                 and all(self._matches(self.labels.get(image, {}), label) for label in wanted)
             ]
             return self._done("\n".join(refs))
+        if args == ["info", "--format", "{{.NCPU}}"]:
+            if self.info_exit:
+                return self._done("", self.info_exit, "Cannot connect to the Docker daemon")
+            return self._done(f"{self.ncpu}\n")
         if verb == "create":
             if self.refuse_committed_create and any(arg in self.committed for arg in args):
                 return self._done("", 1, "Error response from daemon: no space left on device")
@@ -280,9 +297,15 @@ class Probe:
         return self.result
 
 
+#: A new sandbox's size on the host these tests stand for: the settings' defaults.
+SANDBOX_SETTINGS = {"sandbox_memory_mib": 4096, "sandbox_cpu_millicores": 2000}
+
+
 def _downloads(
     probe: Probe | None = None, namespace: str = NAMESPACE, **kwargs: Any
 ) -> RuntimeDownloads:
+    # Not the environment of whoever runs the tests (see the bounds tests).
+    kwargs.setdefault("sandbox_settings", lambda: SANDBOX_SETTINGS)
     return RuntimeDownloads(
         docker="docker",
         image=IMAGE,
@@ -543,21 +566,171 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
 
 
 def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
-    """Install scripts are a registry package's code: a sandbox's bounds, not the host's."""
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's.
+
+    The bounds are the size an admin set for this host's sandboxes, as its next
+    one would be made: here half of a one-CPU host's CPU, which the default
+    two CPUs Docker would refuse there.
+    """
+    docker.ncpu = 1
     probe = Probe()
-    downloads = _downloads(probe, container_runtime="kata")
+    downloads = _downloads(
+        probe,
+        container_runtime="kata",
+        sandbox_settings=lambda: {"sandbox_memory_mib": 1024, "sandbox_cpu_millicores": 500},
+    )
     downloads.apply([_target()])
 
     assert _run_once(downloads) is not None
 
     fetch, scripts, _clean = (call for call in docker.ran("create"))
     for step in (fetch, scripts):
-        assert step[step.index("--runtime") + 1] == "kata"
-        assert step[step.index("--memory") + 1] == "4g"
-        assert step[step.index("--memory-swap") + 1] == "4g"
-        assert step[step.index("--cpus") + 1] == "2"
+        assert step[step.index("--memory") + 1] == "1024m"
+        assert step[step.index("--memory-swap") + 1] == "1024m"
+        assert step[step.index("--cpus") + 1] == "0.5"
+    assert scripts[scripts.index("--runtime") + 1] == "kata"
     (checked,) = probe.calls
     assert checked["container_runtime"] == "kata"
+    assert checked["bounds"] == ContainerBounds(memory="1024m", cpus="0.5")
+
+
+@pytest.mark.parametrize(
+    ("ncpu", "info_exit", "cpus"),
+    [(1, 0, "1"), (2, 0, "2"), (64, 0, "2"), (1, 1, "2")],
+    ids=["one-cpu-host", "two-cpu-host", "larger-host", "daemon-cannot-say"],
+)
+def test_package_code_never_asks_docker_for_more_cpus_than_it_has(docker, ncpu, info_exit, cpus):
+    """Docker refuses a ``--cpus`` above the CPUs it counts.
+
+    A sandbox size above them fails that host's sandboxes too, but its
+    downloads still run, on the CPUs it has. A daemon that cannot say how many
+    it has keeps the size as set, and answers for itself at ``create``.
+    """
+    docker.ncpu, docker.info_exit = ncpu, info_exit
+    probe = Probe()
+    downloads = _downloads(probe)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    assert [step[step.index("--cpus") + 1] for step in (fetch, scripts)] == [cpus, cpus]
+    (checked,) = probe.calls
+    assert checked["bounds"] == ContainerBounds(memory="4096m", cpus=cpus)
+
+
+def test_a_sandbox_size_the_host_refuses_fails_the_download_in_its_words(docker):
+    """As a new sandbox of that size is refused, so is the download, before any container."""
+    downloads = _downloads(
+        sandbox_settings=lambda: {"sandbox_memory_mib": 64, "sandbox_cpu_millicores": 2000}
+    )
+    downloads.apply([_target()])
+
+    _run_once(downloads)
+
+    report = _reported(downloads)
+    assert report["state"] == "failed"
+    assert report["error"].startswith("Container memory must be a whole number from 128")
+    assert docker.ran("create") == []
+
+
+def test_with_no_settings_a_download_takes_the_hosts_own_sandbox_size(docker, monkeypatch):
+    """Its environment, as the host's first turns read it before an admin's answer."""
+    monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "2048")
+    monkeypatch.setenv("AGENT_SANDBOX_CPU_MILLICORES", "1500")
+    downloads = _downloads(sandbox_settings=None)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, _scripts, _clean = (call for call in docker.ran("create"))
+    assert fetch[fetch.index("--memory") + 1] == "2048m"
+    assert fetch[fetch.index("--cpus") + 1] == "1.5"
+
+
+def test_the_host_sizes_its_downloads_by_the_settings_its_turns_use(service, monkeypatch):
+    """The host service hands the worker its runner settings, read at each download.
+
+    Its sandboxes take their size from the same settings, so a size an admin
+    changes reaches the next download as it reaches the next new sandbox.
+    """
+    made: dict[str, Any] = {}
+
+    class Recorded(NoRuntimeDownloads):
+        def __init__(self, **kwargs: Any) -> None:
+            made.update(kwargs)
+
+    monkeypatch.setattr(host_service, "RuntimeDownloads", Recorded)
+    events: list[str] = []
+    backend = _qualified_backend(monkeypatch, events)
+    monkeypatch.setattr(host_service, "HostQualification", _qualifications([True], events))
+    monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
+
+    host_service.run_forever(
+        base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
+    )
+
+    assert FakeHeartbeat.last is not None
+    FakeHeartbeat.last.kwargs["on_settings"](
+        {"sandbox_memory_mib": 1024, "sandbox_cpu_millicores": 500}
+    )
+    settings = made["sandbox_settings"]()
+    assert (settings["sandbox_memory_mib"], settings["sandbox_cpu_millicores"]) == (1024, 500)
+
+
+def _runtime_of(step: list[str]) -> str | None:
+    """The ``--runtime`` a ``docker create`` names, or ``None`` for Docker's default."""
+    return step[step.index("--runtime") + 1] if "--runtime" in step else None
+
+
+@pytest.mark.parametrize(
+    ("network", "fetched_under"),
+    [("bridge", "kata"), ("host", None), ("registry-mirror", None)],
+    ids=["default-bridge", "host-network", "named-network"],
+)
+def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
+    docker, network, fetched_under
+):
+    """A Kata guest has neither the host's network nor Docker's resolver on its own.
+
+    On Docker's default bridge the fetch keeps the sandboxes' runtime: npm's
+    own code still unpacks whatever the registry sent. ``--network host`` is
+    not something a Kata guest can join, and on a network a host made, names
+    resolve only through Docker's 127.0.0.11, which lives in a namespace the
+    guest does not share. There the fetch runs on Docker's default runtime,
+    which it can, as it runs no package code (see below). The scripts keep the
+    sandboxes' runtime on every network.
+    """
+    downloads = _downloads(container_runtime="kata", network=network)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    assert fetch[fetch.index("--network") + 1] == network
+    assert _runtime_of(fetch) == fetched_under
+    assert _runtime_of(scripts) == "kata"
+    assert _reported(downloads)["state"] == "ready"
+
+
+def test_the_fetch_lets_no_package_script_run(docker):
+    """npm runs a git dependency's ``prepare`` with ``--ignore-scripts`` all the same.
+
+    npm 10, which the image ships, does so twice: as it packs the clone, and in
+    the install it starts there. Both go through npm's script shell, so the
+    fetch names ``/bin/false`` as that shell: a tree that needs such a script
+    fails to download rather than running it with a network. The scripts step,
+    which is for them, keeps npm's own shell.
+    """
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    npm = shlex.split(fetch[fetch.index("-c") + 1])
+    assert {"--ignore-scripts", "--script-shell=/bin/false"} <= set(npm)
+    assert "--script-shell" not in scripts[scripts.index("-c") + 1]
 
 
 def test_a_host_on_docker_s_default_runtime_names_none(docker):

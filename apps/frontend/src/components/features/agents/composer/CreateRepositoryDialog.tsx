@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   createGitHubRepository,
   getAgentConfig,
@@ -41,7 +42,7 @@ export function CreateRepositoryDialog({
   const [isPrivate, setIsPrivate] = useState(true);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedGitHubRepository | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
@@ -102,10 +103,10 @@ export function CreateRepositoryDialog({
       try {
         await checkAvailability(repository);
       } catch (cause: unknown) {
-        setError(cause instanceof Error ? cause.message : t('repositoryCreate.refreshFailed'));
+        setError(failure(cause, 'repositoryCreate.refreshFailed'));
       }
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('repositoryCreate.failed'));
+      setError(failure(cause, 'repositoryCreate.failed'));
     } finally {
       submission.current = false;
       setBusy(false);
@@ -121,7 +122,7 @@ export function CreateRepositoryDialog({
     try {
       await checkAvailability(created);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('repositoryCreate.refreshFailed'));
+      setError(failure(cause, 'repositoryCreate.refreshFailed'));
     } finally {
       submission.current = false;
       setBusy(false);
@@ -285,7 +286,7 @@ export function CreateRepositoryDialog({
         )}
         {error ? (
           <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
-            {error}
+            {say(t, error)}
           </p>
         ) : null}
       </div>

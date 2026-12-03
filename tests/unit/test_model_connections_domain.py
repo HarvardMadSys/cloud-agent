@@ -496,6 +496,19 @@ async def test_model_discovery_lists_ids_and_is_only_a_convenience():
         transport=anthropic.transport(),
     ) == ["c-1"]
 
+    # A listing nested deeper than the JSON parser recurses is not a model
+    # list, like any other answer that cannot be parsed: never an error of
+    # the platform's own.
+    nested = _Upstream(*(httpx.Response(200, content=b"[" * 200_000) for _ in range(2)))
+    with pytest.raises(CheckStop) as stop:
+        await discover_models(
+            base_url=_BASE,
+            api_key=_KEY,
+            resolve=_resolver("93.184.216.34"),
+            transport=nested.transport(),
+        )
+    assert stop.value.category == "invalid_response"
+
     # A rate limit is not retried on another API.
     once = _Upstream(httpx.Response(429))
     with pytest.raises(CheckStop):

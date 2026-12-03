@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpConnectionsSection } from './McpConnectionsSection';
 import type { McpConnectionApi, McpConnectionsApi } from '@/lib/api/mcp';
+import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => {
   // The dialog imports the same module for its create call; only the network
@@ -298,6 +299,17 @@ describe('McpConnectionsSection', () => {
 
     await waitFor(() => expect(mockedDisconnect).toHaveBeenCalledWith(3));
     expect(await screen.findByRole('status')).toHaveTextContent('Team wiki disconnected.');
+  });
+
+  it('says what failed when its error came with no words of its own', async () => {
+    // An error body without a message: shown as its text, it showed nothing.
+    mockedDisconnect.mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+
+    render(<McpConnectionsSection />);
+    fireEvent.click(await screen.findByText('Server details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not disconnect the server.');
   });
 
   it('leaves the connection alone when the confirmation is refused', async () => {

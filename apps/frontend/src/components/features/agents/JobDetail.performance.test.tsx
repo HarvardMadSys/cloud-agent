@@ -321,7 +321,7 @@ describe('job page rendering work', () => {
 
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Turn 2' })).getByRole('button', {
-        name: 'Switch subagent: Review past-1',
+        name: 'Switch to subagent: Review past-1',
       }),
     );
     expect(screen.getByRole('region', { name: 'Subagent: Review past-1' })).toBeInTheDocument();

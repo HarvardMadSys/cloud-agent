@@ -101,6 +101,8 @@ export const modelConnectionsEn = {
     'Could not refresh the reasoning levels. Nothing was changed; try again later.',
   'connections.refreshEffortsUnreadable':
     "Could not read the provider's model list. Nothing was changed; try again later.",
+  'connections.refreshEffortsUnusable':
+    "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
   'connections.refreshEffortsKeyRefused':
     "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
   'connections.refreshingEfforts': 'Refreshing…',
@@ -108,7 +110,9 @@ export const modelConnectionsEn = {
   'connections.refreshEffortsSame':
     'Checked again: the provider declares the same reasoning levels.',
   'connections.refreshEffortsKept':
-    "One of the provider's model lists could not be read; the reasoning levels it declared before were kept.",
+    "One of the provider's model lists could not be read; what was last read from it was kept.",
+  'connections.refreshEffortsChangedKept':
+    'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
   'connections.suggest.load': 'Load models from provider',
   'connections.suggest.loadingShort': 'Loading…',
   'connections.suggest.hint':

@@ -5,6 +5,7 @@ import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
+import { failureText } from '@/lib/utils/errors';
 import { GoalIcon } from '../composer/ComposerPlusMenu';
 import { AssistantMessage, ForkIcon, MessageActionButton, UserMessage } from './ChatMessages';
 import type { AgentThreadMessage, GoalTurn } from '../types';
@@ -39,8 +40,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
           next: chunk.next_offset ?? null,
         });
     } catch (cause) {
-      if (current.current === message.id)
-        setError(cause instanceof Error ? cause.message : 'Could not load message');
+      if (current.current === message.id) setError(failureText(cause, 'Could not load message'));
     } finally {
       if (current.current === message.id) setLoading(false);
     }

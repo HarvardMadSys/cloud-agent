@@ -9,6 +9,7 @@ import {
   type McpLocation,
   type McpConnectionApi,
 } from '@/lib/api/mcp';
+import { failureText } from '@/lib/utils/errors';
 
 const FIELD =
   'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -120,8 +121,7 @@ export function McpImportStep({
           );
         })
         .catch((cause: unknown) => {
-          if (!cancelled)
-            setError(cause instanceof Error ? cause.message : 'Could not read this configuration.');
+          if (!cancelled) setError(failureText(cause, 'Could not read this configuration.'));
         })
         .finally(() => {
           if (!cancelled) setChecking(false);
@@ -166,7 +166,7 @@ export function McpImportStep({
       }
       onAdded(result.saved);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this configuration.');
+      setError(failureText(cause, 'Could not save this configuration.'));
     } finally {
       submission.current = false;
       setSaving(false);

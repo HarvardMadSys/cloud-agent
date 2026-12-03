@@ -17,6 +17,7 @@ import {
   type McpInvocationsApi,
   type McpPolicy,
 } from '@/lib/api/mcp';
+import { failureText } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { McpInvocationCard } from './McpInvocationCard';
@@ -389,7 +390,7 @@ function McpSessionPanelContent({
       applyInvocationSnapshot(invocationResponse, historyVersion);
       setLoaded(true);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not load MCP settings.');
+      setError(failureText(cause, 'Could not load MCP settings.'));
     } finally {
       selectionOperation.current = false;
       setLoading(false);
@@ -443,7 +444,7 @@ function McpSessionPanelContent({
       const response = await readInvocations(jobId, pages);
       applyInvocationSnapshot(response, historyVersion);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load older tool requests.');
+      setError(failureText(cause, 'Could not load older tool requests.'));
     } finally {
       historyOperation.current = false;
       setLoadingHistory(false);
@@ -497,7 +498,7 @@ function McpSessionPanelContent({
       }));
       setNotice(message);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not save server settings.');
+      setError(failureText(cause, 'Could not save server settings.'));
     } finally {
       selectionOperation.current = false;
       setSaving(false);
@@ -553,7 +554,7 @@ function McpSessionPanelContent({
     } catch (cause: unknown) {
       // A lost race (the call expired or another tab decided it) is reported
       // where the card was, and the next refresh shows what actually happened.
-      setError(cause instanceof Error ? cause.message : 'Could not record the decision.');
+      setError(failureText(cause, 'Could not record the decision.'));
     } finally {
       decisionOperations.current.delete(invocation.id);
       setDecidingIds(new Set(decisionOperations.current));

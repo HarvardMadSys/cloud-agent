@@ -156,6 +156,60 @@ def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path)
     assert _api("GET", path).outcome is Outcome.CREDENTIAL
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/security-advisories",
+        "/repos/owner/repo/security-advisories/GHSA-xxxx-xxxx-xxxx",
+        "/repos/owner/repo/code-scanning/alerts",
+        "/repos/owner/repo/CODE-SCANNING/analyses/4",
+        "/repos/owner/repo/dependabot/alerts",
+        "/repos/owner/repo/dependabot/alerts/2",
+        "/repos/owner/repo/vulnerability-alerts",
+    ],
+)
+def test_a_security_alert_or_advisory_is_refused_as_one(path):
+    """Not as administration or secrets, which would send the agent looking elsewhere."""
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's security alerts and advisories are not relayed"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/hooks",
+        "/repos/owner/repo/dependabot/secrets",
+        "/repos/owner/repo/dependabot/secrets/TOKEN",
+        "/repos/owner/repo/secret-scanning/alerts",
+        "/repos/owner/repo/environments/prod/secrets",
+    ],
+)
+def test_a_read_of_administration_or_secrets_is_refused_as_one(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's administration and secrets are not relayed"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        # Read with ``\`` as ``/`` and dot segments resolved, these are
+        # ``GET hooks``, a branch deletion, a tag update and another
+        # repository's pull requests.
+        ("GET", "/repos/owner/repo/x\\..\\hooks"),
+        ("DELETE", "/repos/owner/repo/issues/1/labels/x\\..\\..\\..\\..\\git\\refs\\heads\\main"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/x\\..\\..\\tags\\v1"),
+        ("GET", "/repos/owner/repo/..\\..\\other/repo/pulls"),
+    ],
+)
+def test_a_backslash_in_a_path_is_refused(method, path):
+    """Every rule here splits a path on ``/`` only; a server may split on ``\\`` too."""
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a backslash in a path is not relayed"
+
+
 def test_graphql_is_refused_with_the_rest_alternative():
     decision = _api("POST", "/graphql")
     assert decision.outcome is Outcome.REFUSE

@@ -38,6 +38,17 @@ export function formatAge(seconds: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
+export function everyInterval(seconds: number): string {
+  const [count, unit] =
+    seconds >= 3600 && seconds % 3600 === 0
+      ? [seconds / 3600, 'hour']
+      : seconds >= 60 && seconds % 60 === 0
+        ? [seconds / 60, 'minute']
+        : [seconds, 'second'];
+  return count === 1 ? `every ${unit}` : `every ${count} ${unit}s`;
+}
+
 /**
  * Every (runtime, versions) pair the pool as a whole offers.
  *

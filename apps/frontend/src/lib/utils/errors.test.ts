@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { APIError, ERROR_MESSAGES, getErrorMessage, httpStatusToErrorCode } from './errors';
+import {
+  APIError,
+  ERROR_MESSAGES,
+  failureText,
+  getErrorMessage,
+  httpStatusToErrorCode,
+  ownWords,
+} from './errors';
 
 describe('getErrorMessage', () => {
   it('maps APIError codes to product copy', () => {
@@ -39,6 +46,55 @@ describe('getErrorMessage', () => {
     // It used to return Object.prototype, which callers render as the message.
     expect(getErrorMessage(new APIError('__proto__', 'The server refused', 409))).toBe(
       'The server refused',
+    );
+  });
+});
+
+describe('ownWords', () => {
+  it("is an error's message, the service's own words included", () => {
+    expect(ownWords(new Error('Backend unavailable'))).toBe('Backend unavailable');
+    expect(ownWords(new APIError('UNKNOWN_ERROR', 'repo is not connected', 400))).toBe(
+      'repo is not connected',
+    );
+    expect(ownWords(new APIError('revision_conflict', 'Someone changed it first', 409))).toBe(
+      'Someone changed it first',
+    );
+  });
+
+  it('is nothing for a message that would show as nothing', () => {
+    for (const blank of ['', ' ', '\n\t ']) {
+      expect(ownWords(new APIError('UNKNOWN_ERROR', blank, 500))).toBeNull();
+      expect(ownWords(new Error(blank))).toBeNull();
+    }
+    expect(ownWords('offline')).toBeNull();
+    expect(ownWords(undefined)).toBeNull();
+  });
+
+  it('is nothing for the words the client wrote for a code it gave itself', () => {
+    expect(ownWords(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502))).toBeNull();
+    expect(
+      ownWords(new APIError('SERVER_ERROR', 'HTTP 500: Internal Server Error', 500)),
+    ).toBeNull();
+    expect(ownWords(new APIError('NETWORK_ERROR', 'Failed to fetch'))).toBeNull();
+    // Read by own entry only, as getErrorMessage reads it.
+    expect(ownWords(new APIError('__proto__', 'The server refused', 409))).toBe(
+      'The server refused',
+    );
+  });
+});
+
+describe('failureText', () => {
+  it("says an error's own words, and the fallback when it has none", () => {
+    expect(failureText(new Error('Repository already exists'), 'Could not add it.')).toBe(
+      'Repository already exists',
+    );
+    // Shown as sent, these said nothing, or only the client's English.
+    for (const silent of [new APIError('UNKNOWN_ERROR', '', 500), new Error(' \n'), 'offline']) {
+      expect(failureText(silent, 'Could not add it.')).toBe('Could not add it.');
+    }
+    // A request that got no answer says so: the reader can check the connection.
+    expect(failureText(new APIError('NETWORK_ERROR', 'Failed to fetch'), 'Could not add it.')).toBe(
+      ERROR_MESSAGES.NETWORK_ERROR,
     );
   });
 });

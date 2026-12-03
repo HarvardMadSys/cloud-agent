@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/components/providers';
 import type { ResizablePane } from './useResizablePane';
 
 /**
@@ -21,12 +22,13 @@ export function PaneResizer({
   controls?: string;
   className?: string;
 }): JSX.Element {
+  const t = useT();
   return (
     <div
       {...pane.resizerProps}
       aria-label={label}
       aria-controls={controls}
-      title={`${label} (double-click to reset)`}
+      title={t('paneResizer.title', { label })}
       className={`group relative w-[5px] shrink-0 cursor-col-resize touch-none select-none focus:outline-none ${className}`}
     >
       <span

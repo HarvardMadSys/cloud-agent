@@ -593,6 +593,17 @@ describe('archived session management', () => {
     },
   );
 
+  it('words a failed unarchive whose error came with no words of its own', async () => {
+    render(<ArchivedTasksView />);
+    await screen.findByRole('button', { name: 'Unarchive Session one' });
+    // An error body without a message: shown as its text, it showed nothing.
+    mocks.setArchived.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive Session one' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not unarchive these sessions.',
+    );
+  });
+
   it('shows a retryable list failure and retains rows when deletion fails', async () => {
     mocks.list.mockRejectedValueOnce(new Error('connection unavailable'));
     render(<ArchivedTasksView />);
