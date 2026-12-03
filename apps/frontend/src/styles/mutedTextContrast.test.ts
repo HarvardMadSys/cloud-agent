@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import postcss, { type Root } from 'postcss';
+import tailwindcss from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
+import config from '../../tailwind.config';
 
 /**
  * Muted text is `text-muted`, which reads at WCAG AA on both grounds: 5.3:1
@@ -11,6 +14,8 @@ import { describe, expect, it } from 'vitest';
  * turn footer's "not measured" dash paired it with `dark:text-gray-600`, 2.5:1
  * and 2.3:1. Placeholder text is text, and `placeholder:text-gray-400` is as
  * faint; `placeholder:text-muted` follows the theme with no `dark:` half.
+ * A placeholder with no class of its own gets the same ink from globals.css,
+ * where Tailwind's preflight would give it gray-400.
  *
  * Nothing about writing these warns you, so this walks the source for a base
  * `text-gray-400` or `placeholder:text-gray-400`, one class expression at a
@@ -20,6 +25,79 @@ import { describe, expect, it } from 'vitest';
  */
 
 const SRC = resolve(__dirname, '..');
+const GLOBALS = join(SRC, 'styles/globals.css');
+
+type Rgb = [number, number, number];
+type Theme = 'light' | 'dark';
+
+/** WCAG AA's least contrast for text (1.4.3). */
+const AA = 4.5;
+/** The rule that sets each theme's variables in globals.css. */
+const THEME_RULE: Record<Theme, string> = { light: ':root', dark: '.dark' };
+/** The app's neutral palette, as the config maps it. */
+const GRAY: Record<string, string> = config.theme.extend.colors.gray;
+
+/** A color's relative luminance, as WCAG defines it. */
+function luminance(color: Rgb): number {
+  const [red, green, blue] = color.map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** The contrast of two colors, as WCAG defines it: from 1:1 to 21:1. */
+function contrast(one: Rgb, other: Rgb): number {
+  const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** A `#rrggbb` color as RGB. */
+const hex = (value: string): Rgb =>
+  [1, 3, 5].map((at) => Number.parseInt(value.slice(at, at + 2), 16)) as Rgb;
+
+/** globals.css as written, for the variables each theme sets. */
+const STYLESHEET = postcss.parse(readFileSync(GLOBALS, 'utf8'));
+
+/** The theme's `--ui-<name>` color in globals.css. */
+function themeColor(theme: Theme, name: string): Rgb {
+  const values: string[] = [];
+  STYLESHEET.walkRules(THEME_RULE[theme], (rule) => {
+    rule.walkDecls(`--ui-${name}`, (declaration) => {
+      values.push(declaration.value);
+    });
+  });
+  const color = values.at(-1)?.split(' ').map(Number) ?? [];
+  if (color.length !== 3 || color.some(Number.isNaN)) {
+    throw new Error(`globals.css sets no ${theme} --ui-${name} color`);
+  }
+  return color as Rgb;
+}
+
+/** globals.css as the build compiles it: Tailwind's preflight, then the base layer. */
+async function compiledGlobals(): Promise<Root> {
+  // One class to emit, so that Tailwind does not warn of a content with none.
+  const content = [{ raw: '<input class="placeholder:text-muted">', extension: 'html' }];
+  const result = await postcss([tailwindcss({ ...config, content })]).process(
+    readFileSync(GLOBALS, 'utf8'),
+    { from: GLOBALS },
+  );
+  return result.root;
+}
+
+/**
+ * What a field's placeholder sits on in `theme`: the surfaces, which a field
+ * filled with `bg-surface`, with white or gray-900, or with nothing shows, and
+ * the grays a few fields fill themselves with besides (a read-only field's
+ * gray-50, the archive settings' gray-950 in dark mode).
+ */
+function fieldGrounds(theme: Theme): Rgb[] {
+  const surfaces = ['surface', 'surface-raised', 'surface-muted'].map((name) =>
+    themeColor(theme, name),
+  );
+  return [...surfaces, hex(GRAY[theme === 'light' ? '50' : '950'])];
+}
+
 /** The classes under AA in light mode, for text and for a placeholder. */
 const LIGHT = ['text-gray-400', 'placeholder:text-gray-400'];
 const PAIR = ['text-gray-400', 'dark:text-gray-500'];
@@ -125,6 +203,28 @@ describe('muted text contrast', () => {
     expect(lightLines("'placeholder:text-muted'")).toEqual([]);
     // Dark mode's own placeholder is a variant, and reads at AA there.
     expect(lightLines("'dark:placeholder:text-gray-400'")).toEqual([]);
+  });
+
+  it('gives a placeholder with no class the muted ink, at AA on every field ground', async () => {
+    const root = await compiledGlobals();
+    for (const field of ['input', 'textarea']) {
+      // Every rule for the bare element's placeholder ties on specificity, so
+      // the last color one sets is the one a field shows: preflight's comes first.
+      const inks: string[] = [];
+      root.walkRules((rule) => {
+        if (!rule.selectors.includes(`${field}::placeholder`)) return;
+        rule.walkDecls('color', (declaration) => {
+          inks.push(declaration.value);
+        });
+      });
+      expect(inks.at(-1), field).toBe('rgb(var(--ui-muted))');
+    }
+    for (const theme of ['light', 'dark'] as const) {
+      const muted = themeColor(theme, 'muted');
+      for (const ground of fieldGrounds(theme)) {
+        expect(contrast(muted, ground), `${theme}, on ${ground}`).toBeGreaterThanOrEqual(AA);
+      }
+    }
   });
 
   it('finds the pair in one class list spread over lines', () => {
