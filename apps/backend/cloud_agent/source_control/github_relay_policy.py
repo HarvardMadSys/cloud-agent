@@ -205,6 +205,12 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         # GitHub's router collapses an empty segment, so ``//hooks`` would reach
         # ``/hooks`` there while matching nothing denied here.
         return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
+    if "\\" in rest:
+        # Every rule here splits on ``/`` alone. A server that also splits on
+        # ``\`` and resolves dot segments reads ``x\..\hooks`` as ``hooks``, and
+        # ``..\..\other/repo`` as another repository. The owner and repository
+        # names cannot hold one, so this is every backslash in the path.
+        return Decision(Outcome.REFUSE, "a backslash in a path is not relayed")
     if method in {"GET", "HEAD"}:
         if _READ_DENYLIST.match(rest):
             return Decision(

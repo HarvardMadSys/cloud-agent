@@ -170,6 +170,26 @@ async def test_an_escaped_environment_name_does_not_reach_its_variables():
     assert github.requests == []
 
 
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("GET", "https://api.github.com/repos/owner/repo/x%5C..%5Chooks"),
+        (
+            "DELETE",
+            "https://api.github.com/repos/owner/repo/issues/1/labels/"
+            "x%5C..%5C..%5C..%5C..%5Cgit%5Crefs%5Cheads%5Cmain",
+        ),
+    ],
+)
+async def test_an_escaped_backslash_does_not_reach_github(method, url):
+    """Read with ``\\`` as ``/``, these are ``GET hooks`` and a branch deletion."""
+    github = _GitHub()
+    response = await _send(_Store(), github, method, url, auth=f"token {_placeholder()}")
+    assert response.status_code == 403
+    assert response.json() == {"message": "a backslash in a path is not relayed"}
+    assert github.requests == []
+
+
 async def test_a_method_override_header_does_not_reach_github():
     github = _GitHub()
     response = await _send(
