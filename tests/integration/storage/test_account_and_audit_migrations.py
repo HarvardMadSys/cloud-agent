@@ -13,9 +13,7 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage import test_agent_job_store
-from tests.integration.storage.test_agent_job_store import _create_job, pool as pool
-from tests.integration.storage.test_schema_upgrade import store as store
+from tests.integration.storage.test_agent_job_store import _create_job
 from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET, make_account
 from tests.support.migrations import apply_migrations, downgrade_to
@@ -24,20 +22,16 @@ from cloud_agent.accounts import config as account_config
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-# Each test keeps the fixtures it was written against. Two of them are called
-# ``store`` where they are defined, and pytest names a fixture after the name
-# it is bound to here: ``store`` is test_schema_upgrade's, which puts the
-# database back at head after each test; and ``job_store`` is
-# test_agent_job_store's, over its ``pool``.
-job_store = test_agent_job_store.store
+# Each test keeps the fixtures it was written against. The storage conftest
+# says what each one sets up.
 
 
 # ── 0013_personal_skills ──────────────────────────────────────────────
 # Personal skills upgrade and rollback preserve pre-existing job data.
 
 
-async def test_personal_skills_upgrade_and_rollback_preserve_existing_jobs(store):
-    await _create_job(store)
+async def test_personal_skills_upgrade_and_rollback_preserve_existing_jobs(upgrade_store):
+    await _create_job(upgrade_store)
     config = db_config()
     downgrade_to(config, "0012_host_concurrency")
     conn = await asyncpg.connect(**config)
@@ -85,7 +79,7 @@ async def _grants(conn) -> list[dict]:
     return [dict(row) for row in await conn.fetch("SELECT * FROM agent_repo_grants ORDER BY id")]
 
 
-async def test_the_revision_adds_the_account_table_and_leaves_grants_as_they_were(store):
+async def test_the_revision_adds_the_account_table_and_leaves_grants_as_they_were(upgrade_store):
     config = db_config()
     conn = await asyncpg.connect(**config)
     try:
@@ -149,9 +143,9 @@ async def _rows(conn, table: str, order: str) -> list[dict]:
     return [dict(row) for row in await conn.fetch(f"SELECT * FROM {table} ORDER BY {order}")]
 
 
-async def test_an_existing_connection_comes_through_with_no_token(store):
+async def test_an_existing_connection_comes_through_with_no_token(upgrade_store):
     """Connections from before this revision have to be made again — and nothing else."""
-    await store.source_control.connect_github_account(
+    await upgrade_store.source_control.connect_github_account(
         user_id="user-owner",
         github_user_id=583231,
         login="octocat",
@@ -206,7 +200,7 @@ async def test_an_existing_connection_comes_through_with_no_token(store):
 
 
 async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_sources(
-    job_store, pool
+    job_store, job_pool
 ):
     job = await _create_job(job_store, user_id="alice", task_prompt="I prefer readable API tests.")
     config = db_config()
@@ -214,14 +208,14 @@ async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_
         downgrade_to(config, "0046_job_claim_retry")
         # Compare the source tables in the historical schema under test;
         # later migrations may add columns that this rollback removes.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             sources = {
                 table: [dict(row) for row in await conn.fetch(f"SELECT * FROM {table} ORDER BY id")]
                 for table in ("agent_jobs", "agent_threads", "agent_thread_messages")
             }
         for _ in range(2):
             apply_migrations(config, "0047_user_memory")
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 versions = {
                     row["version_num"]
                     for row in await conn.fetch("SELECT version_num FROM alembic_version")
@@ -263,7 +257,7 @@ async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_
                     "SELECT task_prompt FROM agent_jobs WHERE id = $1", job["id"]
                 ) == ("I prefer readable API tests.")
             downgrade_to(config, "0046_job_claim_retry")
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 assert await conn.fetchval("SELECT to_regclass('agent_user_memories')") is None
                 for table, original in sources.items():
                     assert [
@@ -273,12 +267,14 @@ async def test_user_memory_upgrade_defaults_constraints_and_round_trip_preserve_
         apply_migrations(config)
 
 
-async def test_memory_overrides_migration_preserves_reset_fence_and_source_history(job_store, pool):
+async def test_memory_overrides_migration_preserves_reset_fence_and_source_history(
+    job_store, job_pool
+):
     job = await _create_job(job_store, user_id="alice", task_prompt="I prefer readable API tests.")
     config = db_config()
     try:
         downgrade_to(config, "0049_host_drain_fence")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_user_memories (user_id, portrait, activity_digest, revision, "
                 "cleared_message_id, cleared_at) VALUES ('alice', '{}'::jsonb, 'old-digest', 7, 10, NOW())"
@@ -288,7 +284,7 @@ async def test_memory_overrides_migration_preserves_reset_fence_and_source_histo
             )
         # 0071 drops the table; stop where the overrides migration left it.
         apply_migrations(config, "0052_memory_overrides")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM agent_user_memories WHERE user_id = 'alice'")
             assert json.loads(row["overrides"]) == []
             assert row["activity_digest"] == ""
@@ -300,7 +296,7 @@ async def test_memory_overrides_migration_preserves_reset_fence_and_source_histo
                 == "I prefer readable API tests."
             )
         downgrade_to(config, "0049_host_drain_fence")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM agent_user_memories WHERE user_id = 'alice'")
             assert "overrides" not in dict(row)
             assert row["cleared_at"] == before["cleared_at"]
@@ -323,14 +319,14 @@ _PRESERVED_TABLES = {
 
 
 async def test_user_memory_edits_upgrade_constraints_and_round_trip_preserve_sources(
-    job_store, pool
+    job_store, job_pool
 ):
     """Edits are owner scoped; rollback removes them without changing source data."""
     job = await _create_job(job_store, user_id="alice", task_prompt="I prefer readable API tests.")
     config = db_config()
     try:
         downgrade_to(config, _USER_MEMORY_EDITS_BEFORE)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             versions = await conn.fetch("SELECT version_num FROM alembic_version")
             assert {row["version_num"] for row in versions} == {
                 _TRAJECTORY_HEAD,
@@ -354,7 +350,7 @@ async def test_user_memory_edits_upgrade_constraints_and_round_trip_preserve_sou
 
         for _ in range(2):
             apply_migrations(config, _USER_MEMORY_EDITS_THIS)
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 versions = await conn.fetch("SELECT version_num FROM alembic_version")
                 assert {row["version_num"] for row in versions} == {
                     _TRAJECTORY_HEAD,
@@ -450,7 +446,7 @@ async def test_user_memory_edits_upgrade_constraints_and_round_trip_preserve_sou
                 assert await conn.fetchval("SELECT COUNT(*) FROM agent_user_memory_edits") == 3
 
             downgrade_to(config, _USER_MEMORY_EDITS_BEFORE)
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 versions = await conn.fetch("SELECT version_num FROM alembic_version")
                 assert {row["version_num"] for row in versions} == {
                     _TRAJECTORY_HEAD,
@@ -470,9 +466,9 @@ async def test_user_memory_edits_upgrade_constraints_and_round_trip_preserve_sou
 # Durable authority counters remain nonnegative after the merged migration chain.
 
 
-async def test_authority_counters_reject_negative_values(pool, job_store) -> None:
+async def test_authority_counters_reject_negative_values(job_pool, job_store) -> None:
     """GitLab refresh generations cannot move below their origin."""
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         connection_id = await conn.fetchval(
             """
             INSERT INTO agent_gitlab_connections (
@@ -616,9 +612,13 @@ async def _results(conn) -> dict[tuple[str, str], tuple[str, dict]]:
 
 
 @pytest.mark.usefixtures("_secret")
-async def test_existing_rows_gain_attribution_and_worker_steps_become_results(store) -> None:
-    admin = await make_account(store, "juncheng@example.edu", admission="approved", admin=True)
-    alice = await make_account(store, "alice@example.edu", admission="approved")
+async def test_existing_rows_gain_attribution_and_worker_steps_become_results(
+    upgrade_store,
+) -> None:
+    admin = await make_account(
+        upgrade_store, "juncheng@example.edu", admission="approved", admin=True
+    )
+    alice = await make_account(upgrade_store, "alice@example.edu", admission="approved")
     config = db_config()
     downgrade_to(config, _ADMIN_AUDIT_ATTRIBUTION_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -692,7 +692,7 @@ async def test_existing_rows_gain_attribution_and_worker_steps_become_results(st
 
 
 @pytest.mark.usefixtures("_secret")
-async def test_the_downgrade_drops_the_attribution_and_keeps_the_rows(store) -> None:
+async def test_the_downgrade_drops_the_attribution_and_keeps_the_rows(upgrade_store) -> None:
     config = db_config()
     conn = await asyncpg.connect(**config)
     try:
@@ -768,42 +768,42 @@ async def _store(pool: asyncpg.Pool, saved: tuple[int, dict] | None) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_tables_and_the_stored_settings_go_and_nothing_else_does(pool) -> None:
+async def test_the_tables_and_the_stored_settings_go_and_nothing_else_does(job_pool) -> None:
     config = db_config()
-    assert await _present(pool) == set()
-    before = await _settings(pool)
+    assert await _present(job_pool) == set()
+    before = await _settings(job_pool)
     try:
         downgrade_to(config, _ACCOUNT_PROVISIONING_WITHDRAWAL_BEFORE)
-        assert await _present(pool) == set(_TABLES)
-        async with pool.acquire() as conn:
+        assert await _present(job_pool) == set(_TABLES)
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_account_provisioning (account_id, state) VALUES ('u1', 'invited')"
             )
-        await _store(pool, (7, {**_KEPT, **_WITHDRAWN}))
+        await _store(job_pool, (7, {**_KEPT, **_WITHDRAWN}))
 
         apply_migrations(config, "head")
 
-        assert await _present(pool) == set()
+        assert await _present(job_pool) == set()
         # A new revision, so a running process adopts the document without them.
-        assert await _settings(pool) == (8, _KEPT)
+        assert await _settings(job_pool) == (8, _KEPT)
 
         # A document that never held them is left exactly as it was.
         downgrade_to(config, _ACCOUNT_PROVISIONING_WITHDRAWAL_BEFORE)
-        await _store(pool, (3, _KEPT))
+        await _store(job_pool, (3, _KEPT))
         apply_migrations(config, "head")
-        assert await _settings(pool) == (3, _KEPT)
+        assert await _settings(job_pool) == (3, _KEPT)
     finally:
         apply_migrations(config, "head")
-        await _store(pool, before)
+        await _store(job_pool, before)
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_puts_the_tables_back_empty(pool) -> None:
+async def test_a_downgrade_puts_the_tables_back_empty(job_pool) -> None:
     config = db_config()
     try:
         downgrade_to(config, _ACCOUNT_PROVISIONING_WITHDRAWAL_BEFORE)
-        assert await _present(pool) == set(_TABLES)
-        async with pool.acquire() as conn:
+        assert await _present(job_pool) == set(_TABLES)
+        async with job_pool.acquire() as conn:
             assert await conn.fetchval("SELECT count(*) FROM agent_account_provisioning") == 0
             # The shape the release that wrote them expects.
             with pytest.raises(asyncpg.CheckViolationError):
@@ -813,7 +813,7 @@ async def test_a_downgrade_puts_the_tables_back_empty(pool) -> None:
                 )
     finally:
         apply_migrations(config, "head")
-    assert await _present(pool) == set()
+    assert await _present(job_pool) == set()
 
 
 # ── 0126_drop_audit_rollout_trigger ───────────────────────────────────
@@ -885,7 +885,7 @@ async def _insert(
     )
 
 
-async def test_the_trigger_goes_and_what_it_left_is_attributed(store) -> None:
+async def test_the_trigger_goes_and_what_it_left_is_attributed(upgrade_store) -> None:
     config = db_config()
     downgrade_to(config, _AUDIT_ROLLOUT_TRIGGER_BEFORE)
     try:
@@ -936,7 +936,7 @@ async def test_the_trigger_goes_and_what_it_left_is_attributed(store) -> None:
         apply_migrations(config)
 
 
-async def test_the_downgrade_allows_nulls_again_and_brings_the_trigger_back(store) -> None:
+async def test_the_downgrade_allows_nulls_again_and_brings_the_trigger_back(upgrade_store) -> None:
     config = db_config()
     # The trigger and its function as 0114 makes them, for the downgrade to match.
     downgrade_to(config, _BEFORE_TRIGGER)

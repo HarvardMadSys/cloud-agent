@@ -5,11 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_host_pool_store import (
-    _archive_settings,
-    db as db,
-    hosts as hosts,
-)
+from tests.support.host_pool import archive_settings as _archive_settings
 
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_S3_URI
 
@@ -20,7 +16,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def test_archive_policy_keeps_another_bucket_and_stores_no_default(
-    db, hosts: PostgresHostPoolRepository
+    host_pool_db, hosts: PostgresHostPoolRepository
 ):
     """A configured bucket survives the round trip; the default is never stored.
 
@@ -39,7 +35,7 @@ async def test_archive_policy_keeps_another_bucket_and_stores_no_default(
     )
     assert back is not None and back["revision"] == 2
     assert back["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         stored = await conn.fetchval(
             "SELECT sandbox_archive_settings ? 's3_uri' FROM agent_runner_policy WHERE id"
         )

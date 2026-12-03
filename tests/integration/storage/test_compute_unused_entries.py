@@ -7,7 +7,6 @@ import json
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_host_pool_store import db as db, store as store
 from tests.integration.storage.test_source_control_store import _wait_for_lock_wait
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -113,8 +112,8 @@ async def _refusal(call) -> ConflictCode:
     return refused.value.code
 
 
-async def test_an_account_nothing_names_goes_with_its_credential(db, store):
-    repo = store.compute_resources
+async def test_an_account_nothing_names_goes_with_its_credential(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     await _account(repo, "unused")
 
     await _remove_account(repo, "unused")
@@ -123,8 +122,10 @@ async def test_an_account_nothing_names_goes_with_its_credential(db, store):
     assert "unused" not in {row["id"] for row in await repo.list_connections()}
 
 
-async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(db, store):
-    repo = store.compute_resources
+async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     await _account(repo, "cloud")
     await _account(repo, "key", provider_id="existing_ssh")
     allocation_id = await _server(repo, connection_id="cloud", ssh_connection_id="key")
@@ -150,11 +151,11 @@ async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(db
     assert await repo.get_connection("key") is None
 
 
-async def test_paused_autoscaling_keeps_the_accounts_it_names(db, store):
-    repo = store.compute_resources
+async def test_paused_autoscaling_keeps_the_accounts_it_names(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     await _account(repo, "cloud")
     await _account(repo, "key", provider_id="existing_ssh")
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=FALSE,connection_id='cloud',ssh_connection_id='key'"""
@@ -167,8 +168,8 @@ async def test_paused_autoscaling_keeps_the_accounts_it_names(db, store):
         assert await repo.get_connection(connection_id) is not None
 
 
-async def test_a_changed_or_missing_account_is_not_removed(db, store):
-    repo = store.compute_resources
+async def test_a_changed_or_missing_account_is_not_removed(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     seen = await _account(repo, "edited")
     await repo.save_connection(
         connection_id="edited",
@@ -187,8 +188,10 @@ async def test_a_changed_or_missing_account_is_not_removed(db, store):
     assert await _refusal(missing) is ConflictCode.RECORD_NOT_FOUND
 
 
-async def test_a_setup_stays_until_its_server_ended_and_deploys_nothing(db, store):
-    repo = store.compute_resources
+async def test_a_setup_stays_until_its_server_ended_and_deploys_nothing(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     await _setup(repo, "old-setup")
     allocation_id = await _server(repo, profile_id="old-setup")
 
@@ -211,8 +214,8 @@ async def test_a_setup_stays_until_its_server_ended_and_deploys_nothing(db, stor
     assert allocation["deployment_profile"]["id"] == "old-setup"
 
 
-async def test_a_setup_its_saved_request_is_still_preparing_stays(db, store):
-    repo = store.compute_resources
+async def test_a_setup_its_saved_request_is_still_preparing_stays(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     await _setup(repo, "preparing", ready=False, request_id="current")
     await _setup(repo, "abandoned", ready=False, request_id="earlier")
     await _setup(repo, "prepared", ready=True, request_id="current")
@@ -233,11 +236,13 @@ async def test_a_setup_its_saved_request_is_still_preparing_stays(db, store):
     assert not await repo.list_deployment_profiles()
 
 
-async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(db, store):
-    repo = store.compute_resources
+async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     await _account(repo, "cloud")
     await _account(repo, "key", provider_id="existing_ssh")
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_compute_connections SET status='verified'")
     await _setup(repo, "chosen")
     # Read by the policy save, then removed before it reserves the route.
@@ -271,11 +276,11 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(db
     assert (await repo.get_cloudlab_autoscaling())["policy"]["deployment_profiles"] == []
 
 
-async def test_autoscaling_keeps_the_setups_it_may_deploy(db, store):
-    repo = store.compute_resources
+async def test_autoscaling_keeps_the_setups_it_may_deploy(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     await _setup(repo, "listed")
     await _setup(repo, "reserved")
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_cloudlab_autoscaling_policy SET deployment_profiles=ARRAY['listed']"
         )
@@ -290,10 +295,10 @@ async def test_autoscaling_keeps_the_setups_it_may_deploy(db, store):
         assert await repo.get_deployment_profile(profile_id) is not None
 
 
-async def test_a_changed_or_missing_setup_is_not_removed(db, store):
-    repo = store.compute_resources
+async def test_a_changed_or_missing_setup_is_not_removed(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     seen = await _setup(repo, "changed")
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_deployment_profiles SET revision=revision+1 WHERE id='changed'"
         )
@@ -305,8 +310,10 @@ async def test_a_changed_or_missing_setup_is_not_removed(db, store):
     assert await _refusal(missing) is ConflictCode.RECORD_NOT_FOUND
 
 
-async def test_a_server_cannot_take_a_setup_removed_after_it_was_chosen(db, store):
-    repo = store.compute_resources
+async def test_a_server_cannot_take_a_setup_removed_after_it_was_chosen(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     await _setup(repo, "chosen")
     await _remove_setup(repo, "chosen")
 
@@ -316,17 +323,19 @@ async def test_a_server_cannot_take_a_setup_removed_after_it_was_chosen(db, stor
     assert not await repo.list_allocations()
 
 
-async def test_removal_waits_for_a_server_taking_the_setup_and_then_keeps_it(db, store):
-    repo = store.compute_resources
+async def test_removal_waits_for_a_server_taking_the_setup_and_then_keeps_it(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     seen = await _setup(repo, "contested")
-    async with db.acquire() as holder, holder.transaction():
+    async with host_pool_db.acquire() as holder, holder.transaction():
         await lock_compute_entry(holder, exclusive=True)
         removal = asyncio.create_task(
             repo.remove_deployment_profile(
                 profile_id="contested", expected_revision=seen["revision"]
             )
         )
-        await _wait_for_lock_wait(db, "pg_advisory_xact_lock")
+        await _wait_for_lock_wait(host_pool_db, "pg_advisory_xact_lock")
         # A new server admitted under the same fence, before the removal.
         await holder.execute(
             """INSERT INTO agent_compute_allocations (id,name,provider_id,mode,deployment_profile)

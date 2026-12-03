@@ -287,3 +287,22 @@ def due_stop(sandbox: Any) -> Callable[..., Awaitable[dict[str, Any] | None]]:
         return due
 
     return check
+
+
+async def waiting_on(pool, pid: int) -> int:
+    """The backend that waits on a lock ``pid`` holds, once one does.
+
+    Postgres queues a row's lockers: the first one holds the row's tuple lock
+    while it waits for the owner, and the next waits behind that first one
+    rather than behind the owner.
+    """
+    async with asyncio.timeout(10), pool.acquire() as observer:
+        while True:
+            waiter = await observer.fetchval(
+                "SELECT pid FROM pg_locks "
+                "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)) LIMIT 1",
+                pid,
+            )
+            if waiter is not None:
+                return waiter
+            await asyncio.sleep(0.01)

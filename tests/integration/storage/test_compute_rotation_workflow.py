@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_host_pool_store import db as db, hosts as hosts, store as store
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -330,10 +329,10 @@ async def successor_of(db, allocation_id: str) -> list[dict]:
 
 
 async def test_host_moves_to_a_staged_replacement_and_the_old_node_is_released(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     source_node = source["nodes"][0]["id"]
 
     queued = await r.commands.rotate(
@@ -342,11 +341,11 @@ async def test_host_moves_to_a_staged_replacement_and_the_old_node_is_released(
         actor="admin",
     )
     assert queued["kind"] == "rotate"
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
-    [replacement] = await successor_of(db, r.allocation_id)
+    [replacement] = await successor_of(host_pool_db, r.allocation_id)
     assert replacement["slot_host"] == host
     assert replacement["slot_namespace"] == "ca-" + source_node.replace("-", "").lower()
     target = await r.repo.get_allocation(replacement["id"])
@@ -354,7 +353,7 @@ async def test_host_moves_to_a_staged_replacement_and_the_old_node_is_released(
     host_row = await hosts.get_host(host=host)
     assert host_row["enrolled"] and host_row["status"] == "online"
     assert [h["host"] for h in target["hosts"]] == [host]
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         holds = await conn.fetch("SELECT * FROM agent_host_admission_holds WHERE host=$1", host)
         new_groups, claims = await host_compute_admission(conn, host)
     assert not [hold for hold in holds if hold["purpose"] == "rotation"]
@@ -380,11 +379,11 @@ async def test_host_moves_to_a_staged_replacement_and_the_old_node_is_released(
 
 
 async def test_a_move_after_an_observation_reaches_each_node_by_its_pinned_key(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """Observations never carry the key a node registered, so they must not drop it."""
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     unpinned = []
 
     def check(effect, *nodes):
@@ -408,14 +407,14 @@ async def test_a_move_after_an_observation_reaches_each_node_by_its_pinned_key(
     monkeypatch.setattr(r.nodes, "transfer", transfer)
     # The scheduler observes every server periodically; observe the source once.
     await r.commands.queue_inspection(source, request_key="observe-source")
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     source = await r.repo.get_allocation(r.allocation_id)
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert unpinned == []
@@ -423,11 +422,11 @@ async def test_a_move_after_an_observation_reaches_each_node_by_its_pinned_key(
 
 
 async def test_autoscaling_ownership_blocks_rotation_even_with_a_compatible_spare(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
-    async with db.acquire() as conn:
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state) VALUES ($1,'slot-a','active')""",
@@ -471,33 +470,33 @@ async def test_autoscaling_ownership_blocks_rotation_even_with_a_compatible_spar
         parameters=parameters,
         requested_by="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked"
     assert rotation["result"]["blocked_reasons"][0]["code"] == "autoscaling_managed"
-    assert await successor_of(db, r.allocation_id) == []
+    assert await successor_of(host_pool_db, r.allocation_id) == []
     assert r.cloud.created == ["first"]
 
 
 async def test_failed_node_type_is_released_and_the_next_type_takes_over(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     r.cloud.failing_types = {"t1"}
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     [attempt] = rotation["result"]["attempts"]
     assert attempt["node_type"] == "t1" and attempt["class"] == "no_capacity"
-    failed, replacement = await successor_of(db, r.allocation_id)
+    failed, replacement = await successor_of(host_pool_db, r.allocation_id)
     assert failed["release_committed_at"] is not None
     assert failed["observed_state"] == "terminated"
     assert r.cloud.created == ["first", "t1", "t2"]
@@ -506,15 +505,15 @@ async def test_failed_node_type_is_released_and_the_next_type_takes_over(
 
 
 async def test_a_replacement_known_only_to_its_acquisition_is_still_released(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """The provider answered its create, then could not show the experiment.
 
     The move gives that node up for the next type. Releasing it deletes the
     experiment its acquisition was given, though no observation recorded it.
     """
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     acquire, inspect = r.cloud.acquire, r.cloud.inspect
     unobserved: list[str] = []
     missed: list[str] = []
@@ -539,28 +538,30 @@ async def test_a_replacement_known_only_to_its_acquisition_is_still_released(
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert r.cloud.created == ["first", "t1", "t2"]
     assert unobserved[0] in r.cloud.released
-    abandoned, replacement = await successor_of(db, r.allocation_id)
+    abandoned, replacement = await successor_of(host_pool_db, r.allocation_id)
     assert (abandoned["external_id"], abandoned["observed_state"]) == (unobserved[0], "terminated")
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]
 
 
-async def test_a_failed_switch_rolls_back_to_the_original_node_first(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+async def test_a_failed_switch_rolls_back_to_the_original_node_first(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
@@ -571,15 +572,17 @@ async def test_a_failed_switch_rolls_back_to_the_original_node_first(db, store, 
     rollback = calls.index(("deploy", "first-node"), 1)
     assert calls[rollback - 1] == ("transfer-final", "first-node->t1-node")
     assert calls[rollback + 1 :].count(("stage", "t2-node")) == 1
-    failed, replacement = await successor_of(db, r.allocation_id)
+    failed, replacement = await successor_of(host_pool_db, r.allocation_id)
     assert failed["release_committed_at"] is not None
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]
 
 
-async def test_only_one_move_of_a_host_runs_at_a_time(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_only_one_move_of_a_host_runs_at_a_time(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="first", expected_revision=source["revision"]),
@@ -597,17 +600,17 @@ async def test_only_one_move_of_a_host_runs_at_a_time(db, store, hosts, monkeypa
 
 
 async def test_a_failed_start_hands_the_name_back_and_enrolls_the_original_again(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     r.nodes.fail_start_on = {"t1-node"}
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
@@ -621,15 +624,17 @@ async def test_a_failed_start_hands_the_name_back_and_enrolls_the_original_again
         ("stop", "t1-node"),
         ("deploy-reenroll", "first-node"),
     ]
-    failed, replacement = await successor_of(db, r.allocation_id)
+    failed, replacement = await successor_of(host_pool_db, r.allocation_id)
     assert failed["release_committed_at"] is not None
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]
 
 
-async def test_running_turns_delay_the_switch_until_they_finish(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_running_turns_delay_the_switch_until_they_finish(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     running = [2, 1, 1, 0, 0]
     seen = []
 
@@ -651,7 +656,7 @@ async def test_running_turns_delay_the_switch_until_they_finish(db, store, hosts
         await original_stop(node, profile, intent)
 
     r.nodes.stop = stop
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert stopped_while_busy == [0]
@@ -659,16 +664,16 @@ async def test_running_turns_delay_the_switch_until_they_finish(db, store, hosts
 
 
 async def test_a_busy_host_is_paused_at_the_deadline_and_then_drained(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     # Two hours left: a whole turn, the switch and a margin no longer fit, so
     # claims pause at once while the running turn finishes.
     r.cloud.experiments[source["external_id"]] = r.cloud.experiments[
         source["external_id"]
     ].model_copy(update={"expires_at": datetime.now(UTC) + timedelta(hours=1, minutes=30)})
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET expires_at=NOW()+interval '90 minutes' WHERE id=$1",
             r.allocation_id,
@@ -679,7 +684,7 @@ async def test_a_busy_host_is_paused_at_the_deadline_and_then_drained(
     async def running_attempts(*, host):
         value = running.pop(0) if len(running) > 1 else running[0]
         if value:
-            async with db.acquire() as conn:
+            async with host_pool_db.acquire() as conn:
                 held_while_running.append(
                     await conn.fetchval(
                         "SELECT count(*) FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'",
@@ -694,7 +699,7 @@ async def test_a_busy_host_is_paused_at_the_deadline_and_then_drained(
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     # The deadline pauses claims before even preparing the replacement, so
@@ -703,9 +708,11 @@ async def test_a_busy_host_is_paused_at_the_deadline_and_then_drained(
     assert "compute_rotation_lead_time_short" in rotation["result"]["alerts"]
 
 
-async def test_store_guards_the_host_name_and_the_candidate_release(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+async def test_store_guards_the_host_name_and_the_candidate_release(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
@@ -721,7 +728,7 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
     for _ in range(10):
         claimed = await r.repo.claim_operation(worker_id="rotation-test")
         if claimed is None:
-            async with db.acquire() as conn:
+            async with host_pool_db.acquire() as conn:
                 await conn.execute(
                     "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
                 )
@@ -735,7 +742,7 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
         await r.worker.execute_claimed(claimed)
     r.nodes.stop = original_stop
     rotation = await rotation_of(r, r.allocation_id)
-    [replacement] = await successor_of(db, r.allocation_id)
+    [replacement] = await successor_of(host_pool_db, r.allocation_id)
     target = await r.repo.get_allocation(replacement["id"])
     fence = {
         "operation_id": claimed["id"],
@@ -744,7 +751,7 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
     }
 
     # Only the rotation's own successor may take the name; nobody else's node.
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_compute_allocations (id,name,provider_id,mode)
             VALUES ('stranger','stranger','cloudlab','provision')"""
@@ -775,7 +782,7 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
         parameters={},
         requested_by="test",
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET state='running',worker_id='w',generation=7,lease_expires_at=NOW()+interval '1 minute' WHERE id=$1",
             discard["id"],
@@ -793,7 +800,7 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
         parameters={},
         requested_by="test",
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET state='running',worker_id='w',generation=7,lease_expires_at=NOW()+interval '1 minute' WHERE id=$1",
             own["id"],
@@ -819,13 +826,13 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
     # A candidate with work in flight cannot be abandoned safely.
     with pytest.raises(ValueError, match="operation_in_flight"):
         await r.repo.cancel_operation(rotation["id"])
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET state='cancelled' WHERE request_id LIKE 'discard-%'"
         )
     cancelled = await r.repo.cancel_operation(rotation["id"])
     assert cancelled["state"] == "cancelled"
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         holds = await conn.fetchval(
             "SELECT count(*) FROM agent_host_admission_holds WHERE purpose='rotation'"
         )
@@ -837,16 +844,18 @@ async def test_store_guards_the_host_name_and_the_candidate_release(db, store, h
     assert holds == 0 and queued == 1
 
 
-async def test_a_move_cannot_be_cancelled_once_the_old_node_stopped(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_a_move_cannot_be_cancelled_once_the_old_node_stopped(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     await r.commands.rotate(
         r.allocation_id,
         RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
         actor="admin",
     )
     rotation = await rotation_of(r, r.allocation_id)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_operations SET state='waiting',
                result=result || '{"source_stopped": true}'::jsonb WHERE id=$1""",
