@@ -7,20 +7,30 @@ path every beat took before, an unlocked read and then each group's own
 fenced transaction, the other through chunks small enough that the listing
 spans several. The answers and every column the reconcile can touch must
 agree, timestamps to within the seconds between the two beats.
+
+A chunk's census, samples and usage days are each one statement. One group's
+row that the database or asyncpg refuses makes the chunk write that kind
+again group by group: the other groups' measurements go in once, the refused
+group's is dropped as the single reconcile drops it, and the lifecycle
+commits. A writer holding one group's row makes the chunk give up within
+50 ms and reconcile its groups one at a time, so only that group waits.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import random
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import asyncpg
 import pytest
 from tests.integration.storage.test_admin_sandbox_queries import seed
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.integration.storage.test_agent_job_store import _create_job, _waiting_on
 from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
 from tests.integration.storage.test_host_heartbeat_store import HOST, _hot, _member, _observed
 
@@ -615,3 +625,281 @@ async def test_a_chunk_takes_one_running_sighting_of_each_group(db, store):
         )
     with pytest.raises(ValueError, match="each group once"):
         await store.sandbox._reconcile_running_chunk(host=HOST, observations=[running, running])
+
+
+#: Where the sandbox repositories log, the chunk and the single reconcile alike.
+_SANDBOX_LOGGER = "cloud_agent.storage.repositories.sandbox"
+
+
+@dataclass(frozen=True)
+class _Starting:
+    """A starting group a beat reports running, and when its stored sample was taken."""
+
+    sandbox_id: str
+    job: dict[str, Any]
+    sampled_at: datetime
+
+
+async def _starting(db: Any, store: Storage, prefix: str, count: int = 4) -> list[_Starting]:
+    """``count`` starting groups, each with one live member and a sample a minute old."""
+    sampled_at = datetime.now(UTC) - timedelta(minutes=1)
+    groups = []
+    for index in range(count):
+        sandbox_id = f"asbx_{prefix}_{index}"
+        job = await seed(db, store, sandbox_id, state="starting", host=HOST)
+        await _member(db, sandbox_id, job, **_hot())
+        async with db.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_sandboxes
+                SET resource_snapshot = '{"sample_id": "old"}'::jsonb,
+                    resource_sampled_at = $2, resource_received_at = $2
+                WHERE id = $1
+                """,
+                sandbox_id,
+                sampled_at,
+            )
+        groups.append(_Starting(sandbox_id, job, sampled_at))
+    return groups
+
+
+def _running(group: _Starting, number: int, **sample: Any) -> dict[str, Any]:
+    """The beat's sighting of ``group`` running: terminal count 2 and a new sample."""
+    return _observed(
+        group.job,
+        group.sandbox_id,
+        running=True,
+        terminal_count=2,
+        resource_usage={
+            "sample_id": f"new-{number}",
+            "sample_age_ms": 250.0,
+            "cpu_cores": 0.5,
+            "cpu_window_seconds": 15.0,
+            "memory_bytes": 1 << 30,
+            **sample,
+        },
+    )
+
+
+async def _measured(db: Any, group: _Starting) -> dict[str, Any]:
+    """What a beat stored for ``group``: its state, census, sample and usage days."""
+    async with db.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT state, terminal_count, terminal_count_observed_at, "
+            "resource_snapshot->>'sample_id' AS sample_id, resource_sampled_at "
+            "FROM agent_sandboxes WHERE id = $1",
+            group.sandbox_id,
+        )
+        days = await conn.fetch(
+            "SELECT day, measured_seconds, cpu_core_seconds, memory_byte_seconds "
+            "FROM agent_sandbox_usage_days WHERE sandbox_id = $1 ORDER BY day",
+            group.sandbox_id,
+        )
+    return {**dict(row), "days": [dict(day) for day in days]}
+
+
+def _assert_measured_once(
+    group: _Starting, stored: dict[str, Any], number: int, *, terminal_count: int = 2
+) -> None:
+    """``group`` is running, stamped, and has its new sample's usage, counted once."""
+    assert stored["state"] == "running"
+    assert stored["terminal_count"] == terminal_count
+    assert stored["terminal_count_observed_at"] is not None
+    assert stored["sample_id"] == f"new-{number}"
+    seconds = (stored["resource_sampled_at"] - group.sampled_at).total_seconds()
+    assert 0 < seconds < 120
+    days = stored["days"]
+    assert sum(day["measured_seconds"] for day in days) == pytest.approx(seconds)
+    assert sum(day["cpu_core_seconds"] for day in days) == pytest.approx(0.5 * seconds)
+    assert sum(day["memory_byte_seconds"] for day in days) == pytest.approx((1 << 30) * seconds)
+
+
+def _logged(caplog: pytest.LogCaptureFixture, message: str) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.getMessage() == message]
+
+
+@pytest.mark.parametrize("refused_by", ["postgres", "asyncpg"])
+async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
+    db, store, caplog, monkeypatch, refused_by
+):
+    """No census row can be refused for what a host reports: each is a count of 0 to 4096.
+
+    So the batch is made to refuse the third group's row, either in Postgres
+    (it divides that count by zero) or in asyncpg (that count reaches it too
+    large for an integer). Every group's census is then stamped by the single
+    reconcile's writer, the third group's real count included.
+    """
+    groups = await _starting(db, store, f"census_{refused_by}")
+    refused = groups[2]
+    if refused_by == "postgres":
+        dividing = observation_chunks.RECORD_TERMINAL_COUNTS_SQL.replace(
+            "SET terminal_count = observed.terminal_count,",
+            "SET terminal_count = observed.terminal_count"
+            f" / (observed.id <> '{refused.sandbox_id}')::integer,",
+        )
+        assert dividing != observation_chunks.RECORD_TERMINAL_COUNTS_SQL
+        monkeypatch.setattr(observation_chunks, "RECORD_TERMINAL_COUNTS_SQL", dividing)
+    else:
+        stored = observation_chunks.stored_terminal_count
+        monkeypatch.setattr(
+            observation_chunks,
+            "stored_terminal_count",
+            lambda running, count: 2**31 if count == 7 else stored(running, count),
+        )
+    observations = [_running(group, number) for number, group in enumerate(groups)]
+    observations[2]["terminal_count"] = 7
+    caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
+
+    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST, observations=observations
+    )
+
+    assert answers == ["running"] * 4
+    for number, group in enumerate(groups):
+        count = 7 if group is refused else 2
+        _assert_measured_once(group, await _measured(db, group), number, terminal_count=count)
+    [retried] = _logged(caplog, "sandbox_observation_batch_retried")
+    assert (vars(retried)["kind"], vars(retried)["rows"]) == ("terminal", 4)
+    assert _logged(caplog, "sandbox_terminal_observation_unavailable") == []
+
+
+@pytest.mark.parametrize(
+    ("refusal", "sample"),
+    [
+        # Postgres refuses a NUL in text, so the statement stores nothing.
+        ("nul", {"sample_id": "new-1\x00"}),
+        # Postgres stores every sample; this one's memory share then overflows
+        # a float, after the statement, and its savepoint undoes all four.
+        ("overflow", {"memory_bytes": 10**400}),
+    ],
+    ids=["nul", "overflow"],
+)
+async def test_a_refused_sample_batch_stores_every_other_groups_sample_and_usage_once(
+    db, store, caplog, refusal, sample
+):
+    """The refused group keeps its last sample, as its single reconcile leaves it."""
+    groups = await _starting(db, store, f"sample_{refusal}")
+    refused = groups[1]
+    observations = [
+        _running(group, number, **(sample if group is refused else {}))
+        for number, group in enumerate(groups)
+    ]
+    caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
+
+    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST, observations=observations
+    )
+
+    assert answers == ["running"] * 4
+    for number, group in enumerate(groups):
+        stored = await _measured(db, group)
+        if group is not refused:
+            _assert_measured_once(group, stored, number)
+            continue
+        assert stored["state"] == "running"
+        assert stored["terminal_count"] == 2
+        assert stored["sample_id"] == "old"
+        assert stored["resource_sampled_at"] == group.sampled_at
+        assert stored["days"] == []
+    [retried] = _logged(caplog, "sandbox_observation_batch_retried")
+    assert (vars(retried)["kind"], vars(retried)["rows"]) == ("resource", 4)
+    assert len(_logged(caplog, "sandbox_resource_snapshot_unavailable")) == 1
+
+
+async def test_a_refused_usage_day_batch_adds_every_other_groups_usage_once(db, store, caplog):
+    """The samples the batch before it stored stay, the refused group's too.
+
+    The last group's days already hold nearly as much as a float can: adding
+    its new share overflows, and Postgres refuses that row. A day either side
+    of today is filled the same way, for a beat that straddles midnight.
+    """
+    groups = await _starting(db, store, "usage_day")
+    refused = groups[3]
+    today = datetime.now(UTC).date()
+    full = [(today + timedelta(days=offset), 1.0, 1.0, 1.7e308) for offset in (-1, 0, 1)]
+    async with db.acquire() as conn:
+        await conn.executemany(
+            "INSERT INTO agent_sandbox_usage_days (sandbox_id, user_id, day, "
+            "measured_seconds, cpu_core_seconds, memory_byte_seconds) "
+            "VALUES ($1, $2, $3, $4, $5, $6)",
+            [(refused.sandbox_id, refused.job["user_id"], *day) for day in full],
+        )
+    observations = [
+        _running(group, number, **({"memory_bytes": 10**306} if group is refused else {}))
+        for number, group in enumerate(groups)
+    ]
+    caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
+
+    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST, observations=observations
+    )
+
+    assert answers == ["running"] * 4
+    for number, group in enumerate(groups[:3]):
+        _assert_measured_once(group, await _measured(db, group), number)
+    stored = await _measured(db, refused)
+    assert (stored["state"], stored["terminal_count"], stored["sample_id"]) == (
+        "running",
+        2,
+        "new-3",
+    )
+    assert [tuple(day.values()) for day in stored["days"]] == full
+    [retried] = _logged(caplog, "sandbox_observation_batch_retried")
+    assert vars(retried)["kind"] == "usage_day"
+    assert len(_logged(caplog, "sandbox_usage_day_unavailable")) == 1
+
+
+async def _given_up_and_waiting(db: Any, caplog: pytest.LogCaptureFixture, holder: int) -> None:
+    """Once the chunk has rolled back and a group's own reconcile waits on ``holder``."""
+    async with asyncio.timeout(10):
+        while not _logged(caplog, "sandbox_observation_chunk_contended"):
+            await asyncio.sleep(0.01)
+    await _waiting_on(db, holder)
+
+
+@pytest.mark.parametrize("held", ["member", "group"])
+async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one_at_a_time(
+    db, store, caplog, held
+):
+    """A writer holding one group's row holds up that group, not the chunk's others.
+
+    The chunk waits 50 ms for the row and rolls back. Its groups are then
+    reconciled one at a time, in order: the first three commit while the row
+    is still held, and the last, whose row it is, once the writer lets go.
+    """
+    groups = await _starting(db, store, f"contended_{held}")
+    contended = groups[-1]
+    lock = {
+        "member": (
+            "SELECT 1 FROM agent_thread_sandbox_memberships WHERE thread_id = $1 FOR UPDATE",
+            contended.job["thread_id"],
+        ),
+        "group": ("SELECT 1 FROM agent_sandboxes WHERE id = $1 FOR UPDATE", contended.sandbox_id),
+    }[held]
+    observations = [_running(group, number) for number, group in enumerate(groups)]
+    caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
+
+    async with db.acquire() as holder:
+        transaction = holder.transaction()
+        await transaction.start()
+        await holder.execute(*lock)
+        beat = asyncio.create_task(
+            store.sandbox.reconcile_thread_sandbox_observations(
+                host=HOST, observations=observations
+            )
+        )
+        try:
+            await _given_up_and_waiting(db, caplog, holder.get_server_pid())
+            while_held = [await _measured(db, group) for group in groups]
+        finally:
+            await transaction.rollback()
+            answers = await asyncio.wait_for(beat, timeout=30)
+
+    for number, group in enumerate(groups[:3]):
+        _assert_measured_once(group, while_held[number], number)
+    assert (while_held[3]["state"], while_held[3]["sample_id"]) == ("starting", "old")
+    assert answers == ["running"] * 4
+    _assert_measured_once(contended, await _measured(db, contended), 3)
+    [contention] = _logged(caplog, "sandbox_observation_chunk_contended")
+    assert vars(contention)["groups"] == 4
+    assert isinstance(contention.exc_info[1], asyncpg.exceptions.LockNotAvailableError)

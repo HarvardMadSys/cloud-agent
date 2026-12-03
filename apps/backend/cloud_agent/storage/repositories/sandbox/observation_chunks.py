@@ -17,11 +17,18 @@ decisions with a fixed number of statements:
    the order a single observation writes them.
 
 The terminal census and the resource samples each keep a savepoint of their
-own, so neither undoes the other or the lifecycle. A batch the database
-refuses is written again group by group, each group in its own savepoint, so
-one group's bad row costs only that group's measurement, as it did before. The
-rare lifecycle branches, an orphaned provisioning group and a group of only
-lost members, send their single statements.
+own, so neither undoes the other or the lifecycle. A batch refused for what
+one of its rows holds (:data:`_ROW_REFUSALS`) is written again group by group,
+each group in its own savepoint, so one group's bad row costs only that
+group's measurement, as it did before. Any other error, such as a lost
+connection or a cancelled statement, is no row's fault: it is raised, and the
+chunk's transaction with it. The rare lifecycle branches, an orphaned
+provisioning group and a group of only lost members, send their single
+statements.
+
+The chunk waits at most 50 ms for any one lock (:data:`_BOUND_LOCK_WAITS_SQL`).
+One it cannot take in time raises :class:`asyncpg.exceptions.LockNotAvailableError`,
+and the caller reconciles the chunk's groups one at a time instead.
 """
 
 from __future__ import annotations
@@ -29,6 +36,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+import asyncpg
 
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.storage._sql.sandbox_observations import (
@@ -59,8 +68,6 @@ from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
-    import asyncpg
-
     from cloud_agent_shared.sandbox_resources import SandboxResourceSample
 
     #: One group's terminal or resource write: ``(conn, *, sandbox_id, running, ...)``.
@@ -70,6 +77,26 @@ if TYPE_CHECKING:
 #: round trips barely grow with its groups, few enough that a chunk holds its
 #: locks for milliseconds, as one group's reconcile did.
 RECONCILE_CHUNK_GROUPS = 128
+
+#: The longest the chunk waits for any one lock, for the rest of its
+#: transaction. A chunk holds up to 128 groups' rows, so a writer holding one
+#: of them must not hold up the rest for longer. In a lock cycle, the chunk
+#: gives up first: Postgres looks for one only once a transaction has waited
+#: a second (``deadlock_timeout``), and a chunk runs for tens of milliseconds.
+_BOUND_LOCK_WAITS_SQL = "SET LOCAL lock_timeout = '50ms'"
+
+#: What a batch fails with when one of its rows holds a value the database
+#: refuses: a data exception (class 22, also what asyncpg raises for an
+#: argument it cannot encode, before it sends the statement), a constraint
+#: violation (class 23), or a group's usage share too large for a float.
+#: Written again group by group, only that group's write fails again. Any
+#: other error (a lost connection, a cancelled statement, a lock not taken in
+#: time, a deadlock) is no row's fault: it is raised, and fails the chunk.
+_ROW_REFUSALS = (
+    asyncpg.DataError,
+    asyncpg.IntegrityConstraintViolationError,
+    ArithmeticError,
+)
 
 
 @dataclass(frozen=True)
@@ -102,7 +129,10 @@ async def reconcile_running_chunk(
     arguments of a single observation's reconcile but the host, and its answer
     is that reconcile's, in order. ``terminals`` and ``resources`` write one
     group's terminal census and resource sample; they run, each in its own
-    savepoint, for the groups of a batch the database refused.
+    savepoint, for the groups of a batch refused for one of its rows. A lock
+    not taken within 50 ms raises
+    :class:`asyncpg.exceptions.LockNotAvailableError`, which leaves the
+    caller's transaction to roll back.
     """
     if not all(observation["running"] for observation in observations):
         raise ValueError("a chunk reconciles running containers only")
@@ -111,6 +141,7 @@ async def reconcile_running_chunk(
         # One statement writes each kind for the whole chunk: a group listed
         # twice would have one of its rows applied, which one undefined.
         raise ValueError("a chunk lists each group once")
+    await conn.execute(_BOUND_LOCK_WAITS_SQL)
     locked: dict[str, list[Any]] = {}
     for member in await conn.fetch(LOCK_CHUNK_MEMBERS_SQL, sandbox_ids):
         locked.setdefault(str(member["sandbox_id"]), []).append(member)
@@ -200,7 +231,7 @@ async def _record_terminal_counts(
                 [count for _, count in writing],
             )
         return
-    except Exception:
+    except _ROW_REFUSALS:
         _batch_retried("terminal", len(writing))
     for item, _ in writing:
         try:
@@ -245,7 +276,7 @@ async def _record_resource_samples(
                 conn, [usage_day_rows(row, by_group[str(row["id"])]) for row in accepted]
             )
         return
-    except Exception:
+    except _ROW_REFUSALS:
         _batch_retried("resource", len(samples))
     for item, _ in samples:
         try:
@@ -310,7 +341,7 @@ async def _record_usage_days(
                 RECORD_USAGE_DAYS_SQL, *(list(column) for column in zip(*rows, strict=True))
             )
         return
-    except Exception:
+    except _ROW_REFUSALS:
         _batch_retried("usage_day", len(rows))
     for group_rows in per_group:
         if not group_rows:
@@ -386,7 +417,7 @@ async def _record_lifecycles(
 
 
 def _batch_retried(kind: str, rows: int) -> None:
-    """Log a batch the database refused, which is now written again group by group."""
+    """Log a batch refused for one of its rows, which is now written again group by group."""
     logger.warning(
         "sandbox_observation_batch_retried",
         exc_info=True,

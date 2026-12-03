@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import asyncpg
+
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.storage._sql.sandbox_observations import (
     LOCK_GROUP_MEMBERS_SQL,
@@ -37,8 +39,6 @@ from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-
-    import asyncpg
 
 
 class ObservationMixin(SandboxRepositoryBase):
@@ -143,6 +143,9 @@ class ObservationMixin(SandboxRepositoryBase):
 
         It locks several groups' memberships, then the groups, in the storage
         lock order, and runs again if Postgres picks it as a deadlock's victim.
+        A lock it cannot take within 50 ms rolls it back, and its groups are
+        reconciled in order, each in a fenced transaction of its own that
+        waits for its locks, as every running group was before chunks.
         """
 
         async def reconcile() -> list[str | None]:
@@ -155,7 +158,21 @@ class ObservationMixin(SandboxRepositoryBase):
                     resources=self._record_resource_observation,
                 )
 
-        return await retry_deadlock_victim("reconcile_running_sandbox_observations", reconcile)
+        try:
+            return await retry_deadlock_victim("reconcile_running_sandbox_observations", reconcile)
+        except asyncpg.exceptions.LockNotAvailableError:
+            logger.warning(
+                "sandbox_observation_chunk_contended",
+                exc_info=True,
+                extra={
+                    "event": "sandbox_observation_chunk_contended",
+                    "groups": len(observations),
+                },
+            )
+        return [
+            await self.reconcile_thread_sandbox_observation(host=host, **observation)
+            for observation in observations
+        ]
 
     async def _reconcile_shared_sandbox_observation(
         self,
