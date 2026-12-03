@@ -276,6 +276,24 @@ most five seconds for each of its locks on `agent_threads`, `agent_jobs` and
 again. The control plane being replaced keeps serving on it. The downgrade
 puts the dropped schema back, empty, and leaves the settled rows as they are.
 
+### An answer's conversation is told after its upload commits
+
+`0139_owner_wake_after_commit` changes `agent_notify_owner_change`, the
+function behind the job and conversation owner triggers. It now leaves out the
+one row that a transaction names in the setting
+`cloud_agent.owner_wake_after_commit`, which ends with that transaction. An
+upload that carries the main agent's answer moves its conversation's
+`updated_at`, and that notification went out from inside the upload: each
+answer's upload took Postgres's single notify lock at commit. The upload now
+names its conversation and tells the owner's tabs itself once it has
+committed: at once in its own process, and within 25 ms in any other. Every
+other writer of jobs and conversations names nothing and is notified as
+before. Only the function changes: no table is locked and no row is written.
+The control plane being replaced never names a row, so it keeps serving and
+notifying as before. The downgrade restores the function as
+`0101_notification_state_deltas` made it; this release serves on that schema
+too, where an answer's conversation is told twice.
+
 ## MCP servers must speak Streamable HTTP
 
 The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP

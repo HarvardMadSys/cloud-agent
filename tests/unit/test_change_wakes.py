@@ -33,6 +33,7 @@ from cloud_agent.ports.change_wakes import (
     OWNER_CHANGES_CHANNEL,
     OwnerChange,
 )
+from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT, mirrors_answer
 from cloud_agent.storage.repositories import attempt_commands
 from cloud_agent.storage.repositories.attempt_commands import reports
 from cloud_agent.workers import change_wakes
@@ -234,3 +235,28 @@ async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(mo
         )
     assert not connection.committed
     assert wakes.job_events == [] and wakes.owner_changes == []
+
+
+def test_the_trigger_function_reads_the_setting_the_mirror_makes():
+    """``0139`` skips the row the mirror names; a different spelling brings the lock back."""
+    migration = (
+        Path(__file__).resolve().parents[2]
+        / "apps/backend/migrations/versions/0139_owner_wake_after_commit.py"
+    ).read_text(encoding="utf-8")
+    assert f"current_setting('{OWNER_WAKE_AFTER_COMMIT}', true)" in migration
+
+
+@pytest.mark.parametrize(
+    ("event_type", "payload", "mirrored"),
+    [
+        ("message", {"text": "Found it."}, True),
+        ("message", {"text": "  \n"}, False),
+        ("message", {"text": "From the child.", "parent_tool_use_id": "toolu_1"}, False),
+        ("message", {"text": "From the child.", "agent_thread_id": "agent_1"}, False),
+        ("message", None, False),
+        ("raw", {"text": "Found it."}, False),
+    ],
+)
+def test_only_the_main_agents_answer_moves_its_conversation(event_type, payload, mirrored):
+    """What the upload wakes the conversation's owner for, after its commit."""
+    assert mirrors_answer(event_type, payload) is mirrored
