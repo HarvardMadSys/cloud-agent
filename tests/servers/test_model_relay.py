@@ -571,6 +571,16 @@ async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
         {"route": "fallback", "models": ["model-1", "model-9"]},
         {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
         {"content_policy_fallbacks": [{"model-1": ["model-9"]}]},
+        {"router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}},
+        # LiteLLM's proxy builds a router of the request's own from it, whose
+        # ``model-1`` can be any model at all.
+        {
+            "user_config": {
+                "model_list": [
+                    {"model_name": "model-1", "litellm_params": {"model": "openai/model-9"}}
+                ]
+            }
+        },
     ],
     ids=[
         "openrouter-models",
@@ -578,6 +588,8 @@ async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
         "openrouter-route",
         "litellm-context-window-fallbacks",
         "litellm-content-policy-fallbacks",
+        "litellm-router-settings-override",
+        "litellm-user-config",
     ],
 )
 async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:

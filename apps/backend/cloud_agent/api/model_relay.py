@@ -440,11 +440,22 @@ def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
 #: top-level ``model``: OpenRouter's ``models`` and ``route``, and LiteLLM
 #: proxy's per-request ``fallbacks``, ``context_window_fallbacks`` and
 #: ``content_policy_fallbacks`` (as their request-body documentation lists them
-#: in 2026-12). No agent CLI sends them. Checked only at the top level, which is
-#: the only place a gateway reads them; a gateway that adds another such field
-#: belongs here.
+#: in 2026-12), the ``router_settings_override`` its proxy also reads those
+#: three from, and its ``user_config``, from which the proxy builds a router of
+#: the request's own with whatever model list it carries (as LiteLLM 1.112's
+#: proxy reads them). No agent CLI sends them. Checked only at the top level,
+#: which is the only place a gateway reads them; a gateway that adds another
+#: such field belongs here.
 _MODEL_ROUTING_FIELDS = frozenset(
-    {"models", "route", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks"}
+    {
+        "models",
+        "route",
+        "fallbacks",
+        "context_window_fallbacks",
+        "content_policy_fallbacks",
+        "router_settings_override",
+        "user_config",
+    }
 )
 
 
