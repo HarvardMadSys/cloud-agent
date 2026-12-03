@@ -1,7 +1,7 @@
 """JSON escaping and wide repeated fields must not defeat row-count limits."""
 
 import pytest
-from tests.integration.storage.test_thread_history_pages import history
+from tests.support.thread_history import history
 
 from cloud_agent.api._thread_history import thread_response
 from cloud_agent.domain.thread_history import THREAD_PAGE_BYTES

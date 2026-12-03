@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _settled,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    settled as _settled,
 )
 from tests.support.follow_ups import append_follow_up
 from tests.support.uploads import thread_uploads

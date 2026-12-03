@@ -14,21 +14,21 @@ import contextlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import seed
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt
-from tests.integration.storage.test_host_heartbeat_store import (
-    HOST,
-    _beat,
-    _enrolled,
-    _hot,
-    _member,
-    _membership,
-    _observed,
-    _reported,
-    _retained,
-)
+from tests.support.admin_sandboxes import seed
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.db import due_stop
+from tests.support.host_heartbeats import (
+    HOST,
+    beat as _beat,
+    enrolled as _enrolled,
+    hot as _hot,
+    member as _member,
+    membership as _membership,
+    observed as _observed,
+    reported as _reported,
+    retained_group as _retained,
+)
 
 from cloud_agent.storage.assembly import Storage
 

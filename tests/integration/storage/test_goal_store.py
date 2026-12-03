@@ -14,12 +14,12 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _SHARED_HOST_CAPABILITIES,
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.follow_ups import append_follow_up
 from tests.support.goal_wakeups import (

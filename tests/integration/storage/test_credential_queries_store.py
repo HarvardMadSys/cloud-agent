@@ -23,14 +23,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _reserve_shared_chat,
-    _settled,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    reserve_shared_chat as _reserve_shared_chat,
+    settled as _settled,
+    shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.credential_queries import OWNER as _OWNER, live as _live
 from tests.support.follow_ups import append_follow_up
 
 if TYPE_CHECKING:
@@ -38,16 +39,6 @@ if TYPE_CHECKING:
     from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-_OWNER = "user-1"
-
-
-async def _live(store: Storage, **overrides):
-    """A job with one live claim on it, and the claim."""
-    job = await _create_job(store, user_id=_OWNER, **overrides)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    return job, claim
 
 
 async def test_a_live_attempt_resolves_its_owner_model_and_scope(

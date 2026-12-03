@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from tests.integration.storage.test_compute_workflow import rig, run_next
+from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.ports.external.compute_provider import ProviderReceipt
 

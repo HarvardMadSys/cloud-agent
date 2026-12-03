@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
 from cloud_agent.domain.model_connections import ModelConnectionConflict
 from cloud_agent.domain.operator_models import ModelPrices

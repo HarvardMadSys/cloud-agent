@@ -13,11 +13,14 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job, _reserve_shared_chat
-from tests.integration.storage.test_push_usage_and_workers import _listen
-from tests.integration.storage.test_thread_history_pages import history
+from tests.support.agent_jobs import (
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+)
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.pg_listen import listen as _listen
+from tests.support.thread_history import history
 
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage

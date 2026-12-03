@@ -8,51 +8,15 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_shared.environment import EnvironmentScripts, EnvironmentVariable
+from cloud_agent_shared.environment import EnvironmentVariable
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-async def _save(
-    store,
-    *,
-    owner="alice",
-    repo="org/repo",
-    name="Development",
-    revision=0,
-    environment_id=None,
-    variables=None,
-    script="install",
-):
-    return await store.environments.save_environment(
-        owner,
-        repo=repo,
-        name=name,
-        environment_id=environment_id,
-        revision=revision,
-        document=EnvironmentScripts(setup_script=script if repo else "").model_dump(),
-        edits=variables or [],
-    )
-
-
-async def _job(store, env):
-    return await store.conversation_commands.create_job(
-        user_id="alice",
-        repo=env["repo"],
-        task_prompt="work",
-        runtime="claude-code",
-        model="test-model",
-        environment_selection={
-            "environment_id": env["id"],
-            "environment_id_provided": True,
-            "environment_revision": env["revision"],
-        },
-    )
 
 
 async def _bound(store, user_id: str, job):
@@ -265,9 +229,9 @@ async def test_effective_limits_are_atomic_across_global_and_environment_writes(
 async def test_cancellation_keeps_host_capacity_until_confirmed_cleanup(
     job_store, job_pool, monkeypatch
 ):
-    from tests.integration.storage.test_agent_job_store import (
-        _SHARED_HOST_CAPABILITIES,
-        _shared_claim_attestation,
+    from tests.support.agent_jobs import (
+        SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+        shared_claim_attestation as _shared_claim_attestation,
     )
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
@@ -333,9 +297,9 @@ async def test_cancellation_keeps_host_capacity_until_confirmed_cleanup(
 async def test_revoked_credential_and_missing_replica_attestation_cannot_claim(
     job_store, monkeypatch
 ):
-    from tests.integration.storage.test_agent_job_store import (
-        _SHARED_HOST_CAPABILITIES,
-        _shared_claim_attestation,
+    from tests.support.agent_jobs import (
+        SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+        shared_claim_attestation as _shared_claim_attestation,
     )
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
@@ -598,9 +562,9 @@ async def test_test_idempotency_keeps_original_sha_after_branch_moves(job_store,
 async def test_expired_reservation_releases_capacity_but_fences_returning_host(
     job_store, job_pool, monkeypatch
 ):
-    from tests.integration.storage.test_agent_job_store import (
-        _SHARED_HOST_CAPABILITIES,
-        _shared_claim_attestation,
+    from tests.support.agent_jobs import (
+        SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+        shared_claim_attestation as _shared_claim_attestation,
     )
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
@@ -847,7 +811,7 @@ async def test_start_skip_only_consumes_requesting_chat_next_turn(job_store, job
 async def test_worker_preparation_summary_rejects_expired_or_replaced_attempt(
     job_store, job_pool, monkeypatch
 ):
-    from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+    from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     env = await _save(

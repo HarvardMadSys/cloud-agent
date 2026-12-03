@@ -10,6 +10,11 @@ attempt names its job; a snapshot names its anchor through the membership
 table that names the snapshot), so no linear order deletes cleanly, and a
 list that has to be kept in step with every new foreign key is a list that
 will be wrong. ``CASCADE`` empties whatever references the named tables.
+
+For tests that interleave writers on real locks, :func:`waiting_on` and
+:func:`wait_for_lock_wait` return once another backend waits on a lock,
+:func:`close_a_cycle` makes a waiting writer a deadlock's victim, and
+:func:`settle_task` cancels a call that an early assertion left behind.
 """
 
 from __future__ import annotations
@@ -306,3 +311,43 @@ async def waiting_on(pool, pid: int) -> int:
             if waiter is not None:
                 return waiter
             await asyncio.sleep(0.01)
+
+
+async def settle_task(task: asyncio.Task | None) -> None:
+    """Do not leave a call behind when an assertion ends the test early."""
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def close_a_cycle(rival, statement: str, *args) -> None:
+    """Wait for a row the waiting writer holds, which makes it a deadlock's victim.
+
+    The writer is already waiting for a row ``rival`` holds. This side checks
+    for a cycle only after a minute, so Postgres finds it from the writer's side
+    and aborts the writer; this statement then gets its row.
+    """
+    await rival.execute("SET LOCAL deadlock_timeout = '60s'")
+    await asyncio.wait_for(rival.execute(statement, *args), timeout=10)
+
+
+async def wait_for_lock_wait(pool, sql_fragment: str) -> None:
+    """Wait until a repository statement is genuinely blocked on a row/session lock."""
+    async with pool.acquire() as observer:
+        for _ in range(200):
+            blocked = await observer.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity
+                    WHERE datname = current_database()
+                      AND pid <> pg_backend_pid()
+                      AND wait_event_type = 'Lock'
+                      AND query LIKE $1
+                )
+                """,
+                f"%{sql_fragment}%",
+            )
+            if blocked:
+                return
+            await asyncio.sleep(0.01)
+    pytest.fail(f"statement never waited on its lock: {sql_fragment}")

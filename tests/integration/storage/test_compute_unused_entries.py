@@ -7,7 +7,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_source_control_store import _wait_for_lock_wait
+from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry

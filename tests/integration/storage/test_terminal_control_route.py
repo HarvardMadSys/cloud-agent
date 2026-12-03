@@ -14,24 +14,24 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _reserve_retained_chat,
-)
-from tests.integration.storage.test_sandbox_restore_store import (
-    _RESTORE_HOST,
-    _claim as _claim_on,
-    _covered,
-    _fence,
-    _host,
-    _receipt,
-    _reserve,
-    _settled_stopped_group,
-    _state,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_retained_chat as _reserve_retained_chat,
 )
 from tests.support.db import waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    RESTORE_HOST as _RESTORE_HOST,
+    claim_on_host as _claim_on,
+    covered as _covered,
+    enrol_host as _host,
+    receipt as _receipt,
+    reserve as _reserve,
+    sandbox_fence as _fence,
+    settled_stopped_group as _settled_stopped_group,
+    state as _state,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.ports.sandbox import TerminalControlRoute

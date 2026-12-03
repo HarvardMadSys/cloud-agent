@@ -16,20 +16,20 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_deletion import request_delete, worker_fence
-from tests.integration.storage.test_compute_workflow import rig, run_next
-from tests.integration.storage.test_sandbox_restore_store import (
-    _RESTORE_HOST,
-    _age_restore_failure,
-    _claim,
-    _covered,
-    _fence,
-    _host,
-    _reserve,
-    _state,
-)
+from tests.support.compute_workflow import rig, run_next
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_docker import Docker, probe, service as host_service
+from tests.support.sandbox_deletions import request_delete, worker_fence
+from tests.support.sandbox_restores import (
+    RESTORE_HOST as _RESTORE_HOST,
+    age_restore_failure as _age_restore_failure,
+    claim_on_host as _claim,
+    covered as _covered,
+    enrol_host as _host,
+    reserve as _reserve,
+    sandbox_fence as _fence,
+    state as _state,
+)
 from tests.unit.test_sandbox_deletion_backup import _Manager
 
 from cloud_agent.ports.external.compute_provider import ProviderReceipt

@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import member, seed
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt
+from tests.support.admin_sandboxes import member, seed
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.storage._sql.event_batches import append_attempt_events

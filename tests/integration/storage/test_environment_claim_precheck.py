@@ -10,9 +10,9 @@ the row lock; after it, it answers None without waiting.
 import asyncio
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _SHARED_HOST_CAPABILITIES,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+    shared_claim_attestation as _shared_claim_attestation,
 )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

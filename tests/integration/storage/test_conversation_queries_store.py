@@ -31,7 +31,7 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import db_config
 
 from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is

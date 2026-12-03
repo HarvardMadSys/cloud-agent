@@ -15,9 +15,12 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
-from tests.integration.storage.test_lock_order import _close_a_cycle, _settle as _drop
-from tests.support.db import waiting_on as _waiting_on
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.db import (
+    close_a_cycle as _close_a_cycle,
+    settle_task as _drop,
+    waiting_on as _waiting_on,
+)
 
 from cloud_agent.storage._sql.sandbox import FENCE_START_SQL
 

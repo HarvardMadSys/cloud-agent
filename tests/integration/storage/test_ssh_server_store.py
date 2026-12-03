@@ -494,7 +494,7 @@ async def test_a_push_goes_to_the_groups_host_not_where_a_members_turn_runs(
 
 
 async def test_a_fork_starts_with_its_sources_ssh_selection(job_store, job_pool):
-    from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+    from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     owner = job["user_id"]

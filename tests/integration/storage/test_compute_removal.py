@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import member, seed
-from tests.integration.storage.test_attempt_ledger import _seed_attempt
-from tests.integration.storage.test_source_control_store import _wait_for_lock_wait
+from tests.support.admin_sandboxes import member, seed
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.compute_resources import fence, operation, resource
+from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

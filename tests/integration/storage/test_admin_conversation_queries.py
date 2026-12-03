@@ -3,9 +3,9 @@
 from datetime import timedelta
 
 import pytest
-from tests.integration.storage.test_admin_observability import _safe_title
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt
+from tests.support.admin_observability import safe_title as _safe_title
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.usage import END, START
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor

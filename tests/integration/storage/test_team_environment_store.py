@@ -10,15 +10,15 @@ drops out of their lists and defaults, and their chats bound to it stop.
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_environment_snapshot_store import (
+from tests.support.environment_snapshots import (
     IMAGE,
-    _claim,
-    _claim_task,
-    _enable_archives,
-    _host,
-    _receipt,
+    claim as _claim,
+    claim_task as _claim_task,
+    enable_archives as _enable_archives,
+    host as _host,
+    receipt as _receipt,
 )
-from tests.integration.storage.test_team_store import join, new_team
+from tests.support.teams import join, new_team
 
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,

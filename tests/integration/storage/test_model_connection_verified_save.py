@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.model_connections import CHAT_COMPLETIONS_ONLY as _WORKS
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -23,18 +24,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 PATH = "/v1/agent/model-connections"
 _KEY = "sk-fixture-owner-key-0123456789"
-_WORKS = {
-    "checked_at": "2026-10-28T00:00:00+00:00",
-    "protocols": {
-        "chat_completions": {"status": "supported", "category": "supported", "http_status": None},
-        "responses": {"status": "unsupported", "category": "endpoint_missing", "http_status": 404},
-        "anthropic_messages": {
-            "status": "unsupported",
-            "category": "endpoint_missing",
-            "http_status": 404,
-        },
-    },
-}
 _FAILS = {
     "checked_at": "2026-10-28T00:00:00+00:00",
     "protocols": {

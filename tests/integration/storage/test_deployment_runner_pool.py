@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_queue_health import _host, _owned_host
+from tests.support.queue_health import enrol_host as _host, owned_host as _owned_host
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

@@ -8,13 +8,7 @@ departed members and expired links, and never change anything.
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_team_store import (
-    expire_invitations,
-    invite,
-    join,
-    new_team,
-    token_hash,
-)
+from tests.support.teams import expire_invitations, invite, join, new_team, token_hash
 
 from cloud_agent.domain.teams import LISTING_LIMIT, TeamNotFound
 

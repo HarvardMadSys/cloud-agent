@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
