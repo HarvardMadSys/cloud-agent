@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -121,7 +122,7 @@ class QuestionHintRelay:
         if start_error is not None:
             # Never log while holding the relay lock, and never let a broken
             # diagnostic handler fail the authoritative turn either.
-            try:
+            with contextlib.suppress(Exception):
                 logger.warning(
                     "question hint worker could not start",
                     extra={
@@ -129,8 +130,6 @@ class QuestionHintRelay:
                         "error_type": type(start_error).__name__,
                     },
                 )
-            except Exception:
-                pass
 
     def _post_pending(self) -> None:
         while True:
