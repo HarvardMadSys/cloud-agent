@@ -36,6 +36,7 @@ from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
     RECLAIMED_QUIET_SECONDS,
+    REJECTED_RECHECK_SECONDS,
     ComputeRefusal,
     fingerprint,
     move_out_window_seconds,
@@ -165,10 +166,18 @@ class ComputeReconciler:
             if row.get("observed_state") in {"terminated", "absent"}:
                 continue
             operations = snapshot.operations.get(row["id"], [])
-            # A rejected credential fails every read the same way. Saving a
-            # new one queues the next read at once (update_connection).
-            if row.get("external_id") and row.get("connection_status") != CONNECTION_REJECTED:
-                await self._queue_due_inspection(row, operations, now, observation_seconds)
+            # A rejected credential is most likely refused again, so its
+            # servers are read hourly rather than at every interval. A read
+            # the provider answers clears a refusal that was passing, and
+            # saving a new credential queues one at once (update_connection).
+            rejected = row.get("connection_status") == CONNECTION_REJECTED
+            if row.get("external_id"):
+                await self._queue_due_inspection(
+                    row,
+                    operations,
+                    now,
+                    REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
+                )
             if row.get("release_committed_at"):
                 continue
             if release is not None and row.get("desired_state") == "present":
@@ -178,7 +187,10 @@ class ComputeReconciler:
             if expires is not None and row.get("expiration_known"):
                 await self._report_blocked_move_out(row, policy, now, expires)
                 await self._remind_unfinished_move_out(row, policy, now, expires)
-            if not policy.enabled or expires is None or not row.get("expiration_known"):
+            # Renewal and node replacement wait for a working credential: a
+            # renewal refused now would use up its request, so none would be
+            # sent once the account works again.
+            if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
                 continue
             # An extension is tried, and granted or given up, before the
             # move-out window opens, so a granted one keeps the groups where
@@ -352,7 +364,6 @@ class ComputeReconciler:
         except (ProviderError, ComputeRefusal, ComputeSecretError) as exc:
             code = getattr(exc, "code", "credential_unavailable")
             retryable = bool(getattr(exc, "retryable", False))
-            await self._remember_credential_refusal(code, allocation)
             if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
                 # A failed move says nothing about the old node's lease; recording
                 # it would stop new chats there until the next observation.
@@ -433,6 +444,7 @@ class ComputeReconciler:
                 "compute_operation_needs_attention",
                 extra={"operation_id": operation["id"], "reason": code},
             )
+            await self._record_account_answer(allocation, code)
         except ValueError as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 return
@@ -824,23 +836,42 @@ class ComputeReconciler:
                 raise
             observation = expired
         await self._save_observation(operation, allocation, observation)
+        # Either way the provider accepted the credential: an absence is a 404.
+        await self._record_account_answer(allocation, None)
         return observation
 
-    async def _remember_credential_refusal(
-        self, code: str, allocation: dict[str, Any] | None
+    async def _record_account_answer(
+        self, allocation: dict[str, Any] | None, code: str | None
     ) -> None:
-        """Mark the provider account rejected when the provider refused its credential.
+        """Keep on the provider account whether the provider refused its credential.
 
-        The revision is the one read with the allocation, before any provider
-        call, so a credential saved since then is never marked by this refusal.
+        ``code`` is None when the provider answered, which clears a rejection,
+        and ``credential_invalid`` when it refused the credential, which marks
+        the account rejected; any other failure says nothing about it. The
+        revision is the one read with the allocation, before any provider
+        call, so a credential saved since is never marked by this answer.
+        Best effort, after the observation or the operation's outcome is
+        saved: a storage failure here never replaces that.
         """
-        if code != "credential_invalid" or allocation is None:
+        if allocation is None or code not in {None, "credential_invalid"}:
             return
+        refused = code is not None
         connection_id = allocation.get("connection_id")
         revision = allocation.get("connection_revision")
-        if connection_id and revision is not None:
-            await self.repository.reject_connection(
-                connection_id=connection_id, revision=int(revision)
+        was_rejected = allocation.get("connection_status") == CONNECTION_REJECTED
+        if not connection_id or revision is None or refused == was_rejected:
+            return
+        record = self.repository.reject_connection if refused else self.repository.accept_connection
+        try:
+            await record(connection_id=connection_id, revision=int(revision))
+        except Exception as exc:
+            logger.warning(
+                "compute_account_answer_not_recorded",
+                extra={
+                    "connection_id": connection_id,
+                    "refused": refused,
+                    "error_type": type(exc).__name__,
+                },
             )
 
     def _expired_absence(

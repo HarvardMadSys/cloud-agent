@@ -110,6 +110,10 @@ class ComputeResourceRepository(Protocol):
         """Mark the credential saved at ``revision`` rejected; False if changed or already so."""
         ...
 
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Clear the provider's rejection of the credential saved at ``revision``; False if not so."""
+        ...
+
     async def create_allocation_operation(
         self,
         *,

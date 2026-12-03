@@ -32,6 +32,7 @@ from cloud_agent.domain.compute import (
     public_operation,
 )
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
@@ -60,6 +61,8 @@ if TYPE_CHECKING:
         UpdateComputeConnection,
         UpdateComputePolicy,
     )
+
+logger = get_logger(__name__)
 
 
 class ComputeCommands:
@@ -419,7 +422,13 @@ class ComputeCommands:
             configuration=configuration,
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
-            status="unverified",
+            # The same credential keeps the provider's refusal; renaming the
+            # account must not make it usable again.
+            status=(
+                CONNECTION_REJECTED
+                if request.secret is None and old.get("status") == CONNECTION_REJECTED
+                else "unverified"
+            ),
             expected_revision=request.expected_revision,
         )
         # A saved credential does not inherit the health of the previous one.
@@ -455,10 +464,7 @@ class ComputeCommands:
             await entry.validate_connection(connection_id, row["configuration"])
         except ProviderError as exc:
             if exc.code == "credential_invalid":
-                # Keep the refusal on the account, not only in this answer.
-                await self.repository.reject_connection(
-                    connection_id=connection_id, revision=row["revision"]
-                )
+                await self._keep_refusal(connection_id, row["revision"])
             raise
         saved = await self.repository.save_connection(
             connection_id=connection_id,
@@ -471,6 +477,20 @@ class ComputeCommands:
             expected_revision=row["revision"],
         )
         return public_connection(saved)
+
+    async def _keep_refusal(self, connection_id: str, revision: int) -> None:
+        """Keep a refusal on the account, not only in Check's answer.
+
+        Best effort: a storage failure here must not replace the provider's
+        answer, which tells the administrator what to do.
+        """
+        try:
+            await self.repository.reject_connection(connection_id=connection_id, revision=revision)
+        except Exception as exc:
+            logger.warning(
+                "compute_account_refusal_not_recorded",
+                extra={"connection_id": connection_id, "error_type": type(exc).__name__},
+            )
 
     async def add_server(self, request: AddServerRequest, *, actor: str) -> dict[str, Any]:
         """Record one attachment or acquisition before any external side effect."""
@@ -606,6 +626,7 @@ class ComputeCommands:
             return existing
         row = await self._allocation(allocation_id)
         self._require_managed(row, "extend")
+        self._require_accepted_account(row)
         if request.target_expires_at <= datetime.now(UTC):
             raise ComputeRefusal(
                 "invalid_expiration", "The requested expiration must be in the future.", status=422
@@ -635,6 +656,7 @@ class ComputeCommands:
         if existing is not None:
             return existing
         self._require_managed(row, "release")
+        self._require_accepted_account(row)
         self._require_movable(row, self.registry.get(row["provider_id"]))
         if len(row.get("hosts") or []) != 1 or len(row.get("nodes") or []) != 1:
             raise ComputeRefusal(
@@ -961,6 +983,17 @@ class ComputeCommands:
                     effective[key] = value
         config = entry.configuration(effective, connection_id, ssh_connection_id)
         return entry, entry.provider.validate_config(mode, config)
+
+    @staticmethod
+    def _require_accepted_account(row: dict[str, Any]) -> None:
+        """Refuse a provider call that the server's account is known to be refused."""
+        if row.get("connection_status") == CONNECTION_REJECTED:
+            raise ComputeRefusal(
+                "connection_rejected",
+                "The provider rejected the credential of this server's account. Save a "
+                "working one with Edit account and press Check, then try again.",
+                status=422,
+            )
 
     def _require_managed(self, row: dict[str, Any], capability: str) -> None:
         caps = self.registry.get(row["provider_id"]).provider.capabilities()

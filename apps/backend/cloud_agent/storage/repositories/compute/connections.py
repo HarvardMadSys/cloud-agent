@@ -120,3 +120,24 @@ class ConnectionsMixin(ComputeRepositoryBase):
                     revision,
                 )
             )
+
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider accepted the rejected credential saved at ``revision``.
+
+        The refusal was passing (during a portal outage, for example), so the
+        account is verified again. Like a refusal this keeps the revision, and
+        only a rejected credential changes: an unverified one still waits for
+        its own check.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            return bool(
+                await conn.fetchval(
+                    """UPDATE agent_compute_connections
+                       SET status='verified', observed_at=NOW()
+                       WHERE id=$1 AND revision=$2 AND status='rejected'
+                       RETURNING TRUE""",
+                    connection_id,
+                    revision,
+                )
+            )

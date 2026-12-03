@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.compute import CONNECTION_REJECTED, CREDENTIAL_REJECTED_REASON
+from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
+    CREDENTIAL_REJECTED_REASON,
+    REJECTED_RECHECK_SECONDS,
+)
 from cloud_agent.ports.external.compute_provider import UNCHECKED_CLOUDLAB_HOST_KEY_REF
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -60,7 +64,13 @@ class ServerQueries:
                 }
             )
         if row.get("management_mode") == "manage" and self.secrets.configured:
-            if row.get("external_id") and caps.can_extend:
+            # A rejected account's credential is refused: renewal and node
+            # replacement wait for a working one (the reason says so).
+            if (
+                row.get("external_id")
+                and caps.can_extend
+                and row.get("connection_status") != CONNECTION_REJECTED
+            ):
                 actions.append("extend")
             if caps.can_release and row.get("deployment_profile"):
                 actions.append("retire")
@@ -93,9 +103,10 @@ class ServerQueries:
             reasons.append(
                 {"code": "provider_unavailable", "message": "Provider is not configured."}
             )
-        # Periodic checks pause while the provider refuses the account's
-        # credential. That cause comes before the stale observation it leads
-        # to, because a server's card shows its first reason.
+        # While the provider refuses the account's credential, reads slow to
+        # hourly and renewals wait. That cause comes before the stale
+        # observation it leads to, because a server's card shows its first
+        # reason.
         rejected = row.get("connection_status") == CONNECTION_REJECTED
         if rejected and not terminal:
             reasons.append(dict(CREDENTIAL_REJECTED_REASON))
@@ -128,6 +139,7 @@ class ServerQueries:
             and len(hosts) == 1
             and not moving
             and not autoscaling_owned
+            and not rejected
         ):
             actions.append("rotate")
         nodes = [
@@ -173,15 +185,13 @@ class ServerQueries:
             "observed_at": row.get("observed_at"),
             "check_interval_seconds": (
                 (
-                    self.observation_seconds()
+                    REJECTED_RECHECK_SECONDS
+                    if rejected
+                    else self.observation_seconds()
                     if callable(self.observation_seconds)
                     else self.observation_seconds
                 )
-                if not terminal
-                and row.get("external_id")
-                and entry
-                and self.secrets.configured
-                and not rejected
+                if not terminal and row.get("external_id") and entry and self.secrets.configured
                 else None
             ),
             "policy": policy.model_dump(),

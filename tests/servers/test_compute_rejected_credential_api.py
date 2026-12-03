@@ -5,7 +5,12 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api, connection
+from tests.servers.test_admin_compute import (
+    ADMIN,
+    allocation,
+    compute_api as compute_api,
+    connection,
+)
 
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.cloudlab_errors import TOKEN_USER_GONE
@@ -51,6 +56,18 @@ async def _check(client, connection_id: str):
     )
 
 
+def _server(connection_id: str, request_id: str) -> dict:
+    return {
+        "name": "Experiment",
+        "request_id": request_id,
+        "provider_id": "cloudlab",
+        "mode": "provision",
+        "connection_id": connection_id,
+        "configuration": {"project": "research"},
+        "deployment_profile": "kata",
+    }
+
+
 async def test_a_check_the_provider_refuses_marks_the_account_and_explains_why(compute_api):
     client, repo, app = compute_api
     _rejecting(repo)
@@ -90,15 +107,7 @@ async def test_no_server_is_added_with_a_rejected_account_until_its_credential_i
     connection_id = await connection(client)
     _probe(app, ProviderError("credential_invalid", TOKEN_USER_GONE))
     await _check(client, connection_id)
-    body = {
-        "name": "Experiment",
-        "request_id": "request-rejected",
-        "provider_id": "cloudlab",
-        "mode": "provision",
-        "connection_id": connection_id,
-        "configuration": {"project": "research"},
-        "deployment_profile": "kata",
-    }
+    body = _server(connection_id, "request-rejected")
 
     refused = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
 
@@ -119,3 +128,70 @@ async def test_no_server_is_added_with_a_rejected_account_until_its_credential_i
         "/admin/agent/servers", headers=ADMIN, json={**body, "request_id": "request-replaced"}
     )
     assert accepted.status_code == 202, accepted.text
+
+
+async def test_renaming_a_rejected_account_keeps_it_rejected(compute_api):
+    client, repo, app = compute_api
+    _rejecting(repo)
+    connection_id = await connection(client)
+    _probe(app, ProviderError("credential_invalid", TOKEN_USER_GONE))
+    await _check(client, connection_id)
+    revision = (await _account(client, connection_id))["revision"]
+
+    renamed = await client.patch(
+        f"/admin/agent/compute-connections/{connection_id}",
+        headers=ADMIN,
+        json={"name": "Old research account", "expected_revision": revision},
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["connection"]["status"] == "rejected"
+    refused = await client.post(
+        "/admin/agent/servers", headers=ADMIN, json=_server(connection_id, "request-renamed")
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "connection_rejected"
+
+
+async def test_check_keeps_the_providers_answer_when_the_account_cannot_be_marked(compute_api):
+    client, repo, app = compute_api
+    connection_id = await connection(client)
+
+    async def unavailable(**_kwargs):
+        raise ConnectionError("database restarting")
+
+    repo.reject_connection = unavailable
+    _probe(app, ProviderError("credential_invalid", TOKEN_USER_GONE))
+
+    response = await _check(client, connection_id)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": "credential_invalid", "message": TOKEN_USER_GONE}
+
+
+async def test_a_server_on_a_rejected_account_is_neither_extended_nor_moved(compute_api):
+    client, repo, _app = compute_api
+    _body, operation = await allocation(client)
+    allocation_id = operation["allocation_id"]
+    # As the store reports it, joined from the server's provider account.
+    repo.allocations[allocation_id]["connection_status"] = "rejected"
+
+    extended = await client.post(
+        f"/admin/agent/compute-allocations/{allocation_id}/extend",
+        headers=ADMIN,
+        json={
+            "request_id": "extend-rejected",
+            "target_expires_at": "2099-01-01T00:00:00Z",
+            "reason": "Keep the sandboxes",
+        },
+    )
+    moved = await client.post(
+        f"/admin/agent/compute-allocations/{allocation_id}/rotate",
+        headers=ADMIN,
+        json={"request_id": "rotate-rejected", "expected_revision": 1},
+    )
+
+    for refused in (extended, moved):
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["code"] == "connection_rejected"
+    assert {row["kind"] for row in repo.operations.values()} == {"acquire"}

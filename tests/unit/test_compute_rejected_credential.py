@@ -25,6 +25,7 @@ from cloud_agent.ports.external.compute_provider import (
     ResourceRef,
 )
 from cloud_agent.providers.compute.cloudlab_errors import TOKEN_REJECTED, TOKEN_USER_GONE
+from cloud_agent.schemas.compute import RenewalPolicy
 
 
 async def _refusal(status: int, **body: object) -> ProviderError:
@@ -129,6 +130,35 @@ async def test_a_refused_credential_marks_the_account_at_the_revision_read_befor
 
 
 @pytest.mark.asyncio
+async def test_a_failure_to_mark_the_account_never_replaces_the_operations_outcome(monkeypatch):
+    h = _rejecting_harness(monkeypatch)
+    h.repository.reject_connection.side_effect = ConnectionError("database restarting")
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.reject_connection.assert_awaited_once()
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"] == [
+        {"code": "credential_invalid", "message": TOKEN_USER_GONE}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "cleared"), [("rejected", 1), ("verified", 0), (None, 0)])
+async def test_a_read_the_provider_answers_clears_a_passing_refusal(monkeypatch, status, cleared):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(connection_id="account-1", connection_status=status, connection_revision=3)
+    h.repository.accept_connection = AsyncMock(return_value=True)
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "succeeded"
+    assert h.repository.accept_connection.await_count == cleared
+    if cleared:
+        h.repository.accept_connection.assert_awaited_with(connection_id="account-1", revision=3)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("code", ["permission_denied", "temporarily_unavailable", "not_found"])
 async def test_other_failures_leave_the_account_alone(monkeypatch, code):
     h = _rejecting_harness(monkeypatch, code=code)
@@ -148,18 +178,58 @@ async def test_an_allocation_without_a_known_account_revision_marks_nothing(monk
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "reads"), [("rejected", 0), ("verified", 1), (None, 1)])
-async def test_periodic_reads_pause_while_the_account_is_rejected(monkeypatch, status, reads):
+@pytest.mark.parametrize(
+    ("status", "observed", "reads"),
+    [
+        ("rejected", timedelta(minutes=10), 0),
+        ("rejected", timedelta(minutes=61), 1),
+        ("verified", timedelta(minutes=10), 1),
+        (None, timedelta(minutes=10), 1),
+    ],
+)
+async def test_a_rejected_accounts_servers_are_read_hourly(monkeypatch, status, observed, reads):
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation.update(
-        connection_id="account-1",
-        connection_status=status,
-        observed_at=NOW - timedelta(minutes=10),
+        connection_id="account-1", connection_status=status, observed_at=NOW - observed
     )
 
     await h.reconciler.schedule()
 
     assert h.commands.queue_inspection.await_count == reads
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "renewals"), [("rejected", 0), ("verified", 1)])
+async def test_renewal_waits_for_a_working_credential(monkeypatch, status, renewals):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(
+        connection_id="account-1",
+        connection_status=status,
+        expires_at=NOW + timedelta(minutes=10),
+        policy=RenewalPolicy(enabled=True, reason="Keep the sandboxes").model_dump(),
+    )
+
+    await h.reconciler.schedule()
+
+    assert h.commands.extend.await_count == renewals
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "replacements"), [("rejected", 0), ("verified", 1)])
+async def test_node_replacement_waits_for_a_working_credential(monkeypatch, status, replacements):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(
+        connection_id="account-1",
+        connection_status=status,
+        expires_at=NOW + timedelta(minutes=10),
+        policy=RenewalPolicy(enabled=True, reason="Keep the sandboxes").model_dump(),
+    )
+    monkeypatch.setattr(h.reconciler.rotation, "due", lambda *_args: "node_age")
+    monkeypatch.setattr(h.reconciler.rotation, "start", AsyncMock(return_value=True))
+
+    await h.reconciler.schedule()
+
+    assert h.reconciler.rotation.start.await_count == replacements
 
 
 def _view(**row: object) -> dict:
@@ -198,7 +268,7 @@ def _view(**row: object) -> dict:
     )
 
 
-def test_a_server_whose_account_is_rejected_says_so_and_promises_no_checks():
+def test_a_server_whose_account_is_rejected_says_so_and_offers_no_renewal():
     rejected = _view(connection_status="rejected", connection_revision=3)
     verified = _view(connection_status="verified", connection_revision=3)
 
@@ -208,9 +278,11 @@ def test_a_server_whose_account_is_rejected_says_so_and_promises_no_checks():
         "credential_rejected",
         "observation_stale",
     ]
-    assert rejected["check_interval_seconds"] is None
+    assert rejected["check_interval_seconds"] == 3600
+    assert "extend" not in rejected["allowed_actions"]
     assert "credential_rejected" not in [reason["code"] for reason in verified["blocked_reasons"]]
     assert verified["check_interval_seconds"] == 120
+    assert "extend" in verified["allowed_actions"]
     # The account's state is projected as a reason, not as a raw column.
     assert "connection_status" not in rejected
     assert "connection_revision" not in rejected

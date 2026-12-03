@@ -15,10 +15,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 #: Connection status recorded when the provider refuses the saved credential
-#: itself (``credential_invalid``). Saving a new credential or a passing check
-#: clears it; until then nothing new is acquired with it and periodic reads of
-#: its resources pause, since every one would be refused the same way.
+#: itself (``credential_invalid``). Saving a new credential, a passing check or
+#: a read the provider answers clears it. Until then nothing new is acquired,
+#: renewed or replaced with it, and its resources are read only every
+#: ``REJECTED_RECHECK_SECONDS``, since each read is most likely refused the same
+#: way; the slow read clears a refusal that was passing.
 CONNECTION_REJECTED = "rejected"
+REJECTED_RECHECK_SECONDS = 3600
 CREDENTIAL_REJECTED_REASON = {
     "code": "credential_rejected",
     "message": (

@@ -49,6 +49,26 @@ async def test_a_late_refusal_of_a_replaced_credential_leaves_the_new_one_alone(
     assert (await repo.get_connection(new["id"]))["status"] == "unverified"
 
 
+async def test_an_answered_read_clears_only_the_rejection_it_was_made_with(db, store):
+    repo = store.compute_resources
+    saved = await _account(repo)
+    # Nothing to clear yet.
+    assert not await repo.accept_connection(connection_id=saved["id"], revision=saved["revision"])
+    assert await repo.reject_connection(connection_id=saved["id"], revision=saved["revision"])
+
+    assert not await repo.accept_connection(
+        connection_id=saved["id"], revision=saved["revision"] - 1
+    )
+    assert await repo.accept_connection(connection_id=saved["id"], revision=saved["revision"])
+
+    row = await repo.get_connection(saved["id"])
+    assert (row["status"], row["revision"]) == ("verified", saved["revision"])
+    # A new, unchecked credential is not verified by a read made with the old one.
+    new = await _account(repo, revision=saved["revision"], secret="token-v2")
+    assert not await repo.accept_connection(connection_id=new["id"], revision=new["revision"])
+    assert (await repo.get_connection(new["id"]))["status"] == "unverified"
+
+
 async def test_allocations_carry_their_accounts_status_and_revision(db, store):
     repo = store.compute_resources
     saved = await _account(repo)
