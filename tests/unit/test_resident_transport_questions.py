@@ -17,6 +17,7 @@ from cloud_agent_host.drivers import (
     DriverError,
     HarnessTurn,
     InputOutcome,
+    JsonResidentTurn,
     NativeProcessInput,
 )
 from cloud_agent_host.resident_transport import (
@@ -401,7 +402,12 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
 
     writer = NativeProcessInput(write_line, child.kill, lock_timeout_s=0.25)
     session = SimpleNamespace(runtime=object(), end_activation=writer.end_activation)
-    first = HarnessTurn(session, SimpleNamespace(poll=child.poll))
+
+    def interrupt(turn):
+        writer.write('{"kind":"interrupt"}', activation=turn, end_activation=True)
+
+    session.interrupt_turn = interrupt
+    first = JsonResidentTurn(session, SimpleNamespace(poll=child.poll))
     writer.write('{"kind":"prompt","id":"A"}', activation=first, activate=True)
     first.remember_question(
         "native-question",
@@ -430,7 +436,8 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     try:
         answer_thread.start()
         assert entered.wait(timeout=1)
-        first._clear_questions()
+        with pytest.raises(DriverError, match="input stayed blocked"):
+            first.cancel()
         with pytest.raises(DriverError, match="input is retired"):
             writer.write('{"kind":"prompt","id":"B"}', activation=object(), activate=True)
         answer_thread.join(timeout=3)
