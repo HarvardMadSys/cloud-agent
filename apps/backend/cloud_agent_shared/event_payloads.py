@@ -55,19 +55,42 @@ def _size(value: Any) -> int:
     return len(_json(value).encode("utf-8"))
 
 
+_NOTICE_BYTES = _size(TRUNCATION_NOTICE)
+
+
 def _preview(value: Any, byte_budget: int) -> str:
-    """Fit a visibly truncated preview, counting JSON escapes and UTF-8 bytes."""
+    """Fit a visibly truncated preview, counting JSON escapes and UTF-8 bytes.
+
+    The longest prefix that fits is found in one pass. A JSON string's body
+    is each character's escape or UTF-8 bytes in turn, so the text is encoded
+    once as that body, cut where the bytes left beside the notice run out,
+    and decoded back, less a character or escape the cut split.
+    """
     text = value if isinstance(value, str) else _json(value)
     if text.endswith(TRUNCATION_NOTICE):
         text = text[: -len(TRUNCATION_NOTICE)]
-    low, high = 0, min(len(text), byte_budget)
-    while low < high:
-        middle = (low + high + 1) // 2
-        if _size(text[:middle] + TRUNCATION_NOTICE) <= byte_budget:
-            low = middle
-        else:
-            high = middle - 1
-    return text[:low] + TRUNCATION_NOTICE
+    room = max(byte_budget - _NOTICE_BYTES, 0)
+    # A character takes at least one byte, so no more than ``room`` of them fit.
+    kept = text[:room]
+    body = _json(kept)[1:-1].encode("utf-8")
+    if len(body) > room:
+        escaped = _without_split_escape(body[:room].decode("utf-8", "ignore"))
+        kept = text[: len(json.loads(f'"{escaped}"'))]
+    return kept + TRUNCATION_NOTICE
+
+
+def _without_split_escape(escaped: str) -> str:
+    """A cut JSON string body, less an escape sequence the cut split at its end."""
+    start = escaped.rfind("\\")
+    if start < 0:
+        return escaped
+    # A run of backslashes pairs up from its start, each pair one escaped
+    # backslash, so the last backslash opens an escape only if the run is odd.
+    head = escaped[: start + 1]
+    if (len(head) - len(head.rstrip("\\"))) % 2 == 0:
+        return escaped
+    whole = 6 if escaped[start + 1 : start + 2] == "u" else 2
+    return escaped if len(escaped) - start >= whole else escaped[:start]
 
 
 class EncodedEventPayload(dict[str, Any]):
@@ -176,12 +199,12 @@ def _truncated(payload: dict[str, Any], original_bytes: int) -> dict[str, Any]:
     entries.sort(key=lambda entry: (entry[0] in _IDENTITY, -sum(entry[1:])))
     for key, key_bytes, value_bytes in entries:
         budget = MAX_EVENT_PAYLOAD_BYTES - (current_bytes - value_bytes)
-        if budget >= _size(TRUNCATION_NOTICE):
+        if budget >= _NOTICE_BYTES:
             bounded[key] = _preview(bounded[key], budget)
             return bounded
-        if key in _TEXT_FIELDS and value_bytes > _size(TRUNCATION_NOTICE):
+        if key in _TEXT_FIELDS and value_bytes > _NOTICE_BYTES:
             bounded[key] = TRUNCATION_NOTICE
-            current_bytes -= value_bytes - _size(TRUNCATION_NOTICE)
+            current_bytes -= value_bytes - _NOTICE_BYTES
         else:
             del bounded[key]
             # Markers ensure the object still has other fields: remove the

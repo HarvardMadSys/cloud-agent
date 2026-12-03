@@ -20356,7 +20356,7 @@
       },
       "RemoveComputeRequest": {
         "additionalProperties": false,
-        "description": "Remove server inventory against the allocation the admin reviewed.",
+        "description": "Remove a server's, account's or setup's records at the revision the admin reviewed.",
         "properties": {
           "expected_revision": {
             "minimum": 0.0,
@@ -29196,6 +29196,74 @@
       }
     },
     "/admin/agent/compute-connections/{connection_id}": {
+      "delete": {
+        "description": "Forget an unused account or SSH key together with its encrypted credential.",
+        "operationId": "remove_connection_admin_agent_compute_connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveComputeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Remove Connection Admin Agent Compute Connections  Connection Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Connection"
+      },
       "patch": {
         "description": "Replace connection metadata or credentials against the observed revision.",
         "operationId": "update_connection_admin_agent_compute_connections__connection_id__patch",
@@ -29428,6 +29496,53 @@
       }
     },
     "/admin/agent/compute-deployment-profiles": {
+      "get": {
+        "description": "List every saved setup and what still keeps it; never a bundle, input or key.",
+        "operationId": "setups_admin_agent_compute_deployment_profiles_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Setups Admin Agent Compute Deployment Profiles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setups"
+      },
       "post": {
         "description": "Save a write-only deployment bundle and encrypted Host inputs.",
         "operationId": "create_deployment_profile_admin_agent_compute_deployment_profiles_post",
@@ -29543,6 +29658,74 @@
           }
         },
         "summary": "Create Automatic Setup"
+      }
+    },
+    "/admin/agent/compute-deployment-profiles/{profile_id}": {
+      "delete": {
+        "description": "Forget an unused setup and name the tunnel accounts it left on the control plane.",
+        "operationId": "remove_setup_admin_agent_compute_deployment_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveComputeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Setup Admin Agent Compute Deployment Profiles  Profile Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Setup"
       }
     },
     "/admin/agent/compute-operations": {

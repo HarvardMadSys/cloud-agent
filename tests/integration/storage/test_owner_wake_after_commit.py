@@ -26,15 +26,10 @@ import json
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    pool as pool,
-    store as store,
-)
-from tests.integration.storage.test_job_event_notify import Heard, _listen
+from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.pg_listen import Heard, listen as _listen
 
 from cloud_agent.bootstrap.lifespan import _release_as_is
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
@@ -67,12 +62,14 @@ async def _moved(conn: asyncpg.Connection, thread_id: str) -> None:
     )
 
 
-async def test_the_named_row_is_left_to_its_writer_and_every_other_row_notifies(store, pool):
-    named, other = await _create_job(store), await _create_job(store)
+async def test_the_named_row_is_left_to_its_writer_and_every_other_row_notifies(
+    job_store, job_pool
+):
+    named, other = await _create_job(job_store), await _create_job(job_store)
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     try:
-        await _heard_until_quiet(owners, pool)
-        async with pool.acquire() as conn:
+        await _heard_until_quiet(owners, job_pool)
+        async with job_pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT set_config($1, $2, true)",
@@ -84,7 +81,7 @@ async def test_the_named_row_is_left_to_its_writer_and_every_other_row_notifies(
                 await conn.execute(
                     "UPDATE agent_jobs SET detail = 'moved' WHERE id = $1", named["id"]
                 )
-            assert await _heard_until_quiet(owners, pool) == [
+            assert await _heard_until_quiet(owners, job_pool) == [
                 ("thread", other["thread_id"]),
                 ("job", named["id"]),
             ], "only the named conversation is left to its writer"
@@ -92,12 +89,12 @@ async def test_the_named_row_is_left_to_its_writer_and_every_other_row_notifies(
             # The setting ended with that transaction.
             async with conn.transaction():
                 await _moved(conn, named["thread_id"])
-            assert await _heard_until_quiet(owners, pool) == [("thread", named["thread_id"])]
+            assert await _heard_until_quiet(owners, job_pool) == [("thread", named["thread_id"])]
     finally:
         await owners.connection.close()
 
 
-async def test_the_upload_names_its_conversation_for_its_own_transaction_only(store, pool):
+async def test_the_upload_names_its_conversation_for_its_own_transaction_only(job_store, job_pool):
     """On the upload's own connection, the conversation's next writer notifies again.
 
     One connection for both, released as the service's pool releases it,
@@ -105,44 +102,46 @@ async def test_the_upload_names_its_conversation_for_its_own_transaction_only(st
     the rename's notification out too, and the owner's tabs would not hear of
     it.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
     single = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1, reset=_release_as_is)
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     try:
         held = Storage(single, wakes=ProcessWakes(NotifyOutbox()))
-        await _heard_until_quiet(owners, pool)
+        await _heard_until_quiet(owners, job_pool)
         assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 1)])
-        assert await _heard_until_quiet(owners, pool) == [], "left to the upload, after its commit"
+        assert await _heard_until_quiet(owners, job_pool) == [], (
+            "left to the upload, after its commit"
+        )
         assert await held.conversation_commands.set_thread_title(
             job_id=job["id"], user_id=job["user_id"], title="The flaky test"
         )
-        assert await _heard_until_quiet(owners, pool) == [("thread", job["thread_id"])]
+        assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])]
     finally:
         await owners.connection.close()
         await single.close()
 
 
-async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(store, pool):
+async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(job_store, job_pool):
     """A rename, a pin, and an append that does not wake its owner after its commit."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     try:
-        await _heard_until_quiet(owners, pool)
-        assert await store.conversation_commands.set_thread_title(
+        await _heard_until_quiet(owners, job_pool)
+        assert await job_store.conversation_commands.set_thread_title(
             job_id=job["id"], user_id=job["user_id"], title="The flaky test"
         )
-        assert ("thread", job["thread_id"]) in await _heard_until_quiet(owners, pool)
-        assert await store.conversation_commands.set_thread_pinned(
+        assert ("thread", job["thread_id"]) in await _heard_until_quiet(owners, job_pool)
+        assert await job_store.conversation_commands.set_thread_pinned(
             job_id=job["id"], user_id=job["user_id"], pinned=True
         )
-        assert ("thread", job["thread_id"]) in await _heard_until_quiet(owners, pool)
+        assert ("thread", job["thread_id"]) in await _heard_until_quiet(owners, job_pool)
 
-        async with pool.acquire() as conn, conn.transaction():
+        async with job_pool.acquire() as conn, conn.transaction():
             stored = await append_attempt_events(
                 conn,
                 attempt_id=claim["attempt_id"],
@@ -150,37 +149,37 @@ async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(sto
                 events=[(*_ANSWER, 1)],
             )
         assert stored is not None
-        assert await _heard_until_quiet(owners, pool) == [("thread", job["thread_id"])], (
+        assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])], (
             "a caller that does not wake the owner itself leaves it to the trigger"
         )
     finally:
         await owners.connection.close()
 
 
-async def test_a_downgrade_notifies_from_inside_the_upload_again(store, pool):
+async def test_a_downgrade_notifies_from_inside_the_upload_again(job_store, job_pool):
     """Without 0139 the trigger ignores the setting; the upload's answer notifies at commit.
 
     The store here holds its own wakes back, so whatever is heard came from
     the upload's transaction.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
-    held = Storage(pool, wakes=ProcessWakes(NotifyOutbox()))
+    held = Storage(job_pool, wakes=ProcessWakes(NotifyOutbox()))
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     config = db_config()
     try:
-        await _heard_until_quiet(owners, pool)
+        await _heard_until_quiet(owners, job_pool)
         assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 1)])
-        assert await _heard_until_quiet(owners, pool) == [], "0139 leaves it to the writer"
+        assert await _heard_until_quiet(owners, job_pool) == [], "0139 leaves it to the writer"
         try:
             downgrade_to(config, _BEFORE)
             assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 2)])
-            assert await _heard_until_quiet(owners, pool) == [("thread", job["thread_id"])]
+            assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])]
         finally:
             apply_migrations(config)
         assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 3)])
-        assert await _heard_until_quiet(owners, pool) == []
+        assert await _heard_until_quiet(owners, job_pool) == []
     finally:
         await owners.connection.close()

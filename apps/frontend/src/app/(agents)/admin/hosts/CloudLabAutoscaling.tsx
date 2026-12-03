@@ -302,7 +302,7 @@ export default function CloudLabAutoscaling({
     const controller = new AbortController();
     void load(false, controller.signal);
     const timer = setInterval(() => {
-      if (!savingRef.current) void load(false);
+      if (!savingRef.current && !document.hidden) void load(false);
     }, 10_000);
     return () => {
       mounted.current = false;
@@ -314,7 +314,7 @@ export default function CloudLabAutoscaling({
   useEffect(() => {
     const controller = new AbortController();
     void loadAvailability(controller.signal);
-    const timer = setInterval(() => void loadAvailability(), 60_000);
+    const timer = setInterval(() => document.hidden || void loadAvailability(), 60_000);
     return () => {
       controller.abort();
       clearInterval(timer);

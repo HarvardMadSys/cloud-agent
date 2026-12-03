@@ -2,32 +2,26 @@
 
 from __future__ import annotations
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
 import json
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_host_pool_store import (
-    HOST_DRAINING,
-    HOST_ONLINE,
-    PostgresHostPoolRepository,
-    _drain_epoch,
-    _enrol,
-    db,  # noqa: F401 - pytest fixture
-    hosts,  # noqa: F401 - pytest fixture
-    store,  # noqa: F401 - pytest fixture
-)
+from tests.support.host_pool import drain_epoch as _drain_epoch, enrol as _enrol
 
 from cloud_agent.deployment.host_fence import FenceRefused, run
+from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
-    db, store, hosts: PostgresHostPoolRepository
+    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    await _enrol(store, "runner-a", hosts=hosts)
+    await _enrol(host_pool_store, "runner-a", hosts=hosts)
     token = uuid4()
     acquire = json.dumps(
         {
@@ -37,7 +31,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
         }
     )
 
-    drained = await run("drain", "runner-a", acquire, host_pool=hosts, audit=store.audit)
+    drained = await run("drain", "runner-a", acquire, host_pool=hosts, audit=host_pool_store.audit)
     (row,) = drained["hosts"]
     assert (row["status"], row["drain_fence_token"], row["drain_fence_active"]) == (
         HOST_DRAINING,
@@ -46,7 +40,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
     )
 
     # The same body again is the response-loss retry the helper relies on.
-    again = await run("drain", "runner-a", acquire, host_pool=hosts, audit=store.audit)
+    again = await run("drain", "runner-a", acquire, host_pool=hosts, audit=host_pool_store.audit)
     assert again["hosts"][0]["drain_fence_epoch"] == row["drain_fence_epoch"]
 
     # Another deployment's token cannot release this one's drain.
@@ -56,7 +50,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
             "runner-a",
             json.dumps({"fence_token": str(uuid4())}),
             host_pool=hosts,
-            audit=store.audit,
+            audit=host_pool_store.audit,
         )
     assert foreign.value.status == 409
 
@@ -65,11 +59,11 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
         "runner-a",
         json.dumps({"fence_token": str(token)}),
         host_pool=hosts,
-        audit=store.audit,
+        audit=host_pool_store.audit,
     )
     assert released["hosts"][0]["status"] == HOST_ONLINE
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         audited = await conn.fetch(
             "SELECT action, actor_id, actor_type, details FROM agent_admin_audit_log "
             "WHERE action LIKE 'agent.runner_host.%' ORDER BY id"

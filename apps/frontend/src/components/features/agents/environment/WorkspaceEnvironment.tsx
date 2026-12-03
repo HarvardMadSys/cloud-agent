@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -23,7 +24,6 @@ import type {
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { EnvironmentDialog } from './EnvironmentDialog';
-import { pollWhileVisible } from './visiblePolling';
 import { emptyEnvironment } from './EnvironmentManager';
 import {
   ACTIVE_STATES,

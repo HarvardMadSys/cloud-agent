@@ -2,32 +2,31 @@
 
 from __future__ import annotations
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
-from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pytest fixtures
-    UTC,
-    Storage,
-    _claim,
-    _create_job,
-    _reserve_shared_chat,
-    _settled,
-    append_follow_up,
-    asyncio,
-    datetime,
-    pool,
-    pytest,
-    store,
+import pytest
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+    settled as _settled,
 )
 from tests.support.db import due_stop, heartbeat_one
+from tests.support.follow_ups import append_follow_up
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, store: Storage):
+async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(
+    job_pool, job_store: Storage
+):
     """Deletion that lands while a worker starts leaves it nothing to run under."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -35,12 +34,12 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-deleted-while-starting", context_status="new"
     )
     first = sandbox["residency_generation"]
 
-    deleted = await store.conversation_commands.delete_sessions(
+    deleted = await job_store.conversation_commands.delete_sessions(
         thread_ids=[job["thread_id"]], user_id=job["user_id"]
     )
     assert [row["generation"] for row in deleted["released_residencies"]] == [first]
@@ -48,7 +47,7 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
     # The same, still-live attempt asks for a fresh residency to run the turn.
     # A new generation would be one the delete never released or closed.
     assert (
-        await store.residency.establish_residency(
+        await job_store.residency.establish_residency(
             thread_id=job["thread_id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -61,19 +60,19 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
         is None
     )
     # Nor can it deliver the prompt under the generation the delete released.
-    assert not await store.sandbox.admit_thread_sandbox_turn(
+    assert not await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=first, job_id=job["id"]
     )
     assert (
         await heartbeat_one(
-            store.residency,
+            job_store.residency,
             thread_id=job["thread_id"],
             generation=first,
             host="shared-runner",
         )
         is False
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         member = await conn.fetchrow(
             "SELECT residency_generation, residency_status, admitted_job_id "
             "FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -88,12 +87,12 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
 
 @pytest.mark.parametrize("archive_available", [False, True])
 async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
-    pool, store: Storage, archive_available: bool
+    job_pool, job_store: Storage, archive_available: bool
 ):
     """The last deleted chat takes its sandbox with it; the records stay."""
     from cloud_agent.workers.sandbox_deletion import retire_deleted_session_sandboxes
 
-    source, claim, sandbox = await _reserve_shared_chat(store)
+    source, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": source["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -101,13 +100,13 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-deleted-chats", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=source["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=source["id"],
@@ -116,15 +115,15 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         idle_timeout_seconds=1800,
         base_sha=source["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=source["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    sibling = await _create_job(store, task_prompt="forked sibling")
-    async with pool.acquire() as conn:
+    sibling = await _create_job(job_store, task_prompt="forked sibling")
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (
@@ -138,11 +137,11 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
 
     async def sweep() -> int:
         return await retire_deleted_session_sandboxes(
-            store, archive_available=AsyncMock(return_value=archive_available)
+            job_store, archive_available=AsyncMock(return_value=archive_available)
         )
 
     async def group() -> dict:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT state, stop_requested_at, deletion_state, deletion_discard "
                 "FROM agent_sandboxes WHERE id = $1",
@@ -152,7 +151,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         return dict(row)
 
     # One of its two chats remains: the sandbox is still in use.
-    await store.conversation_commands.delete_sessions(
+    await job_store.conversation_commands.delete_sessions(
         thread_ids=[source["thread_id"]], user_id="user-1"
     )
     assert await sweep() == 0
@@ -160,14 +159,14 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
 
     # The last chat goes. The running sandbox is asked to stop, and the host's
     # next heartbeat receives that stop; nothing is deleted yet.
-    await store.conversation_commands.delete_sessions(
+    await job_store.conversation_commands.delete_sessions(
         thread_ids=[sibling["thread_id"]], user_id="user-1"
     )
     assert await sweep() == 1
     stopping = await group()
     assert stopping["state"] == "stopping" and stopping["stop_requested_at"] is not None
     assert stopping["deletion_state"] == "none"
-    due = await due_stop(store.sandbox)(
+    due = await due_stop(job_store.sandbox)(
         thread_id=source["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
@@ -179,7 +178,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     # Once Docker reports it stopped, deletion is queued through the
     # administrator's path: archived first when a bucket exists.
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=source["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -198,7 +197,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     assert deleting["deletion_discard"] is (not archive_available)
     assert await sweep() == 0
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         events = await conn.fetch(
             "SELECT event_type, source, actor_id FROM agent_sandbox_events "
             "WHERE sandbox_id = $1 AND event_type IN "
@@ -210,68 +209,68 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         ("admin_delete_requested", "system", "user-deletion-sweeper"),
     ]
     # Hidden from the owner, kept in the database.
-    retained = await store.conversation_queries.get_job(source["id"])
+    retained = await job_store.conversation_queries.get_job(source["id"])
     assert retained is not None and retained["task_prompt"] == source["task_prompt"]
 
 
-async def test_manual_same_title_sets_provenance(store: Storage):
+async def test_manual_same_title_sets_provenance(job_store: Storage):
     """Saving the visible fallback without edits still records the owner's choice."""
-    job = await _create_job(store)
-    assert await store.conversation_commands.set_thread_title(
+    job = await _create_job(job_store)
+    assert await job_store.conversation_commands.set_thread_title(
         job_id=job["id"], user_id=job["user_id"], title=job["title"]
     )
-    saved = await store.conversation_queries.get_job(job["id"])
+    saved = await job_store.conversation_queries.get_job(job["id"])
     assert saved is not None and saved["title_source"] == "manual"
     assert saved["title"] == job["title"]
 
 
 async def test_a_cancelled_parent_released_by_the_platform_unblocks_its_queued_child(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A platform-side release that lands as ``cancelled`` is a turn boundary too.
 
     The child is already queued and becomes eligible as soon as the parent's
     terminal write commits, without waiting for a periodic sweep.
     """
-    parent = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    parent = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == parent["id"]
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
     )
     assert child is not None and child["state"] == "queued"
 
     assert (
-        await store.attempt_commands.request_cancel(job_id=parent["id"], user_id="user-1")
+        await job_store.attempt_commands.request_cancel(job_id=parent["id"], user_id="user-1")
         == "running"
     )
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=parent["id"], attempt_id=claim["attempt_id"]
     )
 
-    assert (await store.conversation_queries.get_job(parent["id"]))["state"] == "cancelled"
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(parent["id"]))["state"] == "cancelled"
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
     # And it is the next thing a runner is handed.
-    next_claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    next_claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
 async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Eligibility follows the parent state even if no terminal cleanup ran."""
-    parent = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    parent = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
     )
     assert child is not None and child["state"] == "queued"
     # A terminal parent without the scoped continuity cleanup, as can exist
     # in legacy data. Claiming does not depend on a second state update.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'failed', current_attempt_id = NULL WHERE id = $1",
             parent["id"],
@@ -280,40 +279,40 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
             "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() WHERE id = $1",
             claim["attempt_id"],
         )
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "queued"
-    next_claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
+    next_claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
 async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A succeeded parent with no membership cannot hand its follow-up a new sandbox."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
     )
     assert child is not None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1 WHERE id = $1",
             parent["id"],
         )
-    other = await _create_job(store, task_prompt="independent runnable turn")
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    other = await _create_job(job_store, task_prompt="independent runnable turn")
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == other["id"]
-    assert await _claim(store, worker_id="w2", lease_ttl_seconds=60) is None
+    assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is None
 
 
 @pytest.mark.parametrize("lost_field", ["context_status", "native_state"])
 async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
     lost_field: str,
 ):
     """A running group does not prove its member's native context is usable."""
-    parent, claim, sandbox = await _reserve_shared_chat(store)
+    parent, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": parent["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -321,19 +320,19 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-lost-member",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=parent["id"]
     )
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
     )
     assert child is not None and child["state"] == "queued"
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=parent["id"],
@@ -342,7 +341,7 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         idle_timeout_seconds=1800,
         base_sha=parent["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -350,7 +349,7 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         to_state="succeeded",
     )
     # Model legacy membership loss without the same-transaction tail cleanup.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             f"UPDATE agent_thread_sandbox_memberships SET {lost_field} = 'lost' "
             "WHERE thread_id = $1",
@@ -358,7 +357,7 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         )
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="w2",
             lease_ttl_seconds=60,
             host="shared-runner",
@@ -366,57 +365,57 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         )
         is None
     )
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "queued"
-    await store.attempt_commands.sweep_queued_follow_ups()
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "failed"
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
+    await job_store.attempt_commands.sweep_queued_follow_ups()
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "failed"
 
 
-async def test_a_success_that_skipped_settlement_is_refused_loudly(pool, store: Storage):
+async def test_a_success_that_skipped_settlement_is_refused_loudly(job_pool, job_store: Storage):
     """The store does not guess a native ordinal; a protocol slip fails, visibly."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
     with pytest.raises(ValueError, match="settle"):
-        await store.attempt_commands.transition(
+        await job_store.attempt_commands.transition(
             **fence, from_states=("running",), to_state="succeeded"
         )
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "running"
-    await _settled(pool, store, job["id"])
-    assert await store.attempt_commands.transition(
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
+    await _settled(job_pool, job_store, job["id"])
+    assert await job_store.attempt_commands.transition(
         **fence, from_states=("running",), to_state="succeeded"
     )
 
 
 async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A cancelled follow-up does not hide the parent's later completion.
 
     The newest *turn* is the cancelled child; the newest *activity* is the
     parent succeeding after it. The list must order by the latter.
     """
-    parent = await _create_job(store, task_prompt="first conversation")
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    parent = await _create_job(job_store, task_prompt="first conversation")
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == parent["id"]
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="never mind"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="never mind"
     )
     assert child is not None and child["state"] == "queued"
     assert (
-        await store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
+        await job_store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
         == "cancelled"
     )
-    other = await _create_job(store, task_prompt="second conversation")
-    before = await store.conversation_queries.list_conversations(user_id="user-1")
+    other = await _create_job(job_store, task_prompt="second conversation")
+    before = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert [item["job"]["id"] for item in before["conversations"]] == [other["id"], child["id"]]
 
-    await _settled(pool, store, parent["id"])
-    assert await store.attempt_commands.transition(
+    await _settled(job_pool, job_store, parent["id"])
+    assert await job_store.attempt_commands.transition(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -424,33 +423,33 @@ async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
         to_state="succeeded",
     )
 
-    after = await store.conversation_queries.list_conversations(user_id="user-1")
+    after = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert [item["job"]["id"] for item in after["conversations"]] == [child["id"], other["id"]]
-    finished = await store.conversation_queries.get_job(parent["id"])
+    finished = await job_store.conversation_queries.get_job(parent["id"])
     assert after["conversations"][0]["last_activity_at"] == finished["updated_at"]
 
 
 async def test_conversations_activity_counts_a_publication_of_an_earlier_turn(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Publication stamps the turns it included, and that is activity too."""
-    parent = await _create_job(store, task_prompt="first conversation")
+    parent = await _create_job(job_store, task_prompt="first conversation")
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="never mind"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="never mind"
     )
     assert child is not None
     assert (
-        await store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
+        await job_store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
         == "cancelled"
     )
-    other = await _create_job(store, task_prompt="second conversation")
-    before = await store.conversation_queries.list_conversations(user_id="user-1")
+    other = await _create_job(job_store, task_prompt="second conversation")
+    before = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert [item["job"]["id"] for item in before["conversations"]] == [other["id"], child["id"]]
     # What ``record_snapshot_publish`` writes on every included, succeeded
     # turn: the pull request, the commit, and a fresh ``updated_at``.
     published_at = datetime(2030, 1, 1, tzinfo=UTC)
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1, "
             "published_pr_url = 'https://example.test/pr/1', updated_at = $2 WHERE id = $1",
@@ -458,13 +457,13 @@ async def test_conversations_activity_counts_a_publication_of_an_earlier_turn(
             published_at,
         )
 
-    after = await store.conversation_queries.list_conversations(user_id="user-1")
+    after = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert [item["job"]["id"] for item in after["conversations"]] == [child["id"], other["id"]]
     assert after["conversations"][0]["last_activity_at"] == published_at
 
 
 async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
-    pool, store, monkeypatch
+    job_pool, job_store, monkeypatch
 ):
     """Pin the browser's receipt contract through the real SQL command and HTTP route.
 
@@ -483,9 +482,9 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     from cloud_agent.api.errors import install_domain_errors
     from cloud_agent.application import follow_ups
 
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    origin = await _create_job(store)
-    async with pool.acquire() as conn:
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    origin = await _create_job(job_store)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships SET fork_anchor_job_id = $1, forked_from_thread_id = $3 WHERE thread_id = $2",
             origin["id"],
@@ -501,13 +500,13 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-side-receipt", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -516,7 +515,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -524,7 +523,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
         to_state="succeeded",
     )
     command_rows = []
-    settle_queue = store.pending_messages.settle_queue
+    settle_queue = job_store.pending_messages.settle_queue
 
     async def capture_command_row(**kwargs):
         outcome = await settle_queue(**kwargs)
@@ -532,16 +531,16 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
             command_rows.append(outcome.job)
         return outcome
 
-    monkeypatch.setattr(store.pending_messages, "settle_queue", capture_command_row)
+    monkeypatch.setattr(job_store.pending_messages, "settle_queue", capture_command_row)
     # Every turn runs on one of its owner's connections; the message names it.
     use_test_cipher(monkeypatch)
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
-    connection = await verified_connection(store, job["user_id"], models=(job["model"],))
+    connection = await verified_connection(job_store, job["user_id"], models=(job["model"],))
     app = FastAPI()
     app.include_router(routes.router)
     install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": job["user_id"]}
-    app.dependency_overrides[get_storage] = lambda: store
+    app.dependency_overrides[get_storage] = lambda: job_store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     app.dependency_overrides[get_owner_directory] = lambda: None
     monkeypatch.setattr(follow_ups, "require_entitled_repo", AsyncMock())
@@ -581,7 +580,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
             origin["id"]: "main-2",
         }
         assert {key: normalized_ids.get(receipt[key], receipt[key]) for key in contract} == contract
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT count(*) FROM agent_jobs WHERE thread_id = $1", job["thread_id"]
@@ -589,10 +588,10 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
                 == 2
             )
 
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=job["user_id"], archived=True
     )
-    refused = await store.session_fork.prepare_session_fork(
+    refused = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="archived-side",

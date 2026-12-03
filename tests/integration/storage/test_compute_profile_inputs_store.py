@@ -11,7 +11,6 @@ import tarfile
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from tests.integration.storage.test_host_pool_store import db as db, store as store
 
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
@@ -46,9 +45,9 @@ def _fingerprint(text: str) -> tuple[int, str]:
     return len(data), hashlib.sha256(data).hexdigest()
 
 
-async def test_created_profile_reads_back_byte_identical_inputs(store):
+async def test_created_profile_reads_back_byte_identical_inputs(host_pool_store):
     """A key's final newline and CRLF or padded files are not rewritten on the way in."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     secrets = ComputeSecretStore(repo, key="x" * 32)
     commands = ComputeCommands(
         repository=repo,

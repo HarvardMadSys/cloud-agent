@@ -15,6 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { setPageHidden } from '@/test/pageVisibility';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
@@ -493,6 +494,32 @@ describe('IntegrationsView', () => {
       });
       expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not look again for GitHub while the page is hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      mockedGetIntegrations.mockResolvedValue({
+        providers: [unloadedGithub(), integrations.providers[1]],
+      });
+      await act(async () => {
+        render(<IntegrationsView />);
+      });
+      const calls = mockedGetIntegrations.mock.calls.length;
+      act(() => setPageHidden(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls);
+      act(() => setPageHidden(false));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      setPageHidden(false);
       vi.useRealTimers();
     }
   });

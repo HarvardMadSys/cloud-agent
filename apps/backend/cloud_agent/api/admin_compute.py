@@ -96,6 +96,28 @@ async def create_deployment_profile(
     return {"profile": profile}
 
 
+@router.get("/compute-deployment-profiles")
+async def setups(
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """List every saved setup and what still keeps it; never a bundle, input or key."""
+    return await commands.setups()
+
+
+@router.delete("/compute-deployment-profiles/{profile_id}")
+async def remove_setup(
+    profile_id: str,
+    request: Request,
+    payload: RemoveComputeRequest,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Forget an unused setup and name the tunnel accounts it left on the control plane."""
+    result = await commands.remove_setup(profile_id, expected_revision=payload.expected_revision)
+    await _audit(request, actor, "profile.remove", profile_id=profile_id)
+    return result
+
+
 @router.get("/compute-automatic-setup")
 async def automatic_setup_status(
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -206,6 +228,20 @@ async def update_connection(
     connection = await commands.update_connection(connection_id, payload)
     await _audit(request, actor, "connection.update", connection_id=connection_id)
     return {"connection": connection}
+
+
+@router.delete("/compute-connections/{connection_id}")
+async def remove_connection(
+    connection_id: str,
+    request: Request,
+    payload: RemoveComputeRequest,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, bool]:
+    """Forget an unused account or SSH key together with its encrypted credential."""
+    await commands.remove_connection(connection_id, expected_revision=payload.expected_revision)
+    await _audit(request, actor, "connection.remove", connection_id=connection_id)
+    return {"removed": True}
 
 
 @router.post("/compute-connections/{connection_id}/validate")

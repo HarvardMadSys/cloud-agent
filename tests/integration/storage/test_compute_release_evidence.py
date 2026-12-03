@@ -12,13 +12,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_compute_workflow import (
-    db as db,
-    hosts as hosts,
-    rig,
-    run_next,
-    store as store,
-)
+from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
@@ -77,9 +71,9 @@ async def released(r, allocation_id: str, *, then: str | None = None) -> dict | 
 
 
 async def test_a_delete_receipt_survives_a_crash_and_its_retry_never_deletes_again(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r, allocation_id = await ready(store, hosts, monkeypatch)
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
     terminal = gone(r)
     r.provider.release.return_value = ProviderReceipt(
         outcome="confirmed", resource=terminal.ref, observation=terminal
@@ -124,9 +118,11 @@ async def test_a_delete_receipt_survives_a_crash_and_its_retry_never_deletes_aga
     assert shown == {key: value for key, value in receipt.items() if key != "operation_id"}
 
 
-async def test_a_lost_worker_generation_cannot_write_its_held_read(db, store, hosts, monkeypatch):
+async def test_a_lost_worker_generation_cannot_write_its_held_read(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
     """A read held across its lease's loss, a reclaim and a release changes nothing."""
-    r, allocation_id = await ready(store, hosts, monkeypatch)
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
     inspect = await queue(r, "inspect", allocation_id)
     started, release_read = asyncio.Event(), asyncio.Event()
     live = r.observation
@@ -147,7 +143,7 @@ async def test_a_lost_worker_generation_cannot_write_its_held_read(db, store, ho
     assert claimed["id"] == inspect["id"]
     stale_run = asyncio.create_task(r.worker.execute_claimed(claimed))
     await started.wait()
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET lease_expires_at=NOW()-INTERVAL '1 second'"
             " WHERE id=$1",
@@ -169,9 +165,9 @@ async def test_a_lost_worker_generation_cannot_write_its_held_read(db, store, ho
 
 @pytest.mark.parametrize("late", ["read_failure", "identity_mismatch"])
 async def test_a_late_failed_or_foreign_read_does_not_taint_a_terminal_row(
-    db, store, hosts, monkeypatch, late
+    host_pool_db, host_pool_store, hosts, monkeypatch, late
 ):
-    r, allocation_id = await ready(store, hosts, monkeypatch)
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
     inspect = await released(r, allocation_id, then="inspect")
     before = await r.repo.get_allocation(allocation_id)
     if late == "read_failure":
@@ -191,10 +187,10 @@ async def test_a_late_failed_or_foreign_read_does_not_taint_a_terminal_row(
 
 
 async def test_absence_without_identity_yields_only_to_an_observation_naming_one(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """Never-created absence is a local record, not proof about any resource."""
-    r = await rig(store, hosts, monkeypatch)
+    r = await rig(host_pool_store, hosts, monkeypatch)
     allocation_id = r.op["allocation_id"]
     await r.repo.observe_allocation(
         allocation_id=allocation_id,
@@ -213,9 +209,9 @@ async def test_absence_without_identity_yields_only_to_an_observation_naming_one
 
 
 async def test_a_released_server_not_yet_seen_gone_is_still_read_and_only_read(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r, allocation_id = await ready(store, hosts, monkeypatch)
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
     live = r.observation
     terminating = live.model_copy(
         update={
@@ -242,7 +238,7 @@ async def test_a_released_server_not_yet_seen_gone_is_still_read_and_only_read(
     for mutation in ("extend", "rotate", "upgrade", "retire"):
         with pytest.raises(ValueError, match=r"^release_committed$"):
             await queue(r, mutation, allocation_id)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         # Due for a read, and close enough to its lease end that a live server renews.
         await conn.execute(
             """UPDATE agent_compute_allocations
@@ -266,7 +262,7 @@ async def test_a_released_server_not_yet_seen_gone_is_still_read_and_only_read(
     # The provider ends it; the waiting release finishes on that read.
     terminal = gone(r, status=200, raw_state="terminated")
     r.provider.inspect.return_value = terminal
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE allocation_id=$1",
             allocation_id,
@@ -293,10 +289,10 @@ async def test_a_released_server_not_yet_seen_gone_is_still_read_and_only_read(
 
 
 async def test_an_absence_past_its_lease_is_recorded_as_that_fallback(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r, allocation_id = await ready(store, hosts, monkeypatch)
-    async with db.acquire() as conn:
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_allocations
                SET expires_at=NOW()-INTERVAL '1 hour',expiration_known=TRUE WHERE id=$1""",
@@ -318,9 +314,9 @@ async def test_an_absence_past_its_lease_is_recorded_as_that_fallback(
 
 
 async def test_a_delete_not_found_inside_the_lease_never_completes_a_release(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r, allocation_id = await ready(store, hosts, monkeypatch)
+    r, allocation_id = await ready(host_pool_store, hosts, monkeypatch)
 
     async def not_found(ref, intent):
         r.provider.inspect.side_effect = ProviderError("resource_visibility_unknown", "not found")
@@ -338,9 +334,9 @@ async def test_a_delete_not_found_inside_the_lease_never_completes_a_release(
 
 
 async def test_a_server_whose_provider_resource_was_never_created_says_so(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
+    r = await rig(host_pool_store, hosts, monkeypatch)
     r.provider.acquire.side_effect = ProviderError("invalid_configuration", "refused")
     failed = await run_next(r)
     assert failed["state"] in {"failed", "blocked"}, failed

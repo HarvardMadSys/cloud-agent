@@ -9,7 +9,13 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
+#: An attempt as the relay's fence names it: its job, its id and its lease generation.
+AttemptFence = tuple[str, int, int]
 
 
 class CredentialQueries(Protocol):
@@ -46,6 +52,19 @@ class CredentialQueries(Protocol):
         handed to the runner as a server whose every call fails, and the model
         would spend its budget discovering that one tool at a time instead of
         being offered nothing at all.
+        """
+        ...
+
+    async def live_mcp_connections(
+        self, attempts: Collection[AttemptFence]
+    ) -> dict[AttemptFence, set[int]]:
+        """Name, in one read, the MCP connections each attempt may still hold a session to.
+
+        For each attempt, the connections of the bindings
+        :meth:`resolve_model_credential` returns for it, with no residency,
+        that are enabled, not deleted, its job owner's own and not disabled.
+        An attempt that read refuses, or one with no such binding, is absent.
+        The session reaper asks this once for every attempt holding a session.
         """
         ...
 

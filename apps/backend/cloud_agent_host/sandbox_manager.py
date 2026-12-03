@@ -297,6 +297,11 @@ async def _shut_down(
                 ),
             )
         cleanup("shared_supervisor", supervisor.close)
+    if context.retained_manager is not None:
+        # Releasing a container's last observer cursor closes its census
+        # channel, which the supervisor's close has done for every cursor it
+        # held. Whatever channel is left would outlive the manager.
+        cleanup("census_channels", context.retained_manager.close_census_channels)
     if archive_boundary_started:
         assert context.archive_boundary is not None
         cleanup("sandbox_archive_service", context.archive_boundary.close)

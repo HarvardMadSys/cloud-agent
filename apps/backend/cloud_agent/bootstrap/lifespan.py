@@ -600,8 +600,9 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         # including when a later setup step fails.
         entered = True
         # Each listener owns upstream sockets in its own process, even when it
-        # does not run the control plane's grant reaper or maintenance.
-        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage))
+        # does not run the control plane's grant reaper or maintenance, and
+        # reaps them; only the background one expires and applies approvals.
+        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage, background=background))
         # Created per process, but worker tasks remain lazy until a selected
         # file/terminal record is actually offered.
         local_measurement_writer = MeasurementWriter()

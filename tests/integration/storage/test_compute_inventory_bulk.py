@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 from time import perf_counter
 
 import pytest
-from tests.integration.storage.test_host_pool_store import db as db
 from tests.support.db import assert_pool_idle
 
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
@@ -100,9 +99,11 @@ async def seed_inventory(db, count):
 
 
 @pytest.mark.parametrize("count", [0, 1, 100])
-async def test_inventory_query_count_is_constant_and_payload_matches_single_reads(db, count):
-    await seed_inventory(db, count)
-    legacy_pool = CountedPool(db)
+async def test_inventory_query_count_is_constant_and_payload_matches_single_reads(
+    host_pool_db, count
+):
+    await seed_inventory(host_pool_db, count)
+    legacy_pool = CountedPool(host_pool_db)
     legacy_repo = PostgresComputeResourceRepository(legacy_pool)
     async with (
         legacy_pool.acquire() as conn,
@@ -116,7 +117,7 @@ async def test_inventory_query_count_is_constant_and_payload_matches_single_read
         ("server_inventory", 7),
         ("scheduling_inventory", 6),
     ):
-        pool = CountedPool(db)
+        pool = CountedPool(host_pool_db)
         result = await getattr(PostgresComputeResourceRepository(pool), method)()
         allocations = (
             result
@@ -126,16 +127,16 @@ async def test_inventory_query_count_is_constant_and_payload_matches_single_read
         assert allocations == expected
         assert pool.calls == queries
         assert pool.acquisitions == 1
-        await assert_pool_idle(db)
+        await assert_pool_idle(host_pool_db)
         print(
             f"{method} N={count}: queries={pool.calls}, pool_hold_ms={pool.held_seconds * 1000:.3f}; "
             f"legacy_queries={legacy_pool.calls}, legacy_pool_hold_ms={legacy_pool.held_seconds * 1000:.3f}"
         )
 
 
-async def test_bulk_operation_windows_match_per_allocation_queries(db):
-    await seed_inventory(db, 2)
-    async with db.acquire() as conn:
+async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db):
+    await seed_inventory(host_pool_db, 2)
+    async with host_pool_db.acquire() as conn:
         await conn.execute("""
             INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
             SELECT 'op-'||a||'-'||n,'request-'||a||'-'||n,'fingerprint','allocation-'||a,
@@ -149,7 +150,7 @@ async def test_bulk_operation_windows_match_per_allocation_queries(db):
                    ('old-renew','old-renew','f','allocation-1','extend','unknown',NOW()-interval '3 days'),
                    ('old-inspect','old-inspect','f','allocation-2','inspect','waiting',NOW()-interval '4 days')
         """)
-    repository = PostgresComputeResourceRepository(db)
+    repository = PostgresComputeResourceRepository(host_pool_db)
     snapshot = await repository.scheduling_inventory()
     for allocation in snapshot.allocations:
         allocation_id = allocation["id"]
@@ -163,29 +164,29 @@ async def test_bulk_operation_windows_match_per_allocation_queries(db):
     assert "old-renew" in {row["id"] for row in snapshot.lifecycle_operations["allocation-1"]}
 
 
-async def test_bulk_children_and_operations_use_the_allocation_snapshot(db):
-    await seed_inventory(db, 1)
+async def test_bulk_children_and_operations_use_the_allocation_snapshot(host_pool_db):
+    await seed_inventory(host_pool_db, 1)
 
     async def change_after_allocation_read():
-        async with db.acquire() as conn:
+        async with host_pool_db.acquire() as conn:
             await conn.execute("UPDATE agent_compute_nodes SET name='changed'")
             await conn.execute("""
                 INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind)
                 VALUES ('later','later','f','allocation-1','extend')
             """)
 
-    pool = CountedPool(db, after_first_fetch=change_after_allocation_read)
+    pool = CountedPool(host_pool_db, after_first_fetch=change_after_allocation_read)
     snapshot = await PostgresComputeResourceRepository(pool).scheduling_inventory()
     assert snapshot.allocations[0]["nodes"][0]["name"] == "node-1"
     assert snapshot.operations == {}
-    later = await PostgresComputeResourceRepository(db).scheduling_inventory()
+    later = await PostgresComputeResourceRepository(host_pool_db).scheduling_inventory()
     assert later.allocations[0]["nodes"][0]["name"] == "changed"
     assert later.operations["allocation-1"][0]["id"] == "later"
 
 
-async def test_bulk_host_admission_matches_single_host_deadlines_and_holds(db):
-    await seed_inventory(db, 8)
-    async with db.acquire() as conn:
+async def test_bulk_host_admission_matches_single_host_deadlines_and_holds(host_pool_db):
+    await seed_inventory(host_pool_db, 8)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_runner_hosts(host,credential_hash) VALUES ('legacy','test')"
         )
@@ -207,8 +208,8 @@ async def test_bulk_host_admission_matches_single_host_deadlines_and_holds(db):
         await conn.execute(
             "UPDATE agent_host_admission_holds SET scope='all_claims' WHERE host='host-8'"
         )
-    inventory = await PostgresComputeResourceRepository(db).server_inventory()
-    async with db.acquire() as conn:
+    inventory = await PostgresComputeResourceRepository(host_pool_db).server_inventory()
+    async with host_pool_db.acquire() as conn:
         for host in inventory["hosts"]:
             assert (
                 host["allows_new_groups"],

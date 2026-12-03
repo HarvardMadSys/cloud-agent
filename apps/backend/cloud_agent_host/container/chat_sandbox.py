@@ -38,6 +38,7 @@ import tty
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
+from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, inspect_many
@@ -145,6 +146,8 @@ class ChatSandboxManager(
         # observer startup/rotation and its live cursors therefore need one
         # critical section per container; other containers do not wait on it.
         self._guest_observers = GuestObserverLocks()
+        # Each container's long-lived census helper, while windows are open there.
+        self._census_channels = CensusChannels()
 
     # ── the group network ──────────────────────────────────────────────
     #
