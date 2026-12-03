@@ -185,6 +185,8 @@ _DECLARED_AFTER_0114 = {
     "agent.local_account.provision_invite",
     "agent.local_account.provision_revoke",
     "agent.source_control.github_app_created",
+    "agent.compute.profile.remove",
+    "agent.compute.connection.remove",
 }
 
 
