@@ -397,12 +397,27 @@ async def _bounded_body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
-def _decoded(body: bytes) -> Any:
-    """A request body as JSON; ``None`` when it is not, or is nested too deep to read."""
+def _decoded(body: bytes) -> tuple[Any, list[str]]:
+    """A request body as JSON, and the keys of its top-level object as written.
+
+    The keys keep every repeat, in order, where the decoded object keeps only
+    the last of each. They are ``[]`` when the top level is not an object, and
+    the whole is ``(None, [])`` when the body is not JSON, or is nested too
+    deep to read.
+    """
+    written: list[tuple[str, Any]] = []
+
+    def members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        nonlocal written
+        # Objects are decoded innermost first, so the top-level one comes last.
+        written = pairs
+        return dict(pairs)
+
     try:
-        return json.loads(body)
+        document = json.loads(body, object_pairs_hook=members)
     except (ValueError, RecursionError):
-        return None
+        return None, []
+    return document, [key for key, _ in written] if isinstance(document, dict) else []
 
 
 def _named_model(document: Any) -> str | None:
@@ -444,8 +459,9 @@ def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
 #: three from, and its ``user_config``, from which the proxy builds a router of
 #: the request's own with whatever model list it carries (as LiteLLM 1.112's
 #: proxy reads them). No agent CLI sends them. Checked only at the top level,
-#: which is the only place a gateway reads them; a gateway that adds another
-#: such field belongs here.
+#: which is the only place a gateway reads them, in any letter case
+#: (:func:`_names_one_model`); a gateway that adds another such field belongs
+#: here.
 _MODEL_ROUTING_FIELDS = frozenset(
     {
         "models",
@@ -459,11 +475,32 @@ _MODEL_ROUTING_FIELDS = frozenset(
 )
 
 
-def _admit_inference(admitted: _Admitted, model: str | None, document: Any) -> None:
-    """Check the request names a model the connection lists, and only that one, or refuse."""
+def _names_one_model(keys: list[str]) -> bool:
+    """Whether a body's top-level ``keys`` name a model only as ``model``, and once.
+
+    The relay reads the exact name, and forwards the body unchanged to a
+    gateway that may not: Go's ``encoding/json`` fills a field from any letter
+    case of its name (``Model``, ``FALLBACKS``, a long s for an ``s``), so the
+    names are compared case-folded.
+    """
+    folded = [key.casefold() for key in keys]
+    return folded.count("model") == 1 and _MODEL_ROUTING_FIELDS.isdisjoint(folded)
+
+
+def _admit_inference(
+    admitted: _Admitted, model: str | None, document: Any, keys: list[str]
+) -> None:
+    """Check the request names a model the connection lists, and only that one, or refuse.
+
+    ``keys`` are the body's top-level keys as written (:func:`_decoded`).
+    """
     if model is None:
         raise _Refused(400, "invalid_request", "The request body must be JSON naming a model.")
-    if _MODEL_ROUTING_FIELDS & set(document):
+    if len(set(keys)) != len(keys):
+        # Python keeps the last of repeated keys, and a gateway may keep the
+        # first: the two could read different models from one body.
+        raise _Refused(400, "invalid_request", "The request body repeats a field.")
+    if not _names_one_model(keys):
         raise _Refused(
             403,
             "model_not_allowed",
@@ -565,7 +602,7 @@ async def _admit(
     if store is None:
         raise _Refused(503, "relay_unavailable", "The model relay has no database configured.")
     body = await _bounded_body(request) if request.method == "POST" else b""
-    document = _decoded(body) if body else None
+    document, keys = _decoded(body) if body else (None, [])
     model = _named_model(document)
     caller = await store.operator_models.resolve_model_relay_caller(
         thread_id=residency["thread_id"],
@@ -583,7 +620,7 @@ async def _admit(
         raise _Refused(404, "not_found", "This relay does not forward that path.")
     admitted.route = route
     if route.inference:
-        _admit_inference(admitted, model, document)
+        _admit_inference(admitted, model, document, keys)
     return admitted, presented[0], body
 
 
