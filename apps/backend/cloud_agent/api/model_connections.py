@@ -751,6 +751,23 @@ async def discover_for_form(
     )
 
 
+#: What a verified commit compares besides the connection being live
+#: (``commit_verified_update``): a new key or Base URL and a disable raise a
+#: revision; a model edit raises none, so the list and its facts count too.
+_GUARDED_COLUMNS = ("credential_revision", "config_revision", "models", "model_checks")
+
+
+async def _require_unchanged(store: _Storage, user_id: str, row: dict[str, Any]) -> None:
+    """Refuse as a guarded commit would once the connection moved on from ``row``.
+
+    404 once it is deleted, 409 once it changed: an answer about ``row`` would
+    speak of a key, models or a connection that are no longer this one's.
+    """
+    live = await _live(store, user_id, row["id"])
+    if any(live[column] != row[column] for column in _GUARDED_COLUMNS):
+        raise _changed()
+
+
 def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPException:
     """Why a refresh that could read neither listing wrote nothing, and what helps.
 
@@ -787,13 +804,14 @@ async def refresh_efforts(
     listing that cannot be read changes nothing it describes: its APIs keep
     the facts last read, and ``kept_previous_efforts`` says so when that
     listing was read before. When neither listing can be read, nothing is
-    written and the check is spent: 422 ``model_connection_key_refused`` when
-    the provider refused the key, from both listings (401 or 403) or with a
-    401 from one that answered it before, which a new key fixes and a retry
-    does not, and
-    ``model_connection_listing_unavailable`` otherwise. Nothing else
-    changes and no running process is closed: a turn re-checks its level when
-    it is claimed.
+    written and the check is spent. A connection deleted or changed meanwhile
+    answers 404 or 409, as for a write; otherwise 422
+    ``model_connection_key_refused`` when the provider refused the key, from
+    both listings (401 or 403) or with a 401 from one that answered it before,
+    which a new key fixes and a retry does not, and
+    ``model_connection_listing_unavailable`` otherwise. Nothing else changes
+    and no running process is closed: a turn re-checks its level when it is
+    claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -820,6 +838,8 @@ async def refresh_efforts(
     )
     refreshed = refreshed_efforts(current, read.facts)
     if refreshed is None:
+        # No commit guards this answer, so check what it would have.
+        await _require_unchanged(store, user_id, row)
         raise _nothing_read(read, current)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,

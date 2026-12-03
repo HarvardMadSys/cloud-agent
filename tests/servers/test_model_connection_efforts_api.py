@@ -152,6 +152,67 @@ async def test_a_refresh_overtaken_by_an_edit_writes_nothing(listings):
     assert kept["efforts"]["chat_completions"]["status"] == "unknown"
 
 
+async def _rotate(connections: FakeModelConnections, connection_id: str) -> None:
+    row = copy.deepcopy(connections.rows[connection_id])
+    await connections.commit_verified_update(
+        user_id="owner-1",
+        connection_id=connection_id,
+        expected=row,
+        changes={"api_key_ciphertext": "a-newer-key-ciphertext"},
+        model_checks=row["model_checks"],
+    )
+
+
+async def _disable(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.update_model_connection(
+        user_id="owner-1", connection_id=connection_id, changes={"enabled": False}
+    )
+
+
+async def _remove_a_model(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.update_model_connection(
+        user_id="owner-1", connection_id=connection_id, changes={"models": ["gpt-4.1"]}
+    )
+
+
+async def _delete(connections: FakeModelConnections, connection_id: str) -> None:
+    await connections.delete_model_connection(user_id="owner-1", connection_id=connection_id)
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "kind"),
+    [
+        (_rotate, 409, "model_connection_changed"),
+        (_disable, 409, "model_connection_changed"),
+        (_remove_a_model, 409, "model_connection_changed"),
+        (_delete, 404, "model_connection_not_found"),
+    ],
+    ids=["key-rotated", "disabled", "model-removed", "deleted"],
+)
+async def test_a_refresh_that_reads_nothing_answers_for_the_connection_as_it_is_now(
+    listings, change, status, kind
+):
+    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
+    store = _Store()
+    view = await _create(store)
+    listings.answers.clear()
+    # Both listings refuse the key the refresh reads with: on its own, the
+    # owner would be told to update that key.
+    listings.failures = (401, 401)
+
+    async def changed_meanwhile(kwargs):
+        await change(store.model_connections, view["id"])
+
+    listings.during = changed_meanwhile
+    async with await _client(_settings_app(store)) as client:
+        late = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    # As a refresh that read something would answer: the 422 would speak of a
+    # key, models or a connection that are no longer this connection's.
+    assert late.status_code == status, late.text
+    assert late.json()["detail"]["error"]["type"] == kind
+
+
 #: What a read stores for an API whose listing could not be read.
 _UNREAD = {"status": "unknown", "levels": [], "source": "", "reason": "listing_unavailable"}
 
