@@ -8,7 +8,9 @@ What has to hold:
 * a thread's values are flat, so a tab can compare two of its pushes;
 * the owner's tabs told of the same changes share one read of them; a tab told
   of other or newer changes, or opened meanwhile, reads its own and gets
-  exactly its own, and a failed shared read ends every tab that waited on it;
+  exactly its own; a tab that goes away leaves the read to the others; a
+  shared read that fails is made once more, and ends every tab that waited on
+  it only if that fails too;
 * a job's changed usage reaches it with its value, from this process's store
   as from a notification; the queue and tool approvals as hints to read again;
 * a row that is gone is reported as deleted, not silently skipped;
@@ -544,7 +546,51 @@ async def test_a_tab_opened_meanwhile_reads_only_its_own_changes_and_the_others_
         assert await _quiet(tab), "the new tab is sent nothing of the job it was never told of"
 
 
-async def test_a_failed_shared_read_ends_every_tab_that_waited_on_it():
+async def test_a_tab_that_goes_away_leaves_the_shared_rows_read_to_the_others():
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
+    signal = _listening()
+    leaving, staying = await _open_tabs(queries, signal, 2)
+    _notify(signal, "job", "ajob_1")
+    gone = asyncio.create_task(anext(leaving))
+    await asyncio.sleep(0.05)
+    kept = asyncio.create_task(anext(staying))
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 1, "the staying tab joined the read the leaving tab started"
+
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(kept, AT_ONCE_S)) == ("job", "ajob_1", 2)
+    assert len(queries.reads) == 1
+    await staying.aclose()
+
+
+async def test_a_shared_read_that_fails_once_is_made_once_more_for_every_tab():
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
+    signal = _listening()
+    tabs = await _open_tabs(queries, signal, 3)
+    _notify(signal, "job", "ajob_1")
+    frames = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+    queries.error = ConnectionError("one connection went away")
+    queries.let_go()
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 2 and not any(frame.done() for frame in frames)
+
+    queries.error = None
+    queries.let_go()
+    for frame in frames:
+        assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("job", "ajob_1", 2)
+    assert len(queries.reads) == 2, "the tabs shared the read and the one made after it failed"
+    assert subscribers(signal, OWNER) == 3, "no tab's stream ended"
+    for tab in tabs:
+        await tab.aclose()
+
+
+async def test_a_shared_read_that_fails_twice_ends_every_tab_that_waited_on_it():
     queries = GatedQueries()
     signal = _listening()
     tabs = await _open_tabs(queries, signal, 3)
@@ -553,6 +599,9 @@ async def test_a_failed_shared_read_ends_every_tab_that_waited_on_it():
     await asyncio.sleep(0.05)
     assert len(queries.reads) == 1
     queries.error = ConnectionError("the database went away")
+    queries.let_go()
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 2 and not any(frame.done() for frame in frames)
     queries.let_go()
     for frame in frames:
         with pytest.raises(ConnectionError):
@@ -569,7 +618,7 @@ async def test_a_failed_shared_read_ends_every_tab_that_waited_on_it():
     await asyncio.sleep(0.05)
     queries.let_go()
     assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("job", "ajob_1", 3)
-    assert len(queries.reads) == 2
+    assert len(queries.reads) == 3
     await tab.aclose()
 
 

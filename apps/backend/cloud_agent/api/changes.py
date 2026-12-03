@@ -130,6 +130,9 @@ async def _rows(
     the same changes, so the tabs share one read: one of exactly these rows,
     made since the newest notification among them. A tab whose changes differ
     (it opened later, or was still sending when one arrived) reads its own.
+    The tabs that share a read get the same row objects, so a tab only reads
+    them: each frame is built anew (``_job``, ``_thread``), and no row is
+    changed.
     """
     job_ids, thread_ids = sorted(changes.jobs), sorted(changes.threads)
     return await signal.reads.read(
