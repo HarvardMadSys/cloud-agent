@@ -5,13 +5,20 @@ Pure decisions, no I/O, so every rule is testable on its own. The relay
 :func:`check_push_commands` about each push.
 
 **Three outcomes, and only one of them speaks as the user.** A request that
-targets the conversation's own repository and is on the allowlist is sent with
-the owner's GitHub token (``CREDENTIAL``). A request that is not about that
-repository is forwarded with no credential at all (``ANONYMOUS``), so an agent
-can still read public repositories and pages, but as nobody. A request that
-targets the conversation's repository and is not allowed is refused
-(``REFUSE``): a repository's administration, its secrets, its security alerts
-and advisories, and branch deletion stay out of reach.
+targets the conversation's own repository and is allowed is sent with the
+owner's GitHub token (``CREDENTIAL``), as are the reads of ``/user`` and
+``/rate_limit`` that ``gh`` makes first (``_ACCOUNT_READS``). A request that is
+not about that repository is forwarded with no credential at all
+(``ANONYMOUS``), so an agent can still read public repositories and pages, but
+as nobody. GraphQL, which can name any repository, is refused (``REFUSE``), and
+so is a request about the conversation's repository that is not allowed:
+deleting a branch or a tag, or pushing or creating any ref but a branch
+(:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
+allowlist does not hold (``_WRITE_ALLOWLIST``); a read of the repository's
+administration and secrets, or of its security alerts and advisories
+(``_DENIED_READS``); an API path with an empty segment or a backslash, which
+GitHub could route differently from these rules; and anything but git's smart
+HTTP protocol at its Git address.
 
 The repository check is the whole reason the user's token may be used here.
 GitHub cannot narrow a user token to one repository, so this module does.
