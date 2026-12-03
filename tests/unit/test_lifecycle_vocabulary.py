@@ -264,28 +264,6 @@ def test_every_attempt_status_the_code_names_is_one_the_schema_accepts() -> None
     assert not rejected, f"attempt statuses the schema rejects: {sorted(rejected)}"
 
 
-def test_attempt_statuses_are_distinct_values() -> None:
-    """Two constants sharing a value would collapse two lifecycle outcomes.
-
-    ``aborted`` and ``superseded`` in particular must not alias: the first does
-    not spend a retry, the second does.
-    """
-    values = [
-        execution.ATTEMPT_RUNNING,
-        execution.ATTEMPT_SUPERSEDED,
-        execution.ATTEMPT_FINISHED,
-        execution.ATTEMPT_ABORTED,
-    ]
-    assert len(set(values)) == len(values), f"duplicate attempt status values: {values}"
-    assert execution.ATTEMPT_ABORTED != execution.ATTEMPT_SUPERSEDED
-
-
-def test_event_names_are_distinct_and_non_empty() -> None:
-    events = {execution.EVENT_ATTEMPT_SUPERSEDED, execution.EVENT_ATTEMPT_ABORTED}
-    assert len(events) == 2
-    assert all(event and event == event.strip() for event in events)
-
-
 # ── the inline literals agree, even though they are not refactored ────────
 
 

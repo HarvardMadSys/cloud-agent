@@ -20,6 +20,7 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
+from tests.support.db import due_stop, heartbeat_one
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -64,10 +65,13 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(pool, sto
         **fence, residency_generation=first, job_id=job["id"]
     )
     assert (
-        await store.residency.heartbeat_residency(
-            thread_id=job["thread_id"], generation=first, host="shared-runner", ttl_seconds=120
+        await heartbeat_one(
+            store.residency,
+            thread_id=job["thread_id"],
+            generation=first,
+            host="shared-runner",
         )
-        is None
+        is False
     )
     async with pool.acquire() as conn:
         member = await conn.fetchrow(
@@ -121,13 +125,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     )
     sibling = await _create_job(store, task_prompt="forked sibling")
     async with pool.acquire() as conn:
-        # The settled turn's publication finished, as it would before a
-        # sandbox can stop.
-        await conn.execute("UPDATE agent_sandbox_snapshots SET state = 'published'")
-        await conn.execute(
-            "UPDATE agent_sandboxes SET snapshot_state = 'quiescent' WHERE id = $1",
-            sandbox["sandbox_id"],
-        )
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (
@@ -170,7 +167,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
     stopping = await group()
     assert stopping["state"] == "stopping" and stopping["stop_requested_at"] is not None
     assert stopping["deletion_state"] == "none"
-    due = await store.sandbox.due_thread_sandbox_stop(
+    due = await due_stop(store.sandbox)(
         thread_id=source["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
@@ -288,19 +285,16 @@ async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
-async def test_queued_cleanup_fails_tail_after_success_without_retained_context(
+async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox(
     pool,
     store: Storage,
 ):
-    """Legacy success cannot cause a queued follow-up to start a fresh sandbox."""
+    """A succeeded parent with no membership cannot hand its follow-up a new sandbox."""
     parent = await _create_job(store)
     child = await append_follow_up(
         pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
     )
-    grandchild = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="third turn"
-    )
-    assert child is not None and grandchild is not None
+    assert child is not None
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1 WHERE id = $1",
@@ -310,11 +304,6 @@ async def test_queued_cleanup_fails_tail_after_success_without_retained_context(
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == other["id"]
     assert await _claim(store, worker_id="w2", lease_ttl_seconds=60) is None
-    await store.attempt_commands.sweep_queued_follow_ups()
-    for pending in (child, grandchild):
-        saved = await store.conversation_queries.get_job(pending["id"])
-        assert saved["state"] == "failed"
-        assert "predates retained-session continuity" in saved["detail"]
 
 
 @pytest.mark.parametrize("lost_field", ["context_status", "native_state"])

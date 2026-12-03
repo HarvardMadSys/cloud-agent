@@ -8,8 +8,8 @@ the bytes is someone else's job, injected here as :class:`ProtocolTransport`.
 
 **Versions are negotiated, never assumed.** A server is asked what it supports
 and the newest revision this platform implements is chosen. Sending a modern
-header to a legacy server produces an answer that looks like a protocol error
-from the server's side, which is the least debuggable failure in the whole
+header to a handshake-era server produces an answer that looks like a protocol
+error from the server's side, which is the least debuggable failure in the whole
 feature; the profile table makes the differences explicit instead.
 
 **A catalogue is discovered, not trusted.** Tools, resources and prompts are
@@ -31,7 +31,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -56,24 +56,12 @@ RESOURCES_READ = "resources/read"
 RESOURCES_TEMPLATES_LIST = "resources/templates/list"
 PROMPTS_LIST = "prompts/list"
 PROMPTS_GET = "prompts/get"
-RESOURCES_SUBSCRIBE = "resources/subscribe"
-RESOURCES_UNSUBSCRIBE = "resources/unsubscribe"
 #: Mandatory for a stateless-era server, and the only way to read its
 #: capabilities: there is no handshake to declare them in.
 SERVER_DISCOVER = "server/discover"
-#: The stateless era's replacement for the GET stream and for
-#: ``resources/subscribe``.
-SUBSCRIPTIONS_LISTEN = "subscriptions/listen"
-PROGRESS = "notifications/progress"
-CANCELLED = "notifications/cancelled"
-MESSAGE = "notifications/message"
-TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
-RESOURCES_LIST_CHANGED = "notifications/resources/list_changed"
-PROMPTS_LIST_CHANGED = "notifications/prompts/list_changed"
 
-#: The client-side methods a server may call on us in the handshake era.
-SAMPLING_CREATE_MESSAGE = "sampling/createMessage"
-ELICITATION_CREATE = "elicitation/create"
+#: The one client-side method a server may ask of us that this platform
+#: answers, with no roots. Sampling and elicitation are refused.
 ROOTS_LIST = "roots/list"
 
 #: ``_meta`` keys the stateless era reserves. The version and the client's
@@ -136,18 +124,8 @@ class ProtocolProfile:
         }
 
 
-#: The revisions this platform implements. The 2024-11-05 entry is the legacy
-#: HTTP+SSE shape: handshake, no session header, a separate server stream, and
-#: a JSON reply to a POST rather than a stream.
+#: The revisions this platform implements, all carried over Streamable HTTP.
 PROFILES: Mapping[str, ProtocolProfile] = {
-    "2024-11-05": ProtocolProfile(
-        version="2024-11-05",
-        handshake=True,
-        session_header=False,
-        server_stream=True,
-        streaming_reply=False,
-        capabilities_at_handshake=True,
-    ),
     "2025-06-18": ProtocolProfile(
         version="2025-06-18",
         handshake=True,
@@ -451,7 +429,7 @@ def negotiate_version(server_supported: Iterable[str]) -> str:
 
     Preference follows this platform's own order rather than the server's: a
     server that lists an older revision first is stating its own preference,
-    not ours, and honouring it would pick a legacy transport on purpose.
+    not ours, and honouring it would pick an older revision on purpose.
     """
     offered = {str(version) for version in server_supported if version}
     for candidate in (PREFERRED_PROTOCOL_VERSION, *SUPPORTED_PROTOCOL_VERSIONS):
@@ -807,31 +785,11 @@ def presenting(identity: Mapping[str, Any], presented: str) -> dict[str, Any]:
     return {**identity, "mcp_bindings": narrowed}
 
 
-def build_namespace(
-    alias: str,
-    capabilities: Sequence[Capability],
-) -> dict[str, str]:
-    """Map presented names to the server's own names, for one binding.
-
-    Returned as presented -> original. The reverse direction is what a call
-    needs and is built by inverting this; keeping one direction as the stored
-    artefact means a duplicate can never silently overwrite an entry.
-    """
-    mapping: dict[str, str] = {}
-    for capability in capabilities:
-        name = presented_name(alias, capability.name)
-        mapping[name] = capability.name
-    return mapping
-
-
 __all__ = [
-    "CANCELLED",
-    "ELICITATION_CREATE",
     "INITIALIZE",
     "INITIALIZED",
     "MAX_PAGES",
     "MAX_PRESENTED_NAME",
-    "MESSAGE",
     "META_CLIENT_CAPABILITIES",
     "META_CLIENT_INFO",
     "META_PROTOCOL_VERSION",
@@ -840,27 +798,21 @@ __all__ = [
     "OPTIONAL_CAPABILITY_HANDLERS",
     "PING",
     "PROFILES",
-    "PROGRESS",
     "PROMPTS_GET",
     "PROMPTS_LIST",
     "RESOURCES_LIST",
     "RESOURCES_READ",
-    "RESOURCES_SUBSCRIBE",
     "RESOURCES_TEMPLATES_LIST",
-    "RESOURCES_UNSUBSCRIBE",
     "RESULT_TYPE_COMPLETE",
     "RESULT_TYPE_INPUT_REQUIRED",
     "ROOTS_LIST",
-    "SAMPLING_CREATE_MESSAGE",
     "SERVER_DISCOVER",
-    "SUBSCRIPTIONS_LISTEN",
     "TOOLS_CALL",
     "TOOLS_LIST",
     "Handshake",
     "ProtocolError",
     "ProtocolProfile",
     "ProtocolTransport",
-    "build_namespace",
     "client_capabilities",
     "continuation_params",
     "discover",

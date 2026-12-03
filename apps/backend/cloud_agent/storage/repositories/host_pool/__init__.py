@@ -25,7 +25,11 @@ from cloud_agent.schemas.capacity_protocol import (
 )
 from cloud_agent.storage._sql.hosts import HOST_COLUMNS
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.runner_policy import HEARTBEAT_POLICY_COLUMNS, heartbeat_policy
+from cloud_agent.storage._sql.runner_policy import (
+    HEARTBEAT_POLICY_COLUMNS,
+    heartbeat_policy,
+    lock_runner_policy,
+)
 from cloud_agent.storage.host_settings_import import plan_settings_import
 from cloud_agent.storage.repositories.host_capacity import insert_capacity_history_point
 from cloud_agent.storage.repositories.host_pool._common import logger
@@ -42,11 +46,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
-
-
-_LEGACY_SANDBOX_MANAGER_KEYS = frozenset(
-    {"terminal_idle_ttl_s", "terminal_hard_ttl_s", "terminal_max_sessions"}
-)
 
 
 class PostgresHostPoolRepository(
@@ -123,8 +122,7 @@ class PostgresHostPoolRepository(
             host: The authenticated host name.
             credential_hash: Digest the request authenticated with. The
                 whole beat — liveness, archive revision, capacity write and
-                legacy settings import — is refused unless the row still
-                holds it.
+                settings import — is refused unless the row still holds it.
             capacity: The validated, normalized capacity block to store.
             capacity_sample_age_ms: How old the observation was when sent.
             physical_host: Admin grouping label; never an identity.
@@ -141,8 +139,9 @@ class PostgresHostPoolRepository(
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: Legacy environment observations, imported once as
-                per-host overrides. Either ``None`` leaves the report in place.
+            settings_local: The host's own values (its environment or the
+                defaults), imported once as per-host overrides. Either ``None``
+                leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
             sandbox_archive_settings_revision_reported: Whether the heartbeat
@@ -157,18 +156,19 @@ class PostgresHostPoolRepository(
             The updated host row, or ``None`` when the host no longer exists
             or no longer holds ``credential_hash``. The row also carries
             ``runner_policy``, what the heartbeat answer needs of the policy
-            read that share-locks it (``heartbeat_policy``): the global
+            it read under the shared policy lock (``heartbeat_policy``): the global
             ``host_settings``, the ``sandbox_archive_settings``, the
             ``runtime_download_targets`` and ``runtime_upgrade_waiting``, each
             ``None`` when its stored value does not decode.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            # Match the admin writer's lock order: policy before host. Once
-            # defaults are authoritative, a legacy observation is imported at
-            # most once and cannot resurrect an explicitly reset setting. The
-            # same read carries the policy the heartbeat answer is made of.
+            # Match the admin writer's lock order: policy before host. A
+            # host's own values are imported at most once and cannot
+            # resurrect an explicitly reset setting. The same read carries
+            # the policy the heartbeat answer is made of.
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
-                f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id FOR SHARE"
+                f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id"
             )
             global_settings = (load_json(policy["host_settings"]) or {}) if policy else {}
             global_exclusions = set(policy["host_settings_import_excluded"]) if policy else set()
@@ -207,8 +207,7 @@ class PostgresHostPoolRepository(
                 -- the row's: a beat delayed past a re-enrollment or a removal
                 -- must not mark the new machine online, or a removed one alive.
                 WHERE host = $1 AND ($16::text IS NULL OR credential_hash = $16)
-                RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded,
-                    settings_late_imported
+                RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                 """,
                 host,
                 slots_total,
@@ -244,7 +243,6 @@ class PostgresHostPoolRepository(
                 reported_values(dict(settings_local)) if settings_local is not None else None,
                 global_settings=global_settings,
                 global_exclusions=global_exclusions,
-                legacy_sandbox_manager_keys=_LEGACY_SANDBOX_MANAGER_KEYS,
             )
             if plan is not None and (
                 credential_hash is None
@@ -254,20 +252,17 @@ class PostgresHostPoolRepository(
                     credential_hash,
                 )
             ):
-                desired, complete, offered = plan
+                desired, complete = plan
                 row = await conn.fetchrow(
                     f"""
                     UPDATE agent_runner_hosts
-                    SET settings_desired = $2::jsonb, settings_imported = $3,
-                        settings_late_imported = $4::text[]
+                    SET settings_desired = $2::jsonb, settings_imported = $3
                     WHERE host = $1
-                    RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded,
-                        settings_late_imported
+                    RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                     """,
                     host,
                     json.dumps(desired),
                     complete,
-                    sorted(offered),
                 )
             if (
                 capacity is not None

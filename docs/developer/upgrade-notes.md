@@ -1,157 +1,454 @@
 # Upgrade notes
 
-What an operator upgrading an existing deployment needs to know about recent
-releases and their migrations. A new installation starts from an empty
-database and can skip this page. The deployment order and rollback are in
+What an operator upgrading an existing deployment needs to know. A new
+installation starts from an empty database and can skip this page. The
+deployment order and rollback are in
 [rolling deployment order](operations.md#rolling-deployment-order) and
 [deployment reliability](deployment-reliability.md).
 
 ## Before starting this release
 
-Before starting this release, run `alembic upgrade head` through
-`0120_operator_model_budgets`. The supported deployment scripts migrate before
-replacing the API. Every migration here is additive and safe under the running
-previous release unless it says otherwise; the few that need stopped writers
-are in
-[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible).
-After migrating, start the main control-plane listener with its complete
-existing environment, so it imports newly registered settings once
+Before starting this release, run `alembic upgrade head`. The supported
+deployment scripts migrate before replacing the API, so the control plane being
+replaced serves on the new schema until then. A migration it cannot serve on is
+listed below, and is applied with the writers stopped, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. After migrating, start the main control-plane listener with its
+complete existing environment, so it imports newly registered settings once
 ([Admin Settings](operations.md#admin-settings)).
 
-## One destination for every sandbox archive
+### The MCP revocation endpoints are dropped
 
-**Archive to S3 and delete** now uses the **Sandbox archives** policy under
-**Admin → Settings → Sandbox**, the one sandbox managers already use: its
-bucket and region, the prefix `cloud-agent/sandbox/deletion`, and its saved
-access key if it has one ([how](operations.md#sandbox-archive-storage)). Its
-four own settings under **Admin → Settings → Application → Sandbox archives**
-(`sandbox_archive.bucket`, `.region`, `.endpoint` and `.prefix`) and their
-`AGENT_SANDBOX_ARCHIVE_S3_*` imports are gone; the stored values are no longer
-read, and a later release removes them. Before upgrading:
+`0121_drop_mcp_revocation` drops `revocation_endpoint` from
+`agent_mcp_connections` and `agent_mcp_oauth_flows`. Nothing has read or written
+them since [#1198](https://github.com/HarvardMadSys/cloud-agent/pull/1198), but
+a control plane from before it selects and writes both: if one is still serving
+when the migration runs, its MCP connection reads and authorization flows fail
+until it is replaced, and with them MCP tools. Apply it with the writers
+stopped, or accept those failures for the length of the deployment. Each drop
+changes only the catalog: it rewrites no row and holds its table's lock only
+for that change. The downgrade adds both columns back, empty.
 
-- Deletion with an archive works only while the policy is enabled. Otherwise
-  an administrator can only discard a sandbox, and a deleted chat's sandbox is
-  retired without an archive. A deployment that archived to its own bucket
-  enables the policy first, with that bucket if it should stay the
-  destination.
-- There is no S3-compatible endpoint any more; the policy names an AWS bucket.
-- With a saved access key the control plane needs no AWS credentials of its
-  own, so a Compose override that only supplied them
-  (`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) can go once this release runs.
-  The key needs `s3:PutObject` and `s3:GetObject` on
-  `cloud-agent/sandbox/deletion/*`, which the documented lifecycle grant on
-  `cloud-agent/sandbox/*` includes.
+### Goal rounds no longer wait for `goal_report_v1`
 
-Completed deletions keep their receipts, each with the full `s3://` location
-it was verified at. A request not yet archived goes to the policy's
-destination when it next runs.
+`0122_drop_goal_report_routing` removes `goal_report_v1` from every turn's
+`metadata.requires`, and removes `requires` where nothing else is left in it.
+Goal rounds wrote the requirement, and every later turn of their conversation
+copied it. Hosts of this release no longer advertise the capability, so a
+queued turn that still named it would wait for a host that never comes; a host
+of the previous release still advertises it, and runs the rewritten turns as
+it would any other. Until its replacement serves, the control plane being
+replaced still writes the requirement into each goal round it queues, so apply
+the migration with the writers stopped, or apply it once more afterwards. Its
+downgrade changes nothing, so `alembic downgrade 0121_drop_mcp_revocation`
+followed by `alembic upgrade head` repeats it. It updates, and locks, only the
+rows that name the capability.
 
-## Drain a host without `ADMIN_TOKEN`
+### Indexes for the MCP history and the tool counts
 
-An orchestrator can drain a host with
-`python -m cloud_agent.deployment.host_fence` in the control-plane container
-instead of the admin API, without `ADMIN_TOKEN`
-([how](deployment-reliability.md#reaching-the-fence-without-a-credential)).
-The running control plane answers the drain, so switch only once every
-control plane it drains through runs this release. `ADMIN_TOKEN` can then go,
-unless you keep it as the recovery door; without it,
-`python -m cloud_agent.accounts.bootstrap_admin` in the same container
-restores an administrator.
+`0123_mcp_history_tool_counts` builds three indexes concurrently: `(job_id, id)`
+and `(thread_id, id)` on `agent_mcp_invocations`, and
+`(job_id) WHERE event_type = 'tool_use'` on `agent_job_events`. It changes no
+rows and blocks no reads or writes; the event index's build reads the whole
+event table, so it takes longer on a long history. The control plane being
+replaced keeps serving while they build. An interrupted build is dropped and
+retried, and the downgrade drops the three indexes concurrently.
 
-## No `.env` needed
+### Lease renewals update their rows in place
 
-A control plane no longer needs a `.env`, and releases no longer ship
-`deploy/control-plane/.env.example` or `deploy/host/.env.example`. The database
-connection, the bundled database's password, the account key and the settings
-root key live in the `agent-keys` Docker volume, kept by the Compose `keys`
-service ([how](../../ENVIRONMENT.md#settings-and-bootstrap-configuration)). A
-host's `.env` is written by Admin → Servers → **Add server**.
+`0124_hot_lease_renewals` lets lease renewals update their rows in place (HOT
+updates). It builds partial indexes concurrently on `agent_attempts (id)` for
+running attempts and on `agent_thread_sandbox_memberships (thread_id)` for hot
+residencies, then drops `idx_agent_attempts_expiry` and
+`idx_agent_memberships_hot_residency`, whose keys every renewal changed, and
+sets `fillfactor = 85` on both tables. It changes no rows and blocks no reads
+or writes: the builds, the drops and the fillfactor change take only
+`SHARE UPDATE EXCLUSIVE`. The fillfactor applies to pages written from now on
+and nothing rewrites the tables, so a live row on a full page moves once, by an
+ordinary update, before its renewals stay in place. The control plane being
+replaced keeps serving; with many hot residencies, its residency reaper may
+read every sandbox group on its 30-second pass until it is replaced (73 ms
+instead of 10 ms, measured with 10,000 hot residencies among 300,000 groups).
+An interrupted build is dropped and retried, and offline SQL builds the indexes
+plainly. The downgrade restores the expiry indexes concurrently and resets the
+fillfactor; pages already written keep their free space.
 
-An existing deployment keeps working. On its first start on this release, the
-`keys` service stores the `.env` values of `AGENT_DATABASE_URL`,
-`AGENT_POSTGRES_PASSWORD`, `AGENT_LOCAL_SESSION_SECRET`,
-`AGENT_SETTINGS_ENCRYPTION_KEY` and `AGENT_SESSION_SECRET` in the volume, and a
-value still in `.env` keeps winning. Keep those lines while a rollback is
-possible: an earlier release reads them only from `.env`, and its Compose file
-refuses to start without them. Before deleting them, save the keys apart from
-the database ([Disaster recovery](disaster-recovery.md)), because
-`docker compose down -v` deletes the volume. `deploy.sh` no longer requires a
-`.env` or writes keys into one. A new deployment's control plane also
-generates the sandbox manager credential into its settings; an existing one
-keeps its own.
+### Sandbox groups are marked changed once per transaction
 
-The host build-time `*_EXTRA_VERSIONS` menus are gone: the sandbox image
-carries only its reviewed pins, and other versions of Claude Code, Codex,
-OpenCode and pi are installed from Admin → Settings → Agent versions. Before
-upgrading a host, check its `.env` for `CLAUDE_CODE_EXTRA_VERSIONS`,
-`CODEX_EXTRA_VERSIONS`, `PI_EXTRA_VERSIONS`, `OPENCODE_EXTRA_VERSIONS` and
-`KILO_EXTRA_VERSIONS`. A version listed there that is selected in Admin or
-used by a retained chat is not in the new image. Selecting it before the
-upgrade does not help, because the old image still carries it and the update
-marks it ready without downloading it. After deploying the new image, check in
-Admin → Settings → Agent versions that every online host offers the version,
-and run **Update** to it again where one does not. Until it reports ready, new
-chats there run the default version, and chats that need the old one cannot be
-forked. The lines are then ignored and can be deleted.
+`0125_admin_sandbox_marker_guard` replaces 0097's
+`agent_mark_admin_sandbox_change` so a transaction that writes a sandbox group
+several times marks it changed once: the marker's upsert now skips a marker
+that already names the writing transaction. A host heartbeat writes a running
+group's terminal count and resource reading in one transaction, and rewrote its
+marker for each write. What the admin inventory reads is unchanged. Only the
+function changes, and the control plane being replaced keeps serving under it.
+The downgrade restores the 0097 function.
 
-First-run setup also asks for the site address, prefilled from the page's own
-address, and ends on Admin → Servers.
+### The audit trail's rollout trigger is dropped
 
-## A deployment can provide models
+`0126_drop_audit_rollout_trigger` drops `agent_admin_audit_attribute_legacy`,
+the trigger `0114_admin_audit_attribution` added to fill in the target and
+outcome of audit rows written by the release before it. Every release since
+writes them itself. A row the trigger failed on and left without them gets the
+target `unknown` (or the user it affected) and an outcome from its success,
+and `target_type`, `target_id` and `outcome` become `NOT NULL`. That step holds
+`agent_admin_audit_log`'s exclusive lock while it reads the table once. The
+control plane being replaced fills all three on every row, so it keeps
+recording actions while the migration runs. The downgrade makes the columns
+nullable again and restores the trigger as 0114 made it.
 
-An administrator can save a provider's endpoint and key once, under
-**Admin → Settings → Models**, and every admitted owner runs on the models the
-provider lists for that key, with no setup
-([Provided models](operations.md#provided-models)). The relay records each
-request's tokens and their cost at the listed prices and limits nothing; the
-provider's budget on the key does. Owners' own connections are unchanged, and
-nothing changes for a deployment that adds no provided connection.
+### Provided models lose their retired limits and budgets
 
-`0118_operator_model_connections` only adds tables, and
-`0120_operator_model_budgets` adds prices, budgets and recorded costs to them.
-Builds between them let an administrator choose the models, a default model, a
-daily budget per account, prices, caps on requests in flight, an end-user
-header and per-account answers; none of that is read any more. A connection
-saved on such a build keeps its model list, verification and prices until it
-is saved again with a new key or Base URL, or its models are read again,
-which replaces the list with the key's. Its budgets, caps and per-account
-answers stay in the database, unread, until a later revision drops them.
+`0127_drop_operator_allowances` drops what provided models kept for request
+limits, budgets and per-account access, none of which anything reads:
+`user_daily_requests`, `global_concurrency` and `named_only` from
+`agent_operator_model_limits`, which keeps each model's prices; `default_model`,
+`is_default` with its unique index, `end_user_header`, `user_concurrency` and
+`user_daily_budget_microusd` from `agent_operator_model_connections`; and the
+tables `agent_operator_model_user_limits`, `agent_operator_model_user_access`
+and `agent_operator_user_budgets`. Their contents are lost; no row of what
+stays is rewritten. The control plane being replaced writes
+`user_daily_requests` when it prices a model and deletes from two of the
+tables when a connection stops listing one, so until its replacement serves,
+adding a connection under **Admin → Settings → Models**, editing one or
+reading its models again fails; apply the migration with the writers stopped,
+or leave those connections alone during the deployment. The downgrade puts
+every column, index and table back, empty or at its default.
 
-The feature needs two services, which every stack now runs with no profile:
-`model-relay` on the control plane and `model-tunnel` on each host. Remove
-`model-relay` from `COMPOSE_PROFILES` if you added it. A server that
-**Add server** sets up from this release gets its model tunnel and
-`AGENT_SANDBOX_MODEL_RELAY_URL`. A server set up earlier, or not by Add
-server, keeps working with an idle `model-tunnel` and gets no turns on
-provided models until it is set up again. Roll hosts first, as usual; a host
-on the previous release does not advertise `model-relay-v1` and gets no such
-turns either.
+### Work notifications name their turn, or the pinned host
 
-After a rollback, a host that Add server set up from this release still names
-its model relay, but the previous release starts its `model-tunnel` only with
-the `model-relay` profile: add the profile to that host's `COMPOSE_PROFILES`,
-or its turns on provided models fail. Rolling back needs no downgrade while no
-provided connection exists. Once one does, delete it and let its conversations
-go first: the previous release cannot read a turn that names one.
+`0129_work_wake_targets` replaces 0092's `agent_notify_work_available`. A
+notification for work any host may take now names the turn (`:` and the job's
+id; for a turn that ended, the next queued turn of its conversation), so the
+control plane can tell which claim took it. While the new-chat placement pin
+names a host, a turn of a conversation with no group yet names that host
+instead, so only it is woken. No row changes and no table is locked: only the
+function changes. The control plane being replaced reads a payload that names
+a turn as a host name and wakes no host for it, so until its replacement
+serves, its idle hosts find such work when their waits time out, within five
+seconds; work for one host still wakes that host. The downgrade restores the
+0092 function.
 
-## Inference provisioning is withdrawn
+### Stored events wake their streams after the commit
 
-The option to invite approved accounts to a connected inference service
-(`accounts.inference_provisioning_*`, off by default, added one release
-earlier) is removed. A deployment that wants its accounts on its own models
-[provides them](#a-deployment-can-provide-models) instead; its key stays in the
-control plane.
+`0130_drop_event_notify_trigger` drops `agent_job_events_stored`, the trigger
+`0030_job_event_notify` added to notify `agent_job_events` of every stored
+event, and its function. Postgres commits one notifying transaction at a time,
+so every event upload of every running turn waited on that one lock. The
+control plane now wakes a job's event streams itself once an upload has
+committed, and its listening connection tells its other processes at most once
+every 25 ms; the usage push a model call sends left the upload's transaction
+the same way. A job's change of state still notifies through its trigger.
+Dropping the trigger takes `agent_job_events`'s exclusive lock for that step
+alone: it waits for the reads and uploads already running on the table, and
+those that arrive meanwhile wait behind it. It waits at most five seconds
+(`lock_timeout`); if a long read holds the table that long, the migration fails
+and changes nothing, and `alembic upgrade head` can run again once the read is
+done. No row is rewritten. The control plane being replaced keeps serving and
+still pushes usage, but it relied on the trigger to wake its open chats: until
+its replacement serves, they show a new event at their 15-second backstop read
+instead of at once. Nothing is lost. The downgrade puts the trigger and its
+function back as 0030 made them.
 
-- The four settings and their `AGENT_LOCAL_INFERENCE_PROVISIONING_*` variables
-  are no longer read; remove the variables. `0119_drop_account_provisioning`
-  deletes the stored values, including the dispatch token, and drops the two
-  tables.
-- `python -m cloud_agent.accounts.provision_backfill` is gone.
-- Keys already issued at the inference service are not revoked by the
-  upgrade, and this service no longer revokes one when an account's access
-  ends. Revoke them there if they should stop working.
-- The audit log no longer records invitations or revocations; existing rows
-  still read as before.
+To roll the control plane back past this change, run
+`alembic downgrade 0129_work_wake_targets` first, then deploy the older code.
+That code does not wake event streams itself, so on a schema without the
+trigger its open chats would show each new event only at their 15-second
+backstop read. This release serves on the downgraded schema too: the trigger
+only wakes its streams a second time.
+
+### Thread statistics resume from a stored reduction
+
+`0131_thread_stats_resume_state` adds a nullable `state` column to
+`agent_attempt_thread_stats`, the cache of each attempt's thread statistics.
+It rewrites no row and holds the table's lock only for the catalog change. The
+cache now keeps, beside each rollup, the reduction it came from, so a
+thread-statistics read and the usage push that follows each model call reduce
+only the events after it, not the whole attempt. Rows cached before name the
+previous reducer version, so each attempt is reduced once more from its first
+event the next time it is read, which takes as long as every read did before.
+The control plane being replaced neither reads nor writes the column and keeps
+serving; while both serve, each treats the other's rows as stale and reduces
+them again, and every answer stays exact. The downgrade drops the column, and
+an earlier release reduces the rows this one wrote once more.
+
+### Five tables nothing reads are dropped
+
+`0132_drop_orphan_tables` drops `agent_user_model_preferences` (a pin of a
+model from the Gateway's catalog, which chooses nothing),
+`agent_pr_archive_checks` (archiving on merge, removed in #736),
+`agent_sandbox_snapshots` and `agent_snapshot_jobs` (the platform publisher's,
+removed in #1103) with their two trigger functions, and
+`agent_mcp_catalog_cache` (the MCP catalogue's cache before 0061;
+`agent_mcp_catalog_snapshots` stays). Their contents are lost. The control
+plane being replaced reads none of them and keeps serving. Dropping the two
+publisher tables also locks `agent_sandboxes` and `agent_jobs`; each lock is
+waited for at most five seconds, so a long read makes the migration fail and
+roll back with nothing changed, and it can be applied again. The downgrade
+puts every table, trigger and function back, empty.
+
+### The background workers' wake-ups are dropped
+
+`0133_drop_background_wakeups` drops the six triggers that notified
+`agent_background_work` when a job or attempt finished, a member's turn ended
+or a sandbox group's snapshot state moved, and their functions
+`agent_wake_background_from_trigger` and `agent_notify_background`. Nothing has
+listened on that channel since the snapshot, publish and ledger workers were
+removed. It changes no rows, and the control plane being replaced keeps
+serving. Each trigger's table lock is waited for at most five seconds, so a
+long read makes the migration fail and roll back with nothing changed, and it
+can be applied again. The downgrade puts the triggers back.
+
+### The runner lease's late import is finished
+
+`0134_finish_late_settings_import` settles each host that was never offered
+the runner lease (`AGENT_LEASE_TTL`), which became a host setting after hosts
+had imported their own values once: one whose last report carries a lease (41
+to 900 seconds, not the default 120) that no administrator has set or reset,
+for that server or for every server, gets it as that server's setting now; one
+whose last report predates the lease setting has its first import opened again,
+so its next complete heartbeat imports whatever it reports that no
+administrator has set or reset. It changes only those hosts' rows, and the
+control plane being replaced keeps serving. `settings_late_imported`, which
+recorded who had been offered the lease, stays until a later revision drops
+it: this release no longer reads it, and the release being replaced reads it
+on every heartbeat. Running the migration again changes nothing. Its
+downgrade records every host whose first import is complete as having been
+offered the lease, as the release before this one expects, so that release
+imports no lease late after a rollback.
+
+### The attempt's Gateway grant is dropped
+
+`0135_drop_attempt_grant` drops `grant_id` and its index from
+`agent_attempts`, and the two triggers that told an owner's tabs when an
+`agent_attempt_ledger` row changed, with their function
+`agent_notify_usage_changed`. Nothing has written the column or the ledger
+since the Gateway's grants were removed, so neither trigger could fire; the
+Usage pages read what agents report. The column's contents are lost. The
+ledger, and the grant columns of `agent_thread_sandbox_memberships` and
+`agent_session_forks`, stay until a later revision drops them: this release
+reads none of them and only clears the membership's two when it mints a
+residency, and the release being replaced writes them when it opens or renews a
+residency, admits a turn or prepares a Fork. The control
+plane being replaced keeps serving. Each table's lock is waited for at most
+five seconds, so a long read makes the migration fail and roll back with
+nothing changed, and it can be applied again. The downgrade puts the column,
+its index, the function and the triggers back.
+
+### Sandbox groups lose their snapshot state
+
+`0136_drop_sandbox_snapshot_state` drops `snapshot_state` from
+`agent_sandboxes`. Nothing has moved it since the platform publisher was
+removed (#1103): a group created since stays `quiescent`, and one an earlier
+release left `pending`, `snapshotting` or `importing` stays there. The
+lifecycle trigger no longer records it in a new group's `created` event or as
+a `snapshot_state_changed` event; events already recorded stay. Admin's
+sandbox answers no longer carry `snapshot_state`, and the database browser no
+longer lists it. The control plane being replaced reads the column in its Admin
+sandbox views and in its database browser's `agent_sandboxes`, so until its
+replacement serves, those fail; apply the migration with the writers stopped,
+or accept that for the length of the deployment. The table's lock is waited
+for at most five seconds, as above. The downgrade puts the column back, every
+group `quiescent`, and records its changes again.
+
+### Rows only an earlier release wrote are settled
+
+`0138_settle_older_release_rows` settles what only an earlier release left:
+
+- a queued follow-up of a successful turn whose conversation never had a
+  sandbox fails, with the detail the periodic sweep gave it, and an active
+  goal of that conversation pauses;
+- an environment snapshot that a test run saved is retired, and its host
+  deletes the object;
+- a conversation from before environments gets an environment binding that
+  carries its setup script and is not required, so its turns run as they did:
+  the script runs when a workspace is made, and never again in one it already
+  ran in;
+- a renewal policy saved without a move-out window gets the default, two
+  hours.
+
+It also drops what neither this release nor the one before reads or writes:
+the user-run MCP connector tables (`agent_mcp_connectors`,
+`agent_mcp_connector_connections`) with `agent_mcp_connections.connector_id`,
+`agent_mcp_legacy_bindings` and `agent_jobs.published_commit_sha`. It waits at
+most five seconds for each of its locks on `agent_threads`, `agent_jobs` and
+`agent_mcp_connections`; on a timeout it changes nothing and can be applied
+again. The control plane being replaced keeps serving on it. The downgrade
+puts the dropped schema back, empty, and leaves the settled rows as they are.
+
+## MCP servers must speak Streamable HTTP
+
+The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP
+2024-11-05 is gone. A connection saved on it (`http-sse`) fails with an error
+that asks for the server's Streamable HTTP address, and a new one is refused,
+in an import too. An address that refuses POST with 404 or 405 is reported as
+not accepting Streamable HTTP. Before upgrading, delete each such connection
+and add it again with the server's Streamable HTTP address (often `/mcp`
+instead of `/sse`).
+
+## Compute profiles live only in Admin
+
+`AGENT_COMPUTE_CONFIG`, `AGENT_COMPUTE_DIRECTORY`, `docker-compose.compute.yml`
+and the `deployment:` secrets mounted with them are no longer read. Before
+upgrading, register each file-backed profile in **Admin → Servers** (advanced
+manual setup), and release any server set up from one: its stored setup names
+`deployment:` references and bundle paths that this control plane refuses, so
+it cannot be rolled forward. Then remove both variables and the private
+compute directory. The poll and observation cadences come from Admin settings.
+
+## The settings root is read only as `AGENT_SETTINGS_ENCRYPTION_KEY`
+
+`AGENT_SESSION_SECRET` is no longer read as the settings root key. If it was
+this deployment's root, because `AGENT_SETTINGS_ENCRYPTION_KEY` was never set,
+set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value before upgrading: the
+key is the value, not its name, so every saved setting stays readable. Then
+remove `AGENT_SESSION_SECRET` from `.env`, and its file from the `agent-keys`
+volume if it was stored there. Until then `deploy.sh`, the `keys` service and
+the control plane refuse to start, and say so.
+
+## Retained chats need a current image
+
+Hosts no longer migrate or repair a retained container that an earlier build
+laid out:
+
+- Codex, OpenCode and Kilo provider homes left in `/agent-state/<cli>-members`
+  are no longer moved, so a container that still has them starts those
+  members fresh.
+- A container whose image lacks `/usr/local/bin/member-process-reaper` is
+  refused, and `AGENT_MEMBER_PROCESS_REAPER_SOURCE` is gone: remove it from any
+  `.env`.
+- A container without the MCP gateway or the browser launcher logs a failure.
+- Agent versions downloaded under the former shared repository name
+  `<namespace>-agent-runtime` are no longer used or cleaned up. Remove them
+  with `docker image rm`; they carry this deployment's namespace label.
+- **Admin → Servers** and the capacity answer no longer count chat containers
+  without a namespace label; such a container is skipped like another
+  deployment's.
+
+A host also refuses a heartbeat answer without `runtime_downloads`,
+`runtime_registry_url` or `sandbox_archive_settings`, and a registration answer
+without `status`. The control plane of this release always sends them, so
+deploy hosts with their control plane, as always.
+
+## A local stack needs an exact deployment SHA
+
+`deploy/local/dev.sh` no longer turns an `AGENT_DEPLOYMENT_SHA` of the form
+`local-…` in `deploy/local/.env.local` into `unknown`: it stops and asks for
+`unknown` or an exact 40-character commit. Set it to `unknown`, or regenerate
+the file.
+
+## The usage collector's setting is gone
+
+**Usage idle check interval** (`ledger_idle_s`) under **Admin → Settings**
+paced the usage collector, which went with the Gateway's grants. Nothing has
+read it since; a value an administrator saved is ignored.
+
+## A sign-in from before browser sessions ends
+
+A session cookie is now read only as a browser session, which holds the
+browser's signed-in accounts. A cookie from before browser sessions (#1135),
+naming a single account's session, no longer signs anyone in: its holder signs
+in again, and nothing else of theirs changes. Such a cookie can still be live
+for up to **Session lifetime** (`accounts.session_ttl_days`, 30 days by
+default) after the sign-in that set it. The session rows stay until they
+expire, as every session's do.
+
+## Answers kept for older clients are gone
+
+The web app of this release reads none of these; a script that calls the API
+may:
+
+- `GET /v1/agent/jobs/{job_id}/thread` no longer copies the waiting queue
+  (`pending_messages`, `pending_messages_complete`, `queue_paused_reason`), nor
+  sends `history_version`. Read the queue from
+  `GET /v1/agent/threads/{thread_id}/messages`.
+- `GET /v1/agent/usage/resources` and `GET /v1/agent/usage/tokens` take only
+  `range` (`today`, `7d`, `30d` or `all`). `days=N` and `all=true` are no
+  longer read: a request with only them reads `7d`. The answer's `period`
+  always names its `preset` and no longer has `days`.
+- `GET /v1/auth/options` leaves `terms_text` empty, like `terms_url`, when the
+  deployment's Terms files are in use; the files are in `terms_by_locale`.
+
+## The bundled Postgres runs with production settings
+
+The control plane's `postgres` service no longer runs on PostgreSQL's stock
+settings. It sets these on its command line
+([how to change them](../../ENVIRONMENT.md#database)):
+
+| Setting | Before | Now | Change with |
+|---|---|---|---|
+| `shared_buffers` | `128MB` | `512MB` | `AGENT_POSTGRES_SHARED_BUFFERS` |
+| `work_mem` | `4MB` | `16MB` | `ALTER DATABASE` |
+| `max_wal_size` | `1GB` | `4GB` | `AGENT_POSTGRES_MAX_WAL_SIZE` |
+| `checkpoint_timeout` | `5min` | `15min` | |
+| `wal_compression` | `off` | `lz4` | |
+| `random_page_cost` | `4.0` | `1.1` | `ALTER DATABASE` |
+| The container's `/dev/shm` | `64m` | `1g` | `AGENT_POSTGRES_SHM_SIZE` |
+
+Durability is unchanged. The first deploy of this release recreates
+`postgres` once, in the `prepare-database` phase while the previous API is
+still serving, so Postgres is unavailable for the few seconds of the restart;
+the running services reconnect by themselves. Compose now gives Postgres a
+minute to stop instead of ten seconds, so that it can finish its shutdown
+checkpoint. After a crash, Postgres replays the WAL written since the last
+checkpoint before it accepts connections, and with checkpoints a third as
+often that can take longer.
+
+Before deploying:
+
+- Make sure the disk that holds the `agent-postgres` volume has room for 3 GB
+  more WAL: under sustained writes the WAL directory can now grow to 4GB
+  instead of 1GB. On a small disk, set `AGENT_POSTGRES_MAX_WAL_SIZE` lower.
+- Check whether these settings were tuned on this server. Command-line
+  settings override `postgresql.conf` and `ALTER SYSTEM`, so this release
+  replaces any value set there:
+
+  ```bash
+  docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+  SELECT name, setting, unit, sourcefile FROM pg_settings
+  WHERE name IN ('shared_buffers', 'work_mem', 'max_wal_size',
+                 'checkpoint_timeout', 'wal_compression', 'random_page_cost')
+    AND source = 'configuration file';
+  SQL
+  ```
+
+  `shared_buffers` at 128MB and `max_wal_size` at 1GB in `postgresql.conf` are
+  what initdb wrote. Any other row is a value someone chose. Set
+  `shared_buffers` and `max_wal_size` again with their variables, and
+  `work_mem` and `random_page_cost` with `ALTER DATABASE`;
+  `checkpoint_timeout` and `wal_compression` take the values above.
+
+## Control-plane logs rotate, and the edge reuses its connections
+
+Every service in the control plane's Compose file now logs to Docker's
+json-file driver with rotation, at most five files of 100 MB each
+([the edge and request logs](operations.md#the-edge-and-request-logs)). Unless
+the Docker daemon limited them, these logs grew for as long as their containers
+lived. The first deploy of this release recreates every service once.
+`postgres` is unavailable for the few seconds of its restart, and `edge`, where
+its profile is enabled, starts with its new configuration: connections kept
+open to the control plane and the web app, gzipped JSON, and buffered answers
+except the event streams and the workspace archive.
+
+A service's `logging` takes precedence over the Docker daemon's defaults in
+`/etc/docker/daemon.json`. If the daemon sends container logs elsewhere
+(`log-driver`) or rotates them at other sizes (`log-opts`), set that driver or
+those sizes for each service in your Compose override
+(`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`) before you deploy. Otherwise these
+services log to json-file at the sizes above. A different driver replaces the
+rotation options.
+
+## The old web addresses are gone
+
+`/integrations`, `/admin/accounts` and `/admin/teams` only redirected to pages
+that had moved, and the web app no longer serves them. An MCP authorization
+now returns straight to `/settings/plugins`, and `GET /v1/agent/config`
+reports `/settings/integrations` as its `github_install_url`. A bookmark of an
+old address, or a link to one in mail sent before the pages moved, now gets
+the web app's 404 page: use **Settings** and **Admin → Users** instead. If a
+GitHub App's optional Setup URL points at `/integrations`, point it at
+`/settings/integrations`; its Callback URL, `/connected?provider=github`, does
+not change.
 
 ## The bundled database is the one `AGENT_POSTGRES_DB` names
 
@@ -176,331 +473,42 @@ pgAdmin and `psql` show its old state, and the documented backup dumps it. The
    database with no session on the archive. Record the new name with its dump
    and keys.
 
-## Postgres and the edge run pinned images
-
-The control plane's Compose file now pins the bundled `postgres` image and the
-optional `edge` image by version tag and multi-architecture index digest, as
-it already pinned pgAdmin: `postgres:16.16-alpine@sha256:0adbf25a…` and
-`nginx:1.27.5-alpine@sha256:65645c7b…`. They were named by tag alone
-(`postgres:16-alpine`, `nginx:1.27.5-alpine`), and artifact deployments pull
-every image on each deploy, so a new upstream build could restart Postgres on
-another minor version during an unrelated deploy. A new Postgres or nginx now
-comes only with a release that changes the pin, and this page says when.
-
-The first deploy of this release recreates `postgres`, and `edge` where its
-profile is enabled, once; Postgres is unavailable for the few seconds of the
-restart. Check the running version first with
-`docker exec "${COMPOSE_PROJECT:?}-postgres-1" postgres --version`: an earlier
-16.x moves up to 16.16, and a later 16.x moves back to it. A minor release
-keeps the data format, so neither needs a dump or restore, but read the
-PostgreSQL release notes in between for any steps they ask for. nginx stays on
-1.27.5, and pgAdmin's pin is unchanged.
-
-## The audit log names who acted on whom
-
-**Admin → Audit log** names the administrator and the account of each action,
-files account decisions under **Accounts**, and by default shows only people:
-administrators' sessions and break-glass access (`ADMIN_TOKEN`, first-run
-setup, the bootstrap command). Automation, the control plane's own workers and
-policy, and accounts changing themselves are one switch away. A request whose
-work runs later, such as a sandbox deletion or a new server, shows its final
-result. Erasing an account no longer deletes the audit rows about it, and an
-audit row that cannot be written no longer fails the action it records; the
-page reports the miss
-([reading the trail](operations.md#reading-a-tasks-recorded-events)).
-
-## Agents open their own pull requests
-
-The platform no longer publishes workspaces: there is no **Create PR** or
-**Update PR** button, no `POST /v1/agent/threads/{thread_id}/publish`, no
-workspace snapshot and no `agent/<thread>` branch. When the owner asks, the
-agent commits, pushes a branch and opens the pull request itself, as the
-owner, through [the GitHub relay](operations.md#the-github-relay); without the
-relay, agents cannot push. **Watch PR and merge** has the agent use git and
-`gh api` REST calls. Follow-up turns start from the conversation's own base.
-Pull requests the publisher opened stay on GitHub as they are, and nothing
-pushes to their `agent/…` branches again.
-
-The control plane no longer reads `AGENT_GITHUB_TOKEN`,
-`AGENT_PUBLISH_BASE_BRANCH`, `AGENT_GIT_AUTHOR_NAME` or
-`AGENT_GIT_AUTHOR_EMAIL`, and Admin → Settings has no Publication group;
-delete those lines from the control plane's `.env`. Commits are authored as
-the conversation's owner, with `AGENT_GITHUB_COAUTHOR` as co-author.
-
-The publisher's tables (`agent_sandbox_snapshots`, `agent_snapshot_jobs`,
-`agent_pr_archive_checks`) and `agent_jobs.published_commit_sha` stay, unused,
-until a migration in the next release drops them. This release is an ordinary
-rolling deploy, and rolling back needs no downgrade and loses nothing.
-
-## MCP servers run in two places
-
-An MCP connection is an online service (`remote`) or a program in the chat's
-sandbox (`sandbox`). The two locations nothing ever ran, `managed-worker` and
-`user-connector`, are gone: the API refuses them, as it refuses
-`connector_id`, and connection views no longer carry `connector_id`.
-`0115_mcp_retire_dead_locations` moves any connection stored at either to
-`sandbox`, with its command unchanged. It runs when its command passes the
-sandbox's rules (`npx` or `uvx` and one exactly pinned package, no mounts or
-working directory) and is left out of chats otherwise; its owner can
-disconnect and add it again, or edit its command through the API. To count
-such rows before upgrading:
-
-```sql
-SELECT location, count(*) FROM agent_mcp_connections
-WHERE location IN ('managed-worker', 'user-connector') GROUP BY location;
-```
-
-The connector tables (`agent_mcp_connectors`,
-`agent_mcp_connector_connections`) and `agent_mcp_connections.connector_id`
-stay, unused, until a later release drops them. During the rollout, the
-previous release refuses to store a connection at a removed location. Rolling
-back needs no downgrade: the previous release reads the moved rows as
-programs.
-
-## Shorter `.env` files
-
-The example `.env` files now hold only what Admin cannot manage: the database
-connection, the root keys, the recovery token, container wiring, and on a host
-its tunnels, identity and sandbox boundaries. Every other value is set in
-Admin → Settings, or per server on the Servers page, and a missing required
-setting is named at the top of the Admin pages.
-
-An existing `.env` keeps working: the first start of a release that registers
-a setting imports its value once, and from then on the database wins. After
-the control plane or host has started once on this release, these lines can
-be deleted:
-
-| Where | Lines that can be deleted |
-|---|---|
-| Control plane | `AGENT_WEB_BASE_URL`, `AGENT_SMTP_*`, `AGENT_LOCAL_ADMIN_EMAILS`, `AGENT_SANDBOX_ARCHIVE_S3_*`, `AGENT_MAX_STREAMS_PER_USER`, `AGENT_API_DOCS`, `AGENT_RUNTIME_REGISTRY_URL` |
-| Each host | `AGENT_HOST_SLOTS`, `AGENT_SHARED_RESIDENT_CAPACITY`, `AGENT_SANDBOX_CPU_MILLICORES`, `AGENT_SANDBOX_MEMORY_MIB`, `AGENT_SANDBOX_DISK_MIB`, `AGENT_CHAT_IDLE_TIMEOUT_S`, `AGENT_SOURCE_IMPORT_MAX_MIB`, `AGENT_LEASE_TTL`, `AGENT_RUNTIME_REGISTRY_URL`, `AGENT_GIT_AUTHOR_NAME`, `AGENT_GIT_AUTHOR_EMAIL` |
-| A managed host's environment file in a deployment profile | `AGENT_HOST_SLOTS`, `AGENT_SHARED_RESIDENT_CAPACITY` |
-
-`AGENT_COMPUTE_SECRET_KEY` is imported the same way: once stored, saved
-compute credentials decrypt with the stored key, so the line can go too.
-`deploy.sh` no longer writes one; a new control plane generates it into its
-settings. Back up the settings root key (`AGENT_SETTINGS_ENCRYPTION_KEY`, or
-`AGENT_SESSION_SECRET` where that is the root) with the database. Keep
-`AGENT_SANDBOX_MANAGER_TOKEN` on each host: it is the host's copy of the
-credential.
-
-`ADMIN_TOKEN` is optional: a new deployment's first administrator uses the
-one-time setup code, and an existing deployment can keep the token as its
-recovery door. `deploy.sh` now generates a new installation's database
-password and DSN, account key and settings root key. It never replaces a set
-value or adds a settings key beside `AGENT_SESSION_SECRET`, and on a root that
-has deployed before it stops and names any missing required value rather than
-generate one.
-
-The web app is now served only at the root of its own hostname, with the API
-at `/api`; mounting it under a path such as `/agents` was removed, and
-releases no longer carry the `web-agents` image. Delete `AGENT_WEB_BASE_PATH`,
-`AGENT_WEB_API_URL` and `AGENT_DEPLOYMENT_SHA` from the control plane's `.env`
-(`deploy.sh` exports the commit it deploys). An empty `AGENT_WEB_BASE_PATH` is
-harmless; one with a value stops `deploy.sh` and the release deployer.
-`AGENT_NETWORK_NAME` can go too, unless another stack's reverse proxy joins
-the network by a name other than `cloud-agent`. A distribution that resolves
-releases must accept one without the `/agents` web image before deploying it.
-
-Four values moved into Admin:
-
-- **Live streams per account** (`AGENT_MAX_STREAMS_PER_USER`) and **Serve API
-  documentation** (`AGENT_API_DOCS`), under Admin → Settings → Operations, in
-  its **Advanced** section, applied without a restart.
-- **Agent package registry** (`AGENT_RUNTIME_REGISTRY_URL`), under Admin →
-  Settings → Agent versions. Hosts receive it on every heartbeat; until every
-  online host reports it, that tab names the hosts missing it and agent
-  updates stay disabled.
-- **Turn lease** (`AGENT_LEASE_TTL`), for all servers or one, from the admin
-  pages. Each host imports its own value once, from its next heartbeat.
-
-A deployment that skipped the releases where these settings were added still
-imports an old value once.
-
 ## Independent accounts cutover
 
-This release removes HybridInference Gateway sign-in, admission and
-inference. Cloud Agent keeps its own accounts, and every task runs on a model
-connection its owner adds with their own provider key. An earlier database is
-keyed by Gateway owner IDs that no account holds, so it is not upgraded,
-converted or mapped: the release starts on a **new, empty database**, and the
-old one stays untouched as the archive and rollback source. People register
-again, apply through the waiting list and add their model connections; nothing
-migrates old tasks, connections or identities.
+Cloud Agent keeps its own accounts. HybridInference Gateway sign-in, admission
+and inference are gone
+([accounts guide](local-accounts.md#enabling-it)), and two
+things from that era are refused:
 
-1. **Archive the old deployment.** Drain it, stop every writer, and take a
-   custom-format `pg_dump` of the old Agent database with its checksum, the
-   old configuration and the root keys. Keep the old database; do not delete,
-   downgrade or rebind it. To confirm, read-only, that this release refuses
-   it:
+- **A Gateway variable.** The control plane stops at startup, and
+  `deploy/control-plane/deploy.sh` before it pulls anything, when the
+  environment sets one of the
+  [retired Gateway variables](../../ENVIRONMENT.md#retired-gateway-variables).
+  Remove it. `AGENT_SESSION_REDIRECT_URI` was also this API's public address:
+  set `AGENT_PUBLIC_API_URL` to it without `/v1/session/callback`.
+- **A Gateway-era database**, whose owners are Gateway user IDs that no account
+  holds. It is not upgraded, converted or mapped. Keep it untouched as an
+  archive, with its dump, configuration and root keys, and point
+  `AGENT_DATABASE_URL` at a new, empty database, where people register, apply
+  and add their model connections again. `deploy.sh` checks the database
+  read-only before it migrates and stops on such a database; to check one
+  yourself:
 
-   ```bash
-   AGENT_DATABASE_URL='<old database>' python -m cloud_agent.deployment.identity_namespace --check
-   ```
+  ```bash
+  AGENT_DATABASE_URL='<database>' python -m cloud_agent.deployment.identity_namespace --check
+  ```
 
-   It exits non-zero, names this runbook, and changes nothing.
+  It exits non-zero on a Gateway-era database and changes nothing.
 
-2. **Create a new, empty Agent database** and point `AGENT_DATABASE_URL` at
-   it. On the bundled `postgres` service, also set `AGENT_POSTGRES_DB` to its
-   name, or the healthcheck, pgAdmin and the documented backup stay on the
-   archive ([why](#the-bundled-database-is-the-one-agent_postgres_db-names)).
-   The same check must now report an empty database that will be bound on
-   first start; `deploy/control-plane/deploy.sh` runs it read-only before it
-   migrates, and stops if it refuses.
+## When a change needs a note here
 
-3. **Give the deployment its own secrets**, shared with neither the Gateway
-   nor another environment: `AGENT_LOCAL_SESSION_SECRET`,
-   `AGENT_SETTINGS_ENCRYPTION_KEY`, `AGENT_CONTROL_TOKEN_SECRET` and
-   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` (each at least 32 random bytes,
-   `openssl rand -hex 32`), and a separate `ADMIN_TOKEN`. Hosts enroll again
-   with new enrollment tokens.
+Describe it here in the same pull request:
 
-4. **Remove every Gateway variable.** The control plane and `deploy.sh` refuse
-   `AGENT_AUTH_MODE`, `GATEWAY_*` (issuer, JWKS, authorize, base URL, grant
-   path, binding and dispatch token), `IDENTITY_*`,
-   `AGENT_SESSION_REDIRECT_URI`, `AGENT_GATEWAY_URL`,
-   `AGENT_GATEWAY_SSH_HOST`, `AGENT_WEB_GATEWAY_URL`, `AGENT_WEB_FEATURE_RAG`
-   and the on-call dispatch variables; a host refuses `AGENT_GATEWAY_URL`,
-   `AGENT_GATEWAY_HOSTNAME` and the inference tunnel's `AGENT_TUNNEL_*`. Set
-   `AGENT_WEB_BASE_URL`, the base of every emailed link, and
-   `AGENT_PUBLIC_API_URL`, this API's public address, which
-   `AGENT_SESSION_REDIRECT_URI` used to give.
+- a migration: which existing rows it changes, how long it can lock, whether
+  the control plane being replaced can serve on it until its replacement, and
+  whether its downgrade refuses;
+- a `.env` line an upgraded deployment can then delete;
+- a new pinned Postgres or nginx image, which the next deploy restarts that
+  service on.
 
-5. **Mail.** An existing SMTP transport, such as HybridInference's, may be
-   reused: set `AGENT_SMTP_HOST`, `AGENT_SMTP_PORT` (587),
-   `AGENT_SMTP_SECURITY=starttls`, `AGENT_SMTP_USERNAME`,
-   `AGENT_SMTP_PASSWORD` and `AGENT_SMTP_FROM` from the operator's secret
-   store, never from the repository. Only the transport is shared: links are
-   built from `AGENT_WEB_BASE_URL` and signed with this deployment's own
-   `AGENT_LOCAL_SESSION_SECRET`, and the account data is this database's.
-
-6. **Initial administrators.** List the verified addresses of the people who
-   administer the deployment in `AGENT_LOCAL_ADMIN_EMAILS`
-   (`admin-one@example.org,admin-two@example.org` are placeholders). Like
-   every account setting, the list is imported once, at the first start, and
-   edited under **Admin → Settings → Accounts** afterwards. A listed account
-   becomes an administrator only once a link sent to its address proves it,
-   and the first person to sign up gets nothing. For the very first
-   administrator you can instead exchange the setup code the control plane
-   logs (`agent_local_setup_pending`) at `/setup/administrator`, or use
-   `python -m cloud_agent.accounts.bootstrap_admin`
-   ([first administrator](local-accounts.md#the-first-administrator)).
-
-7. **Deploy and verify.** Run the usual deployment, then check that sign-up
-   sends a verification link at `AGENT_WEB_BASE_URL`, that an administrator
-   can approve an application, and that the applicant can add a model
-   connection and run a task. Model connections are on by default; to hold new
-   turns until every host and control-plane replica runs this release, set
-   `AGENT_MODEL_CONNECTIONS_ENABLED=false` before deploying and unset it once
-   they all do.
-
-**Rollback.** Before the new deployment takes writes that matter, stop it and
-redeploy the previous release against the archived database and
-configuration, which never changed. After that, keep the new database: the
-old release cannot read its accounts, and the two databases are never merged.
-
-## Conversation history read contract
-
-`GET /v1/agent/jobs/{job_id}/thread` now answers with `history_version: 2`;
-deploy the frontend with the API. The message and job arrays keep their
-chronological order but are a bounded page: at most 50 turn and message
-entries by default, `limit` up to 100, and at most 512 KiB serialized. Small
-histories stay complete. `current_job_id` names the newest turn whatever the
-page, and `anchor=true` starts the page at the selected job.
-
-Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
-pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as
-`after` until it is null. This rereads the two mutable tail turns, so an
-in-flight write cannot hide behind a newly allocated ID. Merge messages by ID
-and jobs by ID and revision, keeping turn order with each opening prompt
-before its replies and mid-turn messages. Every request checks the cursor
-against the owner's undeleted conversation.
-
-A message longer than 4,096 Unicode characters carries `content_truncated` and
-`next_offset`. Read the rest through
-`GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
-16,384 characters per request, with offsets in Unicode characters rather than
-UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
-fields need the single-job detail read. A false `pending_messages_complete`
-means read the queue from `GET /v1/agent/threads/{thread_id}/messages`; an
-omitted queue snapshot is not an empty queue. Only the owner-facing read API
-changes, not runtime session recovery or transcript replay.
-
-## Recent migrations
-
-Newest first.
-
-| Migration | What it changes |
-|---|---|
-| `0120_operator_model_budgets` | Prices provided models by cost instead of counting requests. Adds `user_daily_budget_microusd` to `agent_operator_model_connections`; four prices and `named_only` to `agent_operator_model_limits`; the tables `agent_operator_user_budgets` (an account's own daily budget) and `agent_operator_model_user_access` (an account's own answer on a model); and to `agent_operator_model_usage` the cost, tokens and estimated-request count of what it counts. Only additions: `user_daily_requests` and `agent_operator_model_user_limits` stay, unread. A request limit of `0` becomes a model for named accounts only, and an account's own limit becomes its answer (`0` withheld, otherwise offered); no budget or price is derived from a request count. The previous release keeps enforcing its request limits, and a model first priced by this release gets a limit of `0`, which that release reads as offered to nobody. A downgrade drops the additions ([A deployment can provide models](#a-deployment-can-provide-models)). |
-| `0119_drop_account_provisioning` | Drops `agent_account_provisioning` and `agent_account_provisioning_activation`, with their rows, and removes the four `accounts.inference_provisioning_*` stored settings, including the dispatch token, moving the settings revision on by one if it removed any. The previous release runs beside it with provisioning off. A downgrade recreates the tables empty and does not restore the settings ([Inference provisioning is withdrawn](#inference-provisioning-is-withdrawn)). |
-| `0118_operator_model_connections` | Adds the tables for provided models: `agent_operator_model_connections` (endpoint, encrypted key, models and their verification), `agent_operator_model_limits` (each model's default daily request allowance and concurrency cap), `agent_operator_model_user_limits` (an account's own allowance), `agent_operator_model_usage` (requests the relay accepted per account, model and UTC day) and `agent_operator_connection_residencies` (the revision a member's process started on). A turn names a provided connection in the existing `model_connection_id` columns. The previous release runs beside it. A downgrade refuses while a provided connection exists or a turn or waiting message names one. |
-| `0117_connection_model_limit` | Raises `agent_model_connections_models_check` from eight model ids to sixteen, under the same name and its table lock; no row is rewritten. The previous release runs beside it: it refuses a seventeenth id itself, and the wider check accepts what it stored. A downgrade restores the eight-model check and fails while a connection lists more than eight. |
-| `0116_account_provisioning` | Adds `agent_account_provisioning` (one invitation row per account for the connected inference service) and `agent_account_provisioning_activation` (when provisioning was first enabled, so only later approvals are invited). Nothing read them before, so the previous release runs unchanged beside it. A downgrade drops both. |
-| `0115_mcp_retire_dead_locations` | Moves every MCP connection at `managed-worker` or `user-connector` to `sandbox`, keeping its launch, credentials and connector link; moves its `config_revision` and `authorization_epoch` on by one, as a location edit does; and turns an `error` status into `draft`. Then narrows `agent_mcp_connections_location_check` to `remote` and `sandbox` under the table lock it already holds. No row is deleted. The previous release runs beside it, except that its writes of a removed location are refused. A downgrade restores the four-location check; moved rows stay `sandbox` ([MCP servers run in two places](#mcp-servers-run-in-two-places)). |
-| `0114_admin_audit_attribution` | Adds attribution to `agent_admin_audit_log`: `actor_type`, generated from `actor_id`, and `actor_label`, `target_type`, `target_id`, `target_label`, `subject_label`, `outcome`, `reason` and `correlation_id`, backfilled from each row's action and details and the current account names; and the tables `agent_admin_audit_outcomes` (a requested sandbox deletion's final result) and `agent_admin_audit_write_failures`. It deletes the Servers page's polling reads and connection checks, and collapses the sandbox deletion worker's per-step rows into one result per request, keeping worker rows that name no request. The generated column rewrites the table under a brief lock. The previous release keeps using the original columns, and its rows are classified by the generated column. A downgrade drops the columns and tables; deleted rows are not restored, and the deletion steps remain in `agent_sandbox_events`. |
-| `0113_sandbox_incidents` | Makes sandbox incidents idempotent and tracks what each chat's agent was told: a unique index on `agent_sandbox_events (sandbox_id, details->>'incident_id')` for `incident.*` rows, and the tables `agent_thread_incident_cursors` and `agent_attempt_incident_marks`. A trigger on `agent_thread_sandbox_memberships` starts a chat's cursor when it joins or moves sandbox, and every existing membership gets one. The previous release runs unchanged beside it. A downgrade drops the triggers, tables and index; incident rows stay. |
-| `0112_thread_pull_requests` | Adds `agent_thread_pull_requests`, the pull requests a conversation's agent opened through the GitHub relay, one row per conversation and pull request. The previous release runs unchanged beside it. A downgrade drops the table. |
-| `0111_mcp_sandbox_location` | Lets an MCP connection run in the task sandbox: `agent_mcp_connections_location_check` admits `sandbox` beside `remote`, `managed-worker` and `user-connector`. No row changes. A downgrade restores the three-location check, and refuses while a sandbox connection exists. |
-| `0110_host_late_settings` | Adds two columns to `agent_runner_hosts`: the host settings registered after a host's first import that it has already offered (so each is imported once, and an administrator's reset is never undone), and what the host reports it uses for configuration delivered on the heartbeat, such as the agent package registry. A downgrade drops both. |
-| `0109_local_account_parity` | Accounts only. Splits `agent_local_password_logins` into sign-in identities (email, login name, phone) and optional password credentials, carrying every account over with its verification time and hash (a verified email is recorded as verified by link); adds the access view every SQL gate reads, the `deleted` state with the account's name, note, language and sign-in and deletion times, phone codes, browser sessions, sign-in events, the signup domain list, first-run setup and mail to accounts. A downgrade restores the email-and-password table and drops the new tables, with their sign-in events and mail history; it refuses while an account signs in another way or is deleted. |
-| `0108_local_accounts` | Creates the account tables: accounts, password sign-in, waiting-list admissions, server-side sessions, emailed tokens, abuse counters, access terminations and the identity marker. It changes no existing row and locks no existing table. A downgrade drops them, and every account with them. |
-| `0107_attempt_context_profiles` | Adds `agent_attempt_context_profiles`, a rebuildable cache of each attempt's context profile behind the Context view and the Usage page's context insights. It scans and rewrites nothing: profiles are derived when an owner reads them, and a stale row is rebuilt from the event ledger. A downgrade drops the cache. |
-| `0106_user_model_connections` | Adds `agent_model_connections`, `agent_model_connection_checks` and `agent_model_connection_scan_keys` for owners' own inference endpoints; the nullable source columns `agent_jobs.model_connection_id` and `agent_pending_messages.model_connection_id`; and `agent_model_connection_residencies`, binding a resident member's process to one connection revision (a separate table, so the previous release's prepared statements on memberships keep working). Nothing is rewritten. Connections are on unless `AGENT_MODEL_CONNECTIONS_ENABLED` is `0`, `false` or `no`. A downgrade refuses while any connection exists, or any turn, waiting message or resident member names one ([owner model connections](operations.md#owner-model-connections)). |
-| `0105_job_event_usage_summary` | Adds a nullable `usage_summary` column to `agent_job_events`, holding its lock only for the catalog change. New events store the projection usage reads need; older events are projected when read. A downgrade drops the column. |
-| `0104_notification_change_keyset` | Builds a `(user_id, kind, change_xid, entity_id)` index concurrently before dropping the old owner/XID index, so notification delta pages seek directly. No row changes, and foreground writes are not blocked. Existing v1 continuations finish in their old order before moving to v2, and the previous API keeps working, possibly on a less selective index. A downgrade restores the old index concurrently. |
-| `0103_terminal_resume_keyset` | Rebuilds the partial terminal-resume index on `(updated_at, id)`, matching the replay keyset. The online build blocks no writes and changes no row. A downgrade restores the one-column index. |
-| `0102_admin_sandbox_marker_order` | Replaces 0097's membership trigger so it locks a membership's sandbox group before marking the group changed, the order every write to the group takes. Before, settling, abandoning, ending, releasing or reaping a turn could deadlock with the admin terminal check or a workspace start, and Postgres aborted one. Only the trigger function changes. A downgrade restores the 0097 trigger. |
-| `0101_notification_state_deltas` | Adds coalesced per-owner job and thread change markers, an active-job index and a partial recent-terminal marker index. Notification clients bootstrap from bounded keyset pages, then request bounded deltas; nothing is backfilled. Markers expire after 24 hours, and stale cursors rebuild. The previous push stream stays available. A downgrade drops the derived state and restores push-only triggers. |
-| `0100_memory_archive_pages` | Builds partial owner/scope indexes for active memories and archive pages concurrently. Memory rows are unchanged, an interrupted build can be retried, and offline SQL builds them plainly. A downgrade drops the indexes. |
-| `0099_thread_stats_rollups` | Adds a derived, versioned per-attempt cache of owner thread statistics, filled in bounded 1,000-row pages; unchanged reads reuse it without reading old events. Event storage and the billing ledger are unchanged. A downgrade drops the cache. |
-| `0098_measurement_counts` | Backfills exact profiling counts into at most 64 counter shards per run and installs accounting triggers. The backfill holds a write-conflicting lock on measurements until commit, so schedule a write pause sized to the retained history. Raw samples and run summaries are unchanged. A downgrade removes the counters and triggers. |
-| `0097_admin_sandbox_deltas` | Adds coalesced metadata-change markers and short-lived, content-free admin inventory snapshot pages, so admin refreshes fetch only changed rows after the first snapshot; expired cursors resynchronize. Triggers cover sandboxes, membership counts, origin titles and host heartbeats without a fleet-wide lock. Deploy the migration before enabling the new UI; older list clients keep working. A downgrade drops the derived state and triggers. |
-| `0096_snapshot_title_context` | Adds a bounded JSON title context to sandbox snapshots, so a publisher claim never rebuilds or transfers the whole transcript. Each capture continues from the newest earlier snapshot of its group that has one. Existing snapshots start empty, and one still empty when claimed gets its context built then, from at most 24 earlier snapshots and the newest 24 turns. A downgrade drops the context. |
-| `0095_memory_retention` | Builds partial archived-time and non-null superseded-by indexes concurrently, without changing memory rows or the 90-day retention. An interrupted build can be retried, and offline SQL builds them plainly. A downgrade drops the indexes. |
-| `0094_thread_message_pages` | Builds a concurrent index on each job's messages in prompt-first order, so history pages read a bounded set of message IDs before the bodies. No row changes. An interrupted online build is dropped and retried; offline conversion builds it plainly. A downgrade drops it concurrently. |
-| `0093_recent_requests` | Adds an owner/time-indexed projection of recent requests with maintenance triggers, backfilled once. The trigger installation holds write-conflicting locks during the backfill, so schedule a low-write period on a large history. Source messages are unchanged. A downgrade removes the projection and triggers. |
-| `0092_targeted_work_wakes` | Replaces the `agent_work_available` trigger function so its notification names the one host that can take a retained conversation's turn, and only that host's runner wakes. No table or row changes; a control plane on the previous release ignores the name and wakes every host. A downgrade restores the empty notification. |
-| `0091_env_queued_runs_index` | Builds a partial index on `agent_environment_runs` concurrently, holding only the runs queued for a host to claim; without it, every claim read the whole test and prebuild history. It does not block inserts. An interrupted build leaves an invalid index that the next run rebuilds, and offline SQL builds it plainly. No row changes. A downgrade drops it concurrently; claimed runs stay claimed. |
-| `0090_user_model_preferences` | Adds an empty table for each owner's pinned default model for new tasks. Owners without a pin keep following their last task's model. A downgrade drops the pins. |
-| `0089_superseded_removals` | Adds an empty table recording each authorization to remove a container that a moved sandbox group left on a host being released, and when the host confirmed the removal. A downgrade drops the records; removed containers stay removed. |
-| `0088_sandbox_retry_budget` | Adds the automatic deletion retry window and attempt count. Pending requests start their 24-hour window at their request time, and retries stop after eight claims with bounded backoff. An administrator resumes an archived terminal request under its request ID and verified receipt; a terminal prearchive request is replaced through the authorized deletion path, which gives the host a new archive identity. |
-| `0087_sandbox_deletion_attempts` | Adds the admin-only, secret-free attempt history of sandbox deletion. |
-| `0086_conversation_read_receipts` | Adds an empty table for each owner's latest read per conversation, with indexes for incremental polling and foreign-key cleanup, taking brief foreign-key locks on the referenced tables. A browser's own receipts are imported when it next opens the app. A downgrade drops the stored receipts; browser caches stay. |
-| `0085_terminal_resume_index` | Builds a partial index on `agent_jobs` concurrently, holding only the turns whose terminals wait to resume. It does not block the API, and an interrupted run can be repeated. No row changes. |
-| `0084_host_removal_move_out` | Adds `agent_runner_hosts.removal_moves_out` and `removal_leaves_unmoved`, false for existing hosts, so a pending removal keeps its earlier meaning: revoke once its running turns end. |
-| `0083_host_move_out` | Adds the `move_out` purpose to the admission-hold check. No row changes. A downgrade deletes move-out holds; groups already moved keep their checkpoints. |
-| `0082_team_environments` | Adds nullable team columns to environments and their bindings, and lets a repository default name any environment. No row changes. A downgrade refuses while a team environment exists, archived ones included. |
-| `0081_snapshot_pushed_commit` | Adds `agent_sandbox_snapshots.pushed_commit_sha` and copies into it the commit of every never-published snapshot. `published_commit_sha` is unchanged, so the API it replaces keeps working, and no notice fires. |
-| `0080_user_ssh_servers` | Adds the owner SSH server tables ([SSH servers](operations.md#ssh-servers)). No row changes. |
-| `0079_teams` | Adds teams: members, single-use invitations, join requests and the team audit log. No row changes. |
-| `0078_environment_snapshots` | Adds environment installation snapshots, and the setup fingerprint on environment bindings that decides which snapshot a workspace may start from ([environment installation snapshots](operations.md#environment-installation-snapshots)). |
-| `0077_sandbox_usage_days` | Adds the per-day container usage table and an owner index on `agent_sandboxes`, built without `CONCURRENTLY`; with one row per retained container, the write lock is short. |
-| `0076_mcp_residency_fence` | Adds a nullable residency generation to MCP approval records; existing approvals keep it empty. |
-| `0075_runtime_upgrades` | Adds two empty JSON columns for agent updates from Admin → Settings. |
-| `0074_host_removal_pending` | Adds `agent_runner_hosts.removal_requested_at`, empty for existing hosts. A downgrade drops it and leaves a host that was waiting for removal draining. |
-| `0073_sandbox_restore` | Adds the `cold` and `restoring` sandbox states and the start fence that binds a checkpoint to the run it ends ([restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes)). Existing checkpoints carry no fence and never move a group. A downgrade refuses while a group is cold or restoring. |
-| `0072_drop_old_memory_tables` | Drops the retired memory tables. A rollback to before `0070` finds them empty, without the earlier portraits and preferences. |
-| `0071_temporary_workspaces` | Drops `NOT NULL` from `agent_threads.repo` and `agent_environment_bindings.repo`, so conversations can start without a repository. A downgrade refuses while such a conversation exists. |
-| `0070_memory_cutover` | Moves the memory switches and saved preferences onto the durable-memory table. |
-| `0069_agent_memories` | Adds the durable-memory table. |
-| `0067_failed_snapshot_wake` | Only replaces a trigger function. |
-| `0066_admin_job_listing_index` | Builds an index on `agent_jobs` concurrently. On a long job history it takes a while without blocking the API, and an interrupted run can be repeated. |
-| `0051_host_drain_fence_epoch` | Backfills a non-null drain-fence epoch for every host, which the database rotates whenever drain-relevant lifecycle, credential, placement or ownership state changes. Once the V2 control plane is active, this revision and the `AGENT_DEPLOY_DRAIN_FENCE_V2` recipe marker are the application and schema rollback floor ([rollback compatibility](operations.md#rollback-compatibility)). |
-| `0049_host_drain_fence` | Starts every existing host with no deployment drain owner or release receipt. Its V1 marker remains only so an older orchestrator can do the bridge upgrade, and is not a rollback target after V2. |
-| `0048_sandbox_plugins` | Adds `agent_threads.plugins`; existing chats have no plugins. Rebuild the sandbox image so the CLI wrappers load selected plugins. |
-| `0046_job_claim_retry` | Adds `agent_jobs.claim_retry_at`, which the claim query needs. Queued jobs stay immediately eligible. |
-
-Older revisions that need a maintenance window are listed in
-[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible).
-A database from before the independent-accounts release, on either chain, is
-not upgraded; see [the cutover](#independent-accounts-cutover).
-
-## When you add a migration
-
-Add a row to the table above in the same pull request, saying what an operator
-upgrading a live deployment needs to know: which existing rows it changes, how
-long it can lock, and whether its downgrade refuses. Then update the head
-revision named under *Before starting this release* and in
-[ENVIRONMENT.md](../../ENVIRONMENT.md); a test checks that both name the
-current head.
+A note stays until every deployment has upgraded past it.

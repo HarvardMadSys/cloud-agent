@@ -1,24 +1,17 @@
-"""Carrying MCP over HTTP: Streamable HTTP, the legacy SSE shape, and metadata.
-
-Two transports share almost everything and differ in one place, so they share
-one module and one correlation table.
+"""Carrying MCP over HTTP: Streamable HTTP, and OAuth metadata.
 
 **Streamable HTTP** sends each request as a POST and reads the answer from
 either a JSON body or a short SSE stream, with messages the server initiates
-arriving on those same replies and, optionally, on a long-lived GET stream.
+arriving on those same replies and, optionally, on a long-lived GET stream. It
+is the only HTTP transport the platform speaks: a server that offers only the
+2024-11-05 HTTP+SSE transport is refused with a diagnosis that names Streamable
+HTTP (:data:`NOT_STREAMABLE_HTTP`).
 
-**The 2024-11-05 shape** opens a GET stream first, reads an ``endpoint`` event
-from it that names the URL requests must be POSTed to, and receives every reply
-on the stream rather than on the POST. That announced URL is the reason this
-module validates addresses in two places instead of one: a server that
-announces ``http://169.254.169.254/`` must be refused at the announcement, not
-after the first request has already gone there.
-
-What both share with the rest of the package:
+What the transport shares with the rest of the package:
 
 - **The credential is bound to an origin.** It is attached when the request
-  goes to the origin it belongs to and never otherwise, so a redirect or an
-  announced endpoint on another host is a diagnosis rather than a leak.
+  goes to the origin it belongs to and never otherwise, so a redirect to
+  another host is a diagnosis rather than a leak.
 - **Nothing is unbounded.** One message, one response, one stream, one wait and
   one whole call each have a limit, and exceeding one ends the exchange with an
   error instead of growing a buffer or holding a socket.
@@ -85,11 +78,18 @@ PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 #: The header carrying a server-assigned session.
 SESSION_ID_HEADER = "mcp-session-id"
 
-#: Response headers a client must act on, and the only ones it reads.
-_FORWARDED_RESPONSE_HEADERS = ("content-type", SESSION_ID_HEADER, PROTOCOL_VERSION_HEADER)
-
 #: The largest response body this platform will read into memory.
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+#: What a connection is told when its address refuses every POST. A server that
+#: offers only the 2024-11-05 HTTP+SSE transport answers a POST at its stream's
+#: address with 405 or 404; the platform speaks Streamable HTTP only.
+NOT_STREAMABLE_HTTP = (
+    "this address does not accept MCP requests over Streamable HTTP (it answered "
+    "{status} to a POST). Connect the server's Streamable HTTP address instead: "
+    "a server that offers only the older HTTP+SSE transport (MCP 2024-11-05) is not "
+    "supported."
+)
 
 
 async def read_bounded(response: httpx.Response) -> bytes:
@@ -148,8 +148,8 @@ class TransportError(RuntimeError):
 
         The body is kept because era detection has to read it: a 400 carrying a
         recognised MCP error means a modern server, while a 400 with an empty or
-        unparseable body means a legacy one. Deciding from the status alone gets
-        one of the two wrong.
+        unparseable body means a handshake-era one. Deciding from the status
+        alone gets one of the two wrong.
         """
         super().__init__(message)
         self.kind = kind
@@ -301,7 +301,7 @@ class _HttpCore:
         self._session_id = config.session_id
         self._protocol_version = config.protocol_version
         # ``modern`` until a probe says otherwise: the current revision is the
-        # one a new server is most likely to speak, and the legacy probe is the
+        # one a new server is most likely to speak, and the handshake is the
         # fallback rather than the default.
         self._era = "modern"
         self.on_server_request: RequestHandler | None = None
@@ -519,11 +519,10 @@ async def guard_target(
 ) -> NormalizedEndpoint:
     """Validate a URL and every address it resolves to before anything dials it.
 
-    Module level rather than a method because there is more than one place that
-    dials: a transport's requests, and the opening GET of a legacy SSE
-    connection, which happens before any transport request exists. A rule
-    enforced at one of them and not the other is not a rule -- the path that
-    skips it becomes the way in.
+    Module level so that every dial is checked by the same rule: a transport's
+    requests, its session's DELETE, and any target found before a transport
+    exists. A rule enforced at one of them and not another is not a rule --
+    the path that skips it becomes the way in.
 
     ``origin`` binds the target to the one the credential belongs to. It is
     optional because a connection's own endpoint is a target the registry
@@ -715,7 +714,7 @@ class StreamableHttpTransport(_HttpCore):
             # The body is read here, unlike on the success path, because era
             # detection and the caller's diagnosis both need it: it is the only
             # thing that distinguishes a modern server refusing a version from
-            # a legacy server that has never heard of the request.
+            # a handshake-era server that has never heard of the request.
             try:
                 payload = await read_bounded(response)
             except httpx.HTTPError:
@@ -762,281 +761,6 @@ class StreamableHttpTransport(_HttpCore):
             return
         finally:
             self._session_id = None
-
-
-class LegacySseTransport(_HttpCore):
-    """One MCP connection over the 2024-11-05 GET-stream plus POST shape."""
-
-    def __init__(
-        self,
-        config: RemoteTransportConfig,
-        client: httpx.AsyncClient,
-        *,
-        message_url: str | None = None,
-        owns_client: bool = False,
-    ) -> None:
-        """Build a transport, optionally already knowing where requests go."""
-        super().__init__(config, client, owns_client=owns_client)
-        self._message_url = message_url
-        self._announcement: asyncio.Future[str] | None = None
-        self._next_id = 0
-        self._stream_task: asyncio.Task[None] | None = None
-        self._inbox: dict[str, Any] = {}
-        self._waiters: dict[str, asyncio.Event] = {}
-        #: Set when the stream has ended, so a waiter can tell "no reply yet"
-        #: from "there is no longer anything that could reply".
-        self._ended = False
-
-    def announcement(self) -> asyncio.Future[str]:
-        """The message endpoint, resolved when the stream names one.
-
-        A future rather than a value because the announcement arrives on the
-        same stream the replies do, and the stream can only be read once: this
-        transport owns that reader, so the connection waits on an event it
-        resolves instead of opening a second pass over the bytes -- which httpx
-        refuses outright, and which a server would never send twice anyway.
-        """
-        if self._announcement is None:
-            self._announcement = asyncio.get_running_loop().create_future()
-            if self._message_url:
-                self._announcement.set_result(self._message_url)
-        return self._announcement
-
-    def announced(self, message_url: str) -> None:
-        """Validate every announcement before changing the credential's target."""
-        try:
-            self._message_url = _resolve_message_url(self._config, message_url)
-        except EndpointRejected as exc:
-            raise TransportError(str(exc), kind=exc.kind) from exc
-        future = self.announcement()
-        if not future.done():
-            future.set_result(self._message_url)
-
-    def _new_id(self) -> str:
-        """Allocate a request id."""
-        self._next_id += 1
-        return f"l{self._next_id}"
-
-    def attach_stream(self, task: asyncio.Task[None]) -> None:
-        """Register the background reader for cancellation on close."""
-        self._stream_task = task
-
-    def deliver(self, message: Any) -> None:
-        """Record a message that arrived on the stream."""
-        if message.is_response and message.key in self._waiters and message.key not in self._inbox:
-            self._inbox[message.key] = message
-            waiter = self._waiters.pop(message.key, None)
-            if waiter is not None:
-                waiter.set()
-
-    def _waiter(self, key: str) -> asyncio.Event:
-        """Get or create the event a request waits on."""
-        event = self._waiters.get(key)
-        if event is None:
-            event = asyncio.Event()
-            self._waiters[key] = event
-        return event
-
-    async def request(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
-        """Send one request and wait for its reply, within the call's deadline."""
-        async with _call_deadline(self._config, method):
-            return await self._exchange(method, params)
-
-    async def _exchange(self, method: str, params: Mapping[str, Any] | None) -> Any:
-        """Send one request and wait for its reply on the stream."""
-        request_id = self._new_id()
-        key = id_key(request_id)
-        waiter = self._waiter(key)
-        try:
-            config = self._config_with_state()
-            # The validated endpoint, not the announcement as it arrived: the
-            # raw value is a path until the connection has checked it against the
-            # origin and the egress policy, and a request must never go to the
-            # unchecked form.
-            message_url = self._message_url or await self.announcement()
-            await self._guard(message_url)
-            try:
-                response = await self._client.send(
-                    self._client.build_request(
-                        "POST",
-                        message_url,
-                        content=encode_request(request_id, method, params),
-                        headers=build_headers(config, body=True),
-                        timeout=_http_timeout(config),
-                    ),
-                    stream=True,
-                )
-            except httpx.HTTPError as exc:
-                raise TransportError(f"the server could not be reached: {exc}") from exc
-            try:
-                if response.status_code in (401, 403):
-                    raise TransportError(
-                        "the server rejected this connection's credential; reconnect it",
-                        kind="needs_authorization",
-                        status=response.status_code,
-                    )
-                if response.status_code >= 400:
-                    # The body is read here, unlike on the success path, because era
-                    # detection and the caller's diagnosis both need it: it is the only
-                    # thing that distinguishes a modern server refusing a version from
-                    # a legacy server that has never heard of the request.
-                    try:
-                        payload = await read_bounded(response)
-                    except httpx.HTTPError:
-                        payload = b""
-                    raise TransportError(
-                        f"the server answered {response.status_code} to {method!r}",
-                        kind="protocol_incompatible",
-                        status=response.status_code,
-                        payload=payload,
-                    )
-                await read_bounded(response)
-            finally:
-                await response.aclose()
-            # Bounded by the deadline :meth:`request` holds over the whole call,
-            # the POST included, rather than by a second timer of its own.
-            await waiter.wait()
-            message = self._inbox.pop(key, None)
-            if message is None:
-                # A stream that ended is a different diagnosis from a reply that
-                # never came, and the caller has a different action for each: one is
-                # a server that went away, the other a server that is answering
-                # something this connection cannot match.
-                if self._ended:
-                    raise TransportError(
-                        f"the server's stream ended before it answered {method!r}",
-                        kind="unreachable",
-                    )
-                raise TransportError(
-                    f"the server's reply to {method!r} was lost", kind="protocol_incompatible"
-                )
-            return message.result()
-
-        finally:
-            self._waiters.pop(key, None)
-            self._inbox.pop(key, None)
-
-    async def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
-        """Send one notification on the message endpoint, within the call's deadline."""
-        config = self._config_with_state()
-        async with _call_deadline(config, method):
-            message_url = self._message_url or await self.announcement()
-            await self._guard(message_url)
-            try:
-                response = await self._client.send(
-                    self._client.build_request(
-                        "POST",
-                        message_url,
-                        content=encode_notification(method, params),
-                        headers=build_headers(config, body=True),
-                        timeout=_http_timeout(config),
-                    ),
-                    stream=True,
-                )
-            except httpx.HTTPError as exc:
-                raise TransportError(f"the server could not be reached: {exc}") from exc
-            try:
-                await read_bounded(response)
-            finally:
-                await response.aclose()
-
-    async def consume(self, response: httpx.Response) -> None:
-        """Read the GET stream until it ends, routing everything that arrives."""
-        decoder = SseDecoder()
-        try:
-            try:
-                async for chunk in iter_response_bytes(response):
-                    for event in decoder.feed(chunk):
-                        await self._handle_event(event)
-                for event in decoder.close():
-                    await self._handle_event(event)
-            except SseError as exc:
-                raise TransportError(
-                    "the server sent an invalid or oversized SSE event",
-                    kind="protocol_incompatible",
-                ) from exc
-        except BaseException as exc:
-            if self._announcement is not None and not self._announcement.done():
-                self._announcement.set_exception(exc)
-            raise
-        finally:
-            # Every waiter is released on stream end. Leaving one blocked would
-            # hold a job's request open until its own timeout for a connection
-            # that is already gone. Releasing them is not the same as answering
-            # them, which is why the flag is set before they wake.
-            self._ended = True
-            if self._announcement is not None and not self._announcement.done():
-                self._announcement.set_exception(
-                    TransportError("the server's stream ended before announcing a message endpoint")
-                )
-            for waiter in list(self._waiters.values()):
-                waiter.set()
-            await response.aclose()
-
-    async def _handle_event(self, event: Any) -> None:
-        """Route one stream event, including the announcement that opens the flow."""
-        if event.event == "endpoint" and event.data:
-            self.announced(event.data.strip())
-            return
-        if not event.data:
-            return
-        try:
-            payload = event.json()
-        except SseError:
-            return
-        for raw in payload if isinstance(payload, list) else [payload]:
-            if not isinstance(raw, Mapping):
-                continue
-            message = decode(json.dumps(raw))[0]
-            if message.is_response:
-                self.deliver(message)
-                continue
-            reply = await self._answer_server_request(message)
-            if reply is not None:
-                await self._post_raw(reply)
-
-    async def _post_raw(self, payload: bytes) -> None:
-        """POST a pre-encoded payload, used for replying to server requests."""
-        config = self._config_with_state()
-        try:
-            message_url = self._message_url or await self.announcement()
-            await self._guard(message_url)
-            response = await self._client.send(
-                self._client.build_request(
-                    "POST",
-                    message_url,
-                    content=payload,
-                    headers=build_headers(config, body=True),
-                    timeout=_http_timeout(config),
-                ),
-                stream=True,
-            )
-            try:
-                await read_bounded(response)
-            finally:
-                await response.aclose()
-        except (httpx.HTTPError, TransportError):
-            return
-
-    async def aclose(self) -> None:
-        """Stop the background reader and release the owned HTTP pool."""
-        task = self._stream_task
-        self._stream_task = None
-        try:
-            if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
-        finally:
-            await super().aclose()
-
-
-@dataclass(frozen=True)
-class LegacyStream:
-    """An opened legacy stream: its transport and the task reading it."""
-
-    transport: LegacySseTransport
-    task: asyncio.Task[None]
 
 
 def build_client(config: RemoteTransportConfig) -> httpx.AsyncClient:
@@ -1206,6 +930,10 @@ async def connect_streamable(
 
     A server that answers none of these ways is reported with the error from the
     attempt that got furthest, rather than with a guess about which era it is.
+    The one exception is an address that refuses both POSTs with 404 or 405:
+    that is what a server offering only the 2024-11-05 HTTP+SSE transport
+    answers at its stream's address, so the error says to connect the server's
+    Streamable HTTP address instead (:data:`NOT_STREAMABLE_HTTP`).
     """
     owned = client is None
     http = client or build_client(config)
@@ -1227,8 +955,8 @@ async def connect_streamable(
     except JsonRpcError as exc:
         if exc.code in MCP_RESERVED_CODES:
             # An MCP-reserved code over a success status is still a modern
-            # server describing this request, not a legacy one failing to
-            # understand it.
+            # server describing this request, not a handshake-era one failing
+            # to understand it.
             if owned:
                 await http.aclose()
             raise
@@ -1242,106 +970,42 @@ async def connect_streamable(
     transport.set_era("handshake")
     transport.set_protocol_version("")
     try:
-        handshake = await _handshake(transport)
+        handshake = await _fallback_handshake(transport, modern_error)
     except BaseException:
         if owned:
             await http.aclose()
         raise
-    del modern_error
     return transport, handshake
 
 
-async def _handshake(transport: StreamableHttpTransport | LegacySseTransport) -> Handshake:
+async def _fallback_handshake(
+    transport: StreamableHttpTransport, modern_error: TransportError
+) -> Handshake:
+    """The handshake after a failed discovery, naming Streamable HTTP when both POSTs were refused."""
+    try:
+        return await _handshake(transport)
+    except TransportError as exc:
+        if exc.status in (404, 405) and modern_error.status in (404, 405):
+            raise TransportError(
+                NOT_STREAMABLE_HTTP.format(status=exc.status), kind=exc.kind, status=exc.status
+            ) from exc
+        raise
+
+
+async def _handshake(transport: StreamableHttpTransport) -> Handshake:
     """Agree a revision through ``initialize``, then tell the server we are ready.
 
     The handshake is not finished until ``notifications/initialized`` is sent:
     the lifecycle requires it before any other request, and a server that
-    enforces that -- the Python SDK in stateful mode, which covers every
-    legacy SSE server built on it -- refuses the catalogue and every call until
-    it arrives. It is sent after the agreed revision is recorded, so it carries
-    the version header every request after initialization must.
+    enforces that -- the Python SDK in stateful mode -- refuses the catalogue
+    and every call until it arrives. It is sent after the agreed revision is
+    recorded, so it carries the version header every request after
+    initialization must.
     """
     handshake = await initialize(transport)
     transport.set_protocol_version(handshake.protocol_version)
     await transport.notify(INITIALIZED)
     return handshake
-
-
-async def connect_legacy_sse(
-    config: RemoteTransportConfig,
-    *,
-    client: httpx.AsyncClient | None = None,
-) -> tuple[LegacySseTransport, Handshake, asyncio.Task[None]]:
-    """Open a legacy HTTP+SSE connection: read the announcement, then handshake.
-
-    The announced POST URL is validated against the same egress policy and the
-    same origin as the endpoint that announced it, because the announcement is
-    exactly the point where a server can redirect the credential somewhere
-    else.
-    """
-    http = client or build_client(config)
-    transport = LegacySseTransport(config, http, owns_client=client is None)
-    try:
-        # The first thing this connection does is open a socket, so the
-        # address check belongs here rather than only on the requests that
-        # follow: a legacy server is reached by this GET before any request
-        # exists, and a check that arrives later would arrive after the dial.
-        await guard_target(config.endpoint.url, config.policy)
-        stream_request = http.build_request(
-            "GET",
-            config.endpoint.url,
-            headers={
-                **build_headers(config, body=False),
-                "accept": "text/event-stream",
-            },
-            timeout=_http_timeout(config),
-        )
-        try:
-            response = await http.send(stream_request, stream=True)
-        except httpx.HTTPError as exc:
-            raise TransportError(f"the server could not be reached: {exc}") from exc
-        # One reader owns the response from here through every failure path.
-        stream_task = asyncio.create_task(transport.consume(response))
-        transport.attach_stream(stream_task)
-        try:
-            async with asyncio.timeout(_connect_timeout(config) * 3):
-                await transport.announcement()
-        except TimeoutError as exc:
-            raise TransportError(
-                "the server never announced a message endpoint on its stream",
-                kind="protocol_incompatible",
-            ) from exc
-        # The reader validates announcements before resolving the future. Its
-        # refusal stays inside this cleanup boundary, including later events.
-        handshake = await _handshake(transport)
-    except httpx.HTTPError as exc:
-        await transport.aclose()
-        raise TransportError(f"the server could not be reached: {exc}") from exc
-    except BaseException:
-        await transport.aclose()
-        raise
-    return transport, handshake, stream_task
-
-
-def _resolve_message_url(config: RemoteTransportConfig, announced: str) -> str:
-    """Resolve a possibly relative announcement against the endpoint."""
-    if announced.startswith("http://") or announced.startswith("https://"):
-        candidate = announced
-    else:
-        base = config.endpoint.url
-        joined = base if base.endswith("/") else base.rsplit("/", 1)[0] + "/"
-        candidate = httpx.URL(joined).join(announced).__str__()
-    endpoint = validate_endpoint(candidate, config.policy)
-    if endpoint.origin != config.endpoint.origin:
-        # The specification allows a server to announce a different origin;
-        # this platform does not follow it, because following it would spend
-        # the user's credential on a host they never approved.
-        raise TransportError(
-            f"the server announced {endpoint.origin} for its messages, which is not the "
-            "origin this connection's credential belongs to",
-            kind="blocked_target",
-        )
-    return endpoint.url
 
 
 @dataclass
@@ -1428,31 +1092,18 @@ class HttpMetadataFetcher(MetadataFetcher):
         return document, response_headers
 
 
-async def iter_sse(response: httpx.Response) -> AsyncIterator[Any]:
-    """Yield decoded events from a streaming response, for callers that want them."""
-    decoder = SseDecoder()
-    async for chunk in iter_response_bytes(response):
-        for event in decoder.feed(chunk):
-            yield event
-    for event in decoder.close():
-        yield event
-
-
 __all__ = [
     "MAX_RESPONSE_BYTES",
+    "NOT_STREAMABLE_HTTP",
     "PROTOCOL_VERSION_HEADER",
     "SESSION_ID_HEADER",
     "HttpMetadataFetcher",
-    "LegacySseTransport",
-    "LegacyStream",
     "RemoteTransportConfig",
     "StreamableHttpTransport",
     "TransportError",
     "build_client",
     "build_headers",
-    "connect_legacy_sse",
     "connect_streamable",
     "guard_target",
-    "iter_sse",
     "merge_headers",
 ]

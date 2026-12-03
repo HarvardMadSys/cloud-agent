@@ -91,7 +91,7 @@ describe('provider-aware application settings', () => {
       shown: [...SES, ...CREDENTIALS],
     },
     {
-      case: 'a registered mail provider',
+      case: 'an unknown mail provider',
       values: { 'accounts.email_provider': 'acme' },
       shown: [],
     },
@@ -187,7 +187,7 @@ describe('provider-aware application settings', () => {
     expect(screen.queryByLabelText('Use multiple lines for Email provider')).toBeNull();
   });
 
-  it('keeps a registered provider selectable and replaces it only when another is chosen', async () => {
+  it('keeps an unknown saved provider selectable and replaces it only when another is chosen', async () => {
     await renderWith({ 'accounts.email_provider': 'acme' });
     expect(field('accounts.email_provider')).toHaveTextContent(/^acme$/);
     edit('Account email');

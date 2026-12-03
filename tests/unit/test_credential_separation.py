@@ -31,14 +31,6 @@ _CREDENTIAL = re.compile(r"(TOKEN|SECRET|PASSWORD|CREDENTIAL|_KEY)$")
 #: `${NAME}`, `${NAME:-default}`, `${NAME:?why}` — the variable, not the rest.
 _SUBSTITUTION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
 
-#: Pairs that share a variable on purpose, each with the reason. An entry here
-#: is a claim that one secret really does authorize both things.
-_ALLOWED_SHARING: dict[str, str] = {
-    # The sandbox manager's token appears in two services of one stack — the sandbox manager that
-    # verifies it and the runner that presents it. That is one credential used
-    # at both ends of one hop, not two permissions collapsed into one.
-}
-
 
 def _compose_files() -> list[Path]:
     return sorted(p for p in REPO_ROOT.glob("deploy/**/*.yml") if "compose" in p.name)
@@ -66,10 +58,9 @@ def test_no_two_credentials_share_one_variable(path: Path) -> None:
     collisions = {
         variable: sorted(keys)
         for variable, keys in _credential_bindings(path).items()
-        if len(keys) > 1 and variable not in _ALLOWED_SHARING
+        if len(keys) > 1
     }
     assert not collisions, (
         f"{path.relative_to(REPO_ROOT)} gives one secret to two permissions: "
-        f"{collisions}. Split them, or add the variable to _ALLOWED_SHARING "
-        f"with the reason one credential really does authorize both."
+        f"{collisions}. Split them."
     )

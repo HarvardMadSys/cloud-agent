@@ -26,7 +26,7 @@ from cloud_agent_shared.plugins import (
     SandboxPlugin,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
-from cloud_agent_shared.sandbox_restore import CheckpointRestore, RestoreFormatVersion
+from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -77,7 +77,7 @@ class WorkerClaimAttestation(BaseModel):
     host_kernel: str | None = Field(None, max_length=256)
     guest_kernel: str | None = Field(None, max_length=256)
     #: The writable-layer quota, in MiB, a group this claim creates would get;
-    #: 0 is none. ``None`` is a runner from before it was reported.
+    #: 0 is none. ``None`` is a claim that did not report it.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=16777216)
 
 
@@ -162,11 +162,6 @@ class WorkerSandboxMember(BaseModel):
 class WorkerSandboxRestore(CheckpointRestore):
     """The checkpoint a claimed cold group is recreated from."""
 
-    # Claims have always required callers to state the version. Keep that
-    # published shape while the shared model also serves the manager's
-    # backwards-compatible default.
-    format_version: RestoreFormatVersion
-
 
 class WorkerThreadSandbox(BaseModel):
     """The durable same-host container mapping carried with a claimed turn."""
@@ -204,10 +199,8 @@ class WorkerThreadSandbox(BaseModel):
     admitted_at: datetime | None = None
     last_settled_job_id: str | None = None
     native_session_id: str | None = None
-    # Shared-live topology. These values are required by the retained-only
-    # runner even though the database row also carries the container's own
-    # lifecycle fields above.
-    shared_live: Literal[True] = True
+    # The group's topology. The runner needs these even though the database
+    # row also carries the container's own lifecycle fields above.
     origin_thread_id: str | None = None
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     residency_generation: int = 0
@@ -284,8 +277,7 @@ class WorkerClaimResponse(BaseModel):
     runtime: str
     model: str
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null is Auto. A runner too old to read it simply runs at the CLI's
-    #: default, which is what the field means anyway.
+    #: Null is Auto: the CLI's own default.
     reasoning_effort: str | None = None
     #: The CLI version this attempt was stamped with, resolved at claim from
     #: the thread's pin, the deployment's selection, or the host's default.
@@ -297,8 +289,7 @@ class WorkerClaimResponse(BaseModel):
     #: silently false record is worse than a refused claim, and nothing in the
     #: job's own output contradicts it.
     #:
-    #: Null means the image default, which is what a runner too old to read it
-    #: runs anyway.
+    #: Null means the image default.
     runtime_version: str | None = Field(None, max_length=128)
     thread_sandbox: WorkerThreadSandbox | None = Field(
         None,
@@ -308,15 +299,6 @@ class WorkerClaimResponse(BaseModel):
         ),
     )
     worker_token: str
-    mcp_token: str = Field(
-        "",
-        description=(
-            "Deprecated, and used by no host: each member's CLI reaches this "
-            "service's MCP relay with its residency's `mcp_credential` from the "
-            "sandbox residency route. This attempt-scoped credential is scoped "
-            "`mcp`, so it opens that relay and nothing else."
-        ),
-    )
     clone_token: str | None = Field(
         None,
         description=(
@@ -402,7 +384,6 @@ class WorkerSandboxReserveRequest(BaseModel):
     sandbox_image_digest: str | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
     host: str = Field(..., min_length=1, max_length=253)
-    shared_live: Literal[True] = True
     resident_slot_capacity: int = Field(8, ge=2, le=128)
     memory_limit: str = Field("4g", min_length=1, max_length=32)
     cpu_limit: str = Field("2", min_length=1, max_length=32)

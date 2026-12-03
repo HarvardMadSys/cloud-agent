@@ -18,13 +18,8 @@ from cloud_agent.settings import setting_env
 
 #: Signs nothing and is shared with nothing: every session, email token and
 #: abuse-counter key is a keyed hash under a purpose-specific key derived from
-#: it. It must differ from ``AGENT_SESSION_SECRET``, the fallback root for
-#: encrypted settings, so neither key's material can stand in for the other's.
+#: it.
 ENV_LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
-
-#: Public sign-up's initial value (now the ``accounts.signup_enabled`` admin
-#: setting). On by default; signing up never grants Agent use.
-ENV_SIGNUP_ENABLED = "AGENT_LOCAL_SIGNUP_ENABLED"
 
 #: The web app's public origin and base path. Mail links are built from this
 #: alone, never from a request's ``Host`` or forwarding headers.
@@ -48,12 +43,6 @@ def session_cookie_is_secure() -> bool:
     """Whether the session and device cookies carry ``Secure``, as by default."""
     raw = (setting_env(ENV_SESSION_COOKIE_SECURE) or "").strip().lower()
     return raw not in ("0", "false", "no")
-
-
-#: A local session's default fixed lifetime (``accounts.session_ttl_days``). It
-#: is never extended on use; revocation (sign-out, password change or reset,
-#: suspension, deletion) ends it before then.
-LOCAL_SESSION_TTL_S = 30 * 24 * 60 * 60
 
 
 def local_session_ttl_s() -> int:
@@ -145,11 +134,6 @@ def _local_secret() -> bytes:
             f"{ENV_LOCAL_SESSION_SECRET} must be set to at least {MIN_SECRET_BYTES} bytes; "
             "generate one with `openssl rand -base64 32`"
         )
-    gateway_secret = (setting_env("AGENT_SESSION_SECRET") or "").strip()
-    if gateway_secret and gateway_secret == secret:
-        raise LocalAuthNotConfigured(
-            f"{ENV_LOCAL_SESSION_SECRET} must differ from AGENT_SESSION_SECRET"
-        )
     return secret.encode()
 
 
@@ -221,11 +205,9 @@ __all__ = [
     "CUTOVER_RUNBOOK",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
-    "ENV_SIGNUP_ENABLED",
     "ENV_WEB_BASE_URL",
     "LOCAL_SESSION_COOKIE",
     "LOCAL_SESSION_COOKIE_INSECURE",
-    "LOCAL_SESSION_TTL_S",
     "RESET_PASSWORD_TTL_S",
     "RETIRED_GATEWAY_VARIABLES",
     "VERIFY_EMAIL_TTL_S",

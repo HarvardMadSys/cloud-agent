@@ -78,7 +78,6 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -110,7 +109,7 @@ def _chat_idle_timeout_from_env() -> float:
 
 
 def _accepted_local_value(definition: HostSetting, raw: str | None) -> int | None:
-    """A legacy environment value ``definition`` accepts, or None to keep the default."""
+    """This host's environment value when ``definition`` accepts it, else None for the default."""
     if raw is None:
         return None
     try:
@@ -322,7 +321,9 @@ def create_app(
     """Create the internal sandbox manager app with injectable dependencies for tests."""
     sandbox = backend or build_backend_from_env(keep_network_helper=True)
     environment_preparation = EnvironmentPreparation()
-    expected_token = token if token is not None else manager_env("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    expected_token = (
+        token if token is not None else os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    )
     idle_ttl_s = (
         terminal_idle_ttl_s
         if terminal_idle_ttl_s is not None
@@ -367,8 +368,8 @@ def create_app(
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
     )
-    # Legacy environment values are bootstrap observations only. The first
-    # authenticated settings push replaces all of them with admin defaults.
+    # The environment's values are bootstrap values only. The first
+    # authenticated settings push replaces every one of them.
     local_settings: dict[str, float] = {
         **_DEFAULT_SETTINGS,
         "terminal_idle_ttl_s": idle_ttl_s,

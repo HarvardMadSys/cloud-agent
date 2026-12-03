@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/skills';
 import { getAgentConfig } from '@/lib/api/agents';
-import { DEFAULT_SKILL_LIMITS } from '@/lib/skillLimits';
 import { SkillsSection } from './SkillsSection';
-import { SkillPicker } from './SkillPicker';
+import { SkillSelectionDialog } from './SkillPicker';
 import { SkillImportDialog } from './SkillImportDialog';
+import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/skills', () => ({
   listSkills: vi.fn(),
@@ -33,25 +33,28 @@ const skill: api.SkillApi = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 beforeEach(() => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: DEFAULT_SKILL_LIMITS,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(api.listSkills).mockResolvedValue([skill]);
   vi.mocked(api.getSkill).mockResolvedValue(skill);
 });
 
 it('advertises and checks the current server skill size in the editor', async () => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: { ...DEFAULT_SKILL_LIMITS, max_skill_bytes: 8 },
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+      skill_limits: { ...agentConfig().skill_limits, max_skill_bytes: 8 },
+    }),
+  );
   render(<SkillsSection />);
   await screen.findByRole('button', { name: 'Manage Code review' });
   fireEvent.click(screen.getByRole('button', { name: 'Create skill' }));
@@ -66,24 +69,65 @@ it('advertises and checks the current server skill size in the editor', async ()
 });
 
 it('checks the current server upload limit before reading a skill document', async () => {
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: [],
-    github_connected: false,
-    github_install_url: null,
-    skill_limits: { ...DEFAULT_SKILL_LIMITS, max_skill_bytes: 4 },
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: [],
+      github_connected: false,
+      github_install_url: null,
+      skill_limits: { ...agentConfig().skill_limits, max_skill_bytes: 4 },
+    }),
+  );
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
   await screen.findByText(/Up to 4 B/);
   const file = new File(['hello'], 'SKILL.md', { type: 'text/markdown' });
   const read = vi.fn().mockResolvedValue('hello');
   Object.defineProperty(file, 'text', { value: read });
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
   fireEvent.change(screen.getByLabelText(/^Skill file/), { target: { files: [file] } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('no larger than 4 B');
   expect(read).not.toHaveBeenCalled();
   expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
+/** Choose a SKILL.md of exactly these bytes, and ask for its preview. */
+async function previewUpload(bytes: number[]) {
+  render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
+  const file = new File([new Uint8Array(bytes)], 'SKILL.md', { type: 'text/markdown' });
+  fireEvent.change(await screen.findByLabelText(/^Skill file/), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
+}
+const utf8 = (text: string) => new TextEncoder().encode(text);
+it.each([
+  // A PNG's header: 0x89 is no UTF-8, and NUL bytes are among the rest.
+  ['a binary file', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48]],
+  // "café" in Windows-1252, which `file.text()` read as "caf\uFFFD" and sent.
+  ['a file in another encoding', [0x63, 0x61, 0x66, 0xe9]],
+  // UTF-8 allows NUL; the API's body check does not.
+  ['UTF-8 with NUL in it', [...utf8('---\nname: Review\n---\n'), 0]],
+])('says %s is not a SKILL.md before sending it', async (_kind, bytes) => {
+  await previewUpload(bytes);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'SKILL.md must be UTF-8 text without NUL characters.',
+  );
+  expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
+it.each([
+  ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],
+  ['in Chinese', [], '---\nname: 代码审查\n---\n阅读差异。'],
+  ['with emoji', [], '---\nname: Review 🔍\n---\nRead the diff. ✅'],
+])('sends a UTF-8 SKILL.md %s as its text', async (_kind, mark, text) => {
+  vi.mocked(api.previewSkillImport).mockResolvedValue({
+    ...skill,
+    source: 'uploaded',
+    content_digest: null,
+  });
+  await previewUpload([...mark, ...utf8(text)]);
+  await screen.findByRole('dialog', { name: 'Review skill' });
+  // The byte order mark is dropped, as `file.text()` dropped it.
+  expect(api.previewSkillImport).toHaveBeenCalledWith({ content: text });
 });
 afterEach(() => {
   cleanup();
@@ -178,18 +222,17 @@ it('shows when a skill was added and keeps its complete description in details',
 });
 
 it('shows only names and switches in the conversation picker without changing account defaults', async () => {
-  const changed = vi.fn();
-  render(<SkillPicker selected={[]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
+  const applied = vi.fn();
+  render(<SkillSelectionDialog selected={[]} onApply={applied} onClose={vi.fn()} />);
   const toggle = await screen.findByRole('switch', { name: skill.name });
   expect(toggle).not.toBeChecked();
   expect(screen.queryByText(skill.description)).not.toBeInTheDocument();
   expect(screen.queryByText(/KB selected/)).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(toggle).toBeChecked();
-  expect(changed).not.toHaveBeenCalled();
+  expect(applied).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([skill]);
+  expect(applied).toHaveBeenCalledWith([skill]);
   expect(api.updateSkill).not.toHaveBeenCalled();
 });
 
@@ -227,8 +270,6 @@ it('previews uploaded SKILL.md and saves the reviewed instructions only after co
   const markdown =
     '---\nname: Code review\ndescription: Review a pull request\n---\nRead the diff.';
   const file = new File([markdown], 'SKILL.md', { type: 'text/markdown' });
-  // jsdom File does not implement Blob.text on every supported Node version.
-  Object.defineProperty(file, 'text', { value: async () => markdown });
   vi.mocked(api.previewSkillImport).mockResolvedValue({
     ...skill,
     source: 'uploaded',
@@ -251,56 +292,46 @@ it('previews uploaded SKILL.md and saves the reviewed instructions only after co
 });
 
 it('keeps the current selection on cancel and applies an explicit empty selection', async () => {
-  const changed = vi.fn();
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  const applied = vi.fn();
+  const closed = vi.fn();
+  const view = render(
+    <SkillSelectionDialog selected={[skill]} onApply={applied} onClose={closed} />,
+  );
   fireEvent.click(await screen.findByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  expect(closed).toHaveBeenCalledOnce();
+  expect(applied).not.toHaveBeenCalled();
+  view.unmount();
+  render(<SkillSelectionDialog selected={[skill]} onApply={applied} onClose={closed} />);
   expect(await screen.findByRole('switch')).toBeChecked();
   fireEvent.click(screen.getByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([]);
+  expect(applied).toHaveBeenCalledWith([]);
 });
 
 it('requires deselecting a removed saved skill before applying changes', async () => {
   vi.mocked(api.listSkills).mockResolvedValue([]);
-  const changed = vi.fn();
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
+  const applied = vi.fn();
+  render(<SkillSelectionDialog selected={[skill]} onApply={applied} onClose={vi.fn()} />);
   await screen.findByText(/Removed from library/);
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   fireEvent.click(screen.getByRole('switch'));
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).toHaveBeenCalledWith([]);
+  expect(applied).toHaveBeenCalledWith([]);
 });
 
 it('closes on Escape without letting the conversation shortcut handle it', async () => {
   const outside = vi.fn();
+  const closed = vi.fn();
   render(
     <div onKeyDown={outside}>
-      <SkillPicker selected={[]} onChange={vi.fn()} />
+      <SkillSelectionDialog selected={[]} onApply={vi.fn()} onClose={closed} />
     </div>,
   );
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
   await screen.findByRole('switch');
   fireEvent.keyDown(screen.getByRole('button', { name: 'Apply' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(closed).toHaveBeenCalledOnce();
   expect(outside).not.toHaveBeenCalled();
-});
-
-it('keeps inherited content when Apply leaves the selected IDs unchanged', async () => {
-  const changed = vi.fn();
-  vi.mocked(api.listSkills).mockResolvedValue([
-    { ...skill, revision: 9, description: 'New revision' },
-  ]);
-  render(<SkillPicker selected={[skill]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /1 selected/ }));
-  await screen.findByRole('switch');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(changed).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('blocks oversized combinations and allows a selection at the limit', async () => {
@@ -310,8 +341,14 @@ it('blocks oversized combinations and allows a selection at the limit', async ()
     { ...skill, id: 2, name: 'Large two', instruction_bytes: 64 * 1024 },
     { ...skill, id: 3, name: 'Large three', instruction_bytes: 1 },
   ]);
-  render(<SkillPicker selected={[]} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: /0 selected/ }));
+  render(
+    <SkillSelectionDialog
+      limits={agentConfig().skill_limits}
+      selected={[]}
+      onApply={changed}
+      onClose={vi.fn()}
+    />,
+  );
   const checkboxes = await screen.findAllByRole('switch');
   for (const checkbox of checkboxes) fireEvent.click(checkbox);
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();

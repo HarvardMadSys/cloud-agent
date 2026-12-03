@@ -50,14 +50,20 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     HOST,
     REPO,
     _arrange_chain,
-    _db_config,
     _dsn,
     _reset,
     _SandboxManager,
     _serve,
     _signed_in_owner,
 )
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.process_state import (
+    forget_applied_profiling_policy,
+    forget_measured_interactions,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.api.deps import get_agent_app_credentials
@@ -69,6 +75,8 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_host_token
 from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.policy import reset_policy
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -140,7 +148,7 @@ class _ControlChain:
 @pytest_asyncio.fixture
 async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     """The whole control plane, in Admin control mode, over a real database."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -161,13 +169,12 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     )
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     # The product default needs no opt-in mode or namespace. A stale descriptor
-    # without the legacy switch must not silently start a static experiment.
+    # outside environment mode must not silently start a static experiment.
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "stale-environment-run",
@@ -178,15 +185,13 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         ),
     )
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
-    operation_profiling.reset_cache()
-    operation_profiling.reset_policy()
+    forget_profiling()
+    reset_policy()
 
-    from cloud_agent.measurement import operation_measurement
     from cloud_agent.sandbox_manager import sandbox_manager_routing
-    from cloud_agent_host.service import measurement_sender
 
-    operation_measurement.reset()
-    measurement_sender.reset_delivery_state()
+    forget_measured_interactions()
+    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -214,9 +219,8 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     # below is the real route with the real credential check in front of it.
     from cloud_agent_host.container.sandbox import ProcessBackend
     from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
-    from cloud_agent_host.sandbox_manager_profiling_policy import reset_applied_state
 
-    reset_applied_state()
+    forget_applied_profiling_policy()
     sandbox_manager_app = create_sandbox_manager_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="acceptance-sandbox-manager-token",
@@ -233,7 +237,6 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     service = ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
     worker = ProfilingPolicyWorker(service=service)
     worker._wait = _no_wait  # type: ignore[method-assign]
@@ -271,8 +274,8 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         measurement_writer.reset_writer(None)
         await _reset(pool)
         await pool.close()
-        operation_profiling.reset_cache()
-        operation_profiling.reset_policy()
+        forget_profiling()
+        reset_policy()
 
 
 async def _no_wait(interval: float) -> None:
@@ -678,38 +681,6 @@ async def test_a_second_start_cannot_overlap_the_first(
         error = second.json()["detail"]["error"]
         assert error["type"] == "already_active"
         assert error["revision"] == 1
-
-
-async def test_a_start_in_a_deployment_without_admin_control_is_refused(
-    control_chain: _ControlChain, monkeypatch
-) -> None:
-    """A deployment not in Admin mode says so instead of accepting a Start."""
-    import httpx
-
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    operation_profiling.reset_cache()
-    try:
-        async with httpx.AsyncClient(base_url=control_chain.base_url, headers=ADMIN) as admin:
-            refused = await admin.post(
-                "/admin/agent/profiling-runs",
-                json={
-                    "request_id": "acceptance-env-mode",
-                    "expected_revision": 0,
-                    "operations": ["attempt.startup"],
-                    "target": {"host": HOST},
-                    "duration_seconds": DURATION_SECONDS,
-                },
-            )
-            assert refused.status_code == 409, refused.text
-            assert refused.json()["detail"]["error"]["type"] == "not_admin_mode"
-            status = (await admin.get("/admin/agent/profiling-control")).json()
-            # Not "off": this deployment cannot be controlled from here at all,
-            # and the page must be able to say which of the two it is.
-            assert status["status"] == "unmanaged"
-            assert status["mode"] == operation_profiling.MODE_ENVIRONMENT
-    finally:
-        monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ADMIN)
-        operation_profiling.reset_cache()
 
 
 async def test_an_unknown_host_or_operation_is_refused_before_anything_starts(

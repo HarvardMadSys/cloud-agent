@@ -21,12 +21,15 @@ from cloud_agent.storage.repositories.attempt_question_changes import AttemptQue
 if TYPE_CHECKING:
     import asyncpg
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
+
 
 class PostgresAttemptCommands(
     ClaimsMixin, LifecycleMixin, ReportsMixin, ReaperMixin, AttemptQuestionChanges
 ):
     """Claim, heartbeat, transition and reap -- every fenced write a worker makes."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Wrap the pool the control plane already owns."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """Wrap the pool the control plane already owns; ``wakes`` hears what committed."""
         self._pool = pool
+        self._wakes = wakes

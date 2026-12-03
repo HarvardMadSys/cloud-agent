@@ -36,15 +36,6 @@ def test_only_registered_live_drivers_resolve():
         get_driver("no-such-harness")
 
 
-def test_live_drivers_expose_no_one_shot_launch_surface():
-    for runtime_id in ("claude-code", "codex", "pi", "opencode", "kilo"):
-        driver = get_driver(runtime_id)
-        assert not hasattr(driver, "launch")
-        assert not hasattr(driver, "launch_resident")
-        assert callable(driver.launch_live)
-        assert callable(driver.launch_resident_live)
-
-
 def test_claude_live_transport_installs_passive_hooks_in_retained_state():
     updates: list[dict] = []
     context = LaunchContext(

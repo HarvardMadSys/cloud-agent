@@ -315,47 +315,20 @@ class BindingsMixin(EnvironmentRepositoryBase):
         """Mask host output with bounded, key-aware immutable-binding material."""
         return (await self._environment_redactor(user_id, binding_id)).payload(steps)
 
-    async def get_job_environment(self, job_id: str) -> BoundEnvironment | None:
-        """Resolve a turn's immutable owned configuration, for masking."""
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT t.user_id,t.environment_binding_id FROM agent_threads t JOIN agent_jobs j ON j.thread_id=t.id WHERE j.id=$1",
-                job_id,
-            )
-        return (
-            await self.get_environment_binding(
-                row["user_id"], row["environment_binding_id"], for_masking=True
-            )
-            if row and row["environment_binding_id"]
-            else None
-        )
-
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
         """Expose fixed versions and masked variables for one owned workspace."""
         async with self._pool.acquire() as conn:
-            thread = await conn.fetchrow(
-                "SELECT environment_binding_id,setup_script FROM agent_threads WHERE id=$1 AND user_id=$2",
+            binding_id = await conn.fetchval(
+                "SELECT environment_binding_id FROM agent_threads WHERE id=$1 AND user_id=$2",
                 thread_id,
                 user_id,
             )
-            if thread is None:
+            if binding_id is None:
                 raise EnvironmentNotFound("Thread not found")
-            binding_id = thread["environment_binding_id"]
             steps = await conn.fetchval(
                 "SELECT p.steps FROM agent_environment_preparation p JOIN agent_thread_sandbox_memberships m ON m.sandbox_id=p.sandbox_id WHERE m.thread_id=$1",
                 thread_id,
             )
-        if not binding_id:
-            return {
-                "legacy": True,
-                "binding_id": None,
-                "variables": [],
-                "setup_script": thread["setup_script"],
-                "start_script": "",
-                "actions": [],
-                "action_runs": [],
-                "steps": _json(steps) or [],
-            }
         bound = await self.get_environment_binding(user_id, binding_id, include_secrets=False)
         view = bound.model_dump(
             mode="json", exclude={"variables", "runtime_variables", "previous_secrets"}
@@ -394,7 +367,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
             )
         return {
             **view,
-            "legacy": False,
             "required": bound.required,
             "environment_name": current["name"] if current else None,
             "team": (

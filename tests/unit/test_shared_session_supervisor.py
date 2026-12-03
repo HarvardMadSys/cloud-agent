@@ -21,6 +21,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import launch_connection
+from tests.support.supervisor_stand_ins import (
+    StandInManager as _Manager,
+    StandInTransport as _Transport,
+    StandInTransportFactory as _TransportFactory,
+)
 
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.container.chat_sandbox import (
@@ -40,8 +45,7 @@ from cloud_agent_host.container.chat_sandbox_markers import (
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
-from cloud_agent_host.member_setup.member_homes import legacy_member_state_dir, member_state_dir
-from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
+from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
@@ -53,7 +57,6 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
 )
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.errors import SandboxArchiveBlocked
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -65,338 +68,6 @@ _UNBLOCKED_S = 5
 _HELD_S = 10
 
 
-class _Manager:
-    def __init__(self) -> None:
-        self.backend = SimpleNamespace(
-            uid=10001,
-            gid=10001,
-            image="sha256:image",
-            runtime="runc",
-            docker_binary="docker",
-            sandbox_namespace="test",
-        )
-        self.items: dict[str, ChatSandboxInspection] = {}
-        self.events: list[object] = []
-        self.starts: list[str] = []
-        # Network proofs made without a start; each start makes its own.
-        self.network_proofs: list[str] = []
-        self.stop_count = 0
-        self.host_rule_failures = 0
-        self.host_rule_checks = 0
-        self.host_rule_running: list[list[ChatSandboxSpec]] = []
-        self.host_rule_renewals = 0
-        self.host_rule_renewal_failures = 0
-        self.pruned_specs: list[ChatSandboxSpec] = []
-        self.pruned_observed: list[ChatSandboxInspection] | None = None
-        self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
-        self.initial_archive_marker: bytes | None = None
-        self.exact = self  # The stand-in is its own identity gate.
-
-    @staticmethod
-    def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
-        return ChatSandboxInspection(
-            container_id="container-shared",
-            name=spec.container_name,
-            status=ChatSandboxStatus.RUNNING if running else ChatSandboxStatus.STOPPED,
-            running=running,
-            image=spec.sandbox_image_digest or "sha256:image",
-            labels=spec.docker_labels(),
-            mounts=(),
-            networks=("agent-net",),
-        )
-
-    def create(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        facts: Any = None,
-        observer: Any = None,
-    ) -> ChatSandboxInspection:
-        created = spec.container_name not in self.items
-        with operation_profiling.substage(observer, "container_create"):
-            inspection = self.items.setdefault(spec.container_name, self._inspection(spec))
-        if created and facts is not None:
-            facts.note("create")
-        return inspection
-
-    def require_existing(
-        self, spec: ChatSandboxSpec, *, container_id: str
-    ) -> ChatSandboxInspection:
-        current = self.items[spec.container_name]
-        assert current.container_id == container_id
-        return current
-
-    def inspect(self, container_name: str) -> ChatSandboxInspection | None:
-        return self.items.get(container_name)
-
-    def list(self) -> list[ChatSandboxInspection]:
-        return list(self.items.values())
-
-    def run(self, *_args, **_kwargs):
-        running = "\n".join(f"{x.name}\t" for x in self.items.values() if x.running)
-        return SimpleNamespace(returncode=0, stdout=running)
-
-    def ensure_downloaded_runtime(self, _spec: ChatSandboxSpec, runtime: str, version: str) -> None:
-        """The image already holds every version these tests launch."""
-        self.runtimes_ensured = [*getattr(self, "runtimes_ensured", []), (runtime, version)]
-
-    @property
-    def network(self) -> _Manager:
-        return self
-
-    def network_for(self, _spec: ChatSandboxSpec) -> str:
-        return "agent-net"
-
-    def read_stopped_final_archive_marker_optional(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_running_final_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_initial_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.initial_archive_marker
-
-    def start(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        facts: Any = None,
-        observer: Any = None,
-        expected_container_id: str | None = None,
-        defer_network_release_on_fail_stop: bool = False,
-        before_stopped_start=None,
-    ) -> ChatSandboxInspection:
-        del defer_network_release_on_fail_stop
-        self.starts.append(spec.container_name)
-        current = self.items[spec.container_name]
-        if expected_container_id is not None:
-            assert current.container_id == expected_container_id
-        if not current.running:
-            if before_stopped_start is not None:
-                before_stopped_start(current)
-            with operation_profiling.substage(observer, "container_start"):
-                current = replace(
-                    current,
-                    running=True,
-                    status=ChatSandboxStatus.RUNNING,
-                )
-                self.items[spec.container_name] = current
-            if facts is not None:
-                facts.note("start")
-        elif facts is not None:
-            with operation_profiling.substage(observer, "service_hosts_sync"):
-                facts.note("reuse")
-        return current
-
-    def require_network(self, spec: ChatSandboxSpec, *, observer: Any = None) -> None:
-        del observer
-        self.network_proofs.append(spec.container_name)
-
-    def stop(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str | None = None,
-        release_networks: bool = True,
-    ) -> ChatSandboxInspection:
-        self.stop_count += 1
-        if expected_container_id is not None:
-            assert self.items[spec.container_name].container_id == expected_container_id
-        current = replace(
-            self.items[spec.container_name],
-            running=False,
-            status=ChatSandboxStatus.STOPPED,
-            networks=() if release_networks else self.items[spec.container_name].networks,
-        )
-        self.items[spec.container_name] = current
-        return current
-
-    def release_stopped_networks(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> ChatSandboxInspection:
-        current = self.items[spec.container_name]
-        assert current.container_id == expected_container_id
-        assert current.running is False
-        current = replace(current, networks=())
-        self.items[spec.container_name] = current
-        return current
-
-    def prune_orphan_networks(
-        self, specs: list[ChatSandboxSpec], observed: list[ChatSandboxInspection] | None = None
-    ) -> None:
-        self.pruned_specs = specs
-        self.pruned_observed = observed
-
-    def renew_host_rules(self) -> None:
-        self.host_rule_renewals += 1
-        if self.host_rule_renewal_failures:
-            self.host_rule_renewal_failures -= 1
-            raise SandboxError("nft failed: Error: Could not process rule")
-
-    def verify_host_rules(self, running: Any = ()) -> None:
-        self.host_rule_checks += 1
-        self.host_rule_running.append(list(running))
-        if self.host_rule_failures:
-            self.host_rule_failures -= 1
-            raise SandboxError("inet cloud_agent_x is missing chain 'from_group'")
-
-    def freeze_shared_writers(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        slot_ids: list[int],
-        token: str,
-        expected_container_id: str | None = None,
-    ) -> str:
-        if expected_container_id is not None:
-            assert self.items[spec.container_name].container_id == expected_container_id
-        self.events.append(("freeze", tuple(sorted(slot_ids))))
-        return f"/run/agent-activation/snapshot-{token}.pids"
-
-    def thaw_shared_writers(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        slot_ids: list[int],
-        manifest: str,
-        expected_container_id: str | None = None,
-    ) -> None:
-        if expected_container_id is not None:
-            assert self.items[spec.container_name].container_id == expected_container_id
-        self.events.append(("thaw", tuple(sorted(slot_ids)), manifest))
-
-    def capture_member_processes(self, spec: ChatSandboxSpec, **kwargs):
-        self.events.append(("census", kwargs["slot_id"]))
-        return self.process_baseline
-
-    def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
-        self.events.append(("reap-except", kwargs["slot_id"], kwargs["baseline"]))
-
-    def normalize_member_files(self, spec: ChatSandboxSpec, **kwargs) -> None:
-        self.events.append(("normalize", kwargs["slot_id"]))
-
-    def begin_guest_observation(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        user_uid: int,
-        measurement_id: str | None = None,
-    ) -> GuestObserverCursor:
-        self.events.append(("observe-begin", user_uid))
-        return GuestObserverCursor(
-            uid=user_uid,
-            available=True,
-            measurement_id=measurement_id,
-        )
-
-    def member_window_request(self, spec: ChatSandboxSpec, argv: list[str], *, timeout_s: float):
-        """Accept the fixed window verbs without a real guest helper."""
-        self.events.append(("member-window", argv[1]))
-        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
-
-    def finish_guest_observation(
-        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor | None
-    ) -> GuestObservation:
-        self.events.append(("observe-finish", None if cursor is None else cursor.uid))
-        return GuestObservation(
-            source="kata-guest-ebpf-v1",
-            complete=True,
-            lost_events=0,
-            truncated=False,
-        )
-
-
-class _Turn:
-    def __init__(self) -> None:
-        self.interrupted = False
-        self.questions: list[dict[str, Any]] = []
-        self.question_answers: list[tuple[str, dict[str, list[str]], bool]] = []
-
-    def interrupt(self) -> None:
-        self.interrupted = True
-
-    def pending_questions(self) -> list[dict[str, Any]]:
-        return self.questions
-
-    def answer_question(
-        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
-    ) -> InputOutcome:
-        if all(question["request_id"] != request_id for question in self.questions):
-            return InputOutcome(False, "refused")
-        self.question_answers.append((request_id, answers, reject))
-        self.questions = [
-            question for question in self.questions if question["request_id"] != request_id
-        ]
-        return InputOutcome(True)
-
-
-class _Transport:
-    retire_after_turn = False
-
-    def __init__(self, launch: ResidentLaunch) -> None:
-        self.launch = launch
-        self.native_session_id = launch.native_session_id or "native-child"
-        self.alive = True
-        self.turns: list[_Turn] = []
-
-    def compatible_with(self, launch: ResidentLaunch) -> bool:
-        # Mirror ResidentTransport: the renewable credential and its generation
-        # are not ordinary config equality. The supervisor must separately
-        # force a restart when the residency fence rotates.
-        return (
-            replace(
-                self.launch,
-                credential=launch.credential,
-                residency_generation=launch.residency_generation,
-            )
-            == launch
-        )
-
-    def close(self) -> None:
-        self.alive = False
-
-    def start_turn(self, **_kwargs) -> _Turn:
-        turn = _Turn()
-        self.turns.append(turn)
-        return turn
-
-
-class _TransportFactory:
-    def __init__(self) -> None:
-        self.opened: list[ResidentLaunch] = []
-        self.transports: list[_Transport] = []
-
-    def open(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> _Transport:
-        self.opened.append(launch)
-        transport = _Transport(launch)
-        self.transports.append(transport)
-        return transport
-
-    def fork_native(self, *_args, **_kwargs) -> str:
-        raise AssertionError("this test did not configure native fork behavior")
-
-
 def _spec() -> ChatSandboxSpec:
     return ChatSandboxSpec(
         thread_id="athr_source",
@@ -405,7 +76,6 @@ def _spec() -> ChatSandboxSpec:
         runtime_id="claude-code",
         runtime_version="2.1.220",
         sandbox_image_digest="sha256:image",
-        shared_live=True,
         resident_slot_capacity=4,
     )
 
@@ -2629,8 +2299,8 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         home = tmp_path / f"member-{slot}"
         home.mkdir()
         config = home / ".claude-members" / f"member-{slot}"
-        # Exercise the actual preparation script twice, as a native resume
-        # after sandbox manager/container restart would do, against legacy state.
+        # Run the actual preparation script twice, as a native resume after a
+        # restart would, beside the shared settings file planted above.
         for _ in range(2):
             subprocess.run(
                 ["python3", "-I", "-c", calls[slot][0][3], str(config), str(projects)], check=True
@@ -2866,27 +2536,6 @@ def test_a_member_provider_home_is_private_to_its_member(tmp_path: Path, runtime
         assert (manager.local(home) / "config.toml").read_text() == "model = 'bootstrap'\n"
 
 
-def test_an_earlier_releases_home_moves_into_the_trusted_collection(tmp_path: Path):
-    _private_state_root(tmp_path)
-    manager = _LocalMemberShell(tmp_path)
-    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    launch = replace(_launch("athr_member", native_session_id=None, slot=1), runtime_id="opencode")
-    legacy = manager.local(legacy_member_state_dir(launch))
-    (legacy / "opencode/data").mkdir(parents=True)
-    (legacy / "opencode/data/opencode.db").write_text("native session")
-    (legacy / "opencode/data/opencode.db").chmod(0o660)
-    for directory in (legacy.parent, legacy, legacy / "opencode", legacy / "opencode/data"):
-        directory.chmod(0o2770)
-    (legacy / ".freeinference-member-state-v1").write_text("")
-
-    factory._prepare_member_state(_spec(), launch, member_state_dir(launch))
-
-    home = manager.local(member_state_dir(launch))
-    assert not legacy.exists()
-    assert (home / "opencode/data/opencode.db").read_text() == "native session"
-    _assert_private(home)
-
-
 def test_a_symlink_at_a_members_home_is_refused_not_adopted(tmp_path: Path):
     _private_state_root(tmp_path)
     manager = _LocalMemberShell(tmp_path)
@@ -3078,53 +2727,14 @@ def test_a_sibling_cannot_swap_a_members_home_before_its_cli_starts(_multi_uid_s
     factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
 
 
-@pytest.mark.parametrize("planted", ["sibling_directory", "sibling_file_inside"])
-def test_a_legacy_home_a_sibling_replaced_is_refused_after_the_move(_multi_uid_state, planted):
-    """The legacy collection is still swappable, so its entry is judged after the move."""
-    base, _state = _multi_uid_state
-    manager = _LocalMemberShell(base, as_uids=True)
-    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    legacy = manager.local(legacy_member_state_dir(victim))
-    sibling = MEMBER_UID_BASE
-    # An earlier release's member-created, group-writable collection.
-    made = _as_member(manager, sibling, 'umask 0007; mkdir -p -- "$1"', str(legacy.parent))
-    assert made.returncode == 0, made.stderr
-    if planted == "sibling_directory":
-        script = 'umask 0; mkdir -- "$1"; printf evil > "$1/config.toml"'
-        result = _as_member(manager, sibling, script, str(legacy))
-    else:
-        result = _as_member(manager, MEMBER_UID_BASE + 1, 'umask 0007; mkdir -- "$1"', str(legacy))
-        assert result.returncode == 0, result.stderr
-        script = 'umask 0; printf evil > "$1/config.toml"'
-        result = _as_member(manager, sibling, script, str(legacy))
-    assert result.returncode == 0, result.stderr
-
-    with pytest.raises(DriverError, match=r"not owned by this member|another UID"):
-        factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
-
-    # Codex review P1 on #568: the next start must not find the refused tree at
-    # the home's path, take it for an already migrated home, and adopt it.
-    home = manager.local(member_state_dir(victim))
-    try:
-        factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
-    except DriverError:
-        pass  # Still refused is safe; adopting the planted tree is not.
-    else:
-        assert home.stat().st_uid == MEMBER_UID_BASE + 1
-        assert not (home / "config.toml").exists(), "the sibling's config was adopted"
-
-
-def _poison_legacy_home(manager: _LocalMemberShell, factory, victim) -> None:
-    """An earlier release's group-writable home a sibling put its config into."""
-    legacy = manager.local(legacy_member_state_dir(victim))
-    sibling = MEMBER_UID_BASE
-    made = _as_member(manager, sibling, 'umask 0007; mkdir -p -- "$1"', str(legacy.parent))
-    assert made.returncode == 0, made.stderr
-    made = _as_member(manager, victim_uid(victim), 'umask 0007; mkdir -- "$1"', str(legacy))
-    assert made.returncode == 0, made.stderr
-    made = _as_member(manager, sibling, 'umask 0; printf evil > "$1/config.toml"', str(legacy))
-    assert made.returncode == 0, made.stderr
+def _poison_home(manager: _LocalMemberShell, factory, victim) -> None:
+    """A home its own member's process opened, and a sibling put its config into."""
+    factory._prepare_member_state(_spec(), victim, member_state_dir(victim))
+    home = str(manager.local(member_state_dir(victim)))
+    opened = _as_member(manager, victim_uid(victim), 'chmod 0777 -- "$1"', home)
+    assert opened.returncode == 0, opened.stderr
+    planted = _as_member(manager, MEMBER_UID_BASE, 'umask 0; printf evil > "$1/config.toml"', home)
+    assert planted.returncode == 0, planted.stderr
 
 
 def victim_uid(launch) -> int:
@@ -3151,17 +2761,17 @@ def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
 ):
     """Codex review P1 on #568: the set-aside name must not decide adoption.
 
-    A sibling may create entries in the sticky collection. It takes the name
-    the previous release used for the set-aside home, for a whole range of
-    PIDs, plus other obvious spellings; the poisoned home is still never
-    adopted, on this start or the next.
+    A sibling may create entries in the sticky collection. It takes a
+    PID-numbered set-aside name for a whole range of PIDs, plus other obvious
+    spellings; the poisoned home is still never adopted, on this start or the
+    next.
     """
     base, _state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
     manager.ensure_private_member_collections(_spec())
-    _poison_legacy_home(manager, factory, victim)
+    _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     squat = (
         'for name in "$@"; do mkdir -- "$name"; : > "$name/keep"; done; '
@@ -3194,7 +2804,7 @@ def test_a_poisoned_home_is_refused_on_every_start_when_it_cannot_be_set_aside(
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
     manager.ensure_private_member_collections(_spec())
-    _poison_legacy_home(manager, factory, victim)
+    _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     # Every name mktemp offers is one the sibling already holds.
     stubs = base / "stubs"

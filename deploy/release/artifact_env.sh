@@ -14,7 +14,7 @@ artifact_env_value() {
 }
 
 prepare_artifact_deployment() {
-  local stack="$1" requested_sha="${SHA:-}" variant="" base_path line key temporary source_compose
+  local stack="$1" requested_sha="${SHA:-}" variant="" line key temporary source_compose
   local python="${AGENT_DEPLOY_PYTHON:-python3}"
   local compose_command=(docker compose --project-directory "$PWD")
   local arguments=() render_arguments=()
@@ -43,9 +43,6 @@ prepare_artifact_deployment() {
     variant="${variant:-root}"
     [[ "$variant" == root ]] \
       || die "AGENT_WEB_VARIANT=${variant}: only the root web image is built (sub-path mounting was removed)"
-    base_path="$(artifact_env_value AGENT_WEB_BASE_PATH)"
-    [[ -z "$base_path" ]] \
-      || die "AGENT_WEB_BASE_PATH=${base_path}: sub-path mounting was removed; delete the line"
     arguments+=(--variant "$variant")
     render_arguments+=(--variant "$variant")
   fi
@@ -55,7 +52,7 @@ prepare_artifact_deployment() {
   while IFS= read -r line; do
     key="${line%%=*}"
     case "$key" in
-      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_WEB_VARIANT|AGENT_WEB_BASE_PATH|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_SANDBOX_IMAGE)
+      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_WEB_VARIANT|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_SANDBOX_IMAGE)
         arguments+=(--ambient "$line") ;;
     esac
   done <<< "$_ARTIFACT_COMPOSE_ENVIRONMENT"

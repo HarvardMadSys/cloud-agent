@@ -17,7 +17,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.local_accounts import LOCAL_SECRET, close_pool, open_pool
+from tests.support.local_accounts import LOCAL_SECRET, pool as pool
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -54,20 +54,10 @@ class _Mailer:
 
 
 @pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
 async def env(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(config.ENV_WEB_BASE_URL, _WEB)
     monkeypatch.setenv("ADMIN_TOKEN", _ADMIN["authorization"].removeprefix("Bearer "))
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     from cloud_agent.app import create_app
 
     app = create_app()
@@ -236,17 +226,6 @@ async def test_the_whole_waiting_list_lifecycle(env):
     assert (await http.post("/v1/session/logout")).json() == {"ok": True}
     http.cookies.set("__Host-cloud_agent_local_session", kept)
     assert (await http.get("/v1/session/me")).status_code == 401
-
-
-async def test_repeated_wrong_passwords_are_throttled_across_requests(env):
-    http, app = env
-    await _sign_up_and_verify(http, app)
-    statuses = [(await _login(http, "Wrong1Horse")).status_code for _ in range(6)]
-    assert statuses[:5] == [401] * 5
-    throttled = await _login(http)
-    assert throttled.status_code == 429
-    assert int(throttled.headers["retry-after"]) > 0
-    assert statuses[5] == 429
 
 
 async def test_a_stream_and_a_late_terminal_both_end_once_access_ends(env, monkeypatch):

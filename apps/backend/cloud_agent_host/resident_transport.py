@@ -186,13 +186,6 @@ class ResidentTurn(Generic[_RuntimeT_co]):
     def __init__(self, turn: HarnessTurn[_RuntimeT_co]) -> None:
         self._turn = turn
 
-    def _request_prefixes(self) -> list[dict[str, Any]]:
-        """The member's request-meter records its CLI process read since the last call."""
-        # Read from the turn's own process: every driver's turn holds the one
-        # it reads, and a stand-in process without a meter has none to give.
-        take = getattr(getattr(self._turn, "_process", None), "request_prefixes", None)
-        return take() if callable(take) else []
-
     def lines(self) -> Iterator[HarnessEvent]:
         """Yield normalized driver events through the exact turn boundary.
 
@@ -203,14 +196,14 @@ class ResidentTurn(Generic[_RuntimeT_co]):
         prefixes = TurnPrefixes()
         try:
             for line in self._turn.raw_lines():
-                yield from prefixes.events(self._request_prefixes())
+                yield from prefixes.events(self._turn.request_prefixes())
                 yield from self._turn.events_for_line(line)
         except Exception:
             # A stream that breaks before its boundary still reports what the
             # driver had gathered from it, ahead of the failure.
             yield from self._turn.flush_events()
             raise
-        yield from prefixes.events(self._request_prefixes())
+        yield from prefixes.events(self._turn.request_prefixes())
 
     def wait(self) -> TurnResult:
         """Return the settled result while leaving a healthy transport alive."""
@@ -262,6 +255,18 @@ class _ResidentSession(Protocol[_SessionRuntimeT]):
         """Send one prompt to this already-open native session."""
         ...
 
+    def process_alive(self) -> bool:
+        """Whether the resident process still runs."""
+        ...
+
+    def stderr_text(self) -> str:
+        """Return bounded process diagnostics."""
+        ...
+
+    def process_exit_code(self) -> int | None:
+        """Return the resident process's status once it has exited."""
+        ...
+
     def close(self) -> None:
         """Release the process this session owns."""
         ...
@@ -293,7 +298,7 @@ class ResidentTransport(Generic[_RuntimeT_co]):
     @property
     def alive(self) -> bool:
         """Whether the underlying resident process still exists."""
-        return bool(getattr(self.session, "process_alive", lambda: False)())
+        return self.session.process_alive()
 
     @property
     def retire_after_turn(self) -> bool:
@@ -302,26 +307,22 @@ class ResidentTransport(Generic[_RuntimeT_co]):
 
     def stderr_text(self) -> str:
         """Return a bounded diagnostic tail without exposing launch secrets."""
-        diagnostic = getattr(self.session, "stderr_text", lambda: "")()
-        return " ".join(str(diagnostic).strip().split())[-500:]
+        return " ".join(self.session.stderr_text().strip().split())[-500:]
 
     @property
     def exit_code(self) -> int | None:
         """Return the attached process exit code when it has terminated."""
-        return getattr(self.session, "process_exit_code", lambda: None)()
+        return self.session.process_exit_code()
 
     def compatible_with(self, launch: ResidentLaunch) -> bool:
         """Whether a new activation may borrow this exact process.
 
-        The caller normally carries a fresh attempt credential, while the
-        resident process intentionally keeps its renewable residency grant.
-        The inference grant therefore does not participate in equality. Nor
-        does a residency MCP credential, for the same reason: it follows the
-        residency, which the supervisor checks beside this, so a probe that
-        carries none may borrow the process holding one. Everything else the
-        CLI fixes at process start still participates, including model,
-        effort, the MCP servers and relay, a per-attempt MCP token, the
-        non-renewable GitHub token and the model connection's source. A fresh
+        A residency MCP credential does not participate in equality: it
+        follows the residency, which the supervisor checks beside this, so a
+        probe that carries none may borrow the process holding one.
+        Everything else the CLI fixes at process start still participates,
+        including model, effort, the MCP servers and relay, the non-renewable
+        GitHub token and the model connection's source. A fresh
         GitHub token requires native resume in a replacement process, and so
         does a connection whose key, endpoint or protocols changed: its source
         names the credential revision, so the old key never serves a new turn.
@@ -470,8 +471,9 @@ class ResidentTransportFactory:
                 f"{runtime_id} member state could not be prepared: "
                 + stderr.decode("utf-8", "replace")[-300:]
             ),
-            # A group created by an earlier release, or a collection name a
-            # member squatted on before the sandbox user secured it.
+            # Untrusted collections are secured here: a new group's, which no
+            # member start has needed yet, or one whose name a member squatted
+            # on before the sandbox user secured it.
             retry_status=UNTRUSTED_COLLECTION_EXIT,
             before_retry=lambda: self._manager.ensure_private_member_collections(spec),
         )

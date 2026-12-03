@@ -17,7 +17,6 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
     decode_notification_cursor,
-    encode_cursor,
 )
 from cloud_agent.storage import notification_state as notification_state_storage
 from cloud_agent.storage.repositories import (
@@ -464,54 +463,6 @@ async def test_notification_delayed_xids_share_one_global_page(pool):
         for node in marker_nodes
     )
     assert examined <= 202, f"examined {examined} markers across delayed XIDs"
-
-
-async def test_v1_delta_continuation_finishes_before_upgrading_its_cursor(pool, store: Storage):
-    """A cursor emitted before rollout keeps its original kind/identity ordering."""
-    thread_ids = [f"athr_notification_legacy_{suffix}" for suffix in ("a", "b", "c")]
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO agent_threads (id,user_id,repo,title,execution_profile)
-            SELECT id,'user-1','owner/repo',id,'trusted-v1' FROM unnest($1::text[]) AS id
-            """,
-            thread_ids,
-        )
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=1)
-    base = decode_notification_cursor(initial["change_cursor"], user_id="user-1", limit=1)
-    assert base is not None
-
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_threads SET title=title || '-updated' WHERE id=ANY($1::text[])",
-            thread_ids,
-        )
-        target = await conn.fetchval("SELECT pg_current_snapshot()::text")
-    legacy = NotificationStateCursor(
-        version=1,
-        scope=base.scope,
-        database_snapshot=base.database_snapshot,
-        target_snapshot=target,
-        after_kind="thread",
-        after_id=thread_ids[0],
-    )
-
-    second = await store.conversation_queries.notification_state(
-        user_id="user-1", cursor=encode_cursor(legacy), limit=1
-    )
-    assert [row["id"] for row in second["threads"]] == [thread_ids[1]]
-    continuation = decode_notification_cursor(second["next_cursor"], user_id="user-1", limit=1)
-    assert continuation is not None
-    assert continuation.version == 1
-    assert continuation.after_xid is None
-
-    third = await store.conversation_queries.notification_state(
-        user_id="user-1", cursor=second["next_cursor"], limit=1
-    )
-    assert [row["id"] for row in third["threads"]] == [thread_ids[2]]
-    assert third["next_cursor"] is None
-    current = decode_notification_cursor(third["change_cursor"], user_id="user-1", limit=1)
-    assert current is not None and current.version == 2
 
 
 async def test_notification_state_recovers_delayed_commit_once_and_reports_deletion(

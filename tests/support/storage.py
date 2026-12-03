@@ -38,14 +38,6 @@ CAPABILITIES = frozenset(p.stem for p in _PORTS.glob("*.py") if p.name != "__ini
 class AllCapabilities:
     """Mixin: answer every capability name with the fake itself."""
 
-    async def get_job_environment(self, job_id: str):
-        """Legacy fixtures have no configured environment unless overridden."""
-        return None
-
-    async def maintain_environments(self) -> None:
-        """Legacy fixtures have no archived environments or test leases to reap."""
-        return None
-
     async def ssh_group_state(self, *, thread_id: str):
         """Legacy fixtures have no chat that ever selected an SSH server."""
         return None
@@ -66,20 +58,9 @@ class AllCapabilities:
         """Legacy fixtures' deployment provides no model of its own."""
         return []
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Legacy fixtures' sandbox groups were never handed a model connection key."""
-        return []
-
-    async def record_sandbox_incidents(self, **_kwargs: Any) -> list[dict[str, Any]]:
-        """Legacy fixtures store no sandbox incident."""
-        return []
-
     async def untold_incidents(self, **_kwargs: Any) -> dict[str, Any] | None:
         """Legacy fixtures' sandboxes have no incident to tell."""
         return None
-
-    async def mark_attempt_incidents(self, **_kwargs: Any) -> None:
-        """Legacy fixtures keep no told-through cursor."""
 
     async def owns_job(self, *, job_id: str, user_id: str) -> bool:
         """Ownership as a fake's full job read answers it, as the routes once asked it."""
@@ -100,7 +81,7 @@ class AllCapabilities:
         job = await self.get_job(job_id)  # type: ignore[attr-defined]
         sandbox = job.get("thread_sandbox")
         thread_id = job.get("thread_id")
-        group = isinstance(sandbox, dict) and sandbox.get("shared_live") is True
+        group = isinstance(sandbox, dict)
         state = (sandbox.get("state") or "running") if group else None
         return TerminalControlRoute(
             thread_id=thread_id,

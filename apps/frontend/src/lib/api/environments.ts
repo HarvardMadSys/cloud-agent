@@ -113,7 +113,6 @@ export interface EnvironmentBinding {
   team?: EnvironmentTeam | null;
   revision?: number;
   global_revision?: number;
-  legacy: boolean;
   required?: boolean;
   environment_archived?: boolean;
   has_new_version?: boolean;

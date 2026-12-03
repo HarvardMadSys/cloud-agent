@@ -46,11 +46,21 @@ server {
     location = /v1/agent/uploads {
         return 201 '{"path":"$uri","body_bytes":$http_content_length}';
     }
+    # Which upstream connection served this request, and how many it has served.
+    location = /v1/agent/connection {
+        default_type application/json;
+        return 200 '{"connection":"$connection","requests":"$connection_requests","pad":"PAD"}';
+    }
+    # An event stream on a route the edge lists as a stream, and on one it does not.
+    location ~ ^/v1/agent/(changes|other/stream)$ {
+        default_type text/event-stream;
+        return 200 'data: $uri PAD';
+    }
     location / { return 404; }
 }
 server { listen 3000; return 200 'web'; }
 server { listen 3002; return 200 'web'; }
-"""
+""".replace("PAD", "x" * 1100)  # past the edge's 1 KiB gzip threshold
 
 
 def docker(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -162,3 +172,27 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
     assert oversized.status_code == 413
     other_route = client.post(base + "/other", content=bytes(1024 * 1024 + 1))
     assert other_route.status_code == 413, "the larger cap is confined to uploads"
+
+
+@pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)
+def test_the_standalone_edge_reuses_its_upstream_connection(edge):
+    """With `Connection: close` upstream, every request opened a new connection."""
+    client, base = edge
+    first = client.get(base + "/v1/agent/connection").json()
+    second = client.get(base + "/v1/agent/connection").json()
+    assert second["connection"] == first["connection"]
+    assert int(second["requests"]) == int(first["requests"]) + 1
+
+
+@pytest.mark.parametrize("edge", [CASES[0]], ids=["standalone"], indirect=True)
+def test_the_standalone_edge_gzips_json_and_no_event_stream(edge):
+    """An event stream is never compressed, on a listed stream route or any other."""
+    client, base = edge
+    gzip = {"Accept-Encoding": "gzip"}
+    json_answer = client.get(base + "/v1/agent/connection", headers=gzip)
+    assert json_answer.headers.get("content-encoding") == "gzip"
+    for route in ("/v1/agent/changes", "/v1/agent/other/stream"):
+        stream = client.get(base + route, headers=gzip)
+        assert stream.status_code == 200, route
+        assert "content-encoding" not in stream.headers, route
+        assert stream.text.startswith(f"data: {route} "), "the /api prefix is stripped"

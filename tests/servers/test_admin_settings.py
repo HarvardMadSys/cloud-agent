@@ -57,7 +57,6 @@ def _view(revision: int, encoded: dict[str, Any]) -> dict[str, Any]:
         "definitions": [],
         "values": {**encoded, "credential": None},
         "secret_configured": {"credential": bool(encoded.get("credential"))},
-        "bootstrap": [],
     }
 
 
@@ -229,6 +228,35 @@ async def test_invalid_values_are_rejected_without_a_write(settings_api, values)
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
     assert repository.updates == audit.calls == applied == []
+
+
+async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) -> None:
+    """The editor marks the field the refusal names; the message says what would save."""
+    monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
+    repository, audit = FakeSettings(), FakeAudit()
+    app = FastAPI()
+    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.include_router(admin_settings.router)
+    install_admin_no_store(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.put(
+            "/admin/agent/settings",
+            headers=ADMIN,
+            json={"settings": {"site.status_url": "status page please"}},
+        )
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "detail": {
+            "error": {
+                "type": "invalid_setting",
+                "setting": "site.status_url",
+                "message": "Invalid value for Status page URL (site.status_url). "
+                "Use an http:// or https:// address without a fragment.",
+            }
+        }
+    }
+    assert repository.updates == audit.calls == []
 
 
 @pytest.mark.parametrize(

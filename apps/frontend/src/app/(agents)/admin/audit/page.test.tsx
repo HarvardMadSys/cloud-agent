@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -106,6 +105,8 @@ beforeEach(() => {
         scope: 'runner',
       },
     ],
+    execution_profile: 'untrusted-kata-v1',
+    host_settings: {},
   });
 });
 

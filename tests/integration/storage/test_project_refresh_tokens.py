@@ -15,7 +15,10 @@ from tests.integration.storage.test_conversation_queries_store import (
     store as store,
 )
 
-from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
+from cloud_agent.storage.repositories.conversation_queries import (
+    _CUSTOM_PLANS_SQL,
+    PostgresConversationQueries,
+)
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -113,20 +116,23 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(store, db, 
         tracemalloc.stop()
         await asyncio.sleep(0)
         conn.remove_query_logger(logs.append)
-        assert len(logs) == 1
+        # One grouped query, in the read-only transaction that plans it for its owner.
+        assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", _CUSTOM_PLANS_SQL]
+        assert logs[-1].query == "COMMIT;"
+        (read,) = logs[2:-1]
         measured = json.loads(
-            await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + logs[0].query, *logs[0].args)
+            await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + read.query, *read.args)
         )[0]
         plan = measured["Plan"]
         # Keep the pre-change aggregate as a comparison, not a flaky time gate.
-        baseline_sql = logs[0].query.replace(
+        baseline_sql = read.query.replace(
             ",\n                       bit_xor(('x' || md5(ROW(j.id, j.revision, t.id, t.revision)::text))::bit(128))::text AS refresh_token,"
             "\n                       bit_xor(('x' || md5(ROW(j.id, t.id)::text))::bit(128))::text AS membership_token",
             "",
         )
-        assert baseline_sql != logs[0].query
+        assert baseline_sql != read.query
         baseline = json.loads(
-            await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + baseline_sql, *logs[0].args)
+            await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + baseline_sql, *read.args)
         )[0]
     assert len(result) == 20
     assert all(len(row["refresh_token"]) == 128 for row in result)

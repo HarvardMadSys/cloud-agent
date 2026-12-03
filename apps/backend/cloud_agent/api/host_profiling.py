@@ -44,12 +44,6 @@ from cloud_agent_shared.operation_profiling import MODE_ADMIN, profile_mode
 
 logger = get_logger(__name__)
 
-#: How often a host agent should re-read this configuration when nothing is
-#: running, and how often while an experiment is in force. Stated here because
-#: the answer is what a host schedules itself by, and a number two modules
-#: disagreed about would be a lag nobody could explain.
-IDLE_SYNC_SECONDS = 30.0
-ACTIVE_SYNC_SECONDS = 5.0
 
 router = APIRouter(
     prefix="/v1/agent/hosts", tags=["host-profiling"], route_class=HostBodyLimitRoute
@@ -117,7 +111,6 @@ async def build_policy_for_host(
     service = ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
     # Every runner asks every few seconds while a run is in force, so this is
     # the producers' read: the revision and the run, not the Admin card's sample
@@ -158,8 +151,6 @@ def _empty_policy(*, mode: str, revision: int, now: datetime) -> dict[str, Any]:
 
 
 __all__ = [
-    "ACTIVE_SYNC_SECONDS",
-    "IDLE_SYNC_SECONDS",
     "build_policy_for_host",
     "read_host_profiling_policy",
     "router",

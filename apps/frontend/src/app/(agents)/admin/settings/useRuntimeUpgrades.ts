@@ -47,7 +47,7 @@ export function useRuntimeUpgrades({
       states.current.set(item.runtime, state);
     }
     setItems(next);
-    setWaitingOn(registry_waiting_on ?? []);
+    setWaitingOn(registry_waiting_on);
     setError(null);
     if (finished) callbacks.current.onUpdated();
   }, []);

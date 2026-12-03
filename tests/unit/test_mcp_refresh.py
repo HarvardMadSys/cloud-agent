@@ -51,7 +51,6 @@ def _row(**overrides: Any) -> dict[str, Any]:
         "resource": "https://mcp.example.com/mcp",
         "refresh_rotates": False,
         "token_endpoint": "https://auth.example.com/token",
-        "revocation_endpoint": None,
         "registration_endpoint": None,
         "client_auth_method": "none",
         "registration": "preregistered",

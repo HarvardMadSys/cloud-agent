@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { en } from './dictionaries/en';
 import {
   DEFAULT_LOCALE,
@@ -9,8 +9,18 @@ import {
   negotiateLocale,
   readStoredLocale,
   writeStoredLocale,
+  type Locale,
 } from './locales';
-import { DICTIONARIES, translate } from './translate';
+import { loadDictionary, translate, type Dictionary } from './translate';
+
+// Every language but English loads on demand, and these checks read them all.
+let DICTIONARIES = {} as Record<Locale, Dictionary>;
+beforeAll(async () => {
+  const loaded = await Promise.all(
+    LOCALES.map(async (locale) => [locale, await loadDictionary(locale)] as const),
+  );
+  DICTIONARIES = Object.fromEntries(loaded) as Record<Locale, Dictionary>;
+});
 
 function storage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));

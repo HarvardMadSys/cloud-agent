@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.unit.test_agent_runner_capabilities import _configure_host, _stamp
 
 from cloud_agent_host.claimed_job import (
@@ -74,6 +75,7 @@ def _body(**changes: Any) -> SharedResidentLaunchConfig:
 def test_a_relayed_claim_puts_no_key_on_the_host() -> None:
     job = ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "ajob_1",
             "thread_id": "athr_1",
             "attempt_id": 1,
@@ -131,15 +133,11 @@ def test_a_host_without_a_plain_relay_origin_refuses_the_launch(monkeypatch, rel
         resident_launch("athr_1", _body())
 
 
-def test_only_a_provided_connection_is_relayed(monkeypatch) -> None:
+def test_a_provided_connection_is_always_relayed(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
-    # An owner's connection marked relayed, or a provided one not marked.
-    for fields in (
-        {"inference_source": f"{_OWNER}@3"},
-        {"inference_relayed": ""},
-    ):
-        with pytest.raises(SandboxError, match="relayed"):
-            resident_launch("athr_1", _body(**fields))
+    # A provided one not marked relayed would be launched at its provider, keyless.
+    with pytest.raises(SandboxError, match="relayed"):
+        resident_launch("athr_1", _body(inference_relayed=""))
     # The claim's Base URL is still a provider's https URL, never a relay's own.
     for bad in (
         {"inference_base_url": "http://agent-models:8000/v1"},
@@ -147,6 +145,16 @@ def test_only_a_provided_connection_is_relayed(monkeypatch) -> None:
     ):
         with pytest.raises(ValidationError):
             _body(**bad)
+
+
+def test_an_owner_connection_marked_relayed_is_launched_at_the_relay_too(monkeypatch) -> None:
+    """One the control plane keeps the key of: the member holds only its placeholder."""
+    monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
+    launch = resident_launch("athr_1", _body(inference_source=f"{_OWNER}@3"))
+    assert launch.inference_base_url.startswith(_RELAY)
+    assert launch.inference_relayed == "1"
+    assert launch.inference_source == f"{_OWNER}@3"
+    assert launch.credential == _PLACEHOLDER
 
 
 def test_an_owner_connection_is_untouched_by_the_relay_setting(monkeypatch) -> None:
@@ -356,7 +364,8 @@ def test_a_host_advertises_the_relay_only_when_its_sandboxes_reach_one(monkeypat
 
     monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
     with_relay = host_capabilities.claim_attestation(backend)["runner_capabilities"]
-    assert with_relay == [*without, "model-relay-v1"]
+    # The second says it also launches an owner's connection through the relay.
+    assert with_relay == [*without, "model-relay-v1", "model-relay-owner-v1"]
 
 
 def test_group_bridges_carry_the_model_relay_only_when_it_is_configured() -> None:

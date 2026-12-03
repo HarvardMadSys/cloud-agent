@@ -18,6 +18,11 @@ and this service learns nothing about the owner there except the key.
 The settings are all-or-nothing: with any of them empty there is no offer, and
 the routes refuse. Each value is held to the rule the flow applies to it, so a
 value that saves is one that works.
+
+The application secret is apart from them and optional: sign-in works without
+it. It is what the provider is sent with a request so that it can tell this
+deployment's requests from any other holder of the owner's key
+(``application.model_sign_in_secret``).
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ from cloud_agent.domain.model_connections import (
     clean_models,
     clean_name,
 )
-from cloud_agent.setting_definition import Setting
+from cloud_agent.setting_definition import MINIMUM_CREDENTIAL_BYTES, Setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -47,6 +52,7 @@ KEY_AUTHORIZE_URL = "model_sign_in.authorize_url"
 KEY_KEY_URL = "model_sign_in.key_url"
 KEY_BASE_URL = "model_sign_in.base_url"
 KEY_MODELS = "model_sign_in.models"
+KEY_SECRET = "model_sign_in.secret"
 
 
 def split_models(value: str) -> list[str]:
@@ -65,6 +71,11 @@ def _empty_or(cleaner: Callable[[str], object]) -> Callable[[str], bool]:
         return True
 
     return check
+
+
+def _header_value(value: str) -> bool:
+    """Empty, or what an HTTP header carries unchanged: printable ASCII without spaces."""
+    return all(33 <= ord(char) <= 126 for char in value)
 
 
 def _no_fragment(value: str) -> bool:
@@ -146,6 +157,25 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         check=_empty_or(lambda value: clean_models(split_models(value))),
         hint="1 to 16 model ids.",
     ),
+    Setting(
+        KEY_SECRET,
+        "Application secret",
+        CATEGORY,
+        "",
+        secret=True,
+        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
+        check=_header_value,
+        hint="Printable characters without spaces.",
+        description=(
+            "Optional. A secret the provider issued this deployment, for models it serves to "
+            "this deployment only. While it is set, requests to the Inference Base URL's host "
+            "carry it in the X-Application-Secret header, and a task on any connection to that "
+            "host reaches the provider through the model relay, so that neither the owner's "
+            "key nor this secret enters a sandbox. Only servers with the model relay can run "
+            "such a task. Sent to that host and to no other. A task already running keeps the "
+            "way it was started; the next one on the connection starts a new agent process."
+        ),
+    ),
 )
 
 
@@ -186,6 +216,8 @@ _KEYS = (KEY_NAME, KEY_AUTHORIZE_URL, KEY_KEY_URL, KEY_BASE_URL, KEY_MODELS)
 __all__ = [
     "CALLBACK_PATH",
     "CATEGORY",
+    "KEY_BASE_URL",
+    "KEY_SECRET",
     "MODEL_SIGN_IN_SETTINGS",
     "SignInProvider",
     "configured_provider",

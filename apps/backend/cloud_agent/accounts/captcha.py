@@ -25,11 +25,6 @@ def site_key() -> str:
     return text_setting("accounts.turnstile_site_key").strip()
 
 
-def captcha_enabled() -> bool:
-    """Whether tokens are checked."""
-    return bool(text_setting("accounts.turnstile_secret_key").strip())
-
-
 async def verify_captcha(
     token: str | None,
     remote_ip: str | None,
@@ -64,4 +59,4 @@ async def verify_captcha(
     return bool(isinstance(payload, dict) and payload.get("success"))
 
 
-__all__ = ["VERIFY_URL", "captcha_enabled", "site_key", "verify_captcha"]
+__all__ = ["VERIFY_URL", "site_key", "verify_captcha"]

@@ -43,7 +43,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.runtime_images import (
@@ -57,7 +57,6 @@ from cloud_agent_host.runtime_images import (
     discover_or_none,
     image_id,
     image_ref,
-    legacy_repository,
     repository,
     short_id,
 )
@@ -122,6 +121,10 @@ _FETCH = (
     '--before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
+#: What an install container may use. Its scripts are a package's and its
+#: dependencies' code, so it gets a sandbox's bounds, not the host's.
+_INSTALL_MEMORY = "4g"
+_INSTALL_CPUS = "2"
 
 
 class _StepError(Exception):
@@ -165,6 +168,7 @@ class RuntimeDownloads:
         image_menu: Callable[[], dict[str, list[str]]],
         network: str = "bridge",
         registry: str | None = None,
+        container_runtime: str | None = None,
         probe: Callable[..., ProbeResult] = probe_runtime,
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -175,6 +179,7 @@ class RuntimeDownloads:
         self._image_menu = image_menu
         self._network = network
         self._registry = registry
+        self._container_runtime = container_runtime
         self._probe = probe
         self._on_change = on_change
         self._clock = clock
@@ -187,9 +192,8 @@ class RuntimeDownloads:
         #: (nonce, base) last attempted per target: a failure is not retried
         #: until the admin asks again or a new sandbox image arrives.
         self._attempted: dict[_Key, tuple[str, str]] = {}
-        #: Every version the latest answer named; ``None`` until an answer
-        #: carries the list, and after one without it. Nothing is removed
-        #: while it is ``None``.
+        #: Every version the latest answer named; ``None`` until the first
+        #: answer. Nothing is removed while it is ``None``.
         self._named: frozenset[_Key] | None = None
         #: Every version an answer named since a cleanup pass last looked,
         #: though a later answer may have dropped it again. A chat claimed on
@@ -205,16 +209,14 @@ class RuntimeDownloads:
 
     # ── heartbeat side ──────────────────────────────────────────────────
 
-    def set_registry(self, registry: str | None) -> bool:
+    def set_registry(self, registry: str) -> bool:
         """Adopt the control plane's registry for every download that starts later.
 
-        ``None`` is a control plane that does not manage the registry, so the
-        environment value this host started with stays. ``""`` is the public
-        registry. A download already running finishes from where it started.
-        Returns whether the registry changed.
+        Every heartbeat answer carries it; until the first one, the environment
+        value this host started with stays. ``""`` is the public registry. A
+        download already running finishes from where it started. Returns
+        whether the registry changed.
         """
-        if registry is None:
-            return False
         adopted = registry.strip().rstrip("/") or None
         with self._lock:
             changed = adopted != self._registry
@@ -226,18 +228,12 @@ class RuntimeDownloads:
         with self._lock:
             return {"runtime_registry_url": self._registry or ""}
 
-    def apply(self, targets: object) -> None:
+    def apply(self, targets: list[Any]) -> None:
         """Adopt the targets from one heartbeat answer.
 
-        ``None`` is an answer without them, from a control plane that does not
-        send them. The targets stay as they are, but nothing is removed until
-        an answer says again what to hold: any version may be what new chats
-        use there.
+        Until the first answer nothing is removed: any version may be what new
+        chats use there.
         """
-        if not isinstance(targets, list):
-            with self._lock:
-                self._named = None
-            return
         adopted: dict[_Key, DownloadTarget] = {}
         per_runtime: dict[str, int] = {}
         for raw in targets:
@@ -459,6 +455,9 @@ class RuntimeDownloads:
         created = self._docker_run(
             [
                 "create",
+                # The sandboxes' runtime: on a Kata host the scripts' root is
+                # a guest kernel's, not the host's.
+                *(["--runtime", self._container_runtime] if self._container_runtime else []),
                 "--network",
                 network,
                 # Root, so the tree is owned by root, but a root with nothing
@@ -471,6 +470,13 @@ class RuntimeDownloads:
                 "no-new-privileges",
                 "--pids-limit",
                 "1024",
+                "--memory",
+                _INSTALL_MEMORY,
+                # No swap beyond it: the memory limit is the whole allowance.
+                "--memory-swap",
+                _INSTALL_MEMORY,
+                "--cpus",
+                _INSTALL_CPUS,
                 "--label",
                 f"{WORK_LABEL}={self._namespace}",
                 "--env",
@@ -567,6 +573,7 @@ class RuntimeDownloads:
                 runtime_id=target.runtime,
                 version=target.version,
                 label=f"{WORK_LABEL}={self._namespace}",
+                container_runtime=self._container_runtime,
             )
             if not result.ok:
                 raise _StepError(result.detail or f"{name} failed its check")
@@ -790,20 +797,16 @@ class RuntimeDownloads:
         )
         for container in listed.stdout.split():
             self._docker_run(["rm", "-f", container])
-        # Earlier releases' too, under the name every namespace that reads the
-        # same shares. Only this deployment's, by their label: another's may
-        # still be under its check.
-        for name in (repository(self._namespace), legacy_repository(self._namespace)):
-            candidates = self._docker_run(
-                [
-                    "image",
-                    "ls",
-                    f"{name}-candidate",
-                    "--filter",
-                    f"label={NAMESPACE_LABEL}={self._namespace}",
-                    "--format",
-                    "{{.Repository}}:{{.Tag}}",
-                ]
-            )
-            for ref in candidates.stdout.split():
-                self._docker_run(["rmi", ref])
+        candidates = self._docker_run(
+            [
+                "image",
+                "ls",
+                f"{repository(self._namespace)}-candidate",
+                "--filter",
+                f"label={NAMESPACE_LABEL}={self._namespace}",
+                "--format",
+                "{{.Repository}}:{{.Tag}}",
+            ]
+        )
+        for ref in candidates.stdout.split():
+            self._docker_run(["rmi", ref])

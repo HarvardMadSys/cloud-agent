@@ -27,7 +27,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
     markConversationRead(
-      { key: job.threadId ?? job.id, job, jobIds: [job.id], archived: false, lastActivityAt: null },
+      { key: job.threadId, job, jobIds: [job.id], archived: false, lastActivityAt: null },
       userId,
     );
   }, [job, jobId, loading, error, userId]);
@@ -95,7 +95,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
       )}
       <ThreadHistoryButton history={history} />
       <JobDetail
-        key={job.threadId ?? job.id}
+        key={job.threadId}
         job={job}
         userId={userId}
         events={events}

@@ -57,7 +57,7 @@ def _profile(name: str) -> DeploymentProfile:
         source_bundle="/test/source.tar",
         source_sha256="a" * 64,
         deployment_sha="b" * 40,
-        environment_ref="deployment:env",
+        environment_ref="stored-profile:test:environment",
         data_mount="/mydata",
     )
 
@@ -152,9 +152,6 @@ class FakeNodes:
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
 
-    async def preflight(self, node, profile):
-        raise AssertionError("not used")
-
     async def deploy(self, node, profile, intent, token, *, prerequisites=None, reenroll=False):
         self.calls.append(("deploy-reenroll" if reenroll else "deploy", node.display_name))
         if node.display_name in self.fail_start_on:
@@ -224,9 +221,11 @@ async def rig(store, hosts, monkeypatch):
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
         configuration=ComputeConfiguration(
-            profiles={name: _profile(name) for name in ("slot-a", "slot-b")},
             registration_url="https://control.example.org/v1/compute/node-registrations",
         ),
+    )
+    commands.deployment_profiles = AsyncMock(
+        return_value={name: _profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = FakeNodes(hosts)
     sandbox_manager = SimpleNamespace(

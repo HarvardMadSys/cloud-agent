@@ -206,7 +206,6 @@ async def oauth_callback(
         issuer=str(flow["issuer"]),
         authorization_endpoint=str(flow["authorization_endpoint"]),
         token_endpoint=str(flow["token_endpoint"]),
-        revocation_endpoint=flow.get("revocation_endpoint"),
         registration_endpoint=flow.get("registration_endpoint"),
     )
     identity = oauth.ClientIdentity(
@@ -286,7 +285,6 @@ async def oauth_callback(
             None if uses_github_client else flow.get("client_secret_ciphertext")
         ),
         token_endpoint=metadata.token_endpoint,
-        revocation_endpoint=metadata.revocation_endpoint,
         registration_endpoint=metadata.registration_endpoint,
         # The previous refresh token is dead -- this is an authorization, so
         # whatever was there before belonged to a different grant. The one in
@@ -396,7 +394,7 @@ def _callback_redirect(provider: str, *, ok: bool, message: str) -> Response:
     result = {"mcp_authorized": "1" if ok else "0", "mcp_connection": provider}
     if message:
         result["mcp_message"] = message
-    target = f"{base}/integrations?{urlencode(result)}"
+    target = f"{base}/settings/plugins?{urlencode(result)}"
     return RedirectResponse(url=target, status_code=302)
 
 

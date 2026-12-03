@@ -97,11 +97,6 @@ def test_every_npm_runtime_but_kilo_can_be_updated():
         assert f"install-runtimes.sh {runtime} {package} {definition.binary} " in dockerfile
 
 
-def test_pi_updates_come_from_the_package_pi_moved_to():
-    """Every ``@mariozechner/pi-coding-agent`` release is deprecated on npm."""
-    assert downloadable_runtimes()["pi"].npm_package == "@earendil-works/pi-coding-agent"
-
-
 # ── the version rules, shared with install-runtimes.sh ───────────────────
 
 

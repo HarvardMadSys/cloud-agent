@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
 
 import { getAgentConfig } from '@/lib/api/agents';
-import { DEFAULT_SKILL_LIMITS, type SkillLimits } from '@/lib/skillLimits';
+import type { SkillLimits } from '@/lib/skillLimits';
 
-/** Read current limits whenever a skill editor or import dialog opens. */
-export function useSkillLimits(): SkillLimits {
-  const [limits, setLimits] = useState<SkillLimits>(DEFAULT_SKILL_LIMITS);
+/**
+ * Read current limits whenever a skill editor or import dialog opens.
+ *
+ * Undefined until /config answers, and if it cannot: the server still checks
+ * every write against them.
+ */
+export function useSkillLimits(): SkillLimits | undefined {
+  const [limits, setLimits] = useState<SkillLimits>();
   useEffect(() => {
     let current = true;
     getAgentConfig()
       .then((config) => {
-        if (current && config.skill_limits) setLimits(config.skill_limits);
+        if (current) setLimits(config.skill_limits);
       })
-      // The server still validates submissions if the configuration request fails.
       .catch(() => {});
     return () => {
       current = false;

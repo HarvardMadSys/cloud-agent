@@ -21,7 +21,6 @@ from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import number_setting
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_CAPABILITY
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -228,7 +227,7 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
     await store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="test",
-        capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY],
+        capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
@@ -335,9 +334,7 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
         "AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-root-key-over-thirty-two-bytes"
     )
     await _create_job(store, execution_profile="trusted-v1")
-    await _host(
-        store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES, SANDBOX_ARCHIVE_CAPABILITY]
-    )
+    await _host(store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES])
     saved = await store.host_pool.set_sandbox_archive_settings(
         expected_revision=0,
         settings={
@@ -473,12 +470,8 @@ async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(pool, stor
 
 
 async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["special-runtime"]},
-    )
-    await _host(store, slots=3)
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _host(store, slots=3, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
@@ -523,28 +516,11 @@ async def test_autoscaling_matches_capacity_not_just_host_presence(store):
 
 
 async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_work(store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["common-runtime"]},
-    )
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["common-runtime", "special-runtime"]},
-    )
-    await _host(
-        store,
-        host="flexible",
-        slots=1,
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "common-runtime", "special-runtime"],
-    )
-    await _host(
-        store,
-        host="common-only",
-        slots=1,
-        capabilities=[*_SHARED_HOST_CAPABILITIES, "common-runtime"],
-    )
+    # The trusted turn runs anywhere; the Kata one only on the Kata host.
+    await _create_job(store, execution_profile="trusted-v1")
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _host(store, host="flexible", slots=1, sandbox_runtime=KATA_RUNTIME)
+    await _host(store, host="runc-only", slots=1, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
@@ -556,12 +532,8 @@ async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_wor
 
 
 async def test_owned_template_filters_demand_that_identical_nodes_cannot_run(pool, store):
-    await _create_job(
-        store,
-        execution_profile="trusted-v1",
-        metadata={"requires": ["special-runtime"]},
-    )
-    await _owned_host(pool, store)
+    await _create_job(store, execution_profile="untrusted-kata-v1")
+    await _owned_host(pool, store, sandbox_runtime="runc")
 
     snapshot = await store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"

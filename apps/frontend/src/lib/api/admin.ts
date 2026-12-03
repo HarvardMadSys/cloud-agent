@@ -77,10 +77,8 @@ export interface AgentHostCapacityInventory {
   stopped: number | null;
   /** Fixed keys: created, paused, restarting, removing, dead. */
   other_states: Record<string, number | null> | null;
-  /** Bounded identifier, e.g. 'unscoped_legacy_containers' or 'docker_timeout'. */
+  /** Bounded identifier, e.g. 'unknown_state' or 'docker_timeout'. */
   reason: string | null;
-  /** Chat containers carrying no namespace label; counted in no total. */
-  unscoped_legacy_containers: number | null;
   /** One sandbox id was seen on more than one container. */
   duplicate_sandbox_id: boolean;
 }
@@ -90,14 +88,8 @@ export interface AgentHostCapacityInventory {
  *
  * A null `capacity` on a host means no usable observation has ever arrived,
  * which is not the same as an idle machine. Nothing here is ever defaulted to
- * zero on the way to the screen.
- *
- * The `storage_*` block is **optional**, and every field in it may be absent
- * as well as null: the UI ships independently of the collector, so a control
- * plane older than this page omits the keys entirely instead of sending nulls.
- * `undefined` therefore has to read as "not measured" everywhere — it is not
- * zero full, and rendering it as `0%` would report an empty disk on a machine
- * nobody has asked about the disk at all.
+ * zero on the way to the screen: a null `storage_*` figure is not measured, not
+ * an empty disk, and `storage_missing_reason` says why.
  */
 export interface AgentHostCapacity {
   schema_version: number;
@@ -122,35 +114,35 @@ export interface AgentHostCapacity {
    * in `df` terms: `statvfs` on the runner's own overlay root, whose reported
    * capacity is the filesystem carrying the upper layer.
    */
-  storage_total_bytes?: number | null;
+  storage_total_bytes: number | null;
   /**
    * `f_bfree`. Includes the blocks the filesystem reserves for root, which is
    * why it is *not* the same number as `storage_available_bytes` and why used
    * space may never be computed as `total - available`.
    */
-  storage_free_bytes?: number | null;
+  storage_free_bytes: number | null;
   /** `f_bavail`: what an unprivileged writer may still use. Excludes reserved blocks. */
-  storage_available_bytes?: number | null;
+  storage_available_bytes: number | null;
   /**
    * `total - free`: the blocks actually in use. The reserved-but-unused
    * blocks are in neither this figure nor `available` — they are free, just
    * not to an unprivileged writer — which is why used plus available need
    * not add up to the total.
    */
-  storage_used_bytes?: number | null;
+  storage_used_bytes: number | null;
   /**
    * `100 × used / (used + available)`, the denominator GNU `df` prints, and
    * left unrounded by the API so that a cell can round it and a tooltip can
    * keep a tenth.
    */
-  storage_used_percent?: number | null;
+  storage_used_percent: number | null;
   /** Probe identifier, e.g. `linux_overlay_root_statvfs`. A string, never an enum. */
-  storage_source?: string | null;
+  storage_source: string | null;
   /** Host mount root the numbers came from, e.g. `/mnt/agent-docker`. Tooltip only. */
-  storage_target?: string | null;
+  storage_target: string | null;
   /** Null when a figure was measured; see `StorageMissingReason` otherwise. */
-  storage_missing_reason?: StorageMissingReason | null;
-  inventory: AgentHostCapacityInventory | null;
+  storage_missing_reason: StorageMissingReason | null;
+  inventory: AgentHostCapacityInventory;
   /** ISO-8601 UTC; when the control plane accepted the block. */
   received_at: string;
   /** ISO-8601 UTC; when the observation was taken. */
@@ -210,16 +202,15 @@ export interface AgentRunnerHost {
    * Turns at once an operator asked this host to run, set from the Servers
    * page, or null when the host runs its own default. The host takes it up on
    * its next heartbeat and reports it back as `slots_total`; the scheduler
-   * admits against the lower of the two meanwhile. Absent from a control plane
-   * older than this field; the page reads it as null.
+   * admits against the lower of the two meanwhile.
    */
-  slots_desired?: number | null;
+  slots_desired: number | null;
   /**
    * Why this host is claiming nothing despite having room — it could not start
    * the process a turn runs in, repeatedly. Empty means nothing is wrong; null
    * means this host does not report it.
    */
-  launch_error?: string | null;
+  launch_error: string | null;
   runner_version: string | null;
   sandbox_manager_url: string | null;
   last_heartbeat_at: string | null;
@@ -251,28 +242,27 @@ export interface AgentRunnerHost {
   capacity: AgentHostCapacity | null;
   /**
    * Runtime settings set for this server on the admin page, by key. They win
-   * over the global values. Absent from a control plane older than settings.
+   * over the global values.
    */
-  settings_desired?: HostSettingValues;
+  settings_desired: HostSettingValues;
   /**
    * The runtime settings this host reported applying on its last heartbeat, or
-   * null when it never has — a runner that predates admin settings.
+   * null when it has not reported them yet.
    */
-  settings_applied?: HostSettingValues | null;
+  settings_applied: HostSettingValues | null;
   /**
    * What this host's own `.env` (or the built-in default) gives each setting
    * with no admin value. Clearing an admin value returns the host to this.
    */
-  settings_local?: HostSettingValues | null;
+  settings_local: HostSettingValues | null;
   /** Archive-policy revision this host's sandbox manager confirmed applying. */
-  sandbox_archive_settings_applied_revision?: number | null;
+  sandbox_archive_settings_applied_revision: number | null;
   /**
    * True when this host can be given untrusted (Kata) work and reports no
    * container disk quota, so a new untrusted sandbox's writable layer is
-   * unbounded. A recommendation only; nothing is refused. Absent from a
-   * control plane older than the warning; the page reads it as false.
+   * unbounded. A recommendation only; nothing is refused.
    */
-  untrusted_without_disk_quota?: boolean;
+  untrusted_without_disk_quota: boolean;
 }
 
 /** Which unit a runtime setting's whole number counts. */
@@ -302,7 +292,8 @@ export interface HostSettingDefinition {
 export type HostSettingValues = Record<string, number>;
 
 export interface AgentRunnerHostPool {
-  execution_profile?: string;
+  /** The isolation policy new conversations get. */
+  execution_profile: string;
   hosts: AgentRunnerHost[];
   /** New-chat placement host, or null when any runner may materialize one. */
   active_host: string | null;
@@ -313,12 +304,11 @@ export interface AgentRunnerHostPool {
   runtime_versions: Record<string, string>;
   /**
    * Runtime settings set for every server. A server's own value wins over
-   * these; a setting set nowhere uses each host's own. Absent from a control
-   * plane older than settings.
+   * these; a setting set nowhere uses each host's own.
    */
-  host_settings?: HostSettingValues;
+  host_settings: HostSettingValues;
   /** Every runtime setting an admin may set, with its unit and bounds. */
-  host_setting_definitions?: HostSettingDefinition[];
+  host_setting_definitions: HostSettingDefinition[];
   /**
    * The database instant this read was taken at, by the server's clock. Every
    * age on the page is measured from it, plus locally observed elapsed time,
@@ -452,14 +442,6 @@ export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerH
 }
 
 /**
- * Advertised on the heartbeat by a runner that takes its limit from
- * `slots_desired`. Mirrors `HOST_CONCURRENCY_CAPABILITY` in
- * `cloud_agent_shared/shared_protocol.py`; a host without it keeps the number it
- * was deployed with until it is redeployed.
- */
-export const HOST_CONCURRENCY_CAPABILITY = 'host-concurrency-v1';
-
-/**
  * The limit an operator may ask for. Two is the shared-live floor — a fork's
  * sibling runs beside its parent — and 128 is a typo guard; both mirror
  * `HOST_CONCURRENCY_MIN_SLOTS` / `HOST_CONCURRENCY_MAX_SLOTS` on the server,
@@ -492,14 +474,6 @@ export async function setAgentRunnerHostSlots(
   });
   return jsonOrThrow<AgentRunnerHostPool>(resp);
 }
-
-/**
- * Advertised on the heartbeat by a runner that applies the runtime settings set
- * on this page and reports what it applied. Mirrors `HOST_SETTINGS_CAPABILITY`
- * in `cloud_agent_shared/shared_protocol.py`; a host without it keeps its
- * `.env` values until it is redeployed.
- */
-export const HOST_SETTINGS_CAPABILITY = 'host-settings-v1';
 
 /**
  * Set or clear runtime settings for every server. Each value is a whole number

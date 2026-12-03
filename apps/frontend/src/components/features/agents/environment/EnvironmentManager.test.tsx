@@ -15,6 +15,7 @@ import type { EnvironmentConfig } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { agentConfig } from '@/test/connectionConfig';
 vi.mock('@/components/providers', () => ({
   // A team choice names its team, so the copy targets can be told apart.
   useT: () => (key: string, vars?: { team?: string }) =>
@@ -70,7 +71,7 @@ function environment(fields: Partial<EnvironmentConfig>): EnvironmentConfig {
 
 beforeEach(() => {
   vi.mocked(listTeams).mockResolvedValue([]);
-  vi.mocked(getAgentConfig).mockResolvedValue({ repos: ['org/api', 'org/web'] } as never);
+  vi.mocked(getAgentConfig).mockResolvedValue(agentConfig({ repos: ['org/api', 'org/web'] }));
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
     environments: [

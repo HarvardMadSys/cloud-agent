@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import {
+  AGENT_SESSION_SEARCH_MAX_CHARS,
   AGENT_SESSION_SELECTION_LIMIT as BULK_LIMIT,
   deleteAgentSessions,
   listAgentSessions,
@@ -439,6 +440,8 @@ export function ArchivedTasksView() {
           <input
             type="search"
             value={search}
+            // The API's limit: a longer search is refused, not truncated.
+            maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
             disabled={filtersDisabled}
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t('archive.search')}

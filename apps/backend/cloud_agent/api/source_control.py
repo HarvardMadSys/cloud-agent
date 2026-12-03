@@ -33,7 +33,6 @@ from cloud_agent.schemas import (
     CreateGitHubRepositoryRequest,
     CreateGitHubRepositoryResponse,
     GitHubConnectionResponse,
-    GitHubConnectRequest,
     McpIntegrationResponse,
     OAuthConnectRequest,
     RepoBranchesResponse,
@@ -224,7 +223,7 @@ async def create_github_repository(
 
 async def _connect_github_for_user(
     *,
-    body: GitHubConnectRequest | OAuthConnectRequest,
+    body: OAuthConnectRequest,
     user_id: str,
     store: _SourceControlStorage,
     app_credentials: Any,
@@ -274,7 +273,7 @@ async def _connect_github_for_user(
 
 async def _complete_github_connection(
     *,
-    body: GitHubConnectRequest | OAuthConnectRequest,
+    body: OAuthConnectRequest,
     user_id: str,
     account_store: GitHubAccountSession,
     app_credentials: Any,
@@ -745,62 +744,6 @@ async def disconnect_github_account(
             gitlab_load_status=gitlab_load_status,
         ),
         mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
-    )
-
-
-@router.post("/github/connect", response_model=GitHubConnectionResponse)
-async def connect_github(
-    body: GitHubConnectRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
-    app_credentials: Any | None = Depends(get_agent_app_credentials),
-) -> GitHubConnectionResponse:
-    """Record the installations this user proved they can reach.
-
-    The browser sends the code GitHub handed it; the platform exchanges it for
-    a token that speaks *as that user* and asks GitHub which installations they
-    can see. Nothing the browser asserts is trusted — an installation id posted
-    directly would be exactly the confused deputy this whole path exists to
-    prevent, so the id is only ever taken from GitHub's own answer.
-    """
-    job_store = _require_store(store)
-    if app_credentials is None:
-        raise typed_error(503, "unavailable", "No GitHub App is configured for this deployment.")
-    try:
-        return await _connect_github_for_user(
-            body=body,
-            user_id=user["user_id"],
-            store=job_store,
-            app_credentials=app_credentials,
-        )
-    except Exception as exc:
-        if not isinstance(exc, (OAuthStateError, SourceControlError)):
-            logger.warning("agent_github_connect_failed", exc_info=True)
-        raise _oauth_error(exc) from exc
-
-
-@router.delete("/github/connect/{installation_id}", response_model=GitHubConnectionResponse)
-async def disconnect_github(
-    installation_id: int,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
-    github: GitHubAppState = Depends(get_github_app_state),
-) -> GitHubConnectionResponse:
-    """Drop one connection. Uninstalling on GitHub is the other half.
-
-    Works while the App is unavailable: the grant is this service's own row.
-    """
-    job_store = _require_store(store)
-    await job_store.source_control.revoke_repo_grant(
-        user_id=user["user_id"], installation_id=installation_id
-    )
-    if github.credentials is not None:
-        github.credentials.forget_user(user["user_id"])
-    return GitHubConnectionResponse(
-        connections=await job_store.source_control.list_repo_grants(user_id=user["user_id"]),
-        repos=await repos_for_user(
-            user["user_id"], store=job_store.source_control, app_credentials=github.credentials
-        ),
     )
 
 

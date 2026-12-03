@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-SshServerStatus = Literal["pending", "ready"]
-
 #: Characters an owner's note to the agent may hold.
 MAX_DESCRIPTION_CHARS = 200
 #: Characters of a domain name or IPv4 address as typed.
@@ -51,6 +49,5 @@ __all__ = [
     "MAX_DESCRIPTION_CHARS",
     "CheckError",
     "SshServerConflict",
-    "SshServerStatus",
     "SshServerUnavailable",
 ]

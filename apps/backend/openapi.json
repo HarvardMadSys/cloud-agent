@@ -1995,11 +1995,6 @@
             ],
             "title": "Runtime Version"
           },
-          "snapshot_state": {
-            "default": "none",
-            "title": "Snapshot State",
-            "type": "string"
-          },
           "state": {
             "default": "running",
             "enum": [
@@ -3998,6 +3993,13 @@
             "description": "The connection `default_model` last ran on; set exactly when `default_model` is.",
             "title": "Default Model Connection Id"
           },
+          "disabled_model_connections": {
+            "default": 0,
+            "description": "How many of this owner's disabled model connections have a model this owner could run once enabled. While model_connection_required is true, the composer asks to enable one rather than to set up a new one.",
+            "minimum": 0.0,
+            "title": "Disabled Model Connections",
+            "type": "integer"
+          },
           "environment_limits": {
             "additionalProperties": true,
             "title": "Environment Limits",
@@ -4087,7 +4089,7 @@
             "type": "array"
           },
           "provided_sources": {
-            "description": "Connections this deployment provides to every admitted owner, each with this owner's daily budget on its models and what they spent of it today. A model chosen from one is submitted with the source's id as `model_connection_id`.",
+            "description": "Connections this deployment provides to every admitted owner. A model chosen from one is submitted with the source's id as `model_connection_id`.",
             "items": {
               "$ref": "#/components/schemas/ProvidedModelSource"
             },
@@ -4403,14 +4405,7 @@
             "type": "string"
           },
           "inventory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostCapacityInventory"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/HostCapacityInventory"
           },
           "linux_boot_id": {
             "anyOf": [
@@ -4605,6 +4600,7 @@
           "schema_version",
           "source",
           "sample_id",
+          "inventory",
           "received_at",
           "sampled_at",
           "sample_age_seconds",
@@ -5267,21 +5263,14 @@
             "title": "Continuity Mode"
           },
           "conversation_state": {
-            "anyOf": [
-              {
-                "enum": [
-                  "queued",
-                  "running",
-                  "idle",
-                  "failed"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "queued",
+              "running",
+              "idle",
+              "failed"
             ],
-            "title": "Conversation State"
+            "title": "Conversation State",
+            "type": "string"
           },
           "created_at": {
             "anyOf": [
@@ -5639,7 +5628,6 @@
             ]
           },
           "revision": {
-            "default": 0,
             "title": "Revision",
             "type": "integer"
           },
@@ -5696,15 +5684,8 @@
             "title": "Telemetry Attempt Id"
           },
           "thread_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thread Id"
+            "title": "Thread Id",
+            "type": "string"
           },
           "thread_preview": {
             "default": false,
@@ -5739,7 +5720,6 @@
             "title": "Title Source"
           },
           "turn_no": {
-            "default": 1,
             "title": "Turn No",
             "type": "integer"
           },
@@ -5794,11 +5774,15 @@
         },
         "required": [
           "id",
+          "thread_id",
+          "turn_no",
           "repo",
           "task_prompt",
           "runtime",
           "model",
-          "state"
+          "state",
+          "conversation_state",
+          "revision"
         ],
         "title": "AgentJobResponse",
         "type": "object"
@@ -6007,7 +5991,6 @@
           "state": {
             "enum": [
               "queued",
-              "waiting",
               "running",
               "succeeded",
               "failed",
@@ -7173,7 +7156,7 @@
                 "type": "null"
               }
             ],
-            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host predates database-backed archive settings or has not synchronized yet.",
+            "description": "Archive-policy revision this host's sandbox manager confirmed applying. Null means the host has not synchronized yet.",
             "title": "Sandbox Archive Settings Applied Revision"
           },
           "sandbox_image_digest": {
@@ -7260,7 +7243,7 @@
                 "type": "null"
               }
             ],
-            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has never reported — a runner that predates admin settings, or one that has not beaten since it enrolled.",
+            "description": "The runtime settings this host reported applying on its last heartbeat. Null means it has not reported them since it enrolled.",
             "title": "Settings Applied"
           },
           "settings_desired": {
@@ -7598,26 +7581,12 @@
         "description": "Interactive terminal sessions retained by one live workspace.",
         "properties": {
           "max_input_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Input Bytes"
+            "title": "Max Input Bytes",
+            "type": "integer"
           },
           "max_sessions": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Sessions"
+            "title": "Max Sessions",
+            "type": "integer"
           },
           "profiling": {
             "anyOf": [
@@ -7637,6 +7606,10 @@
             "type": "array"
           }
         },
+        "required": [
+          "max_sessions",
+          "max_input_bytes"
+        ],
         "title": "AgentTerminalSessionListResponse",
         "type": "object"
       },
@@ -8288,11 +8261,6 @@
             ],
             "title": "Current Job Id"
           },
-          "history_version": {
-            "default": 2,
-            "title": "History Version",
-            "type": "integer"
-          },
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/AgentJobResponse"
@@ -8317,34 +8285,6 @@
               }
             ],
             "title": "Next Cursor"
-          },
-          "pending_messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentPendingMessageResponse"
-            },
-            "title": "Pending Messages",
-            "type": "array"
-          },
-          "pending_messages_complete": {
-            "default": true,
-            "title": "Pending Messages Complete",
-            "type": "boolean"
-          },
-          "queue_paused_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stopped",
-                  "failed",
-                  "archived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Paused Reason"
           },
           "repo": {
             "anyOf": [
@@ -10134,7 +10074,7 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "Host proof that this process understands the environment contract.",
+        "description": "What the claiming host process can do, and its attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
@@ -12757,6 +12697,7 @@
                 "type": "null"
               }
             ],
+            "description": "When to send. Leave it out to send within the next pass. A time without an offset is read as UTC.",
             "title": "Scheduled At"
           },
           "subject": {
@@ -14813,29 +14754,6 @@
         "title": "GitHubAppManifestStart",
         "type": "object"
       },
-      "GitHubConnectRequest": {
-        "description": "The callback values GitHub hands back after the user authorizes.",
-        "properties": {
-          "code": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Code",
-            "type": "string"
-          },
-          "state": {
-            "maxLength": 512,
-            "minLength": 16,
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "state"
-        ],
-        "title": "GitHubConnectRequest",
-        "type": "object"
-      },
       "GitHubConnectionResponse": {
         "description": "Which GitHub installations this user has connected.",
         "properties": {
@@ -15179,6 +15097,47 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatMember": {
+        "description": "What a host heartbeat carries of one listed member.\n\nThe fields the control plane reconciles a member's process and residency\nby, and nothing else: it reads no other member field from a beat, and a\nhost lists every member of every retained group on every beat. They are\ntyped and defaulted as the worker API's member's are\n(``WorkerSandboxMember``).",
+        "properties": {
+          "activation_generation": {
+            "default": 0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "process_generation": {
+            "default": 0,
+            "title": "Process Generation",
+            "type": "integer"
+          },
+          "residency_generation": {
+            "default": 0,
+            "title": "Residency Generation",
+            "type": "integer"
+          },
+          "resident_state": {
+            "default": "stopped",
+            "enum": [
+              "stopped",
+              "starting",
+              "live",
+              "restarting",
+              "lost"
+            ],
+            "title": "Resident State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id"
+        ],
+        "title": "HeartbeatMember",
+        "type": "object"
+      },
       "HostCapacityInventory": {
         "description": "Container entities one runner counted on its own Docker host.\n\nCounts are of **containers**, not of chat memberships: a Fork adds a member\nto a group that already holds one container, so counting memberships would\nreport a machine as busier every time somebody branched a conversation.",
         "properties": {
@@ -15273,20 +15232,6 @@
               }
             ],
             "title": "Stopped"
-          },
-          "unscoped_legacy_containers": {
-            "anyOf": [
-              {
-                "maximum": 1000000.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Chat containers carrying no namespace label. They cannot be attributed to a deployment, so they are counted in no total.",
-            "title": "Unscoped Legacy Containers"
           }
         },
         "required": [
@@ -15296,7 +15241,7 @@
         "type": "object"
       },
       "HostCapacityMissing": {
-        "description": "Why each measurement is absent, independently of the others.\n\n``storage`` is absent as well as null on a runner that predates the\nsub-block: silence about a capability that does not exist is not the same\nstatement as a runner that has the capability and reported a gap, and the\nadmin view is where those two are told apart (``not_reported``).",
+        "description": "Why each measurement is absent, independently of the others.\n\n``storage`` is null when the runner reports no storage gap: with no\nstorage reading either, that is silence, not a gap the runner reported,\nand the admin view is where those two are told apart (``not_reported``).",
         "properties": {
           "cpu": {
             "anyOf": [
@@ -15630,7 +15575,7 @@
                 "type": "null"
               }
             ],
-            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion.",
+            "description": "Exact Docker observations for restartable chat containers. The control plane reconciles only matching host/sandbox/container generations and never treats an omitted row as deletion. A host whose groups do not all fit in one beat, by count or within the host request body limit, lists the rest on the beats that follow.",
             "title": "Retained Sandboxes"
           },
           "runner_version": {
@@ -15715,7 +15660,7 @@
                 "type": "null"
               }
             ],
-            "description": "The archive-policy revision the authenticated sandbox manager confirmed. Explicit null clears a stale confirmation after restart; omitting the field keeps the last observation for compatibility with older runners.",
+            "description": "The archive-policy revision the authenticated sandbox manager confirmed. Null, or a beat without the field, clears a stale confirmation after a restart.",
             "title": "Sandbox Archive Settings Applied Revision"
           },
           "sandbox_image_digest": {
@@ -15841,7 +15786,7 @@
                 "type": "null"
               }
             ],
-            "description": "`accepted` when every sandbox incident this beat carried is stored: the host forgets those rows only then. Absent from a control plane that does not store incidents, or when one could not be stored.",
+            "description": "`accepted` when every sandbox incident this beat carried is stored: the host forgets those rows only then. Null when one could not be stored.",
             "title": "Incidents"
           },
           "residencies_lost": {
@@ -15872,28 +15817,14 @@
             "type": "array"
           },
           "runtime_registry_url": {
-            "anyOf": [
-              {
-                "maxLength": 2048,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The npm registry this deployment downloads agent versions from; empty is the public registry. Absent from a control plane that does not manage it, in which case the host keeps its own environment value.",
-            "title": "Runtime Registry Url"
+            "description": "The npm registry this deployment downloads agent versions from; empty is the public registry.",
+            "maxLength": 2048,
+            "title": "Runtime Registry Url",
+            "type": "string"
           },
           "sandbox_archive_settings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostSandboxArchiveSettings"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The archive policy this host should apply. Null for a host that cannot apply it: an enabled policy with a bucket other than the default goes only to a host advertising sandbox-archive-destination-v1."
+            "$ref": "#/components/schemas/HostSandboxArchiveSettings",
+            "description": "The archive policy this host should apply."
           },
           "sandbox_manager_error": {
             "anyOf": [
@@ -15911,7 +15842,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "The complete runtime settings for this host: per-host overrides, then global admin values, then built-in defaults. Clearing an override returns the next level's value, never a legacy environment value.",
+            "description": "The complete runtime settings for this host: per-host overrides, then global admin values, then built-in defaults. Clearing an override returns the next level's value, never the host's environment value.",
             "title": "Settings",
             "type": "object"
           },
@@ -15952,6 +15883,7 @@
           "host",
           "status",
           "sandbox_archive_settings",
+          "runtime_registry_url",
           "heartbeat_interval_seconds"
         ],
         "title": "HostHeartbeatResponse",
@@ -16261,7 +16193,7 @@
             "type": "string"
           },
           "env": {
-            "description": "The legacy host environment variable imported at enrollment.",
+            "description": "The host environment variable a host's first complete heartbeat imports.",
             "title": "Env",
             "type": "string"
           },
@@ -17220,6 +17152,7 @@
                 "type": "null"
               }
             ],
+            "description": "When the language was chosen, for a choice made signed out: the latest choice wins. Leave it out for now; a later time counts as now. A time without an offset is read as UTC.",
             "title": "Chosen At"
           },
           "locale": {
@@ -19195,7 +19128,7 @@
       },
       "OwnerResourceHistory": {
         "additionalProperties": false,
-        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` keeps its name for older clients; with a long range each entry is\na week or a month, which ``period.bucket`` names.",
+        "description": "The owner's container use per UTC bucket, summed over every container.\n\n``days`` has one entry per bucket of ``period``: a day, or with a long\nrange a week or a month, which ``period.bucket`` names.",
         "properties": {
           "day_timezone": {
             "const": "UTC",
@@ -19794,6 +19727,125 @@
         "title": "ProfileResponse",
         "type": "object"
       },
+      "PromptRewriteAnswer": {
+        "additionalProperties": false,
+        "description": "One clarification question and the owner's answer to it.",
+        "properties": {
+          "answer": {
+            "maxLength": 5000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "PromptRewriteAnswer",
+        "type": "object"
+      },
+      "PromptRewritePrompt": {
+        "additionalProperties": false,
+        "description": "The rewritten prompt, for its owner to review before sending.",
+        "properties": {
+          "kind": {
+            "const": "prompt",
+            "default": "prompt",
+            "title": "Kind",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptRewritePrompt",
+        "type": "object"
+      },
+      "PromptRewriteQuestions": {
+        "additionalProperties": false,
+        "description": "Questions to answer before asking for the rewrite.",
+        "properties": {
+          "kind": {
+            "const": "questions",
+            "default": "questions",
+            "title": "Kind",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "title": "PromptRewriteQuestions",
+        "type": "object"
+      },
+      "PromptRewriteRequest": {
+        "additionalProperties": false,
+        "description": "A draft, the model to rewrite it with, and the answers to its questions.\n\nIt names no job, repository or conversation: a rewrite reads the draft\nalone.",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/PromptRewriteAnswer"
+            },
+            "maxItems": 4,
+            "title": "Answers",
+            "type": "array"
+          },
+          "clarify": {
+            "default": false,
+            "description": "Answer clarification questions first, unless `answers` are sent.",
+            "title": "Clarify",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "model_connection_id": {
+            "description": "The connection `model` is called on: one of the owner's own, or one the deployment provides.",
+            "pattern": "^[mo]conn_[0-9a-f]{32}$",
+            "title": "Model Connection Id",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "model",
+          "model_connection_id"
+        ],
+        "title": "PromptRewriteRequest",
+        "type": "object"
+      },
       "ProtocolResultView": {
         "description": "What one native API's check found for a model: a diagnostic.",
         "properties": {
@@ -20212,6 +20264,79 @@
           "tokens"
         ],
         "title": "RecordedShare",
+        "type": "object"
+      },
+      "RefreshedConnectionView": {
+        "description": "A connection as a refresh of its reasoning levels left it.\n\n``kept_previous_efforts`` is true when a model listing the provider\nanswered at an earlier read could not be read this time, so the levels it\ndeclared then were kept for its APIs; false when every listing was read,\nor when the one that failed could not be read before either.",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_api_key": {
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept_previous_efforts": {
+            "default": false,
+            "title": "Kept Previous Efforts",
+            "type": "boolean"
+          },
+          "model_status": {
+            "items": {
+              "$ref": "#/components/schemas/ModelStatusView"
+            },
+            "title": "Model Status",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "runtimes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runtimes",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "base_url",
+          "models",
+          "enabled",
+          "has_api_key",
+          "runtimes",
+          "model_status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RefreshedConnectionView",
         "type": "object"
       },
       "ReleaseHostDrainFenceRequest": {
@@ -20699,7 +20824,7 @@
           },
           "members": {
             "items": {
-              "$ref": "#/components/schemas/WorkerSandboxMember"
+              "$ref": "#/components/schemas/HeartbeatMember"
             },
             "maxItems": 128,
             "title": "Members",
@@ -20724,12 +20849,6 @@
             "minLength": 1,
             "title": "Sandbox Id",
             "type": "string"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "terminal_count": {
             "anyOf": [
@@ -20804,12 +20923,6 @@
             ],
             "title": "Reason",
             "type": "string"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "thread_id": {
             "maxLength": 128,
@@ -24635,52 +24748,6 @@
             "title": "Executions",
             "type": "integer"
           },
-          "executions_split": {
-            "default": 0,
-            "title": "Executions Split",
-            "type": "integer"
-          },
-          "gateway": {
-            "const": "not_recorded",
-            "default": "not_recorded",
-            "title": "Gateway",
-            "type": "string"
-          },
-          "gateway_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gateway Reason"
-          },
-          "model_requests": {
-            "default": 0,
-            "title": "Model Requests",
-            "type": "integer"
-          },
-          "output_tps": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tps"
-          },
-          "requests": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Requests",
-            "type": "array"
-          },
           "segments": {
             "items": {
               "$ref": "#/components/schemas/TimingSegment"
@@ -25691,17 +25758,6 @@
             "title": "Day Timezone",
             "type": "string"
           },
-          "days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Days"
-          },
           "first_record_at": {
             "anyOf": [
               {
@@ -25715,21 +25771,14 @@
             "title": "First Record At"
           },
           "preset": {
-            "anyOf": [
-              {
-                "enum": [
-                  "today",
-                  "7d",
-                  "30d",
-                  "all"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "today",
+              "7d",
+              "30d",
+              "all"
             ],
-            "title": "Preset"
+            "title": "Preset",
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -25743,6 +25792,7 @@
           }
         },
         "required": [
+          "preset",
           "since",
           "until",
           "bucket"
@@ -26436,12 +26486,6 @@
             "title": "Mcp Bindings",
             "type": "array"
           },
-          "mcp_token": {
-            "default": "",
-            "description": "Deprecated, and used by no host: each member's CLI reaches this service's MCP relay with its residency's `mcp_credential` from the sandbox residency route. This attempt-scoped credential is scoped `mcp`, so it opens that relay and nothing else.",
-            "title": "Mcp Token",
-            "type": "string"
-          },
           "metadata": {
             "anyOf": [
               {
@@ -26713,8 +26757,13 @@
         "type": "object"
       },
       "WorkerEventBatchResponse": {
-        "description": "The id of each event in the batch, in the order it was sent.",
+        "description": "The id of each event in the batch, in the order it was sent, and whether to stop.",
         "properties": {
+          "cancel_requested": {
+            "description": "Whether the job's owner has asked it to stop, as the append's own transaction read it. The runner acts on it as on a heartbeat's answer, so a Stop reaches a turn with its next upload instead of its next renewal.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
           "event_ids": {
             "items": {
               "type": "integer"
@@ -26724,64 +26773,10 @@
           }
         },
         "required": [
-          "event_ids"
+          "event_ids",
+          "cancel_requested"
         ],
         "title": "WorkerEventBatchResponse",
-        "type": "object"
-      },
-      "WorkerEventRequest": {
-        "description": "One normalized event reported by a worker.",
-        "properties": {
-          "event_seq": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The worker's own monotonically increasing number for this upload within its attempt. A replayed number is answered with the already-stored event's id instead of a duplicate row, which is what makes retrying a dropped response safe. Omitted by workers that predate it; those keep today's at-least-once behaviour.",
-            "title": "Event Seq"
-          },
-          "event_type": {
-            "description": "thinking|message|tool_use|...|lifecycle",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Event Type",
-            "type": "string"
-          },
-          "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
-          }
-        },
-        "required": [
-          "event_type"
-        ],
-        "title": "WorkerEventRequest",
-        "type": "object"
-      },
-      "WorkerEventResponse": {
-        "description": "Accepted event id (the SSE cursor value).",
-        "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "event_id"
-        ],
-        "title": "WorkerEventResponse",
         "type": "object"
       },
       "WorkerFinishRequest": {
@@ -27167,99 +27162,9 @@
         "type": "object"
       },
       "WorkerResourcesRequest": {
-        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nHistorical sampled counters are cumulative deltas, not rates. Current\nshared-member reports intentionally omit them because a container delta\nincludes concurrent siblings. ``sampler_version`` identifies that semantic\nshape; ``coverage = 0`` and absent counters stay visibly unavailable while\ntool timing and guest process rows can still be present.",
+        "additionalProperties": false,
+        "description": "One closed attempt's resource/timing telemetry, reported by the runner.\n\nA member's turn shares its container with its siblings, so a container\ndelta is never one member's work: ``shared-member-v1``, the only shape a\nhost reports, carries no aggregate counters and no sampled tool rows, and\na report that carries any is refused. The stored row keeps them null with\n``coverage = 0``, visibly unavailable, while tool timing and guest process\nrows can still be present.",
         "properties": {
-          "coverage": {
-            "default": 0.0,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage",
-            "type": "number"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_avg_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Avg Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "net_rx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Rx Bytes"
-          },
-          "net_tx_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Tx Bytes"
-          },
           "process_events_lost": {
             "default": 0,
             "minimum": 0.0,
@@ -27296,14 +27201,8 @@
             "title": "Processes Truncated",
             "type": "boolean"
           },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
           "sampler_version": {
-            "maxLength": 64,
+            "const": "shared-member-v1",
             "title": "Sampler Version",
             "type": "string"
           },
@@ -27689,12 +27588,6 @@
               }
             ],
             "title": "Sandbox Image Digest"
-          },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
           },
           "stop_timeout_seconds": {
             "default": 10,
@@ -28159,12 +28052,6 @@
             ],
             "title": "Sandbox Image Digest"
           },
-          "shared_live": {
-            "const": true,
-            "default": true,
-            "title": "Shared Live",
-            "type": "boolean"
-          },
           "start_seq": {
             "default": 0,
             "minimum": 0.0,
@@ -28213,36 +28100,13 @@
         "type": "object"
       },
       "WorkerToolCallResources": {
-        "description": "One tool call's slice of a closed window, reported by the runner.\n\nExclusive and shared counters are mutually exclusive by construction, and\nthe store holds that as a constraint: a row carrying both has lost the\nonly distinction these two columns exist to preserve.",
+        "additionalProperties": false,
+        "description": "One tool call's window, and what the guest observer charged to it.\n\nA member's turn shares its container with its siblings, so no call is\nsampled from the container's counters: a row carrying any (a sample count,\na measured span, an exclusive or shared counter) is refused.",
         "properties": {
           "call_seq": {
             "minimum": 1.0,
             "title": "Call Seq",
             "type": "integer"
-          },
-          "cpu_usec_exclusive": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Exclusive"
-          },
-          "cpu_usec_shared": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Shared"
           },
           "duration_ms": {
             "anyOf": [
@@ -28255,48 +28119,6 @@
               }
             ],
             "title": "Duration Ms"
-          },
-          "measured_span_ms": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Span Ms"
-          },
-          "mem_peak_exclusive_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Exclusive Bytes"
-          },
-          "mem_peak_shared_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Shared Bytes"
-          },
-          "overlap_n": {
-            "default": 1,
-            "minimum": 1.0,
-            "title": "Overlap N",
-            "type": "integer"
           },
           "process_count": {
             "default": 0,
@@ -28356,12 +28178,6 @@
             "default": false,
             "title": "Process Resources Partial",
             "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sample Count",
-            "type": "integer"
           },
           "timing_source": {
             "default": "message",
@@ -32486,7 +32302,7 @@
     },
     "/admin/agent/runner-hosts/{host}/slots": {
       "put": {
-        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline or\nwhen its runner predates remote sizing and needs a redeploy to change.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
+        "description": "Ask one host to run this many turns at once, without touching its deployment.\n\nThe host runs one long-lived service and starts a process per turn as it\nclaims one, so this is a limit rather than a fleet size: nothing is started\nor stopped when it changes. The host reads it off its next heartbeat answer\nand serves it from then on, reporting it back as ``slots_total``.\n\nThe claim admits against the lower of the requested and reported numbers.\nLowering therefore takes effect immediately, before the host has even heard\nabout it, and turns already running are untouched — they finish, and the\nhost simply claims nothing more until it is under the new limit. Raising\ntakes effect when the host confirms, which is one heartbeat away.\n\n**Saving is not applying.** This stores the number and says so; the page\nshows whether the host has confirmed it, and says when a host is offline.\n``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.",
         "operationId": "set_agent_runner_host_slots_admin_agent_runner_hosts__host__slots_put",
         "parameters": [
           {
@@ -32565,13 +32381,13 @@
             }
           },
           {
-            "description": "Override an active deployment fence. A forced legacy transition clears its ownership and idempotency receipt.",
+            "description": "Override an active deployment fence. A forced undrain clears its ownership and idempotency receipt.",
             "in": "query",
             "name": "force",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Override an active deployment fence. A forced legacy transition clears its ownership and idempotency receipt.",
+              "description": "Override an active deployment fence. A forced undrain clears its ownership and idempotency receipt.",
               "title": "Force",
               "type": "boolean"
             }
@@ -33850,65 +33666,6 @@
           }
         },
         "summary": "Get Admin Sandbox Trajectory"
-      }
-    },
-    "/admin/agent/server-preflights": {
-      "post": {
-        "description": "Queue read-only connection and deployment prerequisite checks.",
-        "operationId": "preflight_admin_agent_server_preflights_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddServerRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preflight Admin Agent Server Preflights Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Preflight"
       }
     },
     "/admin/agent/servers": {
@@ -36541,76 +36298,6 @@
       }
     },
     "/v1/agent/environment-default": {
-      "delete": {
-        "description": "Clear an owner-reviewed default choice.",
-        "operationId": "clear_default_v1_agent_environment_default_delete",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "repo",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
-              "title": "Repo",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "revision",
-            "required": true,
-            "schema": {
-              "minimum": 0,
-              "title": "Revision",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Clear Default V1 Agent Environment Default Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Clear Default",
-        "tags": [
-          "environments"
-        ]
-      },
       "put": {
         "description": "Set an owned environment as this repository's default.",
         "operationId": "set_default_v1_agent_environment_default_put",
@@ -37989,119 +37676,6 @@
         ]
       }
     },
-    "/v1/agent/github/connect": {
-      "post": {
-        "description": "Record the installations this user proved they can reach.\n\nThe browser sends the code GitHub handed it; the platform exchanges it for\na token that speaks *as that user* and asks GitHub which installations they\ncan see. Nothing the browser asserts is trusted — an installation id posted\ndirectly would be exactly the confused deputy this whole path exists to\nprevent, so the id is only ever taken from GitHub's own answer.",
-        "operationId": "connect_github_v1_agent_github_connect_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GitHubConnectRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Connect Github"
-      }
-    },
-    "/v1/agent/github/connect/{installation_id}": {
-      "delete": {
-        "description": "Drop one connection. Uninstalling on GitHub is the other half.\n\nWorks while the App is unavailable: the grant is this service's own row.",
-        "operationId": "disconnect_github_v1_agent_github_connect__installation_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "installation_id",
-            "required": true,
-            "schema": {
-              "title": "Installation Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Disconnect Github"
-      }
-    },
     "/v1/agent/host/heartbeat": {
       "post": {
         "description": "Report liveness, and whatever about this machine has changed.\n\nPromotes ``enrolling`` and ``offline`` hosts to ``online``: a machine that\ncomes back from a partition needs no operator to put it back to work.\nDeliberately does **not** promote a ``draining`` one — a heartbeat says \"I\nam here\", not \"I should be taking work\" — and a ``disabled`` host cannot\nget this far, because its credential no longer authenticates.",
@@ -39183,7 +38757,7 @@
     },
     "/v1/agent/jobs/{job_id}/cancel": {
       "post": {
-        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition when it next heartbeats. Messages\nthe owner has waiting are paused by the same commit — Stop does not start\nthe next one — and stay until the owner continues. Stop answers whether or\nnot the GitHub App can be loaded right now (issue #47), and whether or not\nthe workspace's host can be reached.",
+        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition once its next event upload or\nheartbeat tells it. Messages the owner has waiting are paused by the same\ncommit — Stop does not start the next one — and stay until the owner\ncontinues. Stop answers whether or not the GitHub App can be loaded right\nnow (issue #47), and whether or not the workspace's host can be reached.",
         "operationId": "cancel_agent_job_v1_agent_jobs__job_id__cancel_post",
         "parameters": [
           {
@@ -40317,7 +39891,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread": {
       "get": {
-        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nVersion 2 retains the message/job arrays and chronological order. Wide\nmessages are explicit previews with a chunked detail endpoint. Queue\nsnapshots advertise completeness; the dedicated queue endpoint is unchanged.",
+        "description": "Return a bounded recent history page; follow cursors for explicit backfill.\n\nMessages and jobs come in chronological order. Wide messages are explicit\npreviews with a chunked detail endpoint. The waiting queue is its own read\n(``/threads/{id}/messages``).",
         "operationId": "get_agent_thread_v1_agent_jobs__job_id__thread_get",
         "parameters": [
           {
@@ -43968,7 +43542,7 @@
     },
     "/v1/agent/model-connections/{connection_id}/refresh-efforts": {
       "post": {
-        "description": "Read again which reasoning levels the provider declares for this connection's models.\n\nFor a connection saved before these were read, or after the provider\nchanged what it declares. With the saved key at the saved Base URL: one of\nthe owner's hourly checks, at most two listing requests, no inference.\nOnly the effort facts of models verified at the connection's current state\nare written, and only while it is still that state (409 otherwise); a\nlisting that fails leaves its APIs ``unknown``. Nothing else changes and\nno running process is closed: a turn re-checks its level when it is\nclaimed.",
+        "description": "Read again which reasoning levels the provider declares for this connection's models.\n\nFor a connection saved before these were read, or after the provider\nchanged what it declares. With the saved key at the saved Base URL: one of\nthe owner's hourly checks, at most two listing requests, no inference.\nOnly the effort facts of models verified at the connection's current state\nare written, and only while it is still that state (409 otherwise). A\nlisting that cannot be read changes nothing it describes: its APIs keep\nthe facts last read, and ``kept_previous_efforts`` says so when that\nlisting was read before. When neither listing can be read, nothing is\nwritten and the check is spent: 422 ``model_connection_key_refused`` when\nthe provider refused the key, from both listings (401 or 403) or with a\n401 from one that answered it before, which a new key fixes and a retry\ndoes not, and\n``model_connection_listing_unavailable`` otherwise. Nothing else\nchanges and no running process is closed: a turn re-checks its level when\nit is claimed.",
         "operationId": "refresh_efforts_v1_agent_model_connections__connection_id__refresh_efforts_post",
         "parameters": [
           {
@@ -44002,7 +43576,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelConnectionView"
+                  "$ref": "#/components/schemas/RefreshedConnectionView"
                 }
               }
             },
@@ -44384,6 +43958,93 @@
           }
         },
         "summary": "List Agent Projects"
+      }
+    },
+    "/v1/agent/prompts/rewrite": {
+      "post": {
+        "description": "Ask clarification questions about a draft, or rewrite it, with the selected model.",
+        "operationId": "rewrite_agent_prompt_v1_agent_prompts_rewrite_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRewriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "prompt": "#/components/schemas/PromptRewritePrompt",
+                      "questions": "#/components/schemas/PromptRewriteQuestions"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRewriteQuestions"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PromptRewritePrompt"
+                    }
+                  ],
+                  "title": "Response Rewrite Agent Prompt V1 Agent Prompts Rewrite Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The model cannot be used, or a rewrite is already running."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner's hourly rewrites, or the provider's limit, were reached."
+          },
+          "502": {
+            "description": "The provider failed, or the model's answer was not a rewrite."
+          },
+          "503": {
+            "description": "Rewriting is unavailable."
+          }
+        },
+        "summary": "Rewrite Agent Prompt",
+        "tags": [
+          "prompts"
+        ]
       }
     },
     "/v1/agent/repositories": {
@@ -48108,27 +47769,7 @@
         "operationId": "read_owner_resources_v1_agent_usage_resources_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48147,26 +47788,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {
@@ -48220,27 +47843,7 @@
         "operationId": "read_owner_tokens_v1_agent_usage_tokens_get",
         "parameters": [
           {
-            "description": "The last N UTC days, today included. Prefer `range`.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 90,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The last N UTC days, today included. Prefer `range`.",
-              "title": "Days"
-            }
-          },
-          {
-            "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+            "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
             "in": "query",
             "name": "range",
             "required": false,
@@ -48259,26 +47862,8 @@
                   "type": "null"
                 }
               ],
-              "description": "today, 7d, 30d or all, in UTC days. `all` starts at the owner's earliest retained run or container and is never narrowed.",
+              "description": "today, 7d, 30d or all, in UTC days; 7d when absent. `all` starts at the owner's earliest retained run or container and is never narrowed.",
               "title": "Range"
-            }
-          },
-          {
-            "description": "Same as `range=all`.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Same as `range=all`.",
-              "title": "All"
             }
           },
           {
@@ -48328,7 +47913,7 @@
     },
     "/v1/agent/worker/claim": {
       "post": {
-        "description": "Claim the next queued job and mint this attempt's capability token.\n\nReturns ``null`` (HTTP 200) when the queue is empty, and equally when an\noperator has pinned agent jobs to a different host than the one this runner\nreports. The two are deliberately the same answer on the wire: a runner\nthat has been switched away from should idle exactly as it does when there\nis no work, not treat it as an error worth retrying differently. Which host\nis active is an admin question, answered on the admin surface.\n\n**Enrolled-host only.** ``claim_job`` takes the oldest queued job across all\ntenants, and the response carries that job's repo, prompt, and metadata\nplus a working capability token for it — so ordinary API-key auth here\nwould let any customer dequeue and read another customer's job, and drain\nthe queue besides.\n\nThe per-host credential opens registration/heartbeat/claim surfaces and\nnever enters the sandbox; only the returned per-attempt tokens go in.",
+        "description": "Claim the next queued job and mint this attempt's capability token.\n\nReturns ``null`` (HTTP 200) when the queue is empty, and equally when an\noperator has pinned agent jobs to a different host than the one this runner\nreports. The two are deliberately the same answer on the wire: a runner\nthat has been switched away from should idle exactly as it does when there\nis no work, not treat it as an error worth retrying differently. Which host\nis active is an admin question, answered on the admin surface.\n\n**Enrolled-host only.** ``claim_job`` takes the oldest queued job across all\ntenants, and the response carries that job's repo, prompt, and metadata\nplus a working capability token for it — so ordinary API-key auth here\nwould let any customer dequeue and read another customer's job, and drain\nthe queue besides.\n\nThe per-host credential opens registration/heartbeat/claim surfaces and\nnever enters the sandbox; only the returned per-attempt tokens go in.\n\nThe answer is reported to the work signal with the turn taken, if any: it\ncloses the change that announced that turn, and when a host woken for a\nturn any host may take finds nothing, the next waiting host is woken.",
         "operationId": "worker_claim_v1_agent_worker_claim_post",
         "parameters": [
           {
@@ -48393,7 +47978,7 @@
     },
     "/v1/agent/worker/environment-runs/claim": {
       "post": {
-        "description": "Hand only an environment-capable enrolled host a test or prebuild lease.",
+        "description": "Hand an enrolled host a test or prebuild lease.",
         "operationId": "claim_environment_test_v1_agent_worker_environment_runs_claim_post",
         "parameters": [
           {
@@ -48587,7 +48172,7 @@
     },
     "/v1/agent/worker/environment-snapshots/deletions": {
       "get": {
-        "description": "Snapshot objects to delete from S3, those waiting longest first.",
+        "description": "Snapshot objects this host should delete from S3, those waiting longest first.",
         "operationId": "snapshot_deletions_v1_agent_worker_environment_snapshots_deletions_get",
         "parameters": [
           {
@@ -48701,7 +48286,7 @@
     },
     "/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted": {
       "post": {
-        "description": "Record that this host deleted a snapshot's stored object.",
+        "description": "Record that this host deleted a snapshot's stored object it was handed.\n\n409 when the deletion is not this host's to close: never handed to it,\nhanded on after its lease ended, or closed already.",
         "operationId": "snapshot_deleted_v1_agent_worker_environment_snapshots__snapshot_id__deleted_post",
         "parameters": [
           {
@@ -48997,75 +48582,9 @@
         "summary": "Worker Report Environment Snapshot"
       }
     },
-    "/v1/agent/worker/jobs/{job_id}/events": {
-      "post": {
-        "description": "Append one normalized event to the job's append-only log.",
-        "operationId": "worker_append_event_v1_agent_worker_jobs__job_id__events_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerEventRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerEventResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Worker Append Event"
-      }
-    },
     "/v1/agent/worker/jobs/{job_id}/events:batch": {
       "post": {
-        "description": "Append several normalized events, oldest first, in one fenced transaction.\n\nWhat a runner sends instead of one request per event: one token check, one\nlease check and one commit for the batch. Every event is stored or none\nis, and a replayed ``event_seq`` answers with the stored event's id, so a\nbatch whose answer was lost is sent again whole. A control plane without\nthis route answers 404, and the runner then posts each event on its own.",
+        "description": "Append normalized events, oldest first, in one fenced transaction.\n\nOne token check, one lease check and one commit for the batch. Every event\nis stored or none is, and a replayed ``event_seq`` answers with the stored\nevent's id, so a batch whose answer was lost is sent again whole.",
         "operationId": "worker_append_events_v1_agent_worker_jobs__job_id__events_batch_post",
         "parameters": [
           {
@@ -50045,7 +49564,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/turn-resources": {
       "post": {
-        "description": "Record one cumulative whole-turn member execution window.\n\nA separate report from the legacy resource rollup, with its own semantics:\nit is cumulative rather than a closed window, so the same snapshot can\narrive more than once while ``report_seq`` stays the only thing that\norders it. ``stored`` and ``duplicate`` are both success — an acknowledged\ncheckpoint whose response was lost must be safe to resend unchanged.\n\nThe body is bounded before it is parsed. The contract caps one summary at\n16 KiB of UTF-8, and a rejected oversize report has to be cheap to reject;\nletting the model build first would let an unbounded body allocate before\nthe bound is ever checked. Measuring the raw body is also the only check\nthat counts what actually crossed the wire rather than what survived\nparsing.\n\nIdentity comes from the signed claims only. The body cannot name an\nattempt, a lease, or a job, so a snapshot can never be filed against\nanything but the caller's own fenced attempt.",
+        "description": "Record one cumulative whole-turn member execution window.\n\nA separate report from the sampler's resource rollup, with its own semantics:\nit is cumulative rather than a closed window, so the same snapshot can\narrive more than once while ``report_seq`` stays the only thing that\norders it. ``stored`` and ``duplicate`` are both success — an acknowledged\ncheckpoint whose response was lost must be safe to resend unchanged.\n\nThe body is bounded before it is parsed. The contract caps one summary at\n16 KiB of UTF-8, and a rejected oversize report has to be cheap to reject;\nletting the model build first would let an unbounded body allocate before\nthe bound is ever checked. Measuring the raw body is also the only check\nthat counts what actually crossed the wire rather than what survived\nparsing.\n\nIdentity comes from the signed claims only. The body cannot name an\nattempt, a lease, or a job, so a snapshot can never be filed against\nanything but the caller's own fenced attempt.",
         "operationId": "worker_report_turn_resources_v1_agent_worker_jobs__job_id__turn_resources_post",
         "parameters": [
           {
@@ -50111,7 +49630,7 @@
     },
     "/v1/agent/worker/wait": {
       "post": {
-        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job it may take is queued, requeued or ends, or after ``timeout_seconds``.\nThe answer is the token for its next wait, never a job: only a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work, which is also what a control plane predating this answers, so a\nhost treats both the same way and polls.",
+        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job only it may take is queued, requeued or ends, when it is the host\nwoken for a job any host may take (``WorkSignal``), or after\n``timeout_seconds``. The answer is the token for its next wait, never a job:\nonly a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.",
         "operationId": "worker_wait_v1_agent_worker_wait_post",
         "parameters": [
           {

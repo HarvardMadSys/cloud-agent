@@ -10,7 +10,7 @@ import os
 import shlex
 import tarfile
 import threading
-from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
@@ -33,14 +33,15 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _REQUIRED_ENV,
     SshHostBootstrap,
 )
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
 from cloud_agent_host.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
-    SOURCE_LABEL,
     VERSION_LABEL,
     WORK_LABEL,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 NODE = NodeObservation(
     provider_node_id="node-1",
@@ -91,31 +92,33 @@ def setup(tmp_path, *, unsafe_member=None):
             archive.addfile(member, io.BytesIO(data))
         if unsafe_member:
             archive.addfile(unsafe_member)
-    source = tmp_path / "source.tar.gz"
-    source.write_bytes(buffer.getvalue())
+    bundles = {"stored-profile:pilot:bundle": buffer.getvalue()}
     env = dict.fromkeys(_REQUIRED_ENV, "value")
     files = {}
     secrets = {}
     for prefix in ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"):
         for suffix in ("SSH_KEY", "SSH_KNOWN_HOSTS"):
             filename = ".compute-secrets/" + prefix.lower() + "-" + suffix.lower()
-            ref = "deployment:" + prefix.lower() + "-" + suffix.lower()
+            ref = "stored-profile:pilot:file:" + filename
             env[prefix + "_" + suffix] = "{deploy_root}/" + filename
             files[filename] = ref
             secrets[ref] = "DEDICATED TUNNEL KEY" if suffix == "SSH_KEY" else "verified-host-key"
     env["AGENT_SANDBOX_MANAGER_TOKEN"] = "sandbox-manager-secret-$literal"
-    secrets["deployment:env"] = "\n".join(f"{key}={value}" for key, value in env.items())
+    secrets["stored-profile:pilot:environment"] = "\n".join(
+        f"{key}={value}" for key, value in env.items()
+    )
     profile = DeploymentProfile(
         id="pilot",
         label="Pilot",
-        source_bundle=str(source),
+        source_bundle="stored-profile:pilot:bundle",
         source_sha256=hashlib.sha256(buffer.getvalue()).hexdigest(),
         deployment_sha="a" * 40,
-        environment_ref="deployment:env",
+        environment_ref="stored-profile:pilot:environment",
         files=files,
     )
     resolver = AsyncMock()
     resolver.resolve.side_effect = lambda ref: secrets[ref]
+    resolver.bundle.side_effect = lambda ref: bundles[ref]
     transport = AsyncMock()
     transport.run.side_effect = [
         json.dumps(PREFLIGHT),
@@ -125,16 +128,8 @@ def setup(tmp_path, *, unsafe_member=None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("legacy_names", [False, True])
-async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(
-    tmp_path, legacy_names
-):
-    from cloud_agent_shared.sandbox_manager_compat import LEGACY_ENV_NAMES
-
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    if legacy_names:
-        for current, legacy in LEGACY_ENV_NAMES.items():
-            secrets["deployment:env"] = secrets["deployment:env"].replace(current, legacy)
+async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(tmp_path):
+    bootstrap, profile, transport, _secrets = setup(tmp_path)
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
     assert result.ready
     deploy_call = transport.run.call_args
@@ -151,9 +146,6 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
         assert env["AGENT_RUNNER_HOST"] == INTENT.host
         assert env["AGENT_SANDBOX_BACKEND"] == "kata"
         assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == "sandbox-manager-secret-$literal"
-        if legacy_names:
-            assert env["AGENT_WORKSPACE_BROKER_TOKEN"] == env["AGENT_SANDBOX_MANAGER_TOKEN"]
-            assert env["AGENT_BROKER_REVERSE_PORT"] == env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"]
         assert archive.getmember(".env").mode == 0o600
         assert b".compute-secrets" in archive.extractfile(".dockerignore").read()
         assert all(name.startswith(".compute-secrets/") for name in profile.files)
@@ -179,7 +171,9 @@ async def test_selected_storage_path_is_used_by_bootstrap_and_daemon_attestation
         ),
         json.dumps({"ready": True, "blocked_reasons": []}),
     ]
-    secrets["deployment:env"] += "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    secrets["stored-profile:pilot:environment"] += (
+        "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    )
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert result.ready
     params = json.loads(shlex.split(transport.run.call_args.args[1])[-1])
@@ -258,7 +252,7 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     transport.run.side_effect = [
         json.dumps({**PREFLIGHT, "checks": {**PREFLIGHT["checks"], **storage_checks}})
     ]
-    result = await bootstrap.preflight(NODE, profile)
+    result = await bootstrap._preflight(NODE, profile)
     command = shlex.split(transport.run.call_args.args[1])
     assert command[:2] == ["python3", "-c"]
     assert command[2] == _PREFLIGHT
@@ -302,7 +296,7 @@ async def test_machine_replacement_stops_bootstrap_even_when_address_unchanged(t
 @pytest.mark.asyncio
 async def test_profile_cannot_copy_management_credentials_or_widen_isolation(tmp_path):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\nAGENT_SANDBOX_BACKEND=container"
+    secrets["stored-profile:pilot:environment"] += "\nAGENT_SANDBOX_BACKEND=container"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert transport.run.await_count == 1
@@ -592,62 +586,12 @@ def test_profile_rejects_system_root_or_traversal():
         "source_bundle": "/bundle",
         "source_sha256": "a" * 64,
         "deployment_sha": "b" * 40,
-        "environment_ref": "deployment:env",
+        "environment_ref": "stored-profile:pilot:environment",
     }
     with pytest.raises(ValidationError):
         DeploymentProfile(**kwargs, deploy_root="/opt")
     with pytest.raises(ValidationError):
-        DeploymentProfile(**kwargs, files={"../outside": "deployment:file"})
-
-
-@pytest.mark.asyncio
-async def test_checked_operator_example_loads_and_renders_real_bootstrap_payload(
-    tmp_path, monkeypatch
-):
-    """The shipped runbook profile must satisfy the actual deployment boundary."""
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-    repo = Path(__file__).resolve().parents[2]
-    document = json.loads((repo / "deploy/control-plane/compute.example.json").read_text())
-    _, bundle_profile, _, _ = setup(tmp_path)
-    document["deployment_profiles"][0].update(
-        source_bundle=bundle_profile.source_bundle,
-        source_sha256=bundle_profile.source_sha256,
-        deployment_sha=bundle_profile.deployment_sha,
-    )
-    for name in document["deployment_secrets"]:
-        secret_path = tmp_path / name
-        secret_path.write_text(
-            (repo / "deploy/control-plane/compute-host.env.example").read_text()
-            if name == "pilot-env"
-            else "trusted-test-tunnel-material"
-        )
-        document["deployment_secrets"][name] = str(secret_path)
-    config_path = tmp_path / "compute.json"
-    config_path.write_text(json.dumps(document))
-    monkeypatch.setenv("AGENT_COMPUTE_CONFIG", str(config_path))
-    configuration = ComputeConfiguration.from_env()
-    resolver = AsyncMock()
-    resolver.resolve.side_effect = lambda ref: Path(
-        configuration.deployment_secrets[ref.removeprefix("deployment:")]
-    ).read_text()
-    bootstrap = SshHostBootstrap(transport=AsyncMock(), resolver=resolver)
-    payload = await bootstrap._archive(configuration.profiles["pilot"], INTENT, SecretStr("once"))
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        env = dotenv_values(
-            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
-        )
-        assert env["AGENT_MCP_TUNNEL_REMOTE_PORT"] == "8001"
-        assert env["AGENT_CONTROL_PLANE_TUNNEL_REMOTE_PORT"] == "8000"
-        assert "AGENT_TUNNEL_SSH_KEY" not in env
-        assert env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"] == "19092"
-        assert "{" not in archive.extractfile(".env").read().decode()
-        secrets = [m for m in archive.getmembers() if m.name.startswith(".compute-secrets/")]
-        assert len(secrets) == 4
-        # The secrets above were written without a final newline, as an Admin
-        # request delivers them; OpenSSH cannot read a key in that form.
-        for member in secrets:
-            assert archive.extractfile(member).read() == b"trusted-test-tunnel-material\n"
+        DeploymentProfile(**kwargs, files={"../outside": "stored-profile:id:file:outside"})
 
 
 @pytest.mark.parametrize(
@@ -1153,7 +1097,6 @@ def test_quiesce_removes_the_runtime_download_work_its_runner_left(tmp_path, mon
 
 
 def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, capsys):
-    mine = {WORK_LABEL: _PROJECT}
     docker = Docker(
         service("runner-1", _PROJECT, "runner"),
         work("mine", _PROJECT),
@@ -1163,26 +1106,6 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         {"id": "unlabeled", "running": False, "labels": {}},
         # A container of a kept version: its image empties the work label.
         {**work("kept", ""), "running": False},
-        # A chat's copy source, made from a version an earlier release kept
-        # with the work label of the container it was committed from.
-        {**work("source", _PROJECT, **{SOURCE_LABEL: _PROJECT}), "running": False},
-        # Chats, checkpoints and environment snapshots made from such an image.
-        sandbox("chat", _PROJECT, **mine),
-        {
-            "id": "snapshot",
-            "running": False,
-            "labels": {**mine, "org.freeinference.chat-environment-snapshot": "env-1"},
-        },
-        {"id": "namespaced", "running": False, "labels": {**mine, CHAT_NAMESPACE_LABEL: _PROJECT}},
-        # Another deployment's check, or a Compose service: never install work.
-        work("foreign-check", _PROJECT, **{NAMESPACE_LABEL: "ca-another"}),
-        {
-            **service("worker", _PROJECT, "worker"),
-            "labels": {**service("worker", _PROJECT, "worker")["labels"], **mine},
-        },
-        # Labels of this platform this script does not know are no one's work.
-        work("attestation", _PROJECT, **{"org.freeinference.storage-attestation": "true"}),
-        work("environment-test", _PROJECT, **{"hybridinference.environment-test": "1"}),
     )
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
@@ -1190,21 +1113,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         "probes_removed": 0,
     }
     assert docker.changes[1:] == [["docker", "rm", "--force", "mine"]]
-    assert set(docker.containers) == {
-        "runner-1",
-        "elsewhere",
-        "longer",
-        "unlabeled",
-        "kept",
-        "source",
-        "chat",
-        "snapshot",
-        "namespaced",
-        "foreign-check",
-        "worker",
-        "attestation",
-        "environment-test",
-    }
+    assert set(docker.containers) == {"runner-1", "elsewhere", "longer", "unlabeled", "kept"}
 
 
 @pytest.mark.parametrize(
@@ -1212,9 +1121,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
     [
         # The listing of this deployment's work.
         f"label={WORK_LABEL}=",
-        # Reading the labels of what it found, as when one went meanwhile.
-        "container inspect",
-        # Removing it.
+        # Removing it, as when one went meanwhile.
         "rm --force mine",
     ],
 )
@@ -1222,34 +1129,6 @@ def test_quiesce_that_cannot_remove_its_work_fails(tmp_path, monkeypatch, capsys
     docker = Docker(
         service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT), fails=(refused,)
     )
-
-    assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
-        "quiesced": False,
-        "reason": "host_quiesce_failed",
-    }
-    assert "mine" in docker.containers
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "not json",
-        json.dumps({"id": "mine"}),
-        json.dumps({"id": "mine", "labels": ["not", "a", "map"]}),
-        json.dumps({"id": "mine", "labels": []}),
-        # The ID Docker reports must be the one listed.
-        json.dumps({"id": "other", "labels": {WORK_LABEL: _PROJECT}}),
-        "",
-    ],
-)
-def test_quiesce_that_cannot_read_its_works_labels_fails(tmp_path, monkeypatch, capsys, answer):
-    docker = Docker(service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT))
-    listing = docker.check_output
-
-    def check_output(args, **kwargs):
-        return answer if args[1:3] == ["container", "inspect"] else listing(args, **kwargs)
-
-    monkeypatch.setattr(docker, "check_output", check_output)
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
         "quiesced": False,
@@ -1381,7 +1260,7 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
 )
 async def test_deployment_environment_rejects_unrelated_and_control_plane_authority(tmp_path, name):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += f"\n{name}=must-not-leave-control-plane"
+    secrets["stored-profile:pilot:environment"] += f"\n{name}=must-not-leave-control-plane"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap._archive(profile, INTENT, SecretStr("enrollment"))
     transport.run.assert_not_awaited()
@@ -1393,7 +1272,7 @@ async def test_deployment_environment_rejects_unrelated_and_control_plane_author
 @pytest.mark.asyncio
 async def test_a_template_can_name_the_sandbox_image_published_for_the_deployed_commit(tmp_path):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_IMAGE=ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}"
         "\nAGENT_SANDBOX_IMAGE_PULL=true"
     )
@@ -1438,7 +1317,7 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
 )
 async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\n" + stale
+    secrets["stored-profile:pilot:environment"] += "\n" + stale
     with pytest.raises(ProviderError, match="removed Gateway inference relay"):
         await bootstrap._archive(profile, INTENT, None)
     transport.run.assert_not_awaited()
@@ -1449,7 +1328,7 @@ async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_
     """The model relay's tunnel is optional, but present it is held to the rule
     the other two are: its key and known_hosts are this profile's own files."""
     bootstrap, profile, _transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY=/etc/somewhere/else"
@@ -1460,9 +1339,9 @@ async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_
 
     bootstrap, profile, _transport, secrets = setup(tmp_path)
     for name in ("model.key", "model.known_hosts"):
-        profile.files[".compute-secrets/" + name] = "deployment:" + name
-        secrets["deployment:" + name] = "DEDICATED MODEL TUNNEL " + name
-    secrets["deployment:env"] += (
+        profile.files[".compute-secrets/" + name] = "stored-profile:pilot:file:" + name
+        secrets["stored-profile:pilot:file:" + name] = "DEDICATED MODEL TUNNEL " + name
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY={deploy_root}/.compute-secrets/model.key"

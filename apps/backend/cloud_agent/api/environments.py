@@ -19,6 +19,7 @@ from cloud_agent.api.deps import (
     require_agent_access,
     require_store,
 )
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.worker import verify_claiming_host
 from cloud_agent.environments.environments import (
     EnvironmentConflict,
@@ -29,7 +30,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.schemas import REPO_PATTERN
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
     MAX_IMPORT_BYTES,
     MIN_SECRET_CHARS,
     EnvironmentScripts,
@@ -37,7 +37,6 @@ from cloud_agent_shared.environment import (
     environment_payload,
     parse_env,
 )
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.storable_text import storable_json
 
 
@@ -127,7 +126,7 @@ class SuggestInput(BaseModel):
 
 
 class ClaimTestInput(BaseModel):
-    """Host proof that this process understands the environment contract."""
+    """What the claiming host process can do, and its attestation."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     capabilities: list[str] = Field(default_factory=list, max_length=100)
@@ -391,19 +390,6 @@ async def set_default(
     )
 
 
-@router.delete("/environment-default")
-async def clear_default(
-    repo: str = Query(pattern=REPO_PATTERN),
-    revision: int = Query(ge=0),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Any = Depends(get_storage),
-) -> dict[str, Any]:
-    """Clear an owner-reviewed default choice."""
-    return await require_store(store).environments.set_environment_default(
-        user["user_id"], repo, None, revision
-    )
-
-
 @router.post("/environments/{environment_id}/copy")
 async def copy_environment(
     environment_id: str,
@@ -634,13 +620,10 @@ async def claim_environment_test(
     credentials: Any = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
 ) -> dict[str, Any] | None:
-    """Hand only an environment-capable enrolled host a test or prebuild lease."""
-    if ENVIRONMENT_CAPABILITY not in body.capabilities:
-        return None
+    """Hand an enrolled host a test or prebuild lease."""
     store = require_store(store)
-    snapshot_capable = ENVIRONMENT_SNAPSHOT_CAPABILITY in body.capabilities
     run = await store.environments.claim_environment_run(
-        host["host"], host["credential_hash"], body.attestation, snapshot_capable=snapshot_capable
+        host["host"], host["credential_hash"], body.attestation
     )
     if run is None:
         return None
@@ -663,11 +646,7 @@ async def claim_environment_test(
             503, "Environment credentials or repository access are unavailable"
         ) from None
     snapshots = _snapshots(store)
-    snapshot = (
-        await snapshots.capture_target(run, host["host"])
-        if snapshot_capable and snapshots is not None
-        else None
-    )
+    snapshot = await snapshots.capture_target(run, host["host"]) if snapshots is not None else None
     if run.get("purpose") == "prebuild" and snapshot is None:
         # Its snapshot was deleted after the claim query chose it.
         await store.environments.fail_environment_preflight(
@@ -679,7 +658,7 @@ async def claim_environment_test(
         return None
     return {
         **run,
-        "environment": environment_payload(bound, body.capabilities),
+        "environment": environment_payload(bound),
         "clone_token": clone_token,
         "snapshot": snapshot,
     }
@@ -721,10 +700,9 @@ async def report_test(
 async def snapshot_deletions(
     host: dict[str, str] = Depends(verify_claiming_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
-    """Snapshot objects to delete from S3, those waiting longest first."""
-    _ = host
+    """Snapshot objects this host should delete from S3, those waiting longest first."""
     snapshots = _snapshots(require_store(store))
-    return {"snapshots": await snapshots.deletions() if snapshots is not None else []}
+    return {"snapshots": await snapshots.deletions(host["host"]) if snapshots is not None else []}
 
 
 class LocalSnapshotImages(BaseModel):
@@ -754,10 +732,17 @@ async def snapshot_deleted(
     host: dict[str, str] = Depends(verify_claiming_host),
     store: Any = Depends(get_storage),
 ) -> Response:
-    """Record that this host deleted a snapshot's stored object."""
-    _ = host
-    if (snapshots := _snapshots(require_store(store))) is not None:
-        await snapshots.confirm_deleted(snapshot_id)
+    """Record that this host deleted a snapshot's stored object it was handed.
+
+    409 when the deletion is not this host's to close: never handed to it,
+    handed on after its lease ended, or closed already.
+    """
+    if (snapshots := _snapshots(require_store(store))) is not None and not (
+        await snapshots.confirm_deleted(snapshot_id, host["host"])
+    ):
+        raise typed_error(
+            409, "snapshot_deletion_not_held", "This host does not hold that snapshot's deletion."
+        )
     return Response(status_code=204)
 
 

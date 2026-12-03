@@ -298,7 +298,7 @@ class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):
     preparation_id: str = Field(..., min_length=1, max_length=256)
     base_sha: str = Field(..., min_length=7, max_length=64)
     #: Return once the bundle is durable on this host (``upload: pending``) and
-    #: upload it after. An older runner omits it and waits for the upload.
+    #: upload it after; without it, the request waits for the upload.
     defer_upload: bool = False
 
 

@@ -14,7 +14,6 @@ from tests.servers.test_mcp_approval_resume import (
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _RESIDENCY,
-    _auth,
     _residency_auth,
     _rpc,
     _secrets as _secrets,
@@ -86,8 +85,7 @@ async def test_residency_is_rechecked_after_oauth_refresh(client, store, host, m
     assert host.called == []
 
 
-@pytest.mark.parametrize("credential_kind", ["attempt", "residency"])
-async def test_request_cannot_move_to_the_next_turn(client, store, host, credential_kind):
+async def test_request_cannot_move_to_the_next_turn(client, store, host):
     reading = asyncio.Event()
     proceed = asyncio.Event()
 
@@ -104,7 +102,7 @@ async def test_request_cannot_move_to_the_next_turn(client, store, host, credent
             _HOST_URL,
             content=delayed_body(),
             headers={
-                **(_auth() if credential_kind == "attempt" else _residency_auth()),
+                **_residency_auth(),
                 "Content-Type": "application/json",
             },
         )

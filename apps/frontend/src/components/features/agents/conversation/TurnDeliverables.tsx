@@ -11,7 +11,7 @@ import {
   type RecordedTurnOutputs,
 } from './recordedTurnOutputs';
 
-export interface TurnDeliverablesProps {
+interface TurnDeliverablesProps {
   job: { id: string; state: AgentJobState | AgentJobApi['state'] | undefined };
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;

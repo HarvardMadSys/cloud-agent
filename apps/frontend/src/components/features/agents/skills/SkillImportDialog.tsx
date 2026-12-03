@@ -22,6 +22,29 @@ import {
   SKILL_PRIMARY,
 } from './SkillDialog';
 
+const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
+
+/**
+ * What a SKILL.md says, or why it is not text. `file.text()` would turn bytes
+ * that are not UTF-8 (a Windows-1252 file, say) into U+FFFD and send the skill
+ * garbled, so the bytes are decoded strictly. A byte order mark is dropped, as
+ * `text()` drops it.
+ */
+async function skillText(file: File): Promise<string> {
+  const bytes = await file.arrayBuffer();
+  let content: string;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(NOT_TEXT);
+  }
+  // NUL is valid UTF-8, and a binary file has NUL bytes. The API refuses any
+  // body string with one before the skill route runs, so its answer was a
+  // pattern, not this reason, which is the route's own.
+  if (content.includes('\u0000')) throw new Error(NOT_TEXT);
+  return content;
+}
+
 export function SkillImportDialog({
   onClose,
   onSaved,
@@ -50,11 +73,11 @@ export function SkillImportDialog({
         input = { url: url.trim() };
       } else {
         if (!file) throw new Error('Choose a SKILL.md file.');
-        if (file.size > limits.max_skill_bytes)
+        if (limits && file.size > limits.max_skill_bytes)
           throw new Error(
             `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
           );
-        input = { content: await file.text() };
+        input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);
       setPreview(result);
@@ -148,7 +171,7 @@ export function SkillImportDialog({
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={limits.max_name_length}
+              maxLength={limits?.max_name_length}
               disabled={busy}
               className={SKILL_FIELD}
             />
@@ -230,8 +253,8 @@ export function SkillImportDialog({
                 className={SKILL_FIELD}
               />
               <span className="mt-2 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                Up to {formatBytes(limits.max_skill_bytes)}. Include YAML frontmatter with name and
-                description, followed by Markdown instructions.
+                {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                frontmatter with name and description, followed by Markdown instructions.
               </span>
             </label>
           )}

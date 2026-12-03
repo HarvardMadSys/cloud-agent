@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -106,7 +105,9 @@ function detail(): AdminConversationDetail {
       created_at: since,
       updated_at: until,
       hosts: [],
+      physical_hosts: [],
       tool_calls: number,
+      resource_summary: null,
       matches_filters: number !== 3,
       fork_source_job_id: null,
     })),

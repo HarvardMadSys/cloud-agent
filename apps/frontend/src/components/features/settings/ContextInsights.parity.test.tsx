@@ -21,7 +21,6 @@ vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
 
 const WEEK = {
   preset: '7d' as const,
-  days: null,
   since: '2026-10-23T00:00:00Z',
   until: '2026-10-29T12:00:00Z',
   day_timezone: 'UTC' as const,
@@ -104,6 +103,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 2,
         compactions: 0,
         peak_prompt_tokens: 9_000,
+        prompt_tokens: 18_000,
       },
       {
         day: '2026-10-28',
@@ -112,6 +112,7 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 6,
         compactions: 1,
         peak_prompt_tokens: 9_000,
+        prompt_tokens: 48_000,
       },
     ],
     projects: [
@@ -253,7 +254,7 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
 it('tells each day of the heatmap and lists the conversations of a chosen day', async () => {
   show();
   const busy = await screen.findByRole('button', {
-    name: '2026-10-28: — input tokens over 6 requests, in 3 turns across 2 conversations, 1 compactions',
+    name: '2026-10-28: 48K input tokens over 6 requests, in 3 turns across 2 conversations, 1 compactions',
   });
   expect(screen.getByTitle('2026-10-25: no turns')).toBeInTheDocument();
   fireEvent.click(busy);

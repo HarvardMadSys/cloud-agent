@@ -29,7 +29,7 @@ const PROBLEMS: Readonly<Record<string, SuggestionProblem>> = {
   model_connection_key_required: 'keyRequired',
 };
 
-export function suggestionProblem(cause: unknown): SuggestionProblem {
+function suggestionProblem(cause: unknown): SuggestionProblem {
   if (cause instanceof APIError && Object.hasOwn(PROBLEMS, cause.code)) return PROBLEMS[cause.code];
   return 'failed';
 }

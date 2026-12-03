@@ -5,24 +5,14 @@ from __future__ import annotations
 import io
 import re
 import shlex
-from collections.abc import Mapping
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv.parser import parse_stream
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS, Masked
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-ENVIRONMENT_CAPABILITY = "environment-v1"
-#: A host that hands the owner's inference credentials to the commands an agent
-#: CLI runs, while the CLI keeps the platform's. Required by any binding that
-#: sets an :data:`INFERENCE_NAMES` variable.
-ENVIRONMENT_INFERENCE_CAPABILITY = "environment-inference-v1"
 MAX_VARIABLES = 100
 MAX_EFFECTIVE_VARIABLES = 150
 MAX_VALUE_BYTES = 32768
@@ -296,22 +286,6 @@ class BoundEnvironment(EnvironmentScripts):
         )
 
 
-def uses_inference_names(environment: BoundEnvironment | Mapping[str, Any]) -> bool:
-    """Whether a binding, or its JSON form, sets an agent CLI's credential name.
-
-    Executing one needs :data:`ENVIRONMENT_INFERENCE_CAPABILITY`: an older host
-    refuses the name.
-    """
-    if isinstance(environment, BoundEnvironment):
-        variables = [*environment.variables, *(environment.runtime_variables or [])]
-        return any(v.name in INFERENCE_NAMES for v in variables)
-    return any(
-        isinstance(v, Mapping) and v.get("name") in INFERENCE_NAMES
-        for key in ("variables", "runtime_variables")
-        for v in environment.get(key) or []
-    )
-
-
 def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     """Split the owner's inference credentials out of an agent CLI's environment.
 
@@ -335,19 +309,9 @@ def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     return rest, "".join(line + "\n" for line in lines)
 
 
-#: Binding fields a host older than :data:`ENVIRONMENT_SNAPSHOT_CAPABILITY`
-#: would refuse as unknown; they only matter to a host that builds or starts
-#: from snapshots.
-SNAPSHOT_BINDING_FIELDS = frozenset({"update_script", "setup_fingerprint"})
-
-
-def environment_payload(
-    environment: BoundEnvironment, capabilities: Iterable[str]
-) -> dict[str, Any]:
-    """The binding as JSON for one host, with snapshot fields only if it reads them."""
-    if ENVIRONMENT_SNAPSHOT_CAPABILITY in capabilities:
-        return environment.model_dump(mode="json")
-    return environment.model_dump(mode="json", exclude=set(SNAPSHOT_BINDING_FIELDS))
+def environment_payload(environment: BoundEnvironment) -> dict[str, Any]:
+    """The binding as JSON for a host."""
+    return environment.model_dump(mode="json")
 
 
 def validate_effective(variables: list[EnvironmentVariable]) -> None:
@@ -408,7 +372,6 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
 def environment_limits() -> dict[str, int | str | list[str]]:
     """Expose the same limits and reserved vocabulary used by execution."""
     return {
-        "capability": ENVIRONMENT_CAPABILITY,
         "secret_min_chars": MIN_SECRET_CHARS,
         "variables": MAX_VARIABLES,
         "effective_variables": MAX_EFFECTIVE_VARIABLES,

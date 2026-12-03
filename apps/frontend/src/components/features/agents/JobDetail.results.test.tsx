@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -29,13 +30,15 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['codex'],
-    ...offering(['test-model']),
-    github_connected: true,
-    github_install_url: null,
-  }),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['codex'],
+      ...offering(['test-model']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  ),
   getAgentJobGit: vi.fn(),
   getAgentJobImage: vi.fn(),
   listAgentJobArtifactImages: vi.fn(),
@@ -52,7 +55,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue([]),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
 }));
 
@@ -84,7 +87,10 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   return {
     id,
     thread_id: 'results-thread',
+    parent_job_id: turn === 1 ? null : 'history-turn',
     turn_no: turn,
+    revision: 1,
+    thread_revision: 1,
     repo: 'owner/repository',
     task_prompt: `Question for turn ${turn}`,
     title: 'Recorded result review',
@@ -93,10 +99,12 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
     model_connection_id: TEST_CONNECTION,
     base_ref: 'dev',
     base_sha: 'abcdef123',
+    output_branch: 'agent/results-thread',
     state: 'succeeded',
     conversation_state: 'idle',
     cancel_requested: false,
     current_attempt_id: turn * 100,
+    attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
     metadata: null,

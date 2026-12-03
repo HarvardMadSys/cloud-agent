@@ -211,12 +211,12 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
 
     **The work the machine was holding ends with its credential.** Clearing
     the hash stops the host's own requests, but its attempts run on worker
-    tokens that name no host, and its resident processes on grants the host
-    heartbeat renews. So the same transaction brings forward the expiry of
-    every lease the machine holds: its running attempts' and its hot
-    residencies'. Nothing is superseded or revoked here — the reaper's next
+    tokens that name no host, and its resident processes on residencies the
+    host heartbeat renews. So the same transaction brings forward the expiry
+    of every lease the machine holds: its running attempts' and its hot
+    residencies'. Nothing is superseded or released here — the reaper's next
     pass does that exactly as it does for any lapsed lease, retained-context
-    LOST policy and grant revocation included — but from this commit on no
+    LOST policy included — but from this commit on no
     fenced write, heartbeat, renewal or tool call can succeed for them.
     ``LEAST`` so an already-lapsed lease is never pushed back out.
     """

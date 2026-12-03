@@ -258,19 +258,15 @@ def _worker_claims(authorization: str | None) -> dict[str, Any]:
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
     if claims.get("scope") != SCOPE_FULL:
-        # Anything that is not the runner's full-scope control token. The one
-        # narrower worker scope is ``mcp``, which the sandbox carries to reach
-        # this service's MCP relay. (The old ``model`` scope no longer parses
-        # at all: #822.)
-        #
-        # This is the structural refusal — and the reason the relay's own
-        # check is written positively rather than as "not full". A sandbox
-        # credential arriving on the worker surface is what an escaped
-        # credential looks like.
+        # Anything that is not the runner's full-scope control token. None
+        # parses today: the old ``model`` scope (#822) and the per-attempt
+        # ``mcp`` scope are gone from the parser. The check stays positive, so
+        # a narrower scope added there later is refused here until this
+        # surface is meant to accept it.
         raise typed_error(
             403,
             "insufficient_scope",
-            "This credential may only be used for MCP relay calls, not for reporting job state.",
+            "This credential may not report job state.",
         )
     return claims
 
@@ -317,11 +313,7 @@ async def _restore_terminal_suspension(
     if sandbox_manager is None:
         return
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=lease_generation,
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError:
         logger.warning(
             "agent_terminal_resume_compensation_failed",
@@ -372,6 +364,7 @@ async def worker_claim(
     store: _WorkerStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
+    signal: WorkSignal | None = Depends(get_work_signal),
 ) -> WorkerClaimResponse | None:
     """Claim the next queued job and mint this attempt's capability token.
 
@@ -390,6 +383,10 @@ async def worker_claim(
 
     The per-host credential opens registration/heartbeat/claim surfaces and
     never enters the sandbox; only the returned per-attempt tokens go in.
+
+    The answer is reported to the work signal with the turn taken, if any: it
+    closes the change that announced that turn, and when a host woken for a
+    turn any host may take finds nothing, the next waiting host is woken.
     """
     job_store = _require_store(store)
     from cloud_agent.settings import setting_env
@@ -408,6 +405,10 @@ async def worker_claim(
         claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
     )
+    if signal is not None:
+        signal.claim_answered(
+            claiming_host["host"], claimed=None if claim is None else str(claim["id"])
+        )
     if claim is None:
         return None
     try:
@@ -467,12 +468,14 @@ async def worker_wait(
 
     A host whose claim found nothing asks here instead of sleeping out its poll
     interval, and claims again when this answers: at once if its token is stale,
-    when a job it may take is queued, requeued or ends, or after ``timeout_seconds``.
-    The answer is the token for its next wait, never a job: only a claim takes one.
+    when a job only it may take is queued, requeued or ends, when it is the host
+    woken for a job any host may take (``WorkSignal``), or after
+    ``timeout_seconds``. The answer is the token for its next wait, never a job:
+    only a claim takes one.
 
     Enrolled hosts only, like the claim it precedes. 404 where nothing listens
-    for work, which is also what a control plane predating this answers, so a
-    host treats both the same way and polls.
+    for work; a host takes that as a failed wait and claims again after its
+    interval.
     """
     if signal is None:
         raise typed_error(
@@ -1071,7 +1074,7 @@ async def worker_report_turn_resources(
 ) -> WorkerAckResponse:
     """Record one cumulative whole-turn member execution window.
 
-    A separate report from the legacy resource rollup, with its own semantics:
+    A separate report from the sampler's resource rollup, with its own semantics:
     it is cumulative rather than a closed window, so the same snapshot can
     arrive more than once while ``report_seq`` stays the only thing that
     orders it. ``stored`` and ``duplicate`` are both success — an acknowledged
@@ -1134,11 +1137,7 @@ async def worker_suspend_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.suspend_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     return WorkerAckResponse(ok=True)
@@ -1169,11 +1168,7 @@ async def worker_resume_terminals(
     )
     assert sandbox_manager is not None
     try:
-        await sandbox_manager.resume_terminals(
-            workspace_id,
-            lease_generation=claims["lease_generation"],
-            job_id=job_id,
-        )
+        await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
         await _restore_terminal_suspension(
             sandbox_manager,
@@ -1340,11 +1335,7 @@ async def worker_finish(
     )
     if sandbox_manager is not None:
         try:
-            await sandbox_manager.resume_terminals(
-                workspace_id,
-                lease_generation=claims["lease_generation"],
-                job_id=job_id,
-            )
+            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
         except SandboxManagerError as exc:
             await _restore_terminal_suspension(
                 sandbox_manager,

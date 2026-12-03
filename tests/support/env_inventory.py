@@ -41,7 +41,7 @@ Disposition = Literal[
     "platform",
     # A former name, still mapped for an upgrade, or no longer read at all.
     "retired",
-    # Tests, CI, benchmarks and the local development stack only.
+    # Tests, CI and the local development stack only.
     "tooling",
 ]
 
@@ -151,7 +151,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Compute provider endpoints. The trusted deployment profiles stay in AGENT_COMPUTE_CONFIG.",
+        "Compute provider endpoints. Deployment profiles are registered in Admin.",
         names=("AGENT_CLOUDLAB_API_URL", "AGENT_COMPUTE_REGISTRATION_URL"),
     ),
     Family(
@@ -308,11 +308,8 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "deployment",
-        "Mounted files and their paths, and the trusted compute profiles that reference "
-        "deployment secrets; never accepted through the Admin API.",
+        "Mounted files and their paths; never accepted through the Admin API.",
         names=(
-            "AGENT_COMPUTE_CONFIG",
-            "AGENT_COMPUTE_DIRECTORY",
             "AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
             "AGENT_GITHUB_APP_PRIVATE_KEY_FILE",
         ),
@@ -376,6 +373,18 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_POSTGRES_USER",
             "AGENT_POSTGRES_PASSWORD",
             "AGENT_OPERATION_PROFILING_DEPLOYMENT",
+        ),
+    ),
+    Family(
+        "deployment",
+        "The bundled Postgres's sizes that depend on the machine's memory and disk. The "
+        "server reads them when its container starts, before any control-plane process "
+        "or Admin setting exists, and only a deploy restarts it; each has a default safe "
+        "on a small machine.",
+        names=(
+            "AGENT_POSTGRES_SHARED_BUFFERS",
+            "AGENT_POSTGRES_MAX_WAL_SIZE",
+            "AGENT_POSTGRES_SHM_SIZE",
         ),
     ),
     Family(
@@ -470,11 +479,10 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "deployment",
         "Operation profiling: MODE is the deployment's ceiling (disabled refuses even the "
-        "Admin control); ENABLED/RUN are the static environment experiment every producer "
-        "parses alike; SINK is a file path.",
+        "Admin control); RUN is the static experiment of environment mode, which every "
+        "producer parses alike; SINK is a file path.",
         names=(
             "AGENT_OPERATION_PROFILING_MODE",
-            "AGENT_OPERATION_PROFILING_ENABLED",
             "AGENT_OPERATION_PROFILING_RUN",
             "AGENT_OPERATION_PROFILING_SINK",
         ),
@@ -533,11 +541,10 @@ FAMILIES: tuple[Family, ...] = (
     # -- operation --------------------------------------------------------
     Family(
         "operation",
-        "The settings root key: needed to decrypt the settings row itself. Without it, "
-        "the environment's AGENT_SESSION_SECRET (once the Gateway session key) is the "
-        "fallback root; changing the root in use is a re-encryption procedure. deploy.sh "
-        "generates it only on a provably new installation with no fallback.",
-        names=("AGENT_SETTINGS_ENCRYPTION_KEY", "AGENT_SESSION_SECRET"),
+        "The settings root key: needed to decrypt the settings row itself; changing it "
+        "is a re-encryption procedure. The keys service generates it only on a provably "
+        "new installation.",
+        names=("AGENT_SETTINGS_ENCRYPTION_KEY",),
     ),
     # -- internal ---------------------------------------------------------
     Family(
@@ -598,12 +605,6 @@ FAMILIES: tuple[Family, ...] = (
             "CLOUD_AGENT_MCP_SLOTS_DIR",
             "CLOUD_AGENT_MCP_STATE_DIR",
         ),
-    ),
-    Family(
-        "internal",
-        "Image-internal override of the member process reaper's source path; the image "
-        "supplies the default.",
-        names=("AGENT_MEMBER_PROCESS_REAPER_SOURCE",),
     ),
     Family(
         "internal",
@@ -668,34 +669,6 @@ FAMILIES: tuple[Family, ...] = (
     # -- retired ----------------------------------------------------------
     Family(
         "retired",
-        "Former Workspace Broker names (LEGACY_ENV_NAMES), still accepted by manager_env "
-        "and the Compose fallbacks until the COMPAT marker on LEGACY_ENV_NAMES expires.",
-        names=(
-            "AGENT_WORKSPACE_BROKER_TOKEN",
-            "AGENT_WORKSPACE_BROKER_URL",
-            "AGENT_WORKSPACE_BROKER_ADVERTISE_URL",
-            "AGENT_BROKER_URL_ALLOWED_HOSTS",
-            "AGENT_BROKER_REVERSE_BIND",
-            "AGENT_BROKER_REVERSE_PORT",
-            "AGENT_BROKER_REVERSE_TARGET_HOST",
-            "AGENT_BROKER_REVERSE_TARGET_PORT",
-            "AGENT_BROKER_STOP_GRACE",
-        ),
-    ),
-    Family(
-        "retired",
-        "No longer read: sandbox_host.sh only warns that AGENT_RUNNER_REPLICAS is set and "
-        "should be removed from .env.",
-        names=("AGENT_RUNNER_REPLICAS",),
-    ),
-    Family(
-        "retired",
-        "Mounting the web app under a path prefix was removed. Named only so deploy.sh and "
-        "the release deployer refuse a deployment that still sets it.",
-        names=("AGENT_WEB_BASE_PATH",),
-    ),
-    Family(
-        "retired",
         "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
         "startup can refuse them (accounts.config.refuse_retired_configuration, the "
         "host's retired_configuration and deploy.sh): a deployment that still sets one "
@@ -722,6 +695,14 @@ FAMILIES: tuple[Family, ...] = (
             "IDENTITY_JWT_RETIRING_PUBLIC_KEYS",
         ),
     ),
+    Family(
+        "retired",
+        "The settings root key's retired name. Named only so the keys service, the "
+        "control plane (deployment.key_files.refuse_retired_settings_root) and deploy.sh "
+        "can refuse a start that gives it without AGENT_SETTINGS_ENCRYPTION_KEY, and say "
+        "to move its value there.",
+        names=("AGENT_SESSION_SECRET",),
+    ),
     # -- tooling ----------------------------------------------------------
     Family(
         "tooling",
@@ -737,15 +718,9 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
-        "Repository scripts, preflight checks, benchmarks, CI and browser tests; "
+        "Repository scripts, preflight checks, CI and browser tests; "
         "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh.",
         names=(
-            "TEST_DB_HOST",
-            "TEST_DB_PORT",
-            "TEST_DB_USER",
-            "TEST_DB_PASSWORD",
-            "LEGACY_COPY_DATABASE_URL",
-            "CAE_BENCH_DNS_SERVER",
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
             "CLOUD_AGENT_E2E_PORT",
@@ -775,9 +750,6 @@ RESOLVER_MODULES: dict[str, str] = {
         "the settings registry: imports each registered variable into the first settings "
         "row (and missing MIGRATED_SETTINGS later), and serves setting_env and "
         "settings_environment from the adopted snapshot"
-    ),
-    "apps/backend/cloud_agent_shared/sandbox_manager_compat.py": (
-        "manager_env and manager_environment: a canonical name or its former spelling"
     ),
 }
 

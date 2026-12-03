@@ -11,7 +11,7 @@ the turn's settlement or delay it (``deploy/sandbox/http-agent-live-bridge``).
 
 Claude Code and pi answer a context question only over the conversation's own
 stdin/stdout, and Claude's answer costs token-counting calls to the model
-provider; neither is asked (see the design record, section 6).
+provider; neither is asked.
 
 Counts are estimated from the text (:mod:`cloud_agent_shared.text_tokens`) and
 say so. A category the server does not expose is listed as not exposed, never

@@ -122,7 +122,7 @@ through that facade.
 | `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
 | `teams` | Teams, members, invitations, and join requests |
-| `_host_reports`, `_prompts` | Private helpers: bounds for host and worker reports, and the prompt text rule |
+| `_host_reports`, `_prompts`, `_datetimes` | Private helpers: bounds for host and worker reports, the prompt text rule, and `UtcDatetime`, the type for a time in a request body |
 
 Keep model names and serialized behavior stable in a structural refactor, and
 make cross-domain annotations resolve right after import. An intentional wire
@@ -202,8 +202,7 @@ operation and lifecycle check hold it, the barriers still owed (a final
 archive, an orphan finalization), and the run's fence label. Only that module's
 transitions change it, and a test refuses any other assignment.
 `supervisor/group_lifecycle.py` is the admission table that decides what may
-run now. The [design](../agents/specs/2026-11-05-group-lifecycle-state.zh-CN.md)
-lists the reachable combinations and the invariants the tests check.
+run now.
 
 ### Agent CLI adapters
 

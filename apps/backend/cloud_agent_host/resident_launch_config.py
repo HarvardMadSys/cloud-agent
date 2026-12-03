@@ -2,9 +2,10 @@
 
 Every member runs on a model connection, with the connection's identity fixed
 beside its model. On its owner's own connection it is launched at that
-connection's exact Base URL. On one the deployment provides it is launched at
-the same path on this host's model relay, which is where the deployment's key
-is added.
+connection's exact Base URL. On a relayed one it is launched at the same path
+on this host's model relay, which is where the key is added: every connection
+the deployment provides, and an owner's connection the control plane marks
+relayed.
 """
 
 from __future__ import annotations
@@ -57,14 +58,14 @@ class SharedResidentLaunchConfig(BaseModel):
     git_coauthor: str = Field("", max_length=1024)
     slot_id: int = Field(..., ge=0, le=127)
     residency_generation: int = Field(0, ge=0)
-    # The owner model connection: used exactly, never replaced by a relay.
+    # The model connection's own Base URL; a relayed launch replaces it below.
     inference_base_url: str = Field(
         "", max_length=MAX_BASE_URL_CHARS, pattern=r"^(https://[!-~]+)?$"
     )
     inference_protocol: Literal["", "chat_completions", "responses", "anthropic_messages"] = ""
     inference_source: str = Field("", max_length=128, pattern=r"^([mo]conn_[0-9a-f]{32}@[0-9]+)?$")
-    # ``"1"`` on a connection the deployment provides: the member is launched
-    # at this host's model relay, at the connection's own path.
+    # ``"1"`` on a relayed connection: the member is launched at this host's
+    # model relay, at the connection's own path.
     inference_relayed: Literal["", "1"] = ""
     # The CLI's own protocol on a translated plan (Codex or Claude Code on a
     # Chat Completions connection); empty is direct.
@@ -101,13 +102,16 @@ def resident_launch(
     The MCP relay address is this host's, so the CLI is told the one the host
     rules admit for its group. An owner connection's Base URL is kept as sent:
     it is a public HTTPS endpoint the group reaches through the same egress as
-    any other, not a relay. A provided connection's is replaced by its path on
-    this host's model relay, the only place its key exists.
+    any other, not a relay. A relayed connection's is replaced by its path on
+    this host's model relay: always one the deployment provides, and an
+    owner's when the control plane keeps its key because the provider must be
+    sent a secret no sandbox may hold. The relay is the only place that key,
+    and that secret, exist on the way.
     """
     if not body.inference_source:
         raise SandboxError("a resident launch needs its owner's model connection")
-    if bool(body.inference_relayed) != body.inference_source.startswith("oconn_"):
-        raise SandboxError("a provided model connection, and only one, is relayed")
+    if not body.inference_relayed and body.inference_source.startswith("oconn_"):
+        raise SandboxError("a provided model connection is always relayed")
     return ResidentLaunch(
         thread_id=thread_id,
         runtime_id=body.runtime_id,

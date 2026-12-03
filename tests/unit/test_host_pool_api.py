@@ -86,9 +86,8 @@ class FakeHostPoolStore(AllCapabilities):
             "updated_at": datetime.now(UTC),
         }
         self.establish_answer: dict[str, Any] | None = None
-        self.linked: list[tuple[str, int, str]] = []
-        self.link_ok = True
-        self.beat_answers: dict[tuple[str, int], str | None] = {}
+        #: The residencies a beat extends; any other is not extended.
+        self.beat_extends: set[tuple[str, int]] = set()
         #: Every batch of residency beats, as the store was asked for it.
         self.beat_batches: list[list[tuple[str, int]]] = []
         self.fail_beats = False
@@ -101,7 +100,7 @@ class FakeHostPoolStore(AllCapabilities):
         self.activation_attempts = 0
         #: ``(sandbox_id, thread_id, generation)`` residencies already released.
         self.closed_residencies: set[tuple[str, str, int]] = set()
-        self.release_answer: str | None = None
+        self.release_answer = False
         self.release_calls: list[tuple[str, int, str, int | None]] = []
         self.sandbox_observations: list[dict[str, Any]] = []
         self.checkpoints: list[dict[str, Any]] = []
@@ -560,28 +559,15 @@ class FakeHostPoolStore(AllCapabilities):
     ) -> dict[str, Any] | None:
         return self.establish_answer
 
-    async def link_residency_grant(self, *, thread_id: str, generation: int, grant_id: str) -> bool:
-        self.linked.append((thread_id, generation, grant_id))
-        return self.link_ok
-
-    async def heartbeat_residency(
-        self, *, thread_id: str, generation: int, host: str, ttl_seconds: float
-    ) -> str | None:
-        return self.beat_answers.get((thread_id, generation))
-
     async def heartbeat_residencies(
         self, *, residencies: list[tuple[str, int]], host: str, ttl_seconds: float
-    ) -> dict[tuple[str, int], str]:
+    ) -> set[tuple[str, int]]:
         self.beat_batches.append(list(residencies))
         if self.fail_beats:
             raise RuntimeError("database unavailable")
-        return {
-            beat: answer
-            for beat in residencies
-            if (answer := self.beat_answers.get(beat)) is not None
-        }
+        return set(residencies) & self.beat_extends
 
-    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> str | None:
+    async def release_residency(self, *, thread_id: str, generation: int, host: str) -> bool:
         self.release_calls.append((thread_id, generation, host, None))
         return self.release_answer
 
@@ -599,7 +585,7 @@ class FakeHostPoolStore(AllCapabilities):
         process_generation: int,
         host: str,
         sandbox_id: str,
-    ) -> str | None:
+    ) -> bool:
         self.release_calls.append((thread_id, generation, host, process_generation))
         return self.release_answer
 
@@ -625,8 +611,8 @@ class FakeHostPoolStore(AllCapabilities):
         self.checkpoints.append(dict(kwargs))
         return True
 
-    async def due_thread_sandbox_stop(self, **_kwargs: Any) -> dict[str, Any] | None:
-        return self.sandbox_stop_due
+    async def due_thread_sandbox_stops(self, **kwargs: Any) -> list[dict[str, Any] | None]:
+        return [self.sandbox_stop_due for _ in kwargs["observations"]]
 
 
 def _build_app(store: FakeHostPoolStore) -> FastAPI:
@@ -1158,12 +1144,12 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     """
     from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
     from cloud_agent_host.container.sandbox import ContainerBackend
+    from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
-    downloaded = "\n".join(
-        f"default-agent-runtime:claude-code_2.1.{n}_0123456789ab" for n in range(70)
-    )
+    repo = repository("default")
+    downloaded = "\n".join(f"{repo}:claude-code_2.1.{n}_0123456789ab" for n in range(70))
     inspected = json.dumps(
         {
             "Id": "sha256:local",
@@ -1473,25 +1459,17 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
 
 
-async def test_explicit_null_archive_revision_clears_stale_state_but_omission_does_not(client):
+async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
 
-    assert (
-        await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 9
-
-    assert (
-        await async_client.post(
-            "/v1/agent/host/heartbeat",
-            json={"sandbox_archive_settings_applied_revision": None},
-            headers=auth,
-        )
-    ).status_code == 200
-    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
+    for beat in ({"sandbox_archive_settings_applied_revision": None}, {}):
+        store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] = 9
+        assert (
+            await async_client.post("/v1/agent/host/heartbeat", json=beat, headers=auth)
+        ).status_code == 200
+        assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] is None
 
     invalid = await async_client.post(
         "/v1/agent/host/heartbeat",
@@ -2664,14 +2642,11 @@ def test_an_origin_allowlist_entry_pins_the_scheme_and_port(monkeypatch) -> None
             validate_sandbox_manager_url(refused)
 
     # A bare name still admits that host on any port, as it always did.
-    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "workspace-broker, http://172.30.0.1:19092")
+    monkeypatch.setenv(ENV_SANDBOX_MANAGER_HOSTS, "sandbox-manager, http://172.30.0.1:19092")
     assert (
-        validate_sandbox_manager_url("http://workspace-broker:8092")
-        == "http://workspace-broker:8092"
+        validate_sandbox_manager_url("http://sandbox-manager:8092") == "http://sandbox-manager:8092"
     )
-    assert (
-        validate_sandbox_manager_url("https://Workspace-Broker:1") == "https://Workspace-Broker:1"
-    )
+    assert validate_sandbox_manager_url("https://Sandbox-Manager:1") == "https://Sandbox-Manager:1"
 
 
 # ── removed host-level residency control plane ─────────────────────────
@@ -2709,7 +2684,6 @@ def _live_group(*members: tuple[str, int]) -> dict[str, Any]:
         "running": True,
         "activity_active": True,
         "idle_remaining_seconds": 1799.5,
-        "shared_live": True,
         "members": [
             {
                 "thread_id": thread_id,
@@ -2741,7 +2715,6 @@ async def test_host_heartbeat_reconciles_exact_retained_docker_observations(resi
                     "running": True,
                     "activity_active": False,
                     "idle_remaining_seconds": 1799.5,
-                    "shared_live": True,
                     "members": [],
                 }
             ]
@@ -2799,32 +2772,6 @@ async def test_host_heartbeat_drops_bad_telemetry_and_still_reports_lifecycle(re
     assert observation.get("terminal_count") is None
 
 
-async def test_host_heartbeat_rejects_a_non_shared_sandbox_observation(residency_client):
-    client, store = residency_client
-    credential = await _enroll(client, store)
-
-    response = await client.post(
-        "/v1/agent/host/heartbeat",
-        json={
-            "retained_sandboxes": [
-                {
-                    "thread_id": "athr_old",
-                    "sandbox_id": "asbx_old",
-                    "container_id": "0123456789abcdef",
-                    "generation": 1,
-                    "activation_generation": 1,
-                    "running": True,
-                    "shared_live": False,
-                }
-            ]
-        },
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 422
-    assert store.sandbox_observations == []
-
-
 @pytest.mark.parametrize("member_generations", [None, {"athr_1": 8}])
 async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
     residency_client, member_generations
@@ -2857,9 +2804,7 @@ async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "shared_live": True}
-    ]
+    assert response.json()["retained_sandboxes_stop"] == [{**store.sandbox_stop_due}]
 
 
 async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(residency_client):
@@ -2891,28 +2836,7 @@ async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(reside
         headers={"Authorization": f"Bearer {credential}"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "shared_live": True}
-    ]
-
-
-# ── residency grant minting ────────────────────────────────────────────
-#
-# ``_mint_residency_grant`` is the only caller of ``link_residency_grant`` and
-# the only place a residency credential is minted. The heartbeat cases above
-# exercise the endpoint choreography around it; these pin what the mint does
-# with the gateway's answer itself, which no HTTP case can reach.
-
-
-def _residency_row() -> dict[str, Any]:
-    """The residency row ``establish_residency`` hands the mint."""
-    return {
-        "thread_id": "athr_1",
-        "generation": 4,
-        "establishing_attempt_id": "aatt_9",
-        "user_id": "user-1",
-        "model": "claude-sonnet-4",
-    }
+    assert response.json()["retained_sandboxes_stop"] == [{**store.sandbox_stop_due}]
 
 
 # ── Host capacity: the optional block and the history endpoint ─────────
@@ -3154,28 +3078,21 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("capable", [True, False])
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_only_a_capable_host_is_sent_a_checkpoint_opt_out(client, capable, opted_out):
+async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
-    capabilities = ["sandbox-archive-settings-v1"]
-    if capable:
-        capabilities.append("sandbox-checkpoints-v1")
 
     response = await async_client.post(
-        "/v1/agent/host/heartbeat",
-        json={"capabilities": capabilities},
-        headers={"Authorization": f"Bearer {credential}"},
+        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
     )
 
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key, which every manager
-    # parses. An older manager rejects the key, so it never sees the opt-out.
-    if capable and opted_out:
+    # The default (checkpoints on) is the absent key.
+    if opted_out:
         assert delivered["checkpoints_enabled"] is False
     else:
         assert "checkpoints_enabled" not in delivered
@@ -3348,5 +3265,5 @@ async def test_a_due_stop_is_fenced_to_the_activation_the_beat_reported(residenc
 
     assert response.status_code == 200, response.text
     assert response.json()["retained_sandboxes_stop"] == [
-        {**store.sandbox_stop_due, "activation_generation": 3, "shared_live": True}
+        {**store.sandbox_stop_due, "activation_generation": 3}
     ]

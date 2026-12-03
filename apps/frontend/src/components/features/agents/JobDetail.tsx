@@ -13,6 +13,7 @@ import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobCompos
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
+import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { APIError } from '@/lib/utils/errors';
@@ -37,7 +38,7 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, isBusyJob, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { hasLiveWork } from './goal/liveWork';
@@ -51,10 +52,7 @@ import { useComposerDraftStore } from './composer/useComposerDraft';
 import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
-export {
-  INSPECTOR_WIDTH_STORAGE_KEY,
-  WORKSPACE_WIDTH_STORAGE_KEY,
-} from './job-detail/useJobDetailPanels';
+export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
@@ -89,7 +87,7 @@ export function JobDetail({
 }) {
   const t = useT();
   const usage = useLedgerUsage(job);
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
@@ -157,8 +155,7 @@ export function JobDetail({
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
   const newestTurn = latestJob(threadJobs);
-  const parentTurn =
-    newestTurn && (newestTurn.turn_no ?? 1) > (job.turnNo ?? 1) ? newestTurn : undefined;
+  const parentTurn = newestTurn && newestTurn.turn_no > job.turnNo ? newestTurn : undefined;
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -175,7 +172,7 @@ export function JobDetail({
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
   const mcpBlockedReason =
-    config?.mcp_runtimes && !config.mcp_runtimes.includes(job.runtime)
+    config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
   const [submitting, setSubmitting] = useState(false);
@@ -193,7 +190,7 @@ export function JobDetail({
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
-  const firstRun = (job.turnNo ?? 1) === 1 && onlyThreadId === threadId;
+  const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
   useEffect(() => setAttemptNo(liveAttempt), [liveAttempt]);
 
   // Edit & rewind creates the native child immediately, then leaves the
@@ -217,15 +214,13 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(
-    threadJobs.filter((turn) => !turn.thread_id || turn.thread_id === threadId),
-  );
+  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
   let questionTurn = {
     id: job.id,
     attemptId: job.currentAttemptId,
     active: job.state === 'running' && !contextLost,
   };
-  if (latestQuestionTurn && (latestQuestionTurn.turn_no ?? 1) > (job.turnNo ?? 1)) {
+  if (latestQuestionTurn && latestQuestionTurn.turn_no > job.turnNo) {
     questionTurn = {
       id: latestQuestionTurn.id,
       attemptId: latestQuestionTurn.current_attempt_id,
@@ -502,15 +497,11 @@ export function JobDetail({
     [setSubagent, setTab],
   );
   // Every turn's subagents, for narrowing the trajectory to one of them.
-  const trajectorySubagents = useMemo(() => {
-    if (tab !== 'trajectory') return [];
-    return [...historyTurns, currentTurn].flatMap((turn) =>
-      turnActivityOverview(turn.events).subagents.map((agent) => ({
-        value: JSON.stringify([turn.jobId, agent.key]),
-        label: `Turn ${turn.displayNo} · ${agent.activity.description ?? agent.activity.title}`,
-      })),
-    );
-  }, [currentTurn, historyTurns, tab]);
+  const trajectorySubagents = useMemo(
+    () =>
+      tab === 'trajectory' ? trajectorySubagentOptions([...historyTurns, currentTurn], t) : [],
+    [currentTurn, historyTurns, t, tab],
+  );
   // The subagent being read narrows the trajectory to its own steps.
   const shownTrajectorySteps = useMemo(() => {
     if (!openSubagent || !openSubagentJobId) return trajectorySteps;
@@ -571,10 +562,7 @@ export function JobDetail({
     },
   });
   const watchPrPrompt = watchPullRequestPrompt(job);
-  const conversationBusy =
-    job.conversationState !== undefined
-      ? isActiveConversationState(job.conversationState)
-      : Boolean(latestQuestionTurn && isBusyJob(latestQuestionTurn));
+  const conversationBusy = isActiveConversationState(job.conversationState);
   // An idle send resumes a paused queue oldest-first. This action must start
   // its own request, so wait until the queue is known to have no other work.
   const canWatchPr = Boolean(

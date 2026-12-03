@@ -3,8 +3,9 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createAgentJob,
   getAgentJobUsage,
@@ -12,6 +13,10 @@ import {
   type AgentJobUsageApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { RUNNING_JOB } from '@/test/agentJobs';
+import { LanguageMenu } from '@/test/locale';
 
 import { RunDetails } from './RunDetails';
 import { AgentReadProvider } from '../AgentReadProvider';
@@ -50,18 +55,32 @@ function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThread
     job_id: 'ajob_0',
     turn_no: 2,
     ...over,
-  } as AgentThreadEventApi;
+  };
 }
 
-const HISTORY_JOB = {
+const HISTORY_JOB: AgentJobApi = {
   id: 'ajob_0',
+  thread_id: 'athr_1',
+  parent_job_id: 'previous-job',
   turn_no: 2,
   state: 'succeeded',
+  conversation_state: 'idle',
   repo: 'acme/widgets',
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
   reasoning_effort: 'high',
+  base_sha: 'abcdef1',
+  output_branch: 'agent/checkout',
+  cancel_requested: false,
+  current_attempt_id: 4,
+  published_pr_url: null,
+  detail: null,
+  revision: 1,
+  thread_revision: 1,
+  metadata: null,
+  created_at: null,
+  updated_at: null,
   started_at: '2026-08-19T09:00:00.000Z',
   finished_at: '2026-08-19T09:02:00.000Z',
   attempt_telemetry: [
@@ -73,14 +92,27 @@ const HISTORY_JOB = {
       duration_ms: 120000,
     },
   ],
-} as unknown as AgentJobApi;
+};
 
-const CURRENT_JOB = {
+/** The turn the page has loaded: a later, finished turn of the same task. */
+const CURRENT_JOB: AgentJob = {
   id: 'ajob_1',
+  threadId: 'athr_1',
+  title: 'Add checkout',
+  state: 'done',
+  conversationState: 'idle',
+  repo: 'acme/widgets',
+  baseSha: 'abcdef1',
+  branch: 'agent/checkout',
   runtime: 'claude-code',
   model: 'qwen-test',
+  sandbox: 'container',
+  attempts: [{ no: 1, status: 'finished' }],
   turnNo: 7,
-} as AgentJob;
+  events: [],
+  diffFiles: [],
+  gates: [],
+};
 
 function usage(): AgentJobUsageApi {
   return {
@@ -150,7 +182,6 @@ describe('RunDetails', () => {
         tab="overview"
         fallback={{
           ...CURRENT_JOB,
-          state: 'done',
           startedAt: '2026-08-19T09:00:00.000Z',
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
@@ -237,7 +268,7 @@ describe('RunDetails', () => {
 
   it.each([
     {
-      detail: 'source checkout exceeds the retained import size limit',
+      detail: "source archive exceeds this host's 1.00 GiB retained import size limit",
       guidance: /Ask an admin to raise the repository import limit/,
     },
     {
@@ -280,7 +311,7 @@ describe('RunDetails', () => {
 
   it('offers to restart a failed run in a new session, then navigates to it', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_new' } as AgentJobApi);
+    vi.mocked(createAgentJob).mockResolvedValue({ ...RUNNING_JOB, id: 'ajob_new' });
     renderPanel(
       <RunDetails
         jobId="ajob_0"
@@ -496,8 +527,27 @@ describe('RunDetails', () => {
     );
 
     expect(screen.getByText('2 stored events for Turn 2, grouped by attempt.')).toBeInTheDocument();
-    expect(screen.getByText('Attempt 4 · 2 events')).toBeInTheDocument();
+    // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
+    expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
+  it('says one event, not 1 events', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={HISTORY_JOB}
+        // Attempt 4 is the turn's first; attempt 9 has no number in its record.
+        events={[event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 9 })]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 
   it('reuses a settled snapshot when the same account reopens the panel', async () => {
@@ -630,5 +680,145 @@ describe('RunDetails', () => {
     aliceRead(usageWithTokens(1111));
     await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
     expect(screen.queryByText('1,111')).toBeNull();
+  });
+});
+
+describe('RunDetails across a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  /** The usage tab in English, with a language menu to change it while open. */
+  function renderUsage() {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="usage"
+            job={HISTORY_JOB}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  // Nothing is kept of a read that failed or is still on its way, so running
+  // the read again for a change of language read the usage a second time.
+  it('says a failed usage read again in the new language, without reading again', async () => {
+    // Not an Error, so the panel words it.
+    vi.mocked(getAgentJobUsage).mockRejectedValue('offline');
+    renderUsage();
+    expect(await screen.findByText('Could not load usage')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法加载用量')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a usage read on its way land through a change of language', async () => {
+    let answer!: (value: AgentJobUsageApi) => void;
+    vi.mocked(getAgentJobUsage).mockReturnValue(
+      new Promise<AgentJobUsageApi>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderUsage();
+    expect(screen.getByText('Loading usage…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByText('正在加载用量…')).toBeInTheDocument();
+    await act(async () => answer(usage()));
+
+    expect(screen.getByRole('heading', { name: '第 2 轮用量' })).toBeInTheDocument();
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a failed restart again in the new language', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    // Not an Error, so the panel words it.
+    vi.mocked(createAgentJob).mockRejectedValue('offline');
+    render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="overview"
+            job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Restart in a new session' }));
+    expect(await screen.findByText('Could not restart in a new session')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法在新会话中重新开始')).toBeInTheDocument();
+    expect(screen.queryByText('Could not restart in a new session')).not.toBeInTheDocument();
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RunDetails in Chinese', () => {
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  beforeEach(() => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+  });
+
+  afterEach(() => localStorage.clear());
+
+  function renderTab(tab: 'overview' | 'raw', job: AgentJobApi, events: AgentThreadEventApi[]) {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab={tab}
+            job={job}
+            events={events}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  it('numbers an attempt in its Raw events as Overview numbers it', () => {
+    // HISTORY_JOB's one attempt is the turn's first; 4 is its id.
+    const events = [event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 4 })];
+    renderTab('overview', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
+    cleanup();
+
+    renderTab('raw', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行 · 2 个事件')).toBeInTheDocument();
+  });
+
+  it('calls an attempt the turn has no number for by its id, not an ordinal', () => {
+    renderTab('raw', { ...HISTORY_JOB, attempt_telemetry: [] }, [
+      event({ id: 1, attempt_id: 48213 }),
+    ]);
+
+    expect(screen.getByText('运行 ID 48213 · 1 个事件')).toBeInTheDocument();
+    expect(screen.queryByText(/第 48213 次/)).not.toBeInTheDocument();
   });
 });

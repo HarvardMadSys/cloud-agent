@@ -18,7 +18,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.schemas.admin_observability import RunFilters
@@ -51,7 +51,7 @@ async def test_an_interrupted_concurrent_build_is_replaced_by_a_valid_index(stor
     uses, so the upgrade would have reported success over an index that does
     nothing.
     """
-    config = _db_config()
+    config = db_config()
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade; newer source columns deliberately do not.
@@ -126,7 +126,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(store, pool)
         conn.add_query_logger(captured.append)
 
     listing_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     now = datetime.now(UTC)
     since = now - timedelta(days=1)

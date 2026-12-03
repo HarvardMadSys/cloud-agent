@@ -500,18 +500,6 @@ def test_the_candidate_preflight_touches_no_network(monkeypatch):
     assert ensured == []
 
 
-def _probe_returns(monkeypatch, verdict: str) -> list[list[str]]:
-    """Stub the probe container, capturing the argv it would have run."""
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **kwargs):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, stdout=f"{verdict}\n", stderr="")
-
-    monkeypatch.setattr(sandbox_mod.subprocess, "run", fake_run)
-    return calls
-
-
 def _inspect_json(**overrides):
     import json as _json
 
@@ -562,12 +550,13 @@ def test_version_stamp_offers_downloaded_versions_after_the_images_own(monkeypat
     def fake_run(argv, **kwargs):
         if argv[1:3] == ["image", "ls"]:
             # This deployment's downloads, and one tag that is not a download.
+            repository = runtime_images.repository("default")
             return SimpleNamespace(
                 returncode=0,
                 stdout=(
-                    "default-agent-runtime:claude-code_2.1.300_0123456789ab\n"
-                    "default-agent-runtime:claude-code_1.2.3_0123456789ab\n"
-                    "default-agent-runtime-candidate:codex_0.9.0_0123456789ab\n"
+                    f"{repository}:claude-code_2.1.300_0123456789ab\n"
+                    f"{repository}:claude-code_1.2.3_0123456789ab\n"
+                    f"{repository}-candidate:codex_0.9.0_0123456789ab\n"
                 ),
                 stderr="",
             )
@@ -599,7 +588,8 @@ def _holding(monkeypatch, versions, *, in_use=(), menu_label=None):
     def fake_run(argv, **kwargs):
         calls.append(argv)
         if argv[1:3] == ["image", "ls"] and "--quiet" not in argv:
-            refs = (f"default-agent-runtime:claude-code_{v}_0123456789ab" for v in versions)
+            repository = runtime_images.repository("default")
+            refs = (f"{repository}:claude-code_{v}_0123456789ab" for v in versions)
             return SimpleNamespace(returncode=0, stdout="\n".join(refs), stderr="")
         if argv[1] == "ps":
             rows = (f"claude-code\t{version}" for version in in_use)

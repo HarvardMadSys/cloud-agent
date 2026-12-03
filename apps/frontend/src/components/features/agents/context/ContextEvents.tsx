@@ -260,7 +260,7 @@ function EventRow({
 }
 
 /** What one event's record says, in words; no line for what it does not carry. */
-export function eventDetail(event: ContextEventApi, t: Translator): string[] {
+function eventDetail(event: ContextEventApi, t: Translator): string[] {
   if (event.kind === 'compaction') return compactionDetail(event, t);
   if (event.kind === 'model_switch' || event.kind === 'mode') return [changeDetail(event, t)];
   return sizedDetail(event, t);

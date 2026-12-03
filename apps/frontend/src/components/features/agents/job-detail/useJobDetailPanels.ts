@@ -34,14 +34,14 @@ const WORKSPACE_MAX_WIDTH = 1200;
 const TRANSCRIPT_MIN_WIDTH = 400;
 // The inspector is narrower than the workspace: it holds one step's detail,
 // not a terminal. It still has to leave the trajectory list enough room to scan.
-export const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
 const INSPECTOR_DEFAULT_WIDTH = 400;
 const INSPECTOR_MIN_WIDTH = 320;
 const INSPECTOR_MAX_WIDTH = 640;
 const TRAJECTORY_MIN_WIDTH = 420;
 
 /** The conversation's main views: its chat, its trajectory of steps, and its context. */
-export type ConversationView = 'chat' | 'trajectory' | 'context';
+type ConversationView = 'chat' | 'trajectory' | 'context';
 
 /** A delegated agent, named by the turn that started it and its overview key. */
 export interface SubagentTarget {
@@ -64,7 +64,7 @@ export function useJobDetailPanels({
   threadJobs: AgentJobApi[];
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const workspaceScope = JSON.stringify([userId, job.threadId ?? job.id]);
+  const workspaceScope = JSON.stringify([userId, job.threadId]);
   const [tab, setTab] = useState<ConversationView>('chat');
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
@@ -141,7 +141,7 @@ export function useJobDetailPanels({
         ...(context.inputs ?? []),
         {
           jobId: job.id,
-          turnNo: job.turnNo ?? 1,
+          turnNo: job.turnNo,
           text: job.prompt,
           at: job.createdAt ?? null,
         },
@@ -295,8 +295,9 @@ export function useJobDetailPanels({
   useEffect(() => {
     if (!inspector || !focusInspectorRef.current) return;
     focusInspectorRef.current = false;
+    // By its marker, not its label, which is in the reader's language.
     document
-      .querySelector<HTMLButtonElement>('#job-inspector-pane button[aria-label="Close details"]')
+      .querySelector<HTMLButtonElement>('#job-inspector-pane [data-inspector-close]')
       ?.focus();
   }, [inspector]);
 

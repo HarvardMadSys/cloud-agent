@@ -72,7 +72,6 @@ class FakeModelConnections:
         self.bound: list[dict[str, Any]] = []
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
-        self.scan_copies: list[tuple[str, str]] = []
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -171,9 +170,6 @@ class FakeModelConnections:
         self.checks.extend([user_id] * count)
         return True
 
-    async def scan_key_ciphertexts(self, *, sandbox_id, limit):
-        return [c for group, c in self.scan_copies if group == sandbox_id][:limit]
-
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext
     ):
@@ -187,7 +183,6 @@ class FakeModelConnections:
         )
         if ok:
             self.bound.append({"thread_id": thread_id, "generation": generation})
-            self.scan_copies.append(("asbx_bound", scan_key_ciphertext))
         return ok
 
     async def release_stale_residencies(self, *, user_id, connection_id):
@@ -1482,15 +1477,6 @@ async def test_a_direct_claim_never_asks_for_the_compat_host():
     assert "local_token" not in response.json()["model_connection"]
 
 
-async def test_a_host_that_cannot_launch_on_a_connection_gets_the_claim_back():
-    store = _ConnectionClaimStore(_connection_row())
-    response = await _claim(store, capabilities=())
-
-    assert response.status_code == 503
-    assert store.released and store.failed == []
-    assert "sk-" not in response.text
-
-
 @pytest.mark.parametrize(
     "change", [{"enabled": False}, {"deleted_at": "now", "enabled": False}, {"models": ["x"]}]
 )
@@ -1514,7 +1500,7 @@ class _ResidencyStore:
 
     async def release_residency(self, *, thread_id, generation, host):
         self.released.append((thread_id, generation))
-        return ""
+        return True
 
     async def transition(self, *, job_id, detail, **kwargs):
         self.failed.append(detail)
@@ -1593,9 +1579,7 @@ async def test_a_residency_whose_connection_changed_is_released_and_ends_the_tur
 
 async def test_invalidation_releases_and_reports_every_stale_residency():
     store = _Store()
-    store.model_connections.stale = [
-        {"thread_id": "athr_1", "generation": 2, "host": "gone-host", "grant_id": ""}
-    ]
+    store.model_connections.stale = [{"thread_id": "athr_1", "generation": 2, "host": "gone-host"}]
     released = await invalidate_connection(
         store, user_id="owner-1", connection_id="mconn_" + "a" * 32
     )
@@ -1618,14 +1602,7 @@ async def test_config_offers_the_owners_connections_and_their_last_use_without_t
 
     store.model_preferences.get_model_preference.side_effect = last_on_connection
 
-    class _DownDirectory(_FakeOwners):
-        async def model_catalog_with_reasoning_efforts(self, user_id: str):
-            from cloud_agent.accounts.directory import OwnerDirectoryError
-
-            raise OwnerDirectoryError("catalog down")
-
     app = _build_app(store)
-    app.dependency_overrides[get_owner_directory] = _DownDirectory
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
         config = (await client.get("/v1/agent/config")).json()
 

@@ -2,11 +2,9 @@
 
 The Responses API (``POST /v1/responses``) is a re-shaping of Chat
 Completions: a different request/response envelope over the same underlying
-model call. Rather than re-implement routing, cost accounting, logging and
-metrics, the northbound router (``serving/servers/routers/responses.py``)
-translates a Responses request into a Chat Completions request, dispatches it
-through the existing ``/v1/chat/completions`` handler, and translates the
-result back into a Responses object. This module owns that translation.
+model call. A Responses client on a Chat Completions upstream has its request
+translated into a Chat Completions request and the result translated back into
+a Responses object. This module owns that translation.
 
 It is pure (no I/O, no logging). Three concerns:
 
@@ -15,8 +13,7 @@ It is pure (no I/O, no logging). Three concerns:
    :func:`responses_request_to_chat_params` extracts the sampling / tool /
    structured-output params.
 2. **Chat → response (non-streaming)** — :func:`chat_response_to_responses`
-   builds the Responses object; :func:`assistant_message_from_chat` extracts
-   the assistant turn for conversation persistence.
+   builds the Responses object.
 3. **Chat → response (streaming)** — :class:`ResponsesStreamTranslator`
    consumes OpenAI SSE chunks and emits Responses-API SSE events.
 """
@@ -36,7 +33,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ResponsesStreamTranslator",
-    "assistant_message_from_chat",
     "chat_response_to_responses",
     "merge_leading_system_messages",
     "new_response_id",
@@ -441,24 +437,6 @@ def _output_items_from_message(
             }
         )
     return output
-
-
-def assistant_message_from_chat(chat: dict[str, Any]) -> dict[str, Any]:
-    """Extract the assistant chat message (content + tool_calls) for storage.
-
-    Used to append the model's turn onto the persisted conversation so a
-    follow-up request via ``previous_response_id`` can replay it. ``reasoning_content``
-    is preserved because some providers (e.g. DeepSeek) require the assistant's
-    reasoning history to be echoed back in thinking-mode tool flows.
-    """
-    choices = chat.get("choices") or []
-    message = (choices[0].get("message") if choices else None) or {}
-    out: dict[str, Any] = {"role": "assistant", "content": message.get("content")}
-    if message.get("tool_calls"):
-        out["tool_calls"] = message["tool_calls"]
-    if message.get("reasoning_content"):
-        out["reasoning_content"] = message["reasoning_content"]
-    return out
 
 
 def _echo_request_fields(target: dict[str, Any], request_body: dict[str, Any]) -> None:

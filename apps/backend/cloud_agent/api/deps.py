@@ -77,15 +77,29 @@ class _Audited(Protocol):
 
 # ── Wiring this service owns ───────────────────────────────────────────
 
+# The providers that only read ``app.state`` are ``async def``. FastAPI awaits
+# a coroutine dependency on the event loop but sends a plain ``def`` one to its
+# threadpool: a thread hop, holding one of anyio's 40 tokens, for each such
+# provider on every request that depends on it. Code that calls one instead of
+# depending on it uses the plain ``def`` beside it (``app_storage``,
+# ``app_owner_directory``): called directly, an ``async def`` provider returns
+# a coroutine, not the value. The shared HTTP client has only the plain
+# ``def`` (``app_http_client``), since no route depends on it.
 
-def get_storage(request: Request) -> Storage | None:
+
+def app_storage(request: Request) -> Storage | None:
+    """What :func:`get_storage` hands a route, for a caller outside ``Depends``."""
+    return getattr(request.app.state, "storage", None)
+
+
+async def get_storage(request: Request) -> Storage | None:
     """Dependency to obtain the assembled storage layer (if configured).
 
     One provider for all sixteen capabilities, and not sixteen providers: a
     handler takes this and annotates the Protocol naming the capabilities it
     uses, so the narrowing is stated where the calls are, next to them.
     """
-    return getattr(request.app.state, "storage", None)
+    return app_storage(request)
 
 
 class _NoDirectory:
@@ -102,19 +116,16 @@ class _NoDirectory:
     async def user_email(self, user_id: str) -> str:
         raise LocalDirectoryUnavailable("no account store is configured")
 
+    async def user_name(self, user_id: str) -> str:
+        raise LocalDirectoryUnavailable("no account store is configured")
 
-def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
-    """Dependency to obtain the account directory every owner check reads.
 
-    The lifespan installs it as ``app.state.owners``. An application that
-    did not (a test application with only a store) gets one over its store,
-    built once. With no store there is no account to admit: the directory it
-    gets refuses every question with 503 rather than admitting anyone.
-    """
+def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
+    """What :func:`get_owner_directory` hands a route, for a caller outside ``Depends``."""
     owners = getattr(request.app.state, "owners", None)
     if owners is not None:
         return owners
-    storage = get_storage(request)
+    storage = app_storage(request)
     accounts = getattr(storage, "local_accounts", None) if storage is not None else None
     if accounts is None:
         return _NoDirectory()
@@ -123,8 +134,19 @@ def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
     return owners
 
 
-def get_http_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency to obtain the process's shared outbound connection pool.
+async def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
+    """Dependency to obtain the account directory every owner check reads.
+
+    The lifespan installs it as ``app.state.owners``. An application that
+    did not (a test application with only a store) gets one over its store,
+    built once. With no store there is no account to admit: the directory it
+    gets refuses every question with 503 rather than admitting anyone.
+    """
+    return app_owner_directory(request)
+
+
+def app_http_client(request: Request) -> httpx.AsyncClient | None:
+    """The process's shared outbound connection pool.
 
     Lent to calls that would otherwise open a client of their own. ``None`` in
     a test application that has not set one: those callers then open a client
@@ -133,7 +155,7 @@ def get_http_client(request: Request) -> httpx.AsyncClient | None:
     return getattr(request.app.state, "http", None)
 
 
-def get_work_signal(request: Request) -> WorkSignal | None:
+async def get_work_signal(request: Request) -> WorkSignal | None:
     """Dependency to obtain the signal idle hosts wait on.
 
     ``None`` in a process that does not listen for work: the MCP relay, and a
@@ -142,7 +164,7 @@ def get_work_signal(request: Request) -> WorkSignal | None:
     return getattr(request.app.state, "work_signal", None)
 
 
-def get_job_event_signal(request: Request) -> JobEventSignal | None:
+async def get_job_event_signal(request: Request) -> JobEventSignal | None:
     """Dependency to obtain the wake-ups owners' event streams wait on.
 
     ``None`` where nothing listens for job events: the MCP relay, and a test
@@ -151,7 +173,7 @@ def get_job_event_signal(request: Request) -> JobEventSignal | None:
     return getattr(request.app.state, "job_event_signal", None)
 
 
-def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
+async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
     """Dependency to obtain the per-owner change sets tabs' change streams read.
 
     ``None`` where nothing listens for owner changes: the MCP relay, and a test
@@ -165,12 +187,13 @@ def get_mcp_decision_signal(request: Request) -> McpDecisionSignal | None:
 
     ``None`` where nothing listens for decisions: the main listener, which holds
     no calls, and a test application that has not set one. A held call there
-    reads its row on a clock instead.
+    reads its row on a clock instead. A plain ``def``: the relay calls it, and
+    no route depends on it.
     """
     return getattr(request.app.state, "mcp_decision_signal", None)
 
 
-def get_source_control(request: Request) -> SourceControlRuntime | None:
+async def get_source_control(request: Request) -> SourceControlRuntime | None:
     """Dependency to obtain the process's source-control runtime.
 
     ``None`` in the MCP relay, which has no source-control work, and in a test
@@ -198,6 +221,12 @@ def source_control_unavailable(provider: str) -> HTTPException:
         },
         headers={"Retry-After": str(int(number_setting("github_reload_interval_s")))},
     )
+
+
+# The source-control providers stay plain ``def``, on the threadpool: reading
+# one can reload its provider under a lock (after a settings change, or when a
+# failed GitHub App load is due again), and loading the App reads its key file
+# and signs with it.
 
 
 def get_agent_app_credentials(
@@ -327,8 +356,6 @@ def _permitted(decision: AgentAccessDecision, permission: str) -> AgentAccessDec
 #: fails the moment the two drift.
 AGENT_TOKEN_PREFIX = "ajt."
 
-#: The namespace :func:`cloud_agent.tokens.mint_host_token` mints into.
-HOST_TOKEN_PREFIX = "aht."
 
 ENV_ADMIN_TOKEN = "ADMIN_TOKEN"
 
@@ -421,9 +448,8 @@ async def local_session_owner(
     """The live account session a request presents, read from this database.
 
     The session cookie, or a bearer of the session's shape; anything else
-    finds nothing. The cookie names a browser,
-    and the request acts as its active account (or the account it pins, which
-    must be the active one). One read per request: the answer is kept on the
+    finds nothing. Either names a browser, and the request acts as its active
+    account (or the account it pins, which must be the active one). One read per request: the answer is kept on the
     request, never across requests.
 
     Raises:
@@ -453,26 +479,24 @@ async def _read_local_session(
     request: Request, token: str, storage: Any = None
 ) -> SessionOwner | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
-    from cloud_agent.accounts.tokens import browser_hash, looks_like_browser_token, session_hash
+    from cloud_agent.accounts.tokens import browser_hash, looks_like_browser_token
     from cloud_agent.domain.accounts import may_sign_in
     from cloud_agent.ports.accounts import SessionOwner
 
-    storage = require_store(storage if storage is not None else get_storage(request))
+    if not looks_like_browser_token(token):
+        return None
+    storage = require_store(storage if storage is not None else app_storage(request))
     try:
-        browser = None
-        if looks_like_browser_token(token):
-            browser = await storage.local_accounts.browser_state(browser_hash(token))
-            request.state.local_browser = browser
+        owner = None
+        browser = await storage.local_accounts.browser_state(browser_hash(token))
+        request.state.local_browser = browser
         if browser is not None:
-            owner = None
             pinned = pinned_local_account(request)
             if pinned is not None and pinned != browser.active_account_id:
                 raise _account_switched()
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
                 owner = SessionOwner(session_id=member.session_id, account=member.account)
-        else:
-            owner = await storage.local_accounts.session_owner(session_hash(token))
     except HTTPException:
         raise
     except LocalAuthNotConfigured:
@@ -509,7 +533,7 @@ async def _local_current_user(
 
 async def require_local_admission(request: Request, user_id: str) -> None:
     """Refuse an identity-only route to an account without ``agent.use``."""
-    await require_agent_access(get_owner_directory(request), user_id)
+    await require_agent_access(app_owner_directory(request), user_id)
 
 
 async def _local_admin(
@@ -539,15 +563,17 @@ def get_client_ip(request: Request) -> str:
     verbatim, so the leftmost entry is whatever the caller typed. Repeated
     header lines count as one list in order: HAProxy appends a line of its own
     rather than editing the caller's, and the first line is then all theirs.
+
+    ``X-Real-IP`` is never read. The setting says which header the proxy
+    writes; falling back to another one would believe a header the proxy may
+    pass through untouched, so a request without ``X-Forwarded-For`` records
+    the socket peer.
     """
     if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
         forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
         nearest_hop = forwarded.split(",")[-1].strip()
         if nearest_hop:
             return nearest_hop
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
     client = getattr(request, "client", None)
     return getattr(client, "host", None) or "unknown"
 

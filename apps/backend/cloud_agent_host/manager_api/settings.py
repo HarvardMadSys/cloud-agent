@@ -10,7 +10,6 @@ from cloud_agent_host import sandbox_manager_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveConfigError
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.terminal_session import _TerminalLimits
-from cloud_agent_shared.environment import ENVIRONMENT_CAPABILITY, ENVIRONMENT_INFERENCE_CAPABILITY
 from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.host_settings import (
     SANDBOX_MANAGER_SETTING_KEYS,
@@ -19,7 +18,6 @@ from cloud_agent_shared.host_settings import (
     resolve,
 )
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.ssh_access import SSH_ACCESS_CAPABILITY
 
 if TYPE_CHECKING:
     from starlette.datastructures import State
@@ -58,7 +56,8 @@ class SettingsRoutes:
         shared-token channel the profiling policy uses: the sandbox manager holds no
         host credential and must not be given one. The whole set every time,
         so a cleared or unsupported value uses the shared built-in default.
-        Legacy environment values cannot override a reset from the admin page.
+        The sandbox manager's environment values cannot override a reset from
+        the admin page.
 
         Answers with what it now applies and what its own would be, which the
         runner reports to the control plane as this host's confirmation.
@@ -121,16 +120,11 @@ class SettingsRoutes:
         controller = self._context.archive_controller
         return {
             "ok": True,
-            "capabilities": [
-                ENVIRONMENT_CAPABILITY,
-                ENVIRONMENT_INFERENCE_CAPABILITY,
-                SSH_ACCESS_CAPABILITY,
-                *(
-                    [ENVIRONMENT_SNAPSHOT_CAPABILITY]
-                    if controller is not None and controller.snapshots_available
-                    else []
-                ),
-            ],
+            "capabilities": (
+                [ENVIRONMENT_SNAPSHOT_CAPABILITY]
+                if controller is not None and controller.snapshots_available
+                else []
+            ),
             "sandbox_archives": self._archive_health(),
             "retained_docker_data_root": getattr(
                 self._state,

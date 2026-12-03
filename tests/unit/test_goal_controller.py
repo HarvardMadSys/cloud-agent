@@ -266,9 +266,6 @@ class FakeGoals:
     def __init__(self, store: FakeStore) -> None:
         self._store = store
 
-    def _goal(self, thread_id: str) -> dict[str, Any] | None:
-        return self._store.goal
-
     async def get_goal(self, *, thread_id: str, conn: Any | None = None) -> dict[str, Any] | None:
         return None if self._store.goal is None else dict(self._store.goal)
 

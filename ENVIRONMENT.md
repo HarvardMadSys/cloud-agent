@@ -33,20 +33,18 @@ Set a value where it belongs:
   or configures processes outside the control plane.
 
 Bootstrap configuration covers database access, the settings encryption root
-(`AGENT_SETTINGS_ENCRYPTION_KEY`, or the legacy `AGENT_SESSION_SECRET`),
+(`AGENT_SETTINGS_ENCRYPTION_KEY`),
 recovery access (`ADMIN_TOKEN`), host enrollment and sandbox manager
 provisioning, networking, tunnels and listeners, host isolation, image and
-build routing, mounted paths, and trusted compute deployment profiles. The
-Settings page lists these names with their values hidden.
+build routing, mounted paths, and trusted compute deployment profiles.
 
 ### Deployment keys
 
 A new installation has no `.env` and no keys to make up. The values the stack
 needs before it can read a setting (`AGENT_DATABASE_URL`,
 `AGENT_POSTGRES_PASSWORD`, `AGENT_LOCAL_SESSION_SECRET` and
-`AGENT_SETTINGS_ENCRYPTION_KEY`, or an older deployment's `AGENT_SESSION_SECRET`
-root) live in the `agent-keys` Docker volume, one file each, readable only by
-the user that needs it. The Compose `keys` service
+`AGENT_SETTINGS_ENCRYPTION_KEY`) live in the `agent-keys` Docker volume, one file
+each, readable only by the user that needs it. The Compose `keys` service
 (`cloud_agent.deployment.deployment_keys`) runs before anything that needs one:
 
 | The value is | The `keys` service |
@@ -55,7 +53,8 @@ the user that needs it. The Compose `keys` service
 | A settings root that differs from the stored one | Stops the start: the stored root may be the only copy of the key every saved secret needs. |
 | Already stored | Keeps it. |
 | Missing, and the bundled database volume holds no database | Generates it. |
-| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning, because a legacy `AGENT_SESSION_SECRET` may be supplied another way. |
+| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning: the control plane then reports the key as missing setup. |
+| `AGENT_SESSION_SECRET` given, in `.env` or the volume, without a settings root | Stops the start: it is no longer read as the settings root. Set `AGENT_SETTINGS_ENCRYPTION_KEY` to the same value, which reads every saved setting, then remove it. `deploy.sh` and the control plane refuse it too. |
 
 Each control-plane process fills these variables from their files when the
 environment leaves them unset, so `docker compose exec` and `docker compose run`
@@ -81,9 +80,8 @@ Saved settings live in the Agent database and stay in force across restarts.
 A row marked *Initial import* is such a setting: its environment value is
 imported once, and later `.env` changes are ignored.
 
-Run `alembic upgrade head` (through `0120_operator_model_budgets`) before
-starting this release; the [upgrade notes](docs/developer/upgrade-notes.md)
-say what each recent migration changes. The main listener then imports the
+Run `alembic upgrade head` before starting this release; the
+[upgrade notes](docs/developer/upgrade-notes.md) say what an upgrade needs. The main listener then imports the
 settings from its environment. On an upgrade it imports only fields a new
 migration added and never overwrites a saved value, even an empty one. The
 other listeners wait for that import and use the same saved values.
@@ -105,37 +103,16 @@ Host sandbox and workspace settings have their own precedence
 ([Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages)),
 and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-archives)).
 
-### Sandbox Manager naming compatibility
+### Sandbox Manager naming
 
 The service is **Sandbox Manager** (`sandbox-manager` in Compose,
-`cloud_agent_host.sandbox_manager` in Python); use the `AGENT_SANDBOX_MANAGER_*`
-names. The previous names still work until 2026-12-31. The deploy scripts warn
-when one supplies a value and a Python service logs `sandbox_manager_legacy_env`,
-but the fallbacks inside the Compose files, the control plane's included, are
-silent. Check each deployment's `.env` for:
-
-| Current name | Previous name |
-| --- | --- |
-| `AGENT_SANDBOX_MANAGER_TOKEN` | `AGENT_WORKSPACE_BROKER_TOKEN` |
-| `AGENT_SANDBOX_MANAGER_URL` | `AGENT_WORKSPACE_BROKER_URL` |
-| `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` | `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` |
-| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | `AGENT_BROKER_URL_ALLOWED_HOSTS` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` | `AGENT_BROKER_REVERSE_BIND` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | `AGENT_BROKER_REVERSE_PORT` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` | `AGENT_BROKER_REVERSE_TARGET_HOST` |
-| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` | `AGENT_BROKER_REVERSE_TARGET_PORT` |
-| `AGENT_SANDBOX_MANAGER_STOP_GRACE` | `AGENT_BROKER_STOP_GRACE` |
-
-A direct `docker compose` run must set `AGENT_SANDBOX_MANAGER_TOKEN`; only the
-host and local deploy scripts map the old token name. The `sandbox-manager`
-service keeps `workspace-broker` as a network alias, and the old
-`cloud_agent_host.workspace_broker` entry point no longer exists. The rename
-needs no secret rotation or database migration. A few old names stay on purpose:
-the `broker_url` column and the field in which previous-release hosts report
-their address (new API fields use `sandbox_manager_url`), the telemetry producer
-ID, and the paths `/var/lib/freeinference-broker` (in retained sandboxes) and
-`/var/lib/hybridinference/broker-archives` (in the manager), which hold lifecycle
-fences and pending deletion receipts.
+`cloud_agent_host.sandbox_manager` in Python), configured by the
+`AGENT_SANDBOX_MANAGER_*` variables. A few old names stay on purpose: the
+`broker_url` database column (the API takes a host's address only as
+`sandbox_manager_url`), the storage keys of the two saved settings, the
+telemetry producer ID, and the paths `/var/lib/freeinference-broker` (in
+retained sandboxes) and `/var/lib/hybridinference/broker-archives` (in the
+manager), which hold lifecycle fences and pending deletion receipts.
 
 ## The one rule
 
@@ -194,7 +171,24 @@ service.
 |---|---|
 | `AGENT_DATABASE_URL` | Postgres DSN of a database only Cloud Agent uses. A new deployment starts on an empty one. A database from before the independent-accounts release is refused and kept as an archive ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)). |
 | `AGENT_POSTGRES_USER` / `AGENT_POSTGRES_DB` / `AGENT_POSTGRES_PASSWORD` | The bundled `postgres` service's user, the database the deployment uses on it, and its password. User and database default to `cloudagent`; PostgreSQL applies these only to an empty data directory. On a new installation the `keys` service generates the password and a matching DSN. `AGENT_POSTGRES_DB` must name the database `AGENT_DATABASE_URL` uses on the bundled service, because the healthcheck, pgAdmin's bundled server and the documented backup, drain and undrain commands open it; while the two differ, the `keys` service logs a warning at every start. |
+| `AGENT_POSTGRES_SHARED_BUFFERS` | The bundled Postgres's page cache, `shared_buffers`, in PostgreSQL's units; default `512MB`. A quarter of the machine's memory is the usual size. Postgres takes the memory only as it reads pages, so a small database uses less. |
+| `AGENT_POSTGRES_MAX_WAL_SIZE` | The bundled Postgres's `max_wal_size`, how large the WAL may grow before a checkpoint is forced; default `4GB`. The WAL directory in the `agent-postgres` volume grows towards it only under sustained writes, so leave that much disk free; raise it for a busy database. |
+| `AGENT_POSTGRES_SHM_SIZE` | The bundled Postgres container's `/dev/shm`, in Docker's units; default `1g`. Parallel queries and parallel VACUUM share memory there and fail with `could not resize shared memory segment` when it is full. Docker's own default, 64 MB, fails even a parallel VACUUM at the stock `maintenance_work_mem`. It is a limit, not a reservation; raise it if you raise `work_mem`. |
 | `TEST_DB_HOST` / `TEST_DB_PORT` / `TEST_DB_NAME` / `TEST_DB_USER` / `TEST_DB_PASSWORD` | Read by `make test-db` and the CI `dbtest` tier as five separate values, not a DSN. Defaults: `localhost` / `5432` / `hybridinference_test_db` / `postgres` / `postgres`. The database name must contain `_test_`; fixtures refuse other names. With xdist, each worker appends its ID and needs a pre-created database. CI creates `<TEST_DB_NAME>_gw0`…`_gw3` for `-n 4`. |
+
+The bundled `postgres` service also sets `work_mem=16MB`,
+`checkpoint_timeout=15min`, `wal_compression=lz4` and `random_page_cost=1.1`
+on its command line
+([why each](deploy/control-plane/docker-compose.yml)), and leaves durability
+at PostgreSQL's defaults. Command-line settings override `postgresql.conf`
+and `ALTER SYSTEM`, so neither changes these four, nor `shared_buffers` and
+`max_wal_size`, which only their variables set; a changed variable restarts
+Postgres on the next deploy. A database setting does override `work_mem` and
+`random_page_cost`, for example
+`ALTER DATABASE cloudagent SET work_mem = '64MB'` on the database
+`AGENT_POSTGRES_DB` names, or `random_page_cost = 4` on a spinning disk. It
+applies to connections opened after it, so restart the control-plane services
+to apply it at once.
 
 ### pgAdmin database administration
 
@@ -219,7 +213,7 @@ saved connections persist in `agent-pgadmin`.
 | Variable | Value / who provisions |
 |---|---|
 | `AGENT_WEB_BASE_URL` | *Initial import.* Public web-app URL, for example `https://agents.example.org`. Every emailed link is built from it, never from a request's `Host`. The main API refuses with 403 a POST, PUT, PATCH or DELETE that carries the session cookie and that the browser reports as coming from another origin, unless that origin is this one, the pgAdmin public URL's or, for a browser that sends no `Sec-Fetch-Site`, the request's own host. |
-| `AGENT_PUBLIC_API_URL` | NEW. *Initial import.* This API's public base URL with its prefix, for example `https://agents.example.org/api`. OAuth callbacks (MCP sign-in, compute registration) are built from it. It replaces the retired `AGENT_SESSION_REDIRECT_URI`. |
+| `AGENT_PUBLIC_API_URL` | *Initial import.* This API's public base URL with its prefix, for example `https://agents.example.org/api`. OAuth callbacks (MCP sign-in, compute registration) are built from it. |
 
 ### Retired Gateway variables
 
@@ -254,10 +248,9 @@ anything ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Without it, `AGENT_SESSION_SECRET` is the root. Every listener must use the same effective root; keep it with every database backup. Changing it, or rotating `AGENT_SESSION_SECRET` while that is the root, requires re-encrypting the saved settings first. The `keys` service generates it on a new installation, never beside an `AGENT_SESSION_SECRET`. |
+| `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Every listener must use the same root; keep it with every database backup. Changing it requires re-encrypting the saved settings first. The `keys` service generates it on a new installation. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | *Initial import*, generated into the first settings row when unset. Encrypts the credentials users store, each kind in its own domain: source-control credentials, MCP connections, environment variables and Secrets, SSH server keys and model connection keys. The control plane refuses to start without it. Use 32 random bytes, unique per environment; a shorter value saved earlier still loads, and startup logs `agent_weak_credential` until you replace it. Replacing it needs a separate re-encryption procedure. |
 | `AGENT_CONTROL_TOKEN_SECRET` | *Initial import*, generated into the first settings row when unset. Signs host and worker control tokens. Use 32 random bytes, unique per environment; a shorter value saved earlier still loads, and startup logs `agent_weak_credential` until you replace it. Replacing it invalidates host and worker credentials, so hosts must re-enroll. |
-| `AGENT_SESSION_SECRET` | Legacy settings root, for an installation that never set `AGENT_SETTINGS_ENCRYPTION_KEY`; no session uses it. If set, it must differ from `AGENT_LOCAL_SESSION_SECRET`. |
 | `AGENT_DEFAULT_EXECUTION_PROFILE` | *Initial import.* Isolation policy for new conversations. Application default `trusted-v1`; the production Compose file sets `untrusted-kata-v1` and the local one `trusted-v1`. The untrusted profile needs the host's current enrolled credential and the claiming replica's attestation of `io.containerd.kata.v2` with a guest kernel different from the host's. The trusted profile allows runc, for trusted internal or development repositories. Follow-ups and Fork keep the stored policy; callers cannot choose it. |
 | `AGENT_ALERT_WEBHOOK_URL` | *Initial import.* An operator-owned JSON webhook for queue incidents and recoveries ([queue monitoring](docs/developer/deployment-reliability.md#detection-after-deployment)) and compute replacement events. Unset, events go only to the structured logs. Payloads carry the event, deployment SHA and aggregate counts; compute events add the Host identity and reason codes. Delivery times out after five seconds. The URL never reaches runners or sandboxes. |
 | `AGENT_RESIDENCY_TTL_S` | *Initial import.* How long a member's live-process residency survives between host heartbeats, default 1800 seconds. It governs credential and process ownership only: `AGENT_CHAT_IDLE_TIMEOUT_S` alone decides when a settled sandbox group stops. |
@@ -273,26 +266,26 @@ secrets are encrypted and never shown again. See
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes, different from `AGENT_SESSION_SECRET`; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens and abuse counters. Rotating it ends every session and outstanding link. |
+| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens and abuse counters. Rotating it ends every session and outstanding link. |
 | `AGENT_LOCAL_SIGNUP_ENABLED` | Defaults to on. `false` closes public sign-up, by email and by phone; existing accounts still sign in. Signing up never grants Agent use. |
-| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | NEW. Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
-| `AGENT_LOCAL_SIGNUP_APPROVAL` | NEW. `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |
-| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` / `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | NEW. Mail administrators when a sign-up waits for approval (default on). Recipients are the comma-separated list, or every local administrator with a verified email when it is empty. |
-| `AGENT_LOCAL_TERMS_URL` | NEW. Optional link to the Terms of Service the sign-up forms ask every new account to accept. Acceptance is required either way. |
-| `AGENT_LOCAL_SMS_ENABLED` / `AGENT_LOCAL_SMS_PROVIDER` | NEW. Phone sign-up, sign-in and binding with a code sent by text message. Off (`false` / `none`) by default; on needs a configured provider (`tencent`). |
-| `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` / `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | NEW. Digits prepended to a number typed without `+`, and the comma-separated `+` prefixes codes may be sent to (empty: any). |
-| `AGENT_TENCENT_CLOUD_SECRET_ID` / `AGENT_TENCENT_CLOUD_SECRET_KEY` / `AGENT_TENCENT_CLOUD_TOKEN` | NEW. Tencent Cloud CAM credentials of the `tencent` text message provider (the token only for temporary credentials). This deployment's own; never sent to a host or sandbox. |
-| `AGENT_TENCENT_SMS_REGION` / `AGENT_TENCENT_SMS_SDK_APP_ID` / `AGENT_TENCENT_SMS_SIGN_NAME` / `AGENT_TENCENT_SMS_TEMPLATE_ID` | NEW. The Tencent SMS application, its approved signature and its approved template, which takes the code and its lifetime in minutes. Region defaults to `ap-guangzhou`. |
-| `AGENT_TURNSTILE_SITE_KEY` / `AGENT_TURNSTILE_SECRET_KEY` | NEW. Cloudflare Turnstile for sign-up and phone codes. With no secret key nothing is checked; with one, a missing or rejected token, or no answer from Cloudflare, refuses. |
-| `AGENT_LOCAL_ADMIN_EMAILS` | NEW. Comma-separated, as HybridInference's `ADMIN_EMAILS`: an account whose **proven** email is listed is approved and made an administrator when it signs in. Proven means a link sent to the address was followed (verification, address change or password reset) or the operator created the account, never an address accepted while verification is off. The list stays in charge: withdrawing a listed account's administration or access is refused until the address is removed from it. |
-| `AGENT_LOCAL_TERMS_TEXT` | NEW. Plain-text Terms of Service shown at `/terms` and in the sign-up consent when `AGENT_LOCAL_TERMS_URL` is empty. Deployment Terms [site content files](#site-content-files) replace both settings, which Admin then shows read-only. |
-| `AGENT_LOCAL_SESSION_TTL_DAYS` | NEW. Lifetime of a new sign-in, default 30 days, never extended by use. |
-| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | NEW. Sign-in windows: per account per address (5, also a recognized browser's own window), per account from every address (50, counting only attempts the per-address windows let through) and per address (20 an hour). |
-| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | NEW. Sign-ups per client address, 5 an hour and 10 a day. |
-| `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | NEW. Sign-ups whose client address is unknown share one budget, 5 an hour and 10 a day. With the first set to `true` they are refused (503) instead. |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | NEW. `smtp` (default), `tencent_ses`, or a registered transport. No fallback between them. |
-| `AGENT_TENCENT_SES_REGION` / `AGENT_TENCENT_SES_FROM_EMAIL` / `AGENT_TENCENT_SES_FROM_NAME` | NEW. Tencent SES region (`ap-guangzhou` or `ap-hongkong`), approved sender address and display name, with the `AGENT_TENCENT_CLOUD_*` credentials. |
-| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` / `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` / `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` / `AGENT_TENCENT_SES_TEMPLATE_REJECTION` / `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` / `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | NEW. Approved SES template ids (0: none). Verification and password reset are required; any other mail without its own template goes through the notice template. |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
+| `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |
+| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` / `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Mail administrators when a sign-up waits for approval (default on). Recipients are the comma-separated list, or every local administrator with a verified email when it is empty. |
+| `AGENT_LOCAL_TERMS_URL` | Optional link to the Terms of Service the sign-up forms ask every new account to accept. Acceptance is required either way. |
+| `AGENT_LOCAL_SMS_ENABLED` / `AGENT_LOCAL_SMS_PROVIDER` | Phone sign-up, sign-in and binding with a code sent by text message. Off (`false` / `none`) by default; on needs a configured provider (`tencent`). |
+| `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` / `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Digits prepended to a number typed without `+`, and the comma-separated `+` prefixes codes may be sent to (empty: any). |
+| `AGENT_TENCENT_CLOUD_SECRET_ID` / `AGENT_TENCENT_CLOUD_SECRET_KEY` / `AGENT_TENCENT_CLOUD_TOKEN` | Tencent Cloud CAM credentials of the `tencent` text message provider (the token only for temporary credentials). This deployment's own; never sent to a host or sandbox. |
+| `AGENT_TENCENT_SMS_REGION` / `AGENT_TENCENT_SMS_SDK_APP_ID` / `AGENT_TENCENT_SMS_SIGN_NAME` / `AGENT_TENCENT_SMS_TEMPLATE_ID` | The Tencent SMS application, its approved signature and its approved template, which takes the code and its lifetime in minutes. Region defaults to `ap-guangzhou`. |
+| `AGENT_TURNSTILE_SITE_KEY` / `AGENT_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile for sign-up and phone codes. With no secret key nothing is checked; with one, a missing or rejected token, or no answer from Cloudflare, refuses. |
+| `AGENT_LOCAL_ADMIN_EMAILS` | Comma-separated, as HybridInference's `ADMIN_EMAILS`: an account whose **proven** email is listed is approved and made an administrator when it signs in. Proven means a link sent to the address was followed (verification, address change or password reset) or the operator created the account, never an address accepted while verification is off. The list stays in charge: withdrawing a listed account's administration or access is refused until the address is removed from it. |
+| `AGENT_LOCAL_TERMS_TEXT` | Plain-text Terms of Service shown at `/terms` and in the sign-up consent when `AGENT_LOCAL_TERMS_URL` is empty. Deployment Terms [site content files](#site-content-files) replace both settings, which Admin then shows read-only. |
+| `AGENT_LOCAL_SESSION_TTL_DAYS` | Lifetime of a new sign-in, default 30 days, never extended by use. |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Sign-in windows: per account per address (5, also a recognized browser's own window), per account from every address (50, counting only attempts the per-address windows let through) and per address (20 an hour). |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-ups per client address, 5 an hour and 10 a day. |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-ups whose client address is unknown share one budget, 5 an hour and 10 a day. With the first set to `true` they are refused (503) instead. |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | `smtp` (default) or `tencent_ses`. No fallback between them. |
+| `AGENT_TENCENT_SES_REGION` / `AGENT_TENCENT_SES_FROM_EMAIL` / `AGENT_TENCENT_SES_FROM_NAME` | Tencent SES region (`ap-guangzhou` or `ap-hongkong`), approved sender address and display name, with the `AGENT_TENCENT_CLOUD_*` credentials. |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` / `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` / `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` / `AGENT_TENCENT_SES_TEMPLATE_REJECTION` / `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` / `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Approved SES template ids (0: none). Verification and password reset are required; any other mail without its own template goes through the notice template. |
 | `AGENT_SMTP_HOST` / `AGENT_SMTP_PORT` | Mail relay for verification, password-reset and address-change links and the account notices. Port defaults to 587, or 465 with `AGENT_SMTP_SECURITY=tls`. Without a host and sender, email sign-up is closed while verification is required, and recovery answers 503. |
 | `AGENT_SMTP_SECURITY` | `starttls` (default), `tls` for implicit TLS, or `none` for a local relay. |
 | `AGENT_SMTP_USERNAME` / `AGENT_SMTP_PASSWORD` | Optional relay credentials. Never logged. |
@@ -315,7 +308,7 @@ bucket versioning and rollout.
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service. `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
+| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service, apart from a service's `logging` ([request logs](docs/developer/operations.md#the-edge-and-request-logs)). `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
 | Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs and verifies deletion archives through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a sandbox, the web app or the MCP listener. |
 
 [Sandbox archive storage](docs/developer/operations.md#sandbox-archive-storage)
@@ -329,7 +322,7 @@ lists the permissions, retention and verification requirements.
 | `AGENT_EDGE_BIND` / `AGENT_EDGE_PORT` | Where the edge listens; defaults `127.0.0.1` / `3003`. Only meaningful with the `edge` profile. |
 | `AGENT_CONTROL_PLANE_BIND` / `AGENT_CONTROL_PLANE_PORT` | Compose main-API binding, defaults `127.0.0.1` / `8000`. Put a TLS reverse proxy in front of public access. |
 | `AGENT_MCP_RELAY_BIND` / `AGENT_MCP_RELAY_PORT` | Compose MCP-only listener binding, defaults `127.0.0.1` / `8001`. Keep sandbox tools on this listener. |
-| `AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT` | NEW. Compose model relay binding, defaults `127.0.0.1` / `8002`. The `model-relay` service always runs and refuses every request while no provided connection exists. It adds the deployment's provider key to requests that carry a running turn's placeholder, so only the hosts' `model-tunnel` should reach it; keep it off the public edge. See [Provided models](docs/developer/operations.md#provided-models). |
+| `AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT` | Compose model relay binding, defaults `127.0.0.1` / `8002`. The `model-relay` service always runs and refuses every request while no provided connection exists. It adds the deployment's provider key to requests that carry a running turn's placeholder, so only the hosts' `model-tunnel` should reach it; keep it off the public edge. See [Provided models](docs/developer/operations.md#provided-models). |
 | `AGENT_WEB_BIND` / `AGENT_WEB_PORT` | Compose web-server binding, defaults `127.0.0.1` / `3002`. |
 | `AGENT_EDGE_CONFIG_FILE` | Host-side nginx configuration mounted read-only by the edge service. Default `./edge.nginx.conf`, relative to the Compose file. |
 | `AGENT_SITE_CONTENT_DIR` | Host-side directory of [site content files](#site-content-files) mounted read-only by the control plane at `/etc/cloud-agent/site`. Default `./site-content`, relative to the Compose file: the recipe's empty directory, which configures none of them. |
@@ -338,7 +331,7 @@ lists the permissions, retention and verification requirements.
 | `AGENT_API_DOCS` | *Initial import.* Saved as **Serve API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
 | `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Live streams per account** in Admin → Settings → Operations, under Advanced (default `24`), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
 | `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. Set `true` only when a proxy you control sits directly in front of the control plane and writes `X-Forwarded-For`; both shipped nginx configurations overwrite it with the peer address. The audit trail records only the rightmost entry, the one that proxy wrote. Behind a further hop, such as a tunnel or load balancer in front of the edge, the recorded address is that hop's unless the edge uses nginx's realip module as its configuration describes. |
-| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Agent package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
+| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Agent package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
 | `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
 ### Source control
@@ -349,18 +342,18 @@ Every variable here except `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` and
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_GITHUB_APP_ID` | The GitHub App used for repository access. Setting it turns on key loading; an unreadable key makes GitHub unavailable and is retried every 30 seconds. Configure the App's callback and setup URLs for this deployment ([credentials](docs/developer/operations.md#2-credentials)). |
+| `AGENT_GITHUB_APP_ID` | The GitHub App used for repository access. Setting it turns on key loading; an unreadable key makes GitHub unavailable and is retried every 30 seconds. Set the App's Callback URL for this deployment; it needs no Setup URL ([credentials](docs/developer/operations.md#2-credentials)). |
 | `AGENT_GITHUB_APP_CLIENT_ID` | GitHub App OAuth client ID for users connecting their own GitHub account. |
 | `AGENT_GITHUB_APP_CLIENT_SECRET` | GitHub App OAuth client secret. Store outside Git; rotate when changing the App's audience. |
 | `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` | *Bootstrap.* Path inside the container to a read-only PEM key; the supported Compose file mounts it at `/etc/cloud-agent/github-app.pem`. A key saved in Admin Settings takes precedence. Keep private keys out of environment variables, `docker inspect` output and logs. |
 | `AGENT_GITHUB_APP_PRIVATE_KEY_FILE` | Host-side key file mounted read-only by control-plane Compose at `/etc/cloud-agent/github-app.pem`. Default `/dev/null` supplies no key. This differs from the in-container `_PATH` setting. |
 | `AGENT_GITHUB_APP_PRIVATE_KEY` | Inline PEM, imported once where a deployment already supplies it. Compose does not forward it. Set or replace an inline key in Admin Settings, where it is encrypted and never returned to the browser. |
 | `AGENT_GITHUB_APP_INSTALL_URL` | `https://github.com` authorization/installation URL used by the Connect GitHub flow; any other host, scheme or port is refused when saved or imported. The App, OAuth credentials and this URL must all be configured for user connections. |
-| `AGENT_GITHUB_COAUTHOR` | NEW. The co-author agents name in their commits, as `Name <email>`. Use the App bot's noreply address, `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, so GitHub shows its avatar beside the owner's. Empty: commits name the owner only. Agents always author commits as the conversation's owner. |
+| `AGENT_GITHUB_COAUTHOR` | The co-author agents name in their commits, as `Name <email>`. Use the App bot's noreply address, `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, so GitHub shows its avatar beside the owner's. Empty: commits name the owner only. Agents always author commits as the conversation's owner. |
 | `AGENT_GITHUB_API` | Default `https://api.github.com`: where the control plane sends GitHub App, token and repository requests. GitHub Enterprise Server is not supported: Connect GitHub uses GitHub.com's OAuth and installation URLs, and the GitHub relay serves only `github.com` and `api.github.com`. |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` | GitLab.com OAuth application client ID for user connections. |
+| `AGENT_GITLAB_OAUTH_CLIENT_ID` | GitLab.com OAuth application client ID for user connections. The application needs only the `read_user` and `read_api` scopes. |
 | `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | GitLab.com OAuth client secret; store outside Git. |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Public OAuth callback URI registered with GitLab. Must use HTTPS, except for localhost development, and anything else is refused when saved or imported; update the registration when the deployment URL changes. |
+| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Public OAuth callback URI registered with GitLab, normally `<frontend>/connected?provider=gitlab`. Must use HTTPS, except for localhost development, and anything else is refused when saved or imported; update the registration when the deployment URL changes. |
 | `AGENT_REPO_ALLOWLIST` | Comma-separated `owner/name` entries or `owner/*` rules, matched case-insensitively. Not per user: every user admitted to Cloud Agent may have the platform clone the listed repositories with this deployment's GitHub App, without connecting GitHub, so list only repositories all of them may work on. It grants no push: agents push and open pull requests only with their owner's own GitHub connection, through the GitHub relay. Empty grants no allowlist access. |
 
 ### MCP
@@ -378,8 +371,7 @@ listener restarts. The MCP tunnel is a host setting
 
 | Variable | Value / who provisions |
 |---|---|
-| ~~`AGENT_MCP_CONFIG`~~ | *Removed*; nothing reads it. It named one file of shared MCP servers and credentials that every user used under one identity. Connections are per user; delete it from `.env`. |
-| `AGENT_MCP_PUBLIC_BASE_URL` | *Optional override* of the public API base for MCP OAuth callbacks, including the API prefix, for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`, after which the browser returns to `<AGENT_WEB_BASE_URL>/integrations`. Unset, `AGENT_PUBLIC_API_URL` is used; never derived from request headers. With neither, browser authorization is unavailable and static credentials still work. |
+| `AGENT_MCP_PUBLIC_BASE_URL` | *Optional override* of the public API base for MCP OAuth callbacks, including the API prefix, for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`, after which the browser returns to `<AGENT_WEB_BASE_URL>/settings/plugins`. Unset, `AGENT_PUBLIC_API_URL` is used; never derived from request headers. With neither, browser authorization is unavailable and static credentials still work. |
 | `AGENT_MCP_GITHUB_CLIENT_ID` / `AGENT_MCP_GITHUB_CLIENT_SECRET` | *Optional legacy import* for GitHub MCP browser sign-in. Register a service-owned GitHub OAuth App or GitHub App with callback `<public API base>/v1/agent/mcp/oauth/callback/github`. With both values and a public callback base, the preset defaults to browser sign-in and each user authorizes their own account. The client secret stays in encrypted settings; user tokens stay in their MCP connections. Prefer a GitHub App limited to the needed repositories and permissions (Contents and Pull requests read and write when agents publish changes); an OAuth App requests `repo` and `read:org`, and `repo` permits writes. A personal access token remains an option for narrower access. |
 | `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | Whether a user-added MCP connection may dial private and loopback addresses. Off by default: a connection that reaches loopback reaches **this** service. Turn it on only for MCP servers on a private network you trust. The ranges the platform never dials, such as the cloud metadata service, stay refused. |
 | `AGENT_MCP_ALLOW_PLAIN_HTTP` | Whether a user-added MCP connection may use `http://`. Off by default, because the credential would travel in the clear; it is separate from the private-target switch because it is a separate risk. |
@@ -391,7 +383,6 @@ listener restarts. The MCP tunnel is a host setting
 | Variable | Value / who provisions |
 |---|---|
 | `AGENT_MODEL_CONNECTIONS_ENABLED` | Whether owners may add model connections (OpenAI Chat Completions or Responses, Anthropic Messages) and start turns on them, and whether turns start on connections the deployment provides. On unless set to `0`, `false` or `no`. Connections are the only inference, so off stops every new turn; turns already admitted still run or fail. Set it to `false` to hold new turns during maintenance or while some host or control-plane replica still runs an earlier release, then unset it. |
-| ~~`AGENT_DEFAULT_MODEL`~~ | **removed**. A new task starts on the model and connection of its owner's newest turn, or the owner picks one; nothing reads this. |
 
 ### Web search
 
@@ -431,8 +422,7 @@ Nothing running is interrupted. A turn keeps the time limit it started with, and
 a sandbox keeps the session capacity and CPU, memory and disk limits it was
 created with; Fork members share them. The sandbox manager applies terminal
 limits from its next sweep. The page shows a value as *applying* until the host
-confirms it. A runner that does not advertise `host-settings-v1` keeps its
-`.env` values until it is redeployed, and the page says so.
+confirms it.
 
 CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory and disk
 take MiB or GiB. The defaults are `AGENT_SANDBOX_CPU_MILLICORES=2000`,
@@ -481,19 +471,9 @@ management still works.
 | --- | --- |
 | `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` | Where automatic Server setup looks for this release's sandbox image, `<repository>:sandbox-<commit>`. Default `ghcr.io/harvardmadsys/cloud-agent-sandbox`; empty turns the lookup off. When the image exists (checked anonymously), the generated Host configuration pulls `<repository>:sandbox-{deployment_sha}` with `AGENT_SANDBOX_IMAGE_PULL=true`, so its chats record a registry digest and can be restored on another Host. Otherwise the Host builds its own image and its chats stay on it. |
 | `AGENT_COMPUTE_SECRET_KEY` | *Initial import*, generated when unset: the key, at least 32 bytes, for stored compute connections and Admin-managed deployment profiles, itself stored encrypted under the settings root key. Later `.env` values are ignored, so you can delete the line; back up the settings root key with the database. |
-| `AGENT_COMPUTE_CONFIG` | Absolute path inside the control-plane process to the operator-owned JSON deployment configuration. |
-| `AGENT_COMPUTE_DIRECTORY` | Absolute host directory mounted read-only at `/run/compute` by the optional Compose overlay; `deploy.sh` includes the overlay when this is set. |
 | `AGENT_CONTROL_PLANE_SSH_HOST` | First-time Server setup address of the service node. The supported deployer defaults it to the node's FQDN, else its hostname; set it for another deployment system or SSH alias. Saved setups take precedence. |
 | `AGENT_CLOUDLAB_API_URL` | *Initial import.* CloudLab's HTTPS Portal API, `https://boss.emulab.net:43794`, not the portal's web address `www.cloudlab.us`. Unset disables CloudLab. |
 | `AGENT_COMPUTE_REGISTRATION_URL` | *Initial import.* Optional HTTPS address new CloudLab nodes post their SSH host keys to, ending in `/v1/compute/node-registrations`. Unset, it is `AGENT_PUBLIC_API_URL` plus that path, when that URL is HTTPS. A node checks the control plane's certificate before sending its one-time token. Without either, nodes that register their keys cannot be created. |
-
-### Repository environments
-
-Reusable repository environments are always on; nothing configures them, and a
-leftover `repository_environments_enabled=false` setting or
-`AGENT_REPOSITORY_ENVIRONMENTS_ENABLED=false` is ignored. A task with no
-variables or scripts uses the base environment without preparation; a configured
-workspace needs an environment-capable runner and sandbox manager.
 
 ## Host agent (`cloud_agent_host`)
 
@@ -546,36 +526,29 @@ Compose: they name the stack rather than configure it.
 | `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group, default 1800 seconds. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The admin pages override it. |
 | `AGENT_ENROLL_TOKEN` | One-time enrollment token, minted at `POST /admin/agent/runner-hosts/enroll-token` for a named `host` and redeemed once at `POST /v1/agent/host/register` for the host credential. It lasts 15 minutes, is hashed at rest and is shown once: if you lose it, issue another. Registration under any other host name is refused without spending it, so a typo cannot revoke a live machine's credential. |
 | `AGENT_HOST_CREDENTIAL_FILE` | Where the host credential persists, written mode 0600. The code default is `/var/lib/hybridinference/agent-host-credential`, but host Compose sets `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host it lives under `AGENT_HOST_STATE_ROOT`**; name that path when rebuilding or re-enrolling. `AGENT_HOST_CREDENTIAL` in the environment wins over the file. |
-| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete, which also protects the previous API during a parallel rollout. |
+| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete. |
 | `AGENT_HOST_SLOTS` | How many turns this host runs at once until an admin sets a number on the Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`); default 3, accepted 2 to 128 (a fork runs beside its parent). The runner claims only while under the limit and starts one process per turn. A new number arrives on the heartbeat answer and applies without restarting anything; running turns are never interrupted. Lowering applies at once, raising once the host confirms. |
-| `AGENT_RUNNER_REPLICAS` | *Removed*, not read. Concurrency is `AGENT_HOST_SLOTS` and the admin page; `sandbox_host.sh` warns while it is set. |
 | `AGENT_RUNNER_VERSION` | Free-text version for the pool listing; never a compatibility gate. |
 | `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |
 | `AGENT_HOST_STORAGE_PROBE` | How the Servers page's Storage column measures the filesystem under the sandbox writable layers. `overlay_root` (default) reads the runner's own root filesystem, which under OverlayFS describes that disk; `off` stops measuring and reaches running replicas only after `up`. The host script refuses any other value. A figure is published only after `sandbox_host.sh` has attested the topology in `.storage-probe/verdict.json`, comparing the container's numbers with `df` of the mount root holding the upper directory. A failed check never blocks a deployment: the runner reports `unverified`. |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free space a host keeps for new sandboxes, in MiB; default 1024, accepted 1 to 1048576. Before a turn creates a sandbox, the runner reads available space through the attested storage probe and declines the turn when less remains; its launch error suggests freeing storage or changing this setting. Existing sandboxes still resume. Unknown or unverified capacity never counts as pressure. An admission guard, not a quota ([storage measurement](docs/developer/operations.md#how-full-is-the-sandbox-storage)). The admin pages override it. |
 | `AGENT_LOG_LEVEL` | Log level, default `INFO`. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. |
 | `AGENT_LOG_FORMAT` | `text` (default) or `json`, one object per record with the structured `extra` fields, uvicorn's included. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
-| `AGENT_OPERATION_PROFILING_ENABLED` | Legacy static switch. With no `MODE`, `true` selects environment mode, which needs a valid `RUN`; unset or `false` leaves control to Admin, with collection off until an administrator starts a run. Ignored under `MODE=admin`. In environment mode every producer (control plane, runner, sandbox manager) needs the same descriptor. Read once per process. |
-| `AGENT_OPERATION_PROFILING_RUN` | JSON descriptor of a static run: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
-| `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well; an external benchmark reads it. Delivery to Postgres and Admin does not need it. |
-| `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin, except that legacy `ENABLED=true` keeps environment mode. `disabled`, or an invalid value, forbids collection and makes the Admin switch unavailable. Read once per process; ordinary Enable and Disable need no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active), and Disable stops new selection while in-flight work keeps its deadline. See the [default-control design](docs/agents/specs/2026-09-22-measurement-admin-default.zh-CN.md). |
+| `AGENT_OPERATION_PROFILING_RUN` | The static run environment mode collects for, as a JSON descriptor: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
+| `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well. Delivery to Postgres and Admin does not need it. |
+| `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin. `admin` ignores `RUN`; `environment` collects only for a valid `RUN`, and every producer (control plane, runner, sandbox manager) needs the same descriptor. `disabled`, or an invalid value (which warns), forbids collection in that process, even for work another process already selected; on the control plane it also makes the Admin switch unavailable. Read once per process; turning collection on or off in Admin needs no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active, 10 seconds after a failed read), and the runner passes the policy to its sandbox manager. Turning collection off stops new selection while in-flight work keeps its deadline. |
 | `AGENT_OPERATION_PROFILING_DEPLOYMENT` | Which deployment's control row this control plane commands, default `default`. Set it when deployments share a database (staging and production), so neither can see or stop the other's experiment. It comes from configuration, never from a request; a malformed value falls back to `default` with a warning. |
 
 The Compose files pass these through to each producer. Collection starts
-disabled on a fresh database. The Admin Enable/Disable button controls the
-persisted run without a restart, and a restart resumes an unexpired run. While
-collection is disabled no operation reads the database, though the background
-policy sync still runs. The Admin API reports `max_operations` with
-`budget_scope=producer_instance`.
-
-Two benchmarks answer different questions.
-`scripts/bench_startup_profiling_overhead.py` measures the collector's own cost
-on a synthetic attempt, with no container or network.
-`scripts/bench_operation_overhead.py` drives the real control-plane routes and
-database and, where a container runtime is available, the real supervisor; it
-reports per-operation p50/p95 against an uninstrumented cohort and the
-`max(10 ms, baseline p95 × 1%)` budget verdict. Read each script's
-`what`/`not_what` block before quoting either.
+disabled on a fresh database. The **Turn on**/**Turn off** switch on
+**Admin → Measurements** controls the persisted run without a restart, and a
+restart resumes an unexpired run. While collection is disabled no operation
+reads the database, though the background policy sync still runs. A run started
+from the page collects until it is turned off, with no sample cap
+(`budget_scope=unlimited`) beyond bounded export queues, and a host that cannot
+sync keeps collecting until sync resumes. A timed run started through the Admin
+API is capped per process by `max_operations`
+(`budget_scope=producer_instance`).
 
 ### Tunnels and relays
 
@@ -589,10 +562,10 @@ narrowly restricted key.
 | `AGENT_SANDBOX_MCP_URL` | *Host only.* The MCP relay as this host's sandboxes reach it. Host Compose derives it from the MCP tunnel (`http://<AGENT_MCP_HOSTNAME>:<LISTEN_PORT>`) for the runner and sandbox manager, which hand it to every member CLI with tools; the host rules admit it. The control plane does not read it. Without it, a turn whose owner connected a tool fails before any container work, telling the owner to ask an admin to finish setting up the site. |
 | `AGENT_CONTROL_PLANE_TUNNEL_*` | Runner-only SSH tunnel to the main API. Required suffixes: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8000` / `8000`. It joins only the runner network and is unreachable from sandboxes. |
 | `AGENT_CONTROL_PLANE_HOSTNAME` | That tunnel's alias, on the runner network only. Defaults to `agent-control-plane`. |
-| `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE` | NEW. *Host only.* The GitHub relay CA's certificate on this host, made by `deploy/control-plane/github-relay-certs.sh`. With it and the `github-relay` Compose profile on this host and the control plane, group bridges resolve `github.com` and `api.github.com` to the host's `github-tunnel` and members trust the CA, so git and `gh` reach GitHub as the conversation's owner through the control plane's GitHub relay. Unset, sandboxes reach GitHub directly and anonymously. See the [design](docs/agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md). |
-| `AGENT_GITHUB_TUNNEL_*` | NEW. The GitHub relay's SSH tunnel, started by the `github-relay` profile. Required with it: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT`: `22` / `127.0.0.1` / `8443`; it listens on 443 under the names `github.com` and `api.github.com`. Its remote destination must be the GitHub relay's listener (`AGENT_GITHUB_RELAY_BIND` / `AGENT_GITHUB_RELAY_PORT` on the control plane, with its certificate and key in `AGENT_GITHUB_RELAY_TLS_DIR`). |
-| `AGENT_SANDBOX_MODEL_RELAY_URL` | NEW. *Host only; written by Admin → Servers → Add server.* Where this host's sandboxes reach the model relay: `http://` plus the `model-tunnel` alias and port (`http://agent-models:8000` by default), a name, never an address. Set, `sandbox_host.sh` requires the model tunnel's destination, key and known_hosts, every group bridge carries the relay, and the host advertises `model-relay-v1` and receives turns on connections the deployment provides. Unset, it receives none; turns on owners' own connections are unaffected. See [Provided models](docs/developer/operations.md#provided-models). |
-| `AGENT_MODEL_TUNNEL_*` | NEW. *Written by Add server.* The model relay's SSH tunnel. Its `model-tunnel` service runs on every host and waits idle without `SSH_DESTINATION`. Required with `AGENT_SANDBOX_MODEL_RELAY_URL`: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8002` / `8000`; `AGENT_MODEL_RELAY_HOSTNAME` (default `agent-models`) is its name on a group bridge. Its remote destination must be the model relay's listener. Add server gives it its own key, with a `permitopen` for that port only, on its own account on the control-plane machine; set these by hand only on a host Add server did not set up. |
+| `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE` | *Host only.* The GitHub relay CA's certificate on this host, made by `deploy/control-plane/github-relay-certs.sh`. With it and the `github-relay` Compose profile on this host and the control plane, group bridges resolve `github.com` and `api.github.com` to the host's `github-tunnel` and members trust the CA, so git and `gh` reach GitHub as the conversation's owner through the control plane's GitHub relay. Unset, sandboxes reach GitHub directly and anonymously. See [the GitHub relay](docs/developer/operations.md#the-github-relay). |
+| `AGENT_GITHUB_TUNNEL_*` | The GitHub relay's SSH tunnel, started by the `github-relay` profile. Required with it: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT`: `22` / `127.0.0.1` / `8443`; it listens on 443 under the names `github.com` and `api.github.com`. Its remote destination must be the GitHub relay's listener (`AGENT_GITHUB_RELAY_BIND` / `AGENT_GITHUB_RELAY_PORT` on the control plane, with its certificate and key in `AGENT_GITHUB_RELAY_TLS_DIR`). |
+| `AGENT_SANDBOX_MODEL_RELAY_URL` | *Host only; written by Admin → Servers → Add server.* Where this host's sandboxes reach the model relay: `http://` plus the `model-tunnel` alias and port (`http://agent-models:8000` by default), a name, never an address. Set, `sandbox_host.sh` requires the model tunnel's destination, key and known_hosts, every group bridge carries the relay, and the host advertises `model-relay-v1` and `model-relay-owner-v1` and receives turns on connections the deployment provides, and on owners' connections to the sign-in provider while the deployment holds a secret for it. Unset, it receives none; turns on owners' own connections are unaffected. See [Provided models](docs/developer/operations.md#provided-models). |
+| `AGENT_MODEL_TUNNEL_*` | *Written by Add server.* The model relay's SSH tunnel. Its `model-tunnel` service runs on every host and waits idle without `SSH_DESTINATION`. Required with `AGENT_SANDBOX_MODEL_RELAY_URL`: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8002` / `8000`; `AGENT_MODEL_RELAY_HOSTNAME` (default `agent-models`) is its name on a group bridge. Its remote destination must be the model relay's listener. Add server gives it its own key, with a `permitopen` for that port only, on its own account on the control-plane machine; set these by hand only on a host Add server did not set up. |
 
 ### Physical servers and execution environments
 
@@ -628,13 +601,12 @@ sandbox location is described in
 | `AGENT_SANDBOX_HOME` | Sandbox user home, default `/home/agent`. |
 | `AGENT_SANDBOX_UID` / `AGENT_SANDBOX_GID` | Sandbox non-root identity, defaults `10001` / `10001`. |
 | `AGENT_SANDBOX_EXTRA_ARGS` | Additional Docker arguments parsed with `shlex.split`. Retained chats reject unsafe options; this is trusted deployment configuration, never job input. |
-| `AGENT_MEMBER_PROCESS_REAPER_SOURCE` | *Internal.* Runner-side path to the root-owned `member-process-reaper` helper, copied into a retained container created by an older compatible image. The runner image supplies `/usr/local/libexec/member-process-reaper`; operators normally never set it. |
 | `AGENT_SANDBOX_ALLOW_UNISOLATED` | **Isolation escape hatch.** It only opens the `process` backend, a non-claimable test seam that can never serve a retained chat. It must be unset in any environment untrusted repositories can reach. |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | *Required.* This deployment's RFC1918 IPv4 pool; Docker allocates one `/29` per active group bridge (a `/16` holds 8192). No default. It must not overlap another deployment on the machine (the host rules refuse the later of two overlapping pools) or any network the host already routes (LAN, VPN, private services): preflight refuses such a pool, because a bridge there would draw the host's own traffic. Idle and lost stops remove a group's bridge at once; reconciliation removes stale bridges from interrupted creates after five minutes. |
 | `AGENT_EGRESS_DNS_SERVER` | *Required.* The one IPv4 resolver sandboxes may use, on TCP and UDP 53. It is the only exception to the protected ranges, so a site resolver on a private address, or on this host, works. Under runc Docker's embedded resolver forwards to it; a Kata guest is given it in `/etc/resolv.conf` by the trusted guest helper. Not loopback: a sandbox cannot reach the host's `127.0.0.53`. |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | Comma-separated IPv4 blocks sandboxes must not reach, on top of the built-in host, private, link-local/metadata, CGNAT, multicast and reserved ranges, for example an institution's services on public addresses. It can only add protection. The control plane reads the same variable when it checks an owner's SSH server, so set it there to the hosts' value. |
 | `AGENT_RELAY_NETWORK` | The route-less network the MCP relay is discovered on; no sandbox joins it. Group lifecycle attaches the relay found here, under its alias, to each group's bridge. The host stack derives `<COMPOSE_PROJECT>-agent-relays`, so sibling stacks never find each other's relays; set it only to name an existing network. |
-| ~~`AGENT_EGRESS_SETUP_TIER`, `AGENT_EGRESS_AGENT_TIER`, `AGENT_EGRESS_ALLOWLIST`, `AGENT_EGRESS_NETWORK_*`, `AGENT_EGRESS_PROXY_*`, `AGENT_EGRESS_STOP_GRACE`, `AGENT_SANDBOX_NETWORK`, `AGENT_SANDBOX_ALLOW_OPEN_NETWORK`~~ | *Removed* with the network tiers and the Squid proxy: sandboxes have one network ([design](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)). Nothing reads them; delete them from `.env`. |
+| ~~`AGENT_EGRESS_AGENT_TIER`, `AGENT_SANDBOX_ALLOW_OPEN_NETWORK`~~ | *Removed* with the network tiers and the Squid proxy: sandboxes have one network ([the sandbox network](docs/developer/operations.md#the-sandbox-network)). Server setup refuses a deployment profile that sets one; nothing else reads them. |
 | `AGENT_COMPAT_CLIENT` / `AGENT_COMPAT_UPSTREAM_URL` / `AGENT_COMPAT_UPSTREAM_KEY` / `AGENT_COMPAT_MODEL` / `AGENT_COMPAT_TOKEN` / `AGENT_COMPAT_REASONING_EFFORT` / `AGENT_COMPAT_UPSTREAM_RELAY` | **Not operator-set.** What a host hands the protocol compatibility launcher when Codex or Claude Code runs on a Chat Completions connection: the CLI's protocol, the upstream URL and key, the model, the member's loopback token from the claim, and the turn's reasoning level (sent upstream as `reasoning_effort`, absent at Auto). `AGENT_COMPAT_UPSTREAM_RELAY=1` marks the host's own model relay as the upstream, for a provided model; only then is a plain `http` upstream accepted, and the key is the member's placeholder. The launcher removes all of them before it becomes the CLI, so the CLI never holds the provider key. |
 | `AGENT_LIVE_SESSION_ID` / `AGENT_LIVE_WORKDIR` | *Internal.* Generated by the runtime adapter for the private OpenCode/Kilo stdio bridge. Operators must not set these. They select the already-authorized native session and fixed `/workspace` path inside one member process; neither is a credential or host path. |
 | `AGENT_PLUGIN_PATHS` | *Internal.* Generated by the host plugin installer for pi, OpenCode, and Kilo. A JSON array of absolute paths to the selected plugins installed in the member's private home; defaults to `[]`. CLI wrappers load these paths explicitly while retaining disabled project plugin discovery. Operators must not set this; each chat's saved selections determine it. |
@@ -702,8 +674,7 @@ sandbox image, checks it with one real turn against a model on loopback, and
 reports progress on its heartbeat. Once every online host holds it, new chats
 use it and existing chats keep their version; _Roll back_ returns new chats to
 the previous one. Kilo runs only its pin, a source build carrying a reviewed
-isolation patch. See the
-[design](docs/agents/specs/2026-10-15-agent-cli-updates-design.zh-CN.md).
+isolation patch.
 
 | Variable | Notes |
 |---|---|
@@ -745,9 +716,8 @@ otherwise. Changing one means a rebuild.
 
 The web app is served at the root of its own hostname and calls the control
 plane at `/api` on the same origin, which the edge routes. Path-prefix mounting
-is not supported: `deploy.sh` and the release deployer refuse a leftover
-`AGENT_WEB_BASE_PATH`. The build rejects a relative API value other than `/api`;
-an absolute URL is accepted for cross-origin routing.
+is not supported. The build rejects a relative API value other than `/api`; an
+absolute URL is accepted for cross-origin routing.
 
 | Variable | Compose build argument | Notes |
 |---|---|---|
@@ -826,7 +796,7 @@ Decide these per deployment; record the answers in the private overlay.
   and the agent run. Model calls go to each owner's provider over that public
   HTTPS; tool calls stay on the MCP-only listener. A sandbox holds its owner's
   provider key for the turn it runs; that exposure is
-  [accepted](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)
+  [accepted](docs/developer/operations.md#mcp-prerequisite-and-accepted-owner-key-exposure)
   and limited to the owner's own key and quota.
 - **Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from.
 

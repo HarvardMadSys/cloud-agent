@@ -37,14 +37,20 @@ _HASH_CHUNK_BYTES = 1024 * 1024
 # The archive is a tar of ``manifest.json`` and the root filesystem export. A
 # prepared request keeps the export and the tar's bytes before it, not a second
 # copy of the export inside a whole archive: the upload sends those bytes, the
-# export, and the tar's end in turn. A request that an earlier version prepared
-# keeps the whole archive as ``archive.tar``.
+# export, and the tar's end in turn.
 _ROOTFS_MEMBER = "container-rootfs.tar"
 _ARCHIVE_HEAD = "archive.head"
-# COMPAT(remove-after=2026-12-31): no host keeps a request an earlier version
-# prepared; reading ``archive.tar`` goes then, with this name.
-_LEGACY_ARCHIVE = "archive.tar"
-_ARCHIVE_FILES = ("rootfs.partial", _ROOTFS_MEMBER, _ARCHIVE_HEAD, _LEGACY_ARCHIVE)
+_ARCHIVE_FILES = ("rootfs.partial", _ROOTFS_MEMBER, _ARCHIVE_HEAD)
+
+
+def _recorded_spec(spec: dict[str, Any]) -> ChatSandboxSpec:
+    """The spec a prepare or discard receipt recorded.
+
+    A receipt written before the spec lost ``shared_live`` still names it, as
+    always true. Receipts are durable, so an archive or a discard the host was
+    in the middle of when it was upgraded finishes from one.
+    """
+    return ChatSandboxSpec(**{key: value for key, value in spec.items() if key != "shared_live"})
 
 
 @dataclass(frozen=True)
@@ -173,9 +179,6 @@ class SandboxDeletionBackupService:
     @staticmethod
     def _stored_archive(directory: Path) -> tuple[tuple[bytes | Path, ...], int | None]:
         """Return the pieces a prepared archive is sent from, and its size if they agree."""
-        legacy = directory / _LEGACY_ARCHIVE
-        if legacy.exists():
-            return (legacy,), legacy.stat().st_size
         head = (directory / _ARCHIVE_HEAD).read_bytes()
         rootfs = directory / _ROOTFS_MEMBER
         rootfs_bytes = rootfs.stat().st_size
@@ -360,7 +363,7 @@ class SandboxDeletionBackupService:
                 raise SessionLeaseLost("sandbox archive has not been uploaded")
             self._append(directory / "commit.json", {"receipt": record["receipt"]})
             self._supervisor.commit_archive(
-                ChatSandboxSpec(**record["spec"]),
+                _recorded_spec(record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -393,7 +396,7 @@ class SandboxDeletionBackupService:
             if (directory / "commit.json").exists():
                 raise SessionLeaseLost("verified sandbox deletion cannot be aborted")
             self._supervisor.abort_archive(
-                ChatSandboxSpec(**record["spec"]),
+                _recorded_spec(record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -519,7 +522,7 @@ class SandboxDeletionBackupService:
                 absent_sandbox_id = recorded_sandbox_id
             else:
                 self._supervisor.commit_archive(
-                    ChatSandboxSpec(**record["spec"]),
+                    _recorded_spec(record["spec"]),
                     request_id=identity.request_id,
                     container_id=identity.expected_container_id,
                 )

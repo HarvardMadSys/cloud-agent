@@ -5,7 +5,6 @@ import {
   type AgentReadReceiptApi,
 } from '@/lib/api/agents/readReceipts';
 import type { SidebarConversation } from './useConversationList';
-import { getConversationState } from './conversationState';
 
 const READ_RECEIPT_BATCH_SIZE = 200;
 const COMPLETED_STATES = new Set(['done', 'needs_review', 'failed', 'cancelled']);
@@ -26,7 +25,7 @@ interface ReadState {
 interface ReadEventDetail extends ReadState {
   key: string;
 }
-export const CONVERSATION_READ_EVENT = 'agent:conversation-read';
+const CONVERSATION_READ_EVENT = 'agent:conversation-read';
 export const conversationReadStorageKey = (userId: string) =>
   `agents.sidebar.read.${encodeURIComponent(userId)}`;
 const numberOrNull = (value: unknown): number | null =>
@@ -34,7 +33,7 @@ const numberOrNull = (value: unknown): number | null =>
 
 /** Attempt identity is consistent between list and detail, unlike execution telemetry. */
 function completionReceipt(row: SidebarConversation): Receipt | null {
-  const state = getConversationState(row.job);
+  const state = row.job.conversationState;
   if (state === 'running' || state === 'queued') return null;
   if (!COMPLETED_STATES.has(row.job.state)) return null;
   return {
@@ -242,8 +241,8 @@ export function useConversationReadState(userId?: string): {
           } while (cursor);
           setReadyOwner(userId);
         }
-        // Import the old version-2 browser cache and retry offline reads in
-        // bounded batches. Reads arriving during an upload join the next batch.
+        // Upload reads recorded while offline or before the server answered,
+        // in bounded batches. Reads arriving during an upload join the next batch.
         while (active()) {
           const pending = Object.entries(current.current.receipts)
             .filter(([key, receipt]) => !covers(acknowledged[key], receipt))
@@ -260,7 +259,7 @@ export function useConversationReadState(userId?: string): {
           );
           if (!active() || response.user_id !== userId) return;
           // The server also acknowledges obsolete/deleted local records by
-          // ignoring them; they must not stall the rest of the migration.
+          // ignoring them; they must not stall the rest of the upload.
           acknowledged = mergeReceipts(acknowledged, Object.fromEntries(pending));
           applyCloud(response.receipts);
         }

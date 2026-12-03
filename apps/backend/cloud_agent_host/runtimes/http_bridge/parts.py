@@ -2,7 +2,7 @@
 
 The part-level pieces of :class:`~cloud_agent_host.runtimes.http_bridge.session.HttpAgentLiveSession`:
 a tool part's call, an answer's preview, and the Context events the pinned
-servers write on their stream anyway (context design record, section 7.2):
+servers write on their stream anyway:
 
 - a text part of a *user* message the server marked ``synthetic`` is text it
   injected itself (a summary request, a tool the user ran); reported once;

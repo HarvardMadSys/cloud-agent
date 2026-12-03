@@ -15,6 +15,7 @@ from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pyt
     pytest,
     store,
 )
+from tests.support.db import heartbeat_one
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -521,20 +522,11 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
             """
             UPDATE agent_thread_sandbox_memberships
             SET residency_generation = 1, residency_status = 'hot',
-                residency_lease_expires_at = NOW() + INTERVAL '1 hour',
-                residency_grant_id = 'grant-history'
+                residency_lease_expires_at = NOW() + INTERVAL '1 hour'
             WHERE thread_id = $1 AND sandbox_id = $2
             """,
             source["thread_id"],
             sandbox["sandbox_id"],
-        )
-        await conn.execute(
-            """
-            INSERT INTO agent_attempt_ledger
-                (attempt_id, grant_id, residency_generation, binding_id, window_since, snapshot)
-            VALUES ($1, 'grant-history', 1, 'binding-test', NOW(), '{"spent_usd": 0.42}')
-            """,
-            claim["attempt_id"],
         )
     sibling_turn = await append_follow_up(
         pool, parent_job_id=sibling["id"], user_id="user-1", prompt="independent work"
@@ -554,7 +546,6 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
                 "thread_id": source["thread_id"],
                 "generation": 1,
                 "host": "shared-runner",
-                "grant_id": "grant-history",
             }
         ],
     }
@@ -567,20 +558,6 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
     async with pool.acquire() as conn:
         assert (
             await conn.fetchval(
-                "SELECT snapshot FROM agent_attempt_ledger WHERE attempt_id = $1",
-                claim["attempt_id"],
-            )
-            == '{"spent_usd": 0.42}'
-        )
-        assert (
-            await conn.fetchval(
-                "SELECT residency_grant_id FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
-                source["thread_id"],
-            )
-            == "grant-history"
-        )
-        assert (
-            await conn.fetchval(
                 "SELECT COUNT(*) FROM agent_job_events WHERE job_id = $1", source["id"]
             )
             > 0
@@ -589,10 +566,13 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
     # host's next beat for that generation extends nothing, and comes back in
     # residencies_lost so the host closes the process.
     assert (
-        await store.residency.heartbeat_residency(
-            thread_id=source["thread_id"], generation=1, host="shared-runner", ttl_seconds=120
+        await heartbeat_one(
+            store.residency,
+            thread_id=source["thread_id"],
+            generation=1,
+            host="shared-runner",
         )
-        is None
+        is False
     )
 
 

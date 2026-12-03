@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
@@ -17,13 +16,10 @@ from cloud_agent.storage._sql.hosts import (
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
 from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
-from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -159,8 +155,9 @@ class RunnerPoolMixin(HostPoolBase):
         import has no such profile and is waited for like any other Host.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
-                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id FOR SHARE"
+                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id"
             )
             rows = await conn.fetch(
                 f"""
@@ -208,10 +205,11 @@ class RunnerPoolMixin(HostPoolBase):
         No user content, job identifiers or credentials leave this projection.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             archive_row = await conn.fetchrow(
                 """
                 SELECT sandbox_archive_settings, sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             try:
@@ -228,8 +226,7 @@ class RunnerPoolMixin(HostPoolBase):
                 WITH waiting AS (
                     SELECT g.host AS owner, t.execution_profile,
                            COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained,
-                           COALESCE(j.metadata->'requires', '[]'::jsonb) AS requires
+                           g.container_id IS NULL AS uncontained
                     FROM agent_jobs j
                     JOIN agent_threads t ON t.id = j.thread_id
                     LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
@@ -247,27 +244,18 @@ class RunnerPoolMixin(HostPoolBase):
                           SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
                           WHERE c LIKE 'shared-sandbox-deployment:%'
                       )
-                      AND (
-                          NOT $4::boolean
-                          OR (
-                              h.sandbox_archive_settings_applied_revision = $5
-                              AND h.capabilities @> $6::jsonb
-                          )
-                      )
+                      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
                 )
                 SELECT COUNT(*) AS queued,
                        COUNT(*) FILTER (WHERE NOT EXISTS (
                            SELECT 1 FROM serving h
-                           WHERE waiting.requires <@ h.capabilities
-                             AND (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
+                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
                                  OR (waiting.cold AND $4::boolean
-                                     AND h.capabilities @> $7::jsonb
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
                                  OR (waiting.owner IS NULL
-                                     AND h.capabilities @> '["native-fork-at-anchor-v1"]'::jsonb
                                      AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
@@ -281,8 +269,6 @@ class RunnerPoolMixin(HostPoolBase):
                 queue_alert_after_s,
                 archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
-                json.dumps([SANDBOX_RESTORE_CAPABILITY]),
                 timeout=10,
             )
         return {key: int(row[key]) for key in ("queued", "unavailable", "running")}

@@ -92,12 +92,38 @@ class _FakeGitHubApp:
             return list(self.pushable.get(installation_id, []))
         return list(self.repos.get(installation_id, []))
 
+    async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
+        from cloud_agent.source_control.github_app import AppNotInstalled
+
+        for installation_id, names in self.repos.items():
+            if any(name.casefold() == repo.casefold() for name in names):
+                return installation_id
+        raise AppNotInstalled(f"the App does not cover {repo}")
+
+    async def user_can_push_repository(self, user_token: str, repo: str) -> bool:
+        """GitHub's answer for one repository, asked as the user: the same as its listing."""
+        installation_id = await self.installation_id_for(repo)
+        names = await self.writable_repositories_for_user(user_token, installation_id)
+        return any(name.casefold() == repo.casefold() for name in names)
+
     # The fake answers fresh every time; the minute-long memory is the real
     # class's, and tested there.
     def cached_user_repositories(self, user_id, installation_ids):
         return None
 
     def remember_user_repositories(self, user_id, installation_ids, repositories):
+        pass
+
+    def cached_user_installation_repositories(self, user_id, installation_id):
+        return None
+
+    def remember_user_installation_repositories(self, user_id, installation_id, repositories):
+        pass
+
+    def cached_user_repository_permission(self, user_id, installation_id, repo):
+        return None
+
+    def remember_user_repository_permission(self, user_id, installation_id, repo, allowed):
         pass
 
     def forget_user(self, user_id):
@@ -113,9 +139,6 @@ class _FakeGitHubApp:
 
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
-
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        return self.repos.get(installation_id, [])
 
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
@@ -263,7 +286,7 @@ async def test_connecting_records_only_what_github_attests(store: FakeStorage, m
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -290,7 +313,7 @@ async def test_a_connected_user_may_run_only_their_own_repos(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         mine = await client.post(
@@ -330,7 +353,7 @@ async def test_a_failed_exchange_grants_nothing(store: FakeStorage, monkeypatch)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "stolen", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -359,10 +382,10 @@ async def test_disconnecting_removes_the_entitlement(store: FakeStorage, monkeyp
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        await client.delete("/v1/agent/github/connect/77")
+        await client.delete("/v1/agent/integrations/github/connections/77")
         after = await client.post(
             "/v1/agent/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),

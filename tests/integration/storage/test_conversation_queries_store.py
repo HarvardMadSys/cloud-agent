@@ -20,71 +20,29 @@ repository.
 
 `latest_assistant_message_state` is here for what only Postgres can settle
 about it: which rows it reads. Every automatic round calls it as it finishes.
+So are an owner's list reads, for how Postgres plans them: a pooled connection
+that has already served one five times still plans it for the owner it reads.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import asyncpg
 import pytest
 import pytest_asyncio
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db as db, db_config
 
+from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-1"
 _OTHER = "user-2"
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean database over the shared test database."""
-    import asyncpg
-
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        # The shared helper owns the order; a hand-written list of tables
-        # misses whichever child was added last, and the failure is a foreign
-        # key violation in a fixture rather than in the test.
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
 
 
 @pytest_asyncio.fixture
@@ -250,6 +208,122 @@ async def test_a_row_only_session_page_skips_the_history_aggregate(
     assert page["total"] is None and page["projects"] is None
 
 
+# ── Plans ─────────────────────────────────────────────────────────────
+
+#: The owner whose lists are read holds this many conversations in each of four
+#: repos, five turns each, and has read every one of them.
+_HEAVY_CHATS_PER_REPO = 50
+
+#: Owners sharing the tables with them, one two-turn conversation each, so that
+#: the average owner is small, as on a deployment with many owners.
+_LIGHT_OWNERS = 300
+
+
+async def _seed_one_heavy_owner(conn: asyncpg.Connection) -> None:
+    """``_OWNER``'s long history among many short ones, read, and analyzed."""
+    await conn.execute(
+        """
+        INSERT INTO agent_threads
+            (id, user_id, repo, title, title_source, setup_script, execution_profile)
+        SELECT 'athr_heavy_' || g, $1, 'org/repo-' || g % 4, 'history', 'fallback',
+               NULL, 'trusted-v1'
+        FROM generate_series(1, $2) g
+        UNION ALL
+        SELECT 'athr_light_' || g, 'light-' || g, 'org/light', 'history', 'fallback',
+               NULL, 'trusted-v1'
+        FROM generate_series(1, $3) g
+        """,
+        _OWNER,
+        4 * _HEAVY_CHATS_PER_REPO,
+        _LIGHT_OWNERS,
+    )
+    await conn.execute(
+        """
+        INSERT INTO agent_jobs
+            (id, thread_id, user_id, parent_job_id, turn_no, native_turn_no,
+             task_prompt, runtime, model, state)
+        SELECT 'ajob' || substr(t.id, 5) || '_' || turn, t.id, t.user_id,
+               CASE WHEN turn > 1 THEN 'ajob' || substr(t.id, 5) || '_' || (turn - 1) END,
+               turn, turn, 'p', 'claude-code', 'glm-5.1', 'succeeded'
+        FROM agent_threads t
+        CROSS JOIN LATERAL generate_series(1, CASE WHEN t.user_id = $1 THEN 5 ELSE 2 END) turn
+        """,
+        _OWNER,
+    )
+    await conn.execute(
+        """
+        INSERT INTO agent_conversation_read_receipts (user_id, thread_id, job_id, turn_no)
+        SELECT DISTINCT ON (thread_id) user_id, thread_id, id, turn_no
+        FROM agent_jobs
+        ORDER BY thread_id, turn_no DESC
+        """
+    )
+    await conn.execute("ANALYZE agent_threads, agent_jobs, agent_conversation_read_receipts")
+
+
+@pytest.mark.parametrize(
+    ("read", "statement", "statements", "page", "rows"),
+    [
+        pytest.param("list_projects", "membership_token", 1, None, 4, id="projects"),
+        pytest.param("list_jobs", "j.created_at DESC", 1, None, 50, id="jobs"),
+        pytest.param("list_conversations", "freshest", 1, "conversations", 50, id="conversations"),
+        pytest.param("list_sessions", "FROM matched", 2, "sessions", 50, id="sessions"),
+        pytest.param(
+            "list_read_receipts",
+            "agent_conversation_read_receipts",
+            1,
+            "receipts",
+            200,
+            id="receipts",
+        ),
+    ],
+)
+async def test_an_owners_list_is_planned_for_that_owner_on_every_read(
+    db, read: str, statement: str, statements: int, page: str | None, rows: int
+) -> None:
+    """A connection that has served a list read five times still plans it for its owner.
+
+    asyncpg prepares each statement once per pooled connection, and after five
+    runs Postgres may switch a prepared statement to a generic plan, made
+    without the owner's id and so for an owner of average size. For these
+    reads that plan was a nested loop that read a heavy owner's turns again
+    for each of their conversations: with 50,000 turns the project list took
+    18 s instead of 0.3 s, and the session list 47 s instead of 0.4 s. Seven
+    reads on the one connection of a pool that releases connections the way
+    the service's pool does: every statement is planned for the owner every
+    time, and nothing the read sets stays on the connection.
+    """
+    async with db.acquire() as conn:
+        await _seed_one_heavy_owner(conn)
+
+    reading_pool = await asyncpg.create_pool(
+        **db_config(),
+        min_size=1,
+        max_size=1,
+        server_settings=DATABASE_SESSION_SETTINGS,
+        reset=_release_as_is,
+    )
+    try:
+        reader = getattr(PostgresConversationQueries(reading_pool), read)
+        answers = [await reader(user_id=_OWNER) for _ in range(7)]
+        async with reading_pool.acquire() as conn:
+            plans = await conn.fetch(
+                "SELECT generic_plans, custom_plans FROM pg_prepared_statements"
+                " WHERE statement LIKE $1",
+                f"%{statement}%",
+            )
+            setting = await conn.fetchval("SHOW plan_cache_mode")
+    finally:
+        await reading_pool.close()
+
+    # Each statement the read prepared was planned for its owner all seven times.
+    assert [dict(row) for row in plans] == [{"generic_plans": 0, "custom_plans": 7}] * statements
+    # Nothing the read set is left on the pooled connection for the next caller.
+    assert setting == "auto"
+    assert all(answer == answers[0] for answer in answers)
+    assert len(answers[0] if page is None else answers[0][page]) == rows
+
+
 # ── The final message of a turn ───────────────────────────────────────
 
 #: Conversations whose transcripts share the table with the one under test.
@@ -329,7 +403,7 @@ async def test_a_turns_final_message_is_read_from_its_own_conversation(db) -> No
         conn.add_query_logger(captured.append)
 
     reading_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     try:
         state = await PostgresConversationQueries(reading_pool).latest_assistant_message_state(

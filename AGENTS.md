@@ -42,12 +42,11 @@ callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
 `apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision is additive. The baseline replaced the first chain of revisions before
-the service took real traffic: that chain carried the gateway's schema and
+revision builds on it: most add to the schema, and a few drop what no code
+reads any more. The baseline replaced the first chain of revisions before the
+service took real traffic: that chain carried the gateway's schema and
 compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design;
-[Preserving an old-chain database](docs/developer/operations.md#preserving-an-old-chain-database)
-covers a database on the old chain.
+of the store's invariants. The baseline's docstring records the design.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
@@ -124,15 +123,18 @@ Complexity and size limits only ratchet down (#771):
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record
   once its work ships or is superseded and no maintained guide cites it; git
-  history keeps it. Verification and review evidence goes in the pull request,
-  not the repository. Create no other top-level folder under `docs/`: tools
-  that default elsewhere, such as the superpowers plugin's
+  history keeps it, and `git log --all -- <path>` finds a deleted record that a
+  migration still cites. Verification and review evidence goes in the pull
+  request, not the repository. Create no other top-level folder under
+  `docs/`: tools that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
-- Hosts roll out before the control plane, and each side supports the previous
-  release only. Compute hosts the control plane installed (managed servers and
-  attached SSH servers) are the exception: the new control plane rolls them
-  forward ([Compute resources](docs/developer/operations-compute.md)).
-- Mark code kept for an older release with a comment,
+- The product has not been released. Until the first release there is no
+  previous release to support: hosts and the control plane are deployed
+  together, behind the exact-SHA readiness fence, and no code is kept for an
+  older release. Compute hosts the control plane installed (managed servers and
+  attached SSH servers) follow it: the new control plane rolls them forward
+  ([Compute resources](docs/developer/operations-compute.md)).
+- After the first release, mark code kept for an older release with a comment,
   `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
   `tests/unit/test_compat_markers.py` fails after that date: remove the code,
   or move the date and give the reason it must stay.
@@ -153,12 +155,15 @@ move out of HybridInference and are retired.
    not identity.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
    Gateway sign-in, admission, grant or catalog. They were removed
-   ([decision](docs/agents/specs/2026-10-30-independent-accounts-only.md)), and
+   ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)), and
    a configuration that names them is refused at startup. Signing in at a
    model provider to get the owner's own key (`api/model_sign_in.py`) is none
    of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
-   a change that breaks one of them changes this rule.
+   a change that breaks one of them changes this rule. The one secret a
+   deployment may send that provider with its requests
+   (`application/model_sign_in_secret.py`) identifies no owner and is within
+   them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
 
 ## 6. Key concepts
 
@@ -178,11 +183,12 @@ claim and residency of the owner's turn hand its key to the host for the
 member's CLI. A deployment may also provide connections: an administrator saves
 an endpoint and the deployment's key, every admitted owner may use it, and the
 key stays in the control plane behind the model relay
-([design](docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md)). A turn
-runs at Auto, the provider's default, unless its owner picks a reasoning level
-that the provider's model listing declares for that model and API and that the
-agent's CLI can send
-([design](docs/agents/specs/2026-11-05-upstream-reasoning-effort.md)).
+([operations](docs/developer/operations.md#provided-models)). A turn
+runs at Auto, which leaves the level to the agent's CLI (Claude Code sends
+`high`; the others send none, so the provider's default applies), unless its
+owner picks a reasoning level that the provider's model listing declares for
+that model and API and that the agent's CLI can send
+([guide](docs/developer/local-accounts.md#reasoning-levels)).
 
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's
@@ -209,11 +215,10 @@ member to the same group and workspace. Follow-ups resume the native session in
 that container, and nothing replays a transcript. If the container or its
 native state is lost, the turn is refused, unless the group was stopped cleanly
 with a current restorable checkpoint that another host can restore
-([recall](docs/developer/context-recall.md),
-[design](docs/agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md)).
+([recall](docs/developer/context-recall.md)).
 Each group has one network, the same for setup and the agent, on a routable
 bridge of its own; [§7](#the-sandbox-network) lists what it reaches
-([design](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)).
+([operations](docs/developer/operations.md#the-sandbox-network)).
 
 ## 7. Security boundaries — do not relax without review
 
@@ -257,9 +262,11 @@ design change, not a configuration.
 - Accepted: a member sandbox holds its owner's provider key for the turn it
   runs, and code or instructions it meets may send the key out. It is the
   owner's own key and quota, and grants no MCP or platform-management authority
-  ([decision](docs/agents/specs/2026-09-23-agent-public-egress-design.zh-CN.md)).
+  ([operations](docs/developer/operations.md#mcp-prerequisite-and-accepted-owner-key-exposure)).
   On a provided model the sandbox holds only a placeholder
-  ([Provided models](#provided-models)).
+  ([Provided models](#provided-models)). So does it on an owner's connection
+  to the sign-in provider while the deployment holds a secret for that
+  provider ([Owner model connections](#owner-model-connections)).
 
 ### GitHub
 
@@ -272,7 +279,7 @@ repository's administration and secrets. Commits are authored as the owner;
 the owner's token and refresh token, and the App's private key, stay in the
 control plane. Nothing on the platform scans what goes through the relay:
 branch protection, GitHub's push protection and the repository's CI still
-apply ([design](docs/agents/specs/2026-11-04-agent-native-pull-requests.zh-CN.md)).
+apply ([operations](docs/developer/operations.md#the-github-relay)).
 
 ### Owner environment credentials
 
@@ -290,7 +297,7 @@ member credential boundaries still apply. An owner's `OPENAI_*` or
 `ANTHROPIC_*` variables never replace an agent CLI's own inference
 credentials; a member-private `BASH_ENV` script gives them to the commands the
 CLI runs
-([design](docs/agents/specs/2026-10-12-repository-environment-design.zh-CN.md)).
+([operations](docs/developer/operations.md#reusable-cloud-environments)).
 
 ### Team environments
 
@@ -325,7 +332,7 @@ pushed mid-turn only takes access away, so the runner masks every key in a
 sandbox in its durable output. The control plane dials a server only when its
 owner runs a check, under the same public-address rules, an hourly per-owner
 limit and a 64 KB cap on what it reads back
-([design](docs/agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md)).
+([operations](docs/developer/operations.md#ssh-servers)).
 
 ### Owner model connections
 
@@ -334,7 +341,7 @@ sixteen model ids) and run their own tasks on it, paying the provider. It is
 private to them: never shared with a team or reachable through another owner's
 Fork, and every claim, residency, follow-up, waiting message, goal round and
 Fork re-reads it as theirs. Login and Agent admission stay with the account
-system ([design](docs/agents/specs/2026-10-27-user-model-connections.zh-CN.md)).
+system ([operations](docs/developer/operations.md#owner-model-connections)).
 
 **The key** is encrypted in its own domain and write-only, and reaches a host
 only in the claim and residency of its owner's turn on it. The member's CLI
@@ -371,7 +378,7 @@ service refuses, rather than drops, what Chat Completions cannot carry.
 Nothing else is translated, nothing falls back to another connection, model or
 API, and a claim and its residency must agree on both the credential revision
 and the plan
-([design](docs/agents/specs/2026-10-28-model-protocol-compatibility.zh-CN.md)).
+([operations](docs/developer/operations.md#owner-model-connections)).
 
 **Request meter.** A direct plan's CLI starts behind the same launcher, its
 loopback service in passthrough: bound to the connection's one upstream origin,
@@ -384,7 +391,21 @@ sibling that reaches its port can do nothing through it that the public egress
 does not already allow. A CLI pointed at its vendor's own host (Claude Code on
 `api.anthropic.com`) is not metered, and a meter that cannot start leaves its
 CLI pointed at the provider directly
-([design](docs/agents/specs/2026-11-05-request-prefix-meter.zh-CN.md)).
+([operations](docs/developer/operations.md#the-request-meter)).
+
+**The sign-in provider's secret.** A deployment may hold one secret that its
+sign-in provider requires with a request (`model_sign_in.secret`), for models
+the provider serves to this deployment only. While it is set, every owner
+connection whose Base URL is on that provider's origin is *relayed*, however
+it was made: the claim carries no key, the member's CLI holds its residency's
+`amd.` placeholder, and the model relay forwards the request with the owner's
+key and the secret. Neither enters the sandbox, and the control plane's own
+calls to that origin carry the secret too. It goes to that origin and nowhere
+else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+The relay records nothing for it and passes the provider's answer through.
+Accepted: whatever runs in the sandbox during a running turn can reach the
+provider through the relay, as with a provided model
+([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
@@ -396,7 +417,7 @@ nothing.
 An administrator may save a provider's Base URL and the deployment's own key.
 The connection offers the models the provider lists for that key (up to
 sixteen) to every admitted owner alike, with no setup on their part
-([design](docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md)).
+([operations](docs/developer/operations.md#provided-models)).
 
 - The key never leaves the control plane. It is encrypted under the settings
   root key in its own domain and write-only, and is in no claim, residency,
@@ -415,8 +436,10 @@ sixteen) to every admitted owner alike, with no setup on their part
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
   calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so an owner's key never comes this way.
-  Nothing falls back between a provided connection and an owner's own.
+  credential but its own placeholder, so no sandbox presents a provider key
+  here. Nothing falls back between a provided connection and an owner's own.
+  The one owner connection it serves is a relayed one, with that owner's own
+  key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
   key bound what the deployment spends.
 - Accepted: an owner can relay their own running turn's requests to something

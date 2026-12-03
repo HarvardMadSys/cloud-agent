@@ -16,7 +16,7 @@ from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL,
 )
-from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
+from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, is_operator_connection_id
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,6 +59,30 @@ async def read_operator_connection(conn: Any, connection_id: str) -> dict[str, A
         f"SELECT {_COLUMNS} FROM agent_operator_model_connections WHERE id = $1", connection_id
     )
     return None if row is None else _connection(row)
+
+
+async def _read_owner_connection(
+    conn: Any, connection_id: str, user_id: str
+) -> dict[str, Any] | None:
+    """An owner's own connection as the model relay reads it, tombstones included.
+
+    Scoped to ``user_id``, the owner of the turn asking: a connection of
+    anybody else's reads as missing.
+    """
+    row = await conn.fetchrow(
+        """
+        SELECT id, user_id, name, base_url, models, enabled, api_key_ciphertext,
+               credential_revision, deleted_at
+        FROM agent_model_connections WHERE id = $1 AND user_id = $2
+        """,
+        connection_id,
+        user_id,
+    )
+    if row is None:
+        return None
+    result = dict(row)
+    result["models"] = list(result.get("models") or [])
+    return result
 
 
 async def bind_operator_residency(
@@ -349,9 +373,7 @@ class PostgresOperatorModelRepository:
         """Store each listed model's prices as its provider's listing gave them.
 
         A model given ``None`` has its prices removed: its use is recorded by
-        tokens alone. A model the connection does not list is skipped. A new
-        row is written with the request limit ``0``, as a previous release
-        reads only that and would otherwise offer the model without limit.
+        tokens alone. A model the connection does not list is skipped.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             for model, price in prices.items():
@@ -365,9 +387,8 @@ class PostgresOperatorModelRepository:
                     continue
                 await conn.execute(
                     f"""
-                    INSERT INTO agent_operator_model_limits
-                        (operator_connection_id, model, user_daily_requests, {_PRICES})
-                    SELECT c.id, $2, 0, $3, $4, $5, $6
+                    INSERT INTO agent_operator_model_limits (operator_connection_id, model, {_PRICES})
+                    SELECT c.id, $2, $3, $4, $5, $6
                     FROM agent_operator_model_connections c
                     WHERE c.id = $1 AND c.deleted_at IS NULL AND $2 = ANY(c.models)
                     ON CONFLICT (operator_connection_id, model) DO UPDATE
@@ -438,22 +459,31 @@ class PostgresOperatorModelRepository:
 
         ``None`` unless the residency passes the relays' shared fence
         (:func:`~cloud_agent.storage._sql.fences.live_residency_caller_sql`).
-        Otherwise the turn's job, owner and provided connection, with the
-        revision this residency's process was bound to (``bound_revision``,
-        ``None`` when it was bound to none) and, for ``model``, its prices
-        (``prices``, ``None`` when its listing gave none). ``connection`` is
-        ``None`` when the turn does not run on a provided connection at all.
+        Otherwise the turn's job, owner and connection, with the revision this
+        residency's process was bound to (``bound_revision``, ``None`` when it
+        was bound to none) and, for ``model``, its prices (``prices``, ``None``
+        when its listing gave none). ``connection`` is ``None`` when the turn
+        names no connection, or one that is gone.
+
+        The connection is the one the turn runs on: a provided connection, or
+        the owner's own, read scoped to the turn's owner (``owned`` is then
+        true, and there are no prices: the owner's provider bills the owner).
         """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
                 SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, j.user_id,
-                       j.model_connection_id, b.credential_revision AS bound_revision
+                       j.model_connection_id,
+                       COALESCE(b.credential_revision, o.credential_revision) AS bound_revision
                 FROM {RESIDENCY_CALLER_FROM}
                 LEFT JOIN agent_operator_connection_residencies b
                        ON b.thread_id = m.thread_id
                       AND b.residency_generation = m.residency_generation
                       AND b.operator_connection_id = j.model_connection_id
+                LEFT JOIN agent_model_connection_residencies o
+                       ON o.thread_id = m.thread_id
+                      AND o.residency_generation = m.residency_generation
+                      AND o.connection_id = j.model_connection_id
                 WHERE {live_residency_caller_sql("$1", "$2")}
                 """,
                 thread_id,
@@ -463,11 +493,17 @@ class PostgresOperatorModelRepository:
                 return None
             caller = dict(row)
             connection_id = caller.get("model_connection_id")
-            caller["connection"] = (
-                await read_operator_connection(conn, str(connection_id)) if connection_id else None
-            )
+            caller["owned"] = bool(connection_id) and not is_operator_connection_id(connection_id)
             caller["prices"] = None
-            if caller["connection"] is not None and model is not None:
+            if not connection_id:
+                caller["connection"] = None
+            elif caller["owned"]:
+                caller["connection"] = await _read_owner_connection(
+                    conn, str(connection_id), str(caller["user_id"])
+                )
+            else:
+                caller["connection"] = await read_operator_connection(conn, str(connection_id))
+            if caller["connection"] is not None and model is not None and not caller["owned"]:
                 caller["prices"] = model_prices(
                     await conn.fetchrow(
                         f"SELECT {_PRICES} FROM agent_operator_model_limits "
@@ -563,22 +599,16 @@ def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[st
 
 
 async def _forget_removed_models(conn: Any, connection_id: str, models: list[str]) -> None:
-    """Drop the prices of models a connection no longer lists, and what earlier releases kept.
+    """Drop the prices of models a connection no longer lists.
 
     A model listed again later has its prices read again from the listing.
-    The other two tables are accounts' answers on a model and the request
-    limits that earlier releases wrote; nothing reads them any more.
     """
-    for table in (
-        "agent_operator_model_limits",
-        "agent_operator_model_user_access",
-        "agent_operator_model_user_limits",
-    ):
-        await conn.execute(
-            f"DELETE FROM {table} WHERE operator_connection_id = $1 AND NOT (model = ANY($2::text[]))",
-            connection_id,
-            models,
-        )
+    await conn.execute(
+        "DELETE FROM agent_operator_model_limits "
+        "WHERE operator_connection_id = $1 AND NOT (model = ANY($2::text[]))",
+        connection_id,
+        models,
+    )
 
 
 __all__ = [

@@ -28,7 +28,9 @@ beforeEach(() => {
   pathname = '/';
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
-  vi.mocked(listMcpInvocations).mockReset().mockResolvedValue({ invocations: [] });
+  vi.mocked(listMcpInvocations)
+    .mockReset()
+    .mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   vi.mocked(cancelAgentJob).mockReset();
   router.replace.mockReset();
   logout.mockReset();
@@ -225,7 +227,7 @@ describe('AgentsLayout sidebar collapse', () => {
       // Opened on one admin page, it stays open on the next one...
       fireEvent.click(toggle());
       expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-      view.rerender(page('/admin/accounts'));
+      view.rerender(page('/admin/users'));
       expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
 
@@ -766,7 +768,6 @@ describe('AgentsLayout product navigation', () => {
   );
 
   it.each([
-    '/integrations',
     '/settings/my-settings',
     '/settings/memory',
     '/settings/keyboard-shortcuts',
@@ -928,7 +929,7 @@ describe('AgentsLayout owner approval navigation', () => {
       </AgentsLayout>,
     );
     expect(screen.queryByRole('link', { name: 'Approvals (1 pending)' })).not.toBeInTheDocument();
-    await act(async () => finish({ invocations: [] }));
+    await act(async () => finish({ invocations: [], has_more: false, next_before_id: null }));
     expect(screen.getByRole('link', { name: 'Approvals' })).toBeInTheDocument();
     access = { allowed: true, permissions: [] };
     vi.mocked(listMcpInvocations).mockClear();

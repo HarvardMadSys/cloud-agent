@@ -433,13 +433,14 @@ async def test_one_read_makes_two_listing_requests_with_each_apis_own_authentica
     async def resolve(host: str, port: int) -> list[str]:
         return ["93.184.216.34"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://gateway.example/v1",
         api_key="sk-owner-fixture",
         models=[DEEPSEEK_LIKE, "plain-chat"],
         resolve=resolve,
         transport=httpx.MockTransport(answer),
     )
+    facts = read.facts
 
     assert sorted(str(r.url) for r in seen) == [
         "https://gateway.example/v1/models",
@@ -469,14 +470,14 @@ async def test_a_listing_that_fails_is_unknown_and_never_raises():
     async def resolve(host: str, port: int) -> list[str]:
         return ["93.184.216.34"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://provider.example/v1",
         api_key="k",
         models=["m"],
         resolve=resolve,
         transport=httpx.MockTransport(answer),
     )
-    assert _statuses(facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
+    assert _statuses(read.facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
 
 
 async def test_a_blocked_address_reads_nothing():
@@ -485,7 +486,7 @@ async def test_a_blocked_address_reads_nothing():
     async def private(host: str, port: int) -> list[str]:
         return ["10.0.0.5"]
 
-    facts = await efforts_io.read_effort_facts(
+    read = await efforts_io.read_effort_facts(
         base_url="https://internal.example/v1",
         api_key="k",
         models=["m"],
@@ -493,4 +494,136 @@ async def test_a_blocked_address_reads_nothing():
         transport=httpx.MockTransport(lambda r: calls.append(r) or httpx.Response(200)),
     )
     assert calls == []
-    assert {f["reason"] for f in facts["m"]["efforts"].values()} == {"listing_unavailable"}
+    assert {f["reason"] for f in read.facts["m"]["efforts"].values()} == {"listing_unavailable"}
+
+
+async def test_a_read_says_the_key_was_refused_only_when_no_retry_with_it_can_help():
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(openai: int, anthropic: int) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            if "anthropic-version" in request.headers:
+                return httpx.Response(anthropic, json=_gateway("anthropic"))
+            return httpx.Response(openai, json=_gateway("openai"))
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    # What an earlier read stored: both listings answered; only the
+    # OpenAI-style one, as at OpenAI's own Base URL; or neither.
+    both = (await read(200, 200)).facts
+    openai_only = (await read(200, 401)).facts
+    neither = (await read(503, 503)).facts
+
+    # A revoked key: both listings refuse it, and a retry with it cannot help.
+    revoked = await read(401, 403)
+    assert (revoked.openai_failure, revoked.anthropic_failure) == ("auth", "auth")
+    assert revoked.key_refused(neither)
+    # OpenAI's own Base URL refuses the Anthropic-style request, which carries
+    # no bearer token, whatever the key: beside a 503 the key is not the cause.
+    outage = await read(503, 401)
+    assert (outage.openai_failure, outage.anthropic_failure) == ("upstream_error", "auth")
+    assert not outage.key_refused(openai_only)
+    # Unless that listing answered this key before: then it refuses the key.
+    assert outage.key_refused(both)
+    # A revoked key at an endpoint with no Anthropic listing (404): the
+    # listing that answered it before refuses it now ...
+    missing = await read(401, 404)
+    assert (missing.openai_failure, missing.anthropic_failure) == ("auth", "endpoint_missing")
+    assert missing.key_refused(openai_only)
+    # ... which says nothing about the key when it never answered.
+    assert not missing.key_refused(neither)
+    # A 403 from one listing alone may be a firewall's or a region block's,
+    # not the key's, even from a listing that answered before.
+    blocked = await read(403, 404)
+    assert (blocked.openai_failure, blocked.anthropic_failure) == ("auth", "endpoint_missing")
+    assert (blocked.openai_status, blocked.anthropic_status) == (403, 404)
+    assert not blocked.key_refused(openai_only)
+    assert not (await read(503, 403)).key_refused(both)
+    # A listing that was read failed with nothing, and took the key.
+    answered = await read(200, 401)
+    assert (answered.openai_failure, answered.anthropic_failure) == ("", "auth")
+    assert (answered.openai_status, answered.anthropic_status) == (None, 401)
+    assert not answered.key_refused(both)
+
+
+def _read_now(
+    checks: dict[str, dict[str, Any]], *, anthropic: ListingRead, openai: ListingRead
+) -> dict[str, dict[str, Any]]:
+    """What a refresh of ``checks``' models reads, from each listing's outcome."""
+    facts = effort_facts(list(checks), anthropic=anthropic, openai=openai)
+    return {model: {"efforts": facts[model], "efforts_checked_at": "now"} for model in facts}
+
+
+def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
+    high = {"status": "supported", "levels": ["high"], "source": "x", "reason": ""}
+    checks = {
+        MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, high)},
+        "never-read": {"protocols": {}},
+    }
+
+    # The OpenAI-style listing is read; the Anthropic one cannot be.
+    refreshed = efforts_io.refreshed_efforts(
+        checks,
+        _read_now(
+            checks,
+            anthropic=ListingRead(failure="unreachable"),
+            openai=ListingRead(body=_gateway("openai")),
+        ),
+    )
+    assert refreshed is not None
+    mapped = refreshed.checks[MAPPED]["efforts"]
+    assert _status(mapped["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+    assert mapped["anthropic_messages"] == high
+    assert refreshed.checks[MAPPED]["efforts_checked_at"] == "now"
+    # It was read before, at this key and Base URL, and is not now.
+    assert refreshed.kept_previous
+    # Nothing was stored for it, so it takes what this read found.
+    never = refreshed.checks["never-read"]["efforts"]["anthropic_messages"]
+    assert _status(never) == ("unknown", [], "listing_unavailable")
+
+    # Neither listing read: nothing to write.
+    unread = _read_now(
+        checks, anthropic=ListingRead(failure="auth"), openai=ListingRead(failure="auth")
+    )
+    assert efforts_io.refreshed_efforts(checks, unread) is None
+
+
+@pytest.mark.parametrize(
+    ("before", "kept_previous"),
+    [
+        # What the Anthropic listing declared, or its word that it does not
+        # list the model: either way it was read then.
+        ({"status": "supported", "levels": ["high"], "source": "x", "reason": ""}, True),
+        ({"status": "unknown", "levels": [], "source": "x", "reason": "not_listed"}, True),
+        # It could not be read then either, as at OpenAI's own Base URL, which
+        # refuses the Anthropic-style request whatever the key.
+        (
+            {"status": "unknown", "levels": [], "source": "x", "reason": "listing_unavailable"},
+            False,
+        ),
+        # Saved before levels were read: nothing to keep.
+        (None, False),
+    ],
+)
+def test_a_refresh_reports_a_kept_fact_only_from_a_listing_read_before(before, kept_previous):
+    efforts = {} if before is None else {"anthropic_messages": before}
+    checks = {MAPPED: {"protocols": {}, "efforts": efforts}}
+
+    refreshed = efforts_io.refreshed_efforts(
+        checks,
+        _read_now(
+            checks,
+            anthropic=ListingRead(failure="upstream_error"),
+            openai=ListingRead(body=_gateway("openai")),
+        ),
+    )
+
+    assert refreshed is not None
+    assert refreshed.kept_previous is kept_previous

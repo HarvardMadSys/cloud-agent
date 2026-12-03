@@ -190,8 +190,7 @@ class MemberPreparation:
         # though the runner finishes successfully. Execute the queue as
         # individual commands there: commands without input get a real EOF
         # without an interactive attachment, as before batching was added.
-        backend = getattr(self._manager, "backend", None)
-        if len(steps) == 1 or getattr(backend, "runtime", None) == KATA_RUNTIME:
+        if len(steps) == 1 or self._manager.backend.runtime == KATA_RUNTIME:
             step = steps[0]
             result = self._exec(list(step.argv), step.timeout_s, step.input_bytes)
             return [_Outcome(result.returncode, result.stderr)]

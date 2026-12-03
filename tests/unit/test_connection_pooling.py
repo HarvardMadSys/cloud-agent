@@ -57,7 +57,7 @@ async def test_the_lifespan_owns_the_shared_pool(monkeypatch) -> None:
 async def test_the_shared_pool_keeps_no_cookies(monkeypatch) -> None:
     """One owner's answer must not set a cookie that rides on the next owner's request.
 
-    The pool carries repositories' tokens to GitHub. Each per-call client it
+    The pool carries the deployment's credentials. Each per-call client it
     replaced had a jar of its own.
     """
     use_session_secret(monkeypatch)

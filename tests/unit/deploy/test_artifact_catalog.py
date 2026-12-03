@@ -59,22 +59,18 @@ def test_schema_version_is_not_rewritten_as_a_catalog_side_effect() -> None:
 def test_generated_schema_requires_every_catalog_cell_once() -> None:
     schema = generate.normalized_schema(json.loads(generate.SCHEMA_PATH.read_text()))
     artifacts = schema["properties"]["artifacts"]
-    retired = catalog.retired_web_variants()
-    assert artifacts["minItems"] == len(catalog.artifacts())
-    assert artifacts["maxItems"] == len(catalog.artifacts()) + len(retired)
+    assert artifacts["minItems"] == artifacts["maxItems"] == len(catalog.artifacts())
+    assert all(rule["minContains"] == rule["maxContains"] == 1 for rule in artifacts["allOf"])
     required = {
         (
             rule["contains"]["properties"]["role"]["const"],
             rule["contains"]["properties"].get("variant", {}).get("const"),
         )
         for rule in artifacts["allOf"]
-        if rule["minContains"] == 1
     }
     assert required == {(entry.role, entry.variant) for entry in catalog.artifacts()}
-    # A retired variant is accepted at most once, never required.
-    optional = {
-        rule["contains"]["properties"]["variant"]["const"]
-        for rule in artifacts["allOf"]
-        if rule["minContains"] == 0
-    }
-    assert optional == {item["variant"] for item in retired} == {"agents"}
+    # Only the web variants the catalog builds: no published manifest carries another.
+    web = [entry for entry in catalog.artifacts() if entry.role == "web"]
+    properties = schema["$defs"]["artifact"]["properties"]
+    assert properties["variant"]["enum"] == [entry.variant for entry in web]
+    assert properties["base_path"]["enum"] == [entry.base_path for entry in web]

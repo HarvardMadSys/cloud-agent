@@ -118,7 +118,7 @@ function RowMenu({
 }
 
 /** The teams whose environments you may add and change: those you own or administer. */
-export async function editableTeams(): Promise<EnvironmentTeam[]> {
+async function editableTeams(): Promise<EnvironmentTeam[]> {
   const teams = await listTeams();
   return teams
     .filter((team) => team.role === 'owner' || team.role === 'admin')

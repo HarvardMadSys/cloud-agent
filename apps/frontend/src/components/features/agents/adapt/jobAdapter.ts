@@ -57,7 +57,7 @@ function sandboxLabel(events: AgentJobEventApi[], currentAttemptId: number | nul
 }
 
 /** Keep older runtime identifiers readable when they reach the display model. */
-export function sandboxDisplayLabel(backend: string, runtime?: string): string {
+function sandboxDisplayLabel(backend: string, runtime?: string): string {
   if (
     backend === 'kata' ||
     backend === 'io.containerd.kata.v2' ||
@@ -70,7 +70,7 @@ export function sandboxDisplayLabel(backend: string, runtime?: string): string {
   return backend;
 }
 
-export interface AdaptOptions extends WorkspaceGitOptions {
+interface AdaptOptions extends WorkspaceGitOptions {
   events?: AgentJobEventApi[];
   threadEvents?: AgentThreadEventApi[];
   /** Keep complete durable replies visible while activity pages are still arriving. */
@@ -129,7 +129,7 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   // rendered again.
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
   return (job, options = {}) => {
-    const nextScope = options.thread?.thread_id ?? job.thread_id ?? job.id;
+    const nextScope = options.thread?.thread_id ?? job.thread_id;
     if (scope !== nextScope || options.threadEvents === undefined) {
       cached.clear();
       history = [];
@@ -238,7 +238,7 @@ function adaptJob(
     prompt: job.task_prompt,
     state: toDisplayState(job),
     cancelRequested: job.cancel_requested,
-    conversationState: job.conversation_state ?? undefined,
+    conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
     // A temporary workspace has no repository; it is keyed and grouped under
@@ -248,9 +248,7 @@ function adaptJob(
     baseSha: (job.base_sha ?? '').slice(0, 7),
     // The conversation workspace's local branch, shared by every turn. A
     // temporary workspace has no repository, so it has no branch at all.
-    branch:
-      job.output_branch ??
-      (job.repo === null ? '' : `agent/${job.thread_id ?? options.thread?.thread_id ?? job.id}`),
+    branch: job.output_branch ?? '',
     runtime: job.runtime,
     model: job.model,
     ...(job.model_connection_id ? { modelConnectionId: job.model_connection_id } : {}),
@@ -260,7 +258,7 @@ function adaptJob(
     // after the literal rather than spread inside it: a ternary returning an
     // object, spread into another object, is indented differently by Prettier
     // and ESLint and the two refuse to agree. Both fields are optional; a
-    // goalless conversation, or an older deployment, carries neither.
+    // goalless conversation carries neither.
     ...(job.goal ? { goal: toDisplayGoal(job.goal) } : {}),
     // Through the same helper the stored turns use, not a second copy of it:
     // written out inline, every job got a `goalTurn` — including the ones whose
@@ -279,7 +277,6 @@ function adaptJob(
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
     sandbox: sandboxLabel(events, job.current_attempt_id),
     attempts,
-    attemptTelemetryAvailable: job.attempt_telemetry !== undefined,
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
     telemetryAttemptNo: telemetryAttemptIndex >= 0 ? telemetryAttemptIndex + 1 : undefined,
     events: renderedEvents,
@@ -292,7 +289,7 @@ function adaptJob(
     gates: [],
     prLabel: publishedPrUrl ? `draft PR ${publishedPrUrl.split('/').pop()}` : undefined,
     prUrl: publishedPrUrl ?? undefined,
-    threadId: job.thread_id ?? options.thread?.thread_id ?? undefined,
+    threadId: job.thread_id,
     parentJobId: job.parent_job_id ?? undefined,
     turnNo: job.turn_no,
     threadMessages: thread.threadMessages,
@@ -317,35 +314,15 @@ function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
       .map((event) => event.attempt_id),
   );
   const telemetryByAttemptId = new Map(
-    (job.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt]),
+    job.attempt_telemetry.map((attempt) => [attempt.attempt_id, attempt]),
   );
   const attempts = attemptIds.map((id, index): AgentAttempt => {
     const recorded = telemetryByAttemptId.get(id);
-    // Only legacy servers need the top-level fallback. Its identity belongs
-    // to the fetched snapshot, not whichever attempt SSE has since started.
-    let telemetry: AgentAttempt['telemetry'];
-    if (recorded) {
-      telemetry = toAttemptTelemetry(recorded);
-    } else if (
-      job.attempt_telemetry === undefined &&
-      id ===
-        (job.telemetry_attempt_id === undefined ? job.current_attempt_id : job.telemetry_attempt_id)
-    ) {
-      telemetry = {
-        ...(job.continuity_mode ? { continuityMode: job.continuity_mode } : {}),
-        ...(job.context_status ? { contextStatus: job.context_status } : {}),
-        ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
-        ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
-      };
-    }
+    const telemetry = recorded ? toAttemptTelemetry(recorded) : undefined;
     return {
       id,
       no: index + 1,
-      status: supersededIds.has(id)
-        ? 'superseded'
-        : job.state === 'running' || job.state === 'publishing'
-          ? 'live'
-          : 'finished',
+      status: supersededIds.has(id) ? 'superseded' : job.state === 'running' ? 'live' : 'finished',
       note: supersededIds.has(id)
         ? index < attemptIds.length - 1
           ? 'This run was interrupted. Another run started.'

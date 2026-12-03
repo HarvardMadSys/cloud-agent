@@ -233,7 +233,7 @@ class ThreadContextView(BaseModel):
 
 
 #: What each pinned runtime's stored events can carry, checked against the
-#: protocol of the pinned version (see the context insights design record).
+#: protocol of the pinned version.
 #: ``partly`` marks a fact collected only since context insights shipped.
 _RUNTIME_SUPPORT: dict[str, dict[str, str]] = {
     "claude-code": {

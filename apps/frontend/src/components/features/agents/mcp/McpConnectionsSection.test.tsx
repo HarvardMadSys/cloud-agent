@@ -67,6 +67,7 @@ const connection: McpConnectionApi = {
   support: {},
   created_at: null,
   updated_at: null,
+  enabled: true,
 };
 
 const api: McpConnectionsApi = { connections: [connection], templates: [] };

@@ -32,7 +32,7 @@ vi.mock('@/lib/api/adminGitHubApp', async (original) => ({
 }));
 
 function snapshot(values: Record<string, string>): AgentAdminSettings {
-  return { revision: 3, definitions: [], values, secret_configured: {}, bootstrap: [] };
+  return { revision: 3, definitions: [], values, secret_configured: {} };
 }
 
 const STARTED = {
@@ -73,6 +73,20 @@ describe('creating the App', () => {
       public: true,
       replace: false,
     });
+  });
+
+  it('refuses an organization login of only spaces rather than use the admin’s own account', async () => {
+    render(<GitHubAppSetupPage />);
+
+    await screen.findByLabelText('App name');
+    fireEvent.change(screen.getByLabelText('Organization login'), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Enter the organization's GitHub login, such as my-org.",
+    );
+    expect(startGitHubAppManifest).not.toHaveBeenCalled();
+    expect(postManifestToGitHub).not.toHaveBeenCalled();
   });
 
   it('creates it on the administrator’s own account, private when asked', async () => {

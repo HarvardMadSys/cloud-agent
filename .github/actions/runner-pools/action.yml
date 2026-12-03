@@ -1,0 +1,87 @@
+name: Pick runner pools
+description: >-
+  Choose, for each pool, the self-hosted runners when one is online and the
+  equivalent GitHub-hosted VM otherwise. Outputs are runs-on label arrays as
+  JSON, for `fromJSON()`.
+
+# Self-hosted is preferred: the persistent pools keep warm builders and caches.
+# GitHub cannot express "this label or that one" in `runs-on`, so a job that
+# asked for a pool with no online runner queued for 24 hours and was cancelled
+# (2026-11-27 to 11-30, when no runner carried `ci-general` or
+# `image-verify-arm64`). This asks first.
+#
+# Listing runners needs the Administration (read) permission, which the
+# workflow token cannot be granted, so `token` is a separate secret. Without it,
+# or when the API refuses, every pool falls back to hosted: a missing secret
+# costs warm caches, never a release.
+#
+# "Online" is the test, not "idle": a busy self-hosted pool is still preferred,
+# because its jobs finish faster than a cold hosted VM would start them.
+
+inputs:
+  token:
+    description: Token that may list this repository's (and its organization's) self-hosted runners.
+    required: false
+    default: ""
+
+outputs:
+  general:
+    description: Labels for the general CI pool (`ci-general`), or `ubuntu-24.04`.
+    value: ${{ steps.pick.outputs.general }}
+  arm64:
+    description: Labels for the ARM64 image pool (`image-verify-arm64`), or `ubuntu-24.04-arm`.
+    value: ${{ steps.pick.outputs.arm64 }}
+
+runs:
+  using: composite
+  steps:
+    - name: Pick runner pools
+      id: pick
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+      env:
+        POOLS_TOKEN: ${{ inputs.token }}
+      with:
+        # The workflow token when no secret is given: it cannot list runners,
+        # and the script never calls the API with it.
+        github-token: ${{ inputs.token || github.token }}
+        script: |
+          const pools = {
+            general: {
+              selfHosted: ['self-hosted', 'Linux', 'ci-general'],
+              hosted: ['ubuntu-24.04'],
+            },
+            arm64: {
+              selfHosted: ['self-hosted', 'Linux', 'ARM64', 'image-verify-arm64'],
+              hosted: ['ubuntu-24.04-arm'],
+            },
+          };
+          const runners = [];
+          const token = process.env.POOLS_TOKEN;
+          if (!token) {
+            core.notice('RUNNER_POOLS_TOKEN is not set; every pool uses hosted runners');
+          } else {
+            const { owner, repo } = context.repo;
+            for (const [scope, route, params] of [
+              ['repository', 'GET /repos/{owner}/{repo}/actions/runners', { owner, repo }],
+              ['organization', 'GET /orgs/{org}/actions/runners', { org: owner }],
+            ]) {
+              try {
+                runners.push(...(await github.paginate(route, { ...params, per_page: 100 })));
+              } catch (error) {
+                core.warning(`cannot list ${scope} runners (${error.status ?? error.message}); treating them as offline`);
+              }
+            }
+          }
+          for (const [name, pool] of Object.entries(pools)) {
+            const online = runners.filter(
+              (runner) =>
+                runner.status === 'online' &&
+                pool.selfHosted.every((label) => runner.labels.some((l) => l.name === label)),
+            );
+            const labels = online.length ? pool.selfHosted : pool.hosted;
+            core.setOutput(name, JSON.stringify(labels));
+            core.info(
+              `${name}: ${JSON.stringify(labels)}` +
+                (online.length ? ` (${online.length} online)` : ' (no online self-hosted runner)'),
+            );
+          }

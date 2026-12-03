@@ -3,9 +3,12 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { TrajectoryView } from './TrajectoryView';
 import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 
@@ -746,5 +749,141 @@ describe('TrajectoryView overview', () => {
     // A gesture that had reached the old end carries on into the steps that
     // arrived while it was held.
     expect(document.querySelectorAll('[data-timeline-focus="inside"]').length).toBeGreaterThan(8);
+  });
+});
+
+describe('TrajectoryView in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('names the overview, its controls and the step list in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={EVENTS} />
+      </LocaleProvider>,
+    );
+
+    const trajectory = await screen.findByRole('region', { name: '轨迹' });
+    expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
+    expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
+    // The lanes, and who each step came from.
+    expect(screen.getByText('模型')).toBeInTheDocument();
+    const toolRow = screen.getByText('Compiling hybridinference').closest('button')!;
+    expect(within(toolRow).getByText('工具')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveAttribute(
+      'placeholder',
+      '搜索步骤',
+    );
+    expect(screen.getByRole('button', { name: '会话日志' })).toHaveAttribute(
+      'title',
+      '下载会话日志',
+    );
+    expect(screen.getByRole('region', { name: '时间分布' })).toHaveTextContent('还没有记录时间。');
+    expect(screen.getByText('第 1 轮')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '运行详情 ›' })).toBeInTheDocument();
+    // The tool's own name and output are what was recorded.
+    expect(within(toolRow).getByText('Bash')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
+      target: { value: 'nothing like this' },
+    });
+    expect(screen.getByText('没有与“nothing like this”匹配的步骤。')).toBeInTheDocument();
+  });
+
+  /** One step of every name the projection gives, and two the records give. */
+  const NAMED = [
+    event({ id: 1, event_type: 'input', payload: { text: 'Fix the build' } }),
+    event({ id: 2, event_type: 'thinking', payload: { text: 'checking the logs' } }),
+    event({ id: 3, event_type: 'tool_use', payload: { id: 't1', name: 'Bash', input: 'make' } }),
+    event({
+      id: 4,
+      event_type: 'tool_result',
+      payload: { tool_use_id: 't1', content: 'built' },
+      created_at: '2026-08-19T10:00:15.000Z',
+    }),
+    event({ id: 5, event_type: 'tool_result', payload: { tool_use_id: 'lost', content: 'stray' } }),
+    event({ id: 6, event_type: 'tool_use', payload: { id: 't2', input: 'unnamed call' } }),
+    event({ id: 7, event_type: 'error', payload: { text: 'Host failed' } }),
+    event({ id: 8, payload: { text: 'the build passes' } }),
+  ];
+
+  it('names every step and its mark in Chinese, and a recorded name as recorded', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={NAMED} />
+      </LocaleProvider>,
+    );
+    await screen.findByRole('region', { name: '轨迹' });
+
+    // Each mark says its step's name and kind in Chinese. A tool's own name
+    // and an event type are what the records say, in every language.
+    const marks = screen
+      .getAllByRole('button', { name: /，第 \d+ 步）$/ })
+      .map((mark) => mark.getAttribute('aria-label'));
+    expect(marks).toEqual([
+      '用户消息（用户，第 1 步）',
+      '思考（助手，第 2 步）',
+      'Bash（工具，第 3 步）',
+      '工具结果（工具，第 4 步）',
+      '工具（工具，第 5 步）',
+      'error（事件，第 6 步）',
+      '助手消息（助手，第 7 步）',
+    ]);
+    expect(screen.getByRole('button', { name: 'Bash（工具，第 3 步）' })).toHaveAttribute(
+      'title',
+      'Bash（工具） · 15s',
+    );
+    expect(screen.getByRole('button', { name: '助手消息（助手，第 7 步）' })).toHaveAttribute(
+      'title',
+      '助手消息（助手）',
+    );
+
+    // The list names a step the records did not name in Chinese too.
+    const stray = screen.getAllByText('stray')[0].closest('button')!;
+    expect(within(stray).getByText('工具结果')).toHaveAttribute('title', '工具结果');
+    const unnamed = screen.getByText('unnamed call').closest('button')!;
+    expect(
+      within(unnamed)
+        .getAllByText('工具')
+        .map((node) => node.getAttribute('title')),
+    ).toEqual([null, '工具']);
+    expect(
+      within(screen.getByText('Host failed').closest('button')!).getByText('error'),
+    ).toBeInTheDocument();
+  });
+
+  it('searches the names a reader of Chinese sees, not the English ones', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={NAMED} />
+      </LocaleProvider>,
+    );
+    const search = await screen.findByRole('searchbox', { name: '搜索步骤' });
+
+    fireEvent.change(search, { target: { value: '助手消息' } });
+    expect(screen.getByText('1/7')).toBeInTheDocument();
+    expect(screen.getByText('the build passes')).toBeInTheDocument();
+    // The marks the search leaves out step back, and the one it matches stays.
+    expect(screen.getByRole('button', { name: '助手消息（助手，第 7 步）' })).toHaveClass(
+      'opacity-80',
+    );
+    expect(screen.getByRole('button', { name: '思考（助手，第 2 步）' })).toHaveClass('opacity-20');
+
+    // A kind matches in the words the marks and the details name it by.
+    fireEvent.change(search, { target: { value: '事件' } });
+    expect(screen.getByText('Host failed')).toBeInTheDocument();
+    expect(screen.getByText('1/7')).toBeInTheDocument();
+
+    // English the page does not show matches nothing.
+    fireEvent.change(search, { target: { value: 'Assistant message' } });
+    expect(screen.getByText('没有与“Assistant message”匹配的步骤。')).toBeInTheDocument();
   });
 });

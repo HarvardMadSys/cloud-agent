@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent.domain.thread_stats import summarize_attempt_rollup
+from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
     MERGED_MCP_SERVER_NAME,
@@ -596,16 +596,13 @@ def test_each_model_call_reports_its_output_as_it_ends():
         sum(u["usage"]["output_tokens"] for u in usage) == result.payload["usage"]["output_tokens"]
     )
 
-    before_result = summarize_attempt_rollup(
-        attempt_id=1,
-        job_id="ajob_1",
-        events=[
-            {"event_type": e.event_type, "payload": e.payload, "seq": seq}
-            for seq, e in enumerate(events, start=1)
-            if e.payload.get("usage_scope") != "attempt"
-        ],
+    before_result = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    before_result.extend(
+        {"event_type": e.event_type, "payload": e.payload, "seq": seq}
+        for seq, e in enumerate(events, start=1)
+        if e.payload.get("usage_scope") != "attempt"
     )
-    assert before_result.output_tokens == 14
+    assert before_result.finish().output_tokens == 14
 
 
 def test_a_call_reporting_its_output_twice_counts_the_later_total():
@@ -630,15 +627,12 @@ def test_a_call_reporting_its_output_twice_counts_the_later_total():
         {"usage": {"output_tokens": 2}, "usage_id": "msg_1"},
         {"usage": {"output_tokens": 9}, "usage_id": "msg_1"},
     ]
-    rollup = summarize_attempt_rollup(
-        attempt_id=1,
-        job_id="ajob_1",
-        events=[
-            {"event_type": "usage", "payload": payload, "seq": seq}
-            for seq, payload in enumerate(reported, start=1)
-        ],
+    rollup = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    rollup.extend(
+        {"event_type": "usage", "payload": payload, "seq": seq}
+        for seq, payload in enumerate(reported, start=1)
     )
-    assert rollup.output_tokens == 9
+    assert rollup.finish().output_tokens == 9
 
 
 @pytest.mark.parametrize(

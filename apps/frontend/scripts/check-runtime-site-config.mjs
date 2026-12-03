@@ -382,9 +382,17 @@ function assertRendered(variant, target, rendered) {
 
   const footer = textOf(html, 'footer');
   if (target.version) {
+    // The footer dates a deployment in US Eastern time, the zone of the time
+    // beside it; en-CA writes that date as YYYY-MM-DD.
+    const deployedDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(target.deployedAt));
     if (
       !footer.includes(target.version.slice(0, 7)) ||
-      !footer.includes(`${target.deployedAt.slice(0, 10)} UTC`) ||
+      !footer.includes(`${deployedDate} · `) ||
       !html.includes(`dateTime="${target.deployedAt}"`)
     ) {
       fail(`${where}: the footer does not show this deployment's version and date`);

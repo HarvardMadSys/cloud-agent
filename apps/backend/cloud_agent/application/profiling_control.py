@@ -79,9 +79,6 @@ KNOWN_OPERATIONS = frozenset(
     operation for group in SELECTABLE_OPERATIONS.values() for operation in group
 )
 
-#: What a request body names, so a typo is refused rather than silently
-#: selecting nothing.
-SELECTABLE_GROUPS = frozenset(SELECTABLE_OPERATIONS)
 
 #: Duration bounds. The UI offers four choices; the bounds are enforced here
 #: because a request that did not come from the UI is still a request.
@@ -182,18 +179,15 @@ class ProfilingControlService:
         *,
         control: ProfilingControl,
         deployment: str,
-        host_pool: Any = None,
     ) -> None:
         """Bind the service to one deployment's namespace.
 
         ``deployment`` comes from trusted configuration and never from a
         request: a caller that could name its namespace could read or stop
-        another deployment's experiment. ``host_pool`` is used only to validate
-        a target and to enumerate the hosts a scope expects to hear from.
+        another deployment's experiment.
         """
         self._control = control
         self._deployment = deployment
-        self._host_pool = host_pool
 
     @property
     def deployment(self) -> str:
@@ -578,7 +572,6 @@ __all__ = [
     "OPERATION_FILES_OPEN",
     "OPERATION_STARTUP",
     "OPERATION_TERMINAL_OPEN",
-    "SELECTABLE_GROUPS",
     "SELECTABLE_OPERATIONS",
     "STATUS_OFF",
     "STATUS_ON",

@@ -349,18 +349,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Keep the observer-only seam explicit for tests and call sites."""
         return self._kata_privileged_exec(spec, argv, **options)
 
-    def _guest_observer_snapshot(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        after_poll_seq: int | None = None,
-    ) -> guest_observer.GuestObserverSnapshot:
-        """Read an atomic status/size/guest-clock tuple from the root journal."""
-        try:
-            return self._guest_observer_controller(spec).snapshot(after_poll_seq=after_poll_seq)
-        except guest_observer.GuestObserverRuntimeError as exc:
-            raise SandboxError(str(exc)) from exc
-
     def member_window_journal_delta(
         self,
         spec: ChatSandboxSpec,
@@ -545,7 +533,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Return a bounded reader for hook marks inside one retained container."""
         if self.backend.runtime == KATA_RUNTIME:
             # Kata accepts marks only through the guest-root observer socket.
-            # The agent-owned compatibility file is deliberately not an
+            # The agent-owned mark file is deliberately not an
             # attribution authority in an untrusted sandbox.
             return tool_windows.ToolMarkReader(None)
         path = f"{CHAT_STATE_DIR}/{tool_windows.TOOL_MARK_FILE}"

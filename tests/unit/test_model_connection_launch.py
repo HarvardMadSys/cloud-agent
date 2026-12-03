@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import (
     ClaimedJob,
@@ -54,6 +55,7 @@ _ACCESS = ModelConnectionAccess(
 
 def _claim_body(**changes: object) -> dict[str, object]:
     body: dict[str, object] = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 1,

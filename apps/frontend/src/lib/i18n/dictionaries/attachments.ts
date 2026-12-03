@@ -1,0 +1,13 @@
+// The files a composer carries: each one's chip while it uploads, and the reason
+// when the composer refuses it before sending.
+
+export const attachmentsEn = {
+  'attach.uploading': 'uploading…',
+  'attach.fileCount': '{count} files',
+  'attach.remove': 'Remove {name}',
+  'attach.errorPath': 'unusable path',
+  'attach.errorEmpty': 'empty, not attached',
+  'attach.errorFileTooLarge': 'over {limit}, not attached',
+  'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
+  'attach.errorTooMany': 'over {limit} files, not attached',
+};

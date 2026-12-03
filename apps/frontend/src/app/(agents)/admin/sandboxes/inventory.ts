@@ -89,8 +89,7 @@ export function selectSandboxes(
       filters.activity === 'idle' &&
       (sandbox.state !== 'running' ||
         sandbox.active_attempt_count > 0 ||
-        (sandbox.active_operation_count ?? 0) > 0 ||
-        ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state ?? ''))
+        sandbox.active_operation_count > 0)
     )
       return false;
     const searchable = [

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// First, so the hoisted mock of the API client can use it.
+import { agentConfig } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,12 +26,13 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
   createAgentJob: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    models: ['qwen-test'],
-    github_connected: true,
-  }),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      github_connected: true,
+    }),
+  ),
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
@@ -117,24 +120,23 @@ function job(id: string, threadId: string): AgentJob {
     threadId,
     title: `Task ${threadId}`,
     prompt: 'Fix the issue',
-    state: 'succeeded',
+    state: 'done',
+    conversationState: 'idle',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
     branch: 'agent/task',
     runtime: 'claude-code',
     model: 'qwen-test',
-    spentUsd: 0,
-    hasLedger: false,
     sandbox: 'container',
-    attempts: [{ no: 1, status: 'done' }],
+    attempts: [{ no: 1, status: 'finished' }],
     currentAttemptNo: 1,
+    turnNo: 1,
     events: [],
     diffFiles: [],
     diffStat: { add: 0, del: 0 },
     gates: [],
-    usage: { tokensIn: '0', tokensOut: '0', cachePct: 0, turns: 1 },
-  } as unknown as AgentJob;
+  };
 }
 
 /** A conversation's view whose largest request names the conversation. */

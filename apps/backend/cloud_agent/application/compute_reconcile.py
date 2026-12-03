@@ -325,9 +325,6 @@ class ComputeReconciler:
         """Execute one claimed operation; public diagnostics contain no remote output."""
         try:
             kind = operation["kind"]
-            if kind == "preflight":
-                await self.acquisition.preflight(operation)
-                return
             allocation = await self.repository.get_allocation(operation["allocation_id"])
             if allocation is None:
                 raise ProviderError("allocation_not_found", "The allocation no longer exists")
@@ -378,8 +375,7 @@ class ComputeReconciler:
                     retry=30,
                 )
             elif code == "result_unknown" and (
-                operation["kind"] == "preflight"
-                or operation.get("result", {}).get("resource_ref")
+                operation.get("result", {}).get("resource_ref")
                 or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
             ):
                 await self._finish(
@@ -883,10 +879,7 @@ class ComputeReconciler:
                 and observation.expires_at is not None
                 and observation.expires_at > initial
             )
-            # A request recorded before its send time was kept is timed from now.
-            requested_at = (
-                _moment(operation.get("result", {}).get("extension_requested_at")) or _now()
-            )
+            requested_at = datetime.fromisoformat(operation["result"]["extension_requested_at"])
             if operation.get("result", {}).get("extension_response_received") or progressed:
                 await self._finish(
                     operation,
@@ -928,10 +921,7 @@ class ComputeReconciler:
                     "waiting",
                     "confirming_extension",
                     "Waiting to confirm the previous extension request.",
-                    result={
-                        "external_pending": True,
-                        "extension_requested_at": requested_at.isoformat(),
-                    },
+                    result={"external_pending": True},
                     retry=30,
                 )
             return

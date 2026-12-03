@@ -10,8 +10,6 @@ A read is recorded with ``via``:
   ``os.environ[...]``, ``.get``/``.pop``/``.setdefault``, ``in os.environ``,
   ``map(os.environ.get, NAMES)``, or the same through a mapping bound to
   ``os.environ`` (``source = env if env is not None else dict(os.environ)``).
-* ``compat`` — ``manager_env(...)`` or a mapping from
-  ``manager_environment(os.environ)``: raw, but a former name is accepted too.
 * ``resolver`` — ``setting_env(...)`` or a mapping from
   ``settings_environment()``: the adopted settings snapshot for a registered
   name, the environment otherwise.
@@ -54,13 +52,11 @@ import yaml
 if TYPE_CHECKING:
     from pathlib import Path
 
-Via = Literal["raw", "compat", "resolver", "copy", "helper"]
+Via = Literal["raw", "resolver", "copy", "helper"]
 
 #: Functions that read one variable by name, and what they read through.
-_NAMED_READERS: dict[str, Via] = {"manager_env": "compat", "setting_env": "resolver"}
-#: Functions that return an environment mapping when given ``os.environ``
-#: (``manager_environment``) or by themselves (``settings_environment``).
-_MAPPING_SOURCES: dict[str, Via] = {"manager_environment": "compat"}
+_NAMED_READERS: dict[str, Via] = {"setting_env": "resolver"}
+#: Functions that return an environment mapping by themselves.
 _MAPPING_FACTORIES: dict[str, Via] = {"settings_environment": "resolver"}
 _MAPPING_READS = frozenset({"get", "pop", "setdefault"})
 
@@ -231,9 +227,9 @@ class _Module:
                         self.constants.setdefault(local, imported[node.module][alias.name])
                     elif f"{node.module}.{alias.name}" in imported:
                         self.module_constants[local] = imported[f"{node.module}.{alias.name}"]
-                    if alias.name in (*_NAMED_READERS, *_MAPPING_SOURCES, *_MAPPING_FACTORIES):
+                    if alias.name in (*_NAMED_READERS, *_MAPPING_FACTORIES):
                         self.function_names[local] = alias.name
-        for name in (*_NAMED_READERS, *_MAPPING_SOURCES, *_MAPPING_FACTORIES):
+        for name in (*_NAMED_READERS, *_MAPPING_FACTORIES):
             self.function_names.setdefault(name, name)
 
     def kind(self, node: ast.AST) -> Literal["getenv", "environ"] | None:
@@ -323,8 +319,6 @@ class _Module:
             called = self.called(expr)
             if called in _MAPPING_FACTORIES:
                 return _MAPPING_FACTORIES[called]
-            if called in _MAPPING_SOURCES and expr.args and self.source_of(expr.args[0]):
-                return _MAPPING_SOURCES[called]
             if isinstance(expr.func, ast.Name) and expr.func.id == "dict" and expr.args:
                 return self.source_of(expr.args[0])
             if isinstance(expr.func, ast.Attribute) and expr.func.attr == "copy":
@@ -733,7 +727,6 @@ class _Module:
                 and not (
                     (isinstance(parent.func, ast.Name) and parent.func.id == "dict")
                     or (isinstance(parent.func, ast.Attribute) and parent.func.attr == "copy")
-                    or self.called(parent) in _MAPPING_SOURCES
                 )
             ):
                 return False  # used some other way: handed on or copied
@@ -948,7 +941,7 @@ def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[Env
         if found == handoffs:
             break
         handoffs = found
-    words = ("environ", *_NAMED_READERS, *_MAPPING_SOURCES, *_MAPPING_FACTORIES)
+    words = ("environ", *_NAMED_READERS, *_MAPPING_FACTORIES)
     received = {callee.split(":", 1)[0] for callee in handoffs}
     reads: list[EnvRead] = []
     for path in paths:

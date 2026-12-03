@@ -61,18 +61,30 @@ async def test_tool_output_and_a_message_holding_unstorable_text_are_stored(api:
     tool = await _post(
         api,
         turn,
-        "events",
+        "events:batch",
         {
-            "event_type": "tool_result",
-            "payload": {"tool_use_id": "toolu_1", "content": printed},
-            "event_seq": 1,
+            "events": [
+                {
+                    "event_type": "tool_result",
+                    "payload": {"tool_use_id": "toolu_1", "content": printed},
+                    "event_seq": 1,
+                }
+            ]
         },
     )
     message = await _post(
         api,
         turn,
-        "events",
-        {"event_type": "message", "payload": {"text": f"It printed {printed}"}, "event_seq": 2},
+        "events:batch",
+        {
+            "events": [
+                {
+                    "event_type": "message",
+                    "payload": {"text": f"It printed {printed}"},
+                    "event_seq": 2,
+                }
+            ]
+        },
     )
 
     assert tool.status_code == 201, tool.text
@@ -194,10 +206,9 @@ async def test_an_environment_test_whose_setup_printed_a_nul_is_recorded(api: Ap
     )
     assert queued.status_code == 201, queued.text
     attestation = _claim_body("environment-host")["attestation"]
-    attestation["runner_capabilities"].append("environment-v1")
     leased = await api.client.post(
         "/v1/agent/worker/environment-runs/claim",
-        json={"capabilities": ["environment-v1"], "attestation": attestation},
+        json={"capabilities": [], "attestation": attestation},
     )
     assert leased.status_code == 200, leased.text
     run = leased.json()
@@ -276,7 +287,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     }
     sandbox_manager = _sandbox_manager(
         {
-            "/health": {"capabilities": ["environment-v1"]},
+            "/health": {"capabilities": []},
             # Told the fence the preparation took before it may start the group.
             "/register": {},
             "environment/prepare": receipt,
@@ -288,7 +299,6 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     )
     # Only a host that can prepare the environment may claim the chat's turn.
     claim = _claim_body("w")
-    claim["attestation"]["runner_capabilities"].append("environment-v1")
     monkeypatch.setattr(pending_message_queue, "_claim_body", lambda _worker_id: claim)
     await api.start(job)
 

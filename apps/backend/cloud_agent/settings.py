@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
-from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, bootstrap_snapshot
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
+    InvalidSetting as InvalidSetting,
     Setting,
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
@@ -32,10 +32,6 @@ from cloud_agent.setting_definition import (
     _gitlab_redirect_uri,
     _numeric,
     _package_registry_url,
-)
-from cloud_agent_shared.sandbox_manager_compat import (
-    manager_env,
-    manager_environment,
 )
 
 if TYPE_CHECKING:
@@ -316,6 +312,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITHUB_APP_INSTALL_URL",
         url=True,
         check=_github_install_url,
+        hint="Use an https://github.com address.",
         description="An https://github.com URL, normally https://github.com/apps/<app-slug>/installations/new.",
     ),
     Setting(
@@ -349,6 +346,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITLAB_OAUTH_REDIRECT_URI",
         url=True,
         check=_gitlab_redirect_uri,
+        hint="Use an https:// address, or http://localhost for development.",
         description="The exact callback registered with GitLab. HTTPS, except http://localhost for development.",
     ),
     Setting(
@@ -423,9 +421,6 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
     ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    # The longest an idle usage collector waits on its wake-up before looking
-    # anyway.
-    _numeric("ledger_idle_s", "Usage idle check interval (seconds)", "Operations", 30.0, 1, 300),
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
@@ -757,14 +752,14 @@ def _encode(setting: Setting, value: SettingValue) -> Any:
 
 def _decode(
     encoded: Mapping[str, Any],
-    problems: list[str] | None = None,
+    problems: list[str],
     *,
     changed: Collection[str] = (),
 ) -> dict[str, SettingValue]:
-    """Decrypt and check a snapshot, strictly unless ``problems`` collects.
+    """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
-    With ``problems``, the snapshot is a stored row, read the way the release
-    after the one that saved it must be able to: a value this registry no
+    The snapshot is read the way the release after the one that saved it
+    must be able to: a value this registry no
     longer accepts (a narrower bound, a stricter URL rule) falls back to its
     default, and an ordering a stored pair breaks falls back to both defaults,
     each described in ``problems`` rather than refusing every setting at once.
@@ -791,7 +786,7 @@ def _decode(
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
-            if problems is None or setting.key in changed:
+            if setting.key in changed:
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
@@ -844,11 +839,6 @@ def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
         SETTINGS_BY_KEY[key].storage_key: _encode(SETTINGS_BY_KEY[key], value)
         for key, value in checked.items()
     }
-
-
-def validate_stored_settings(encoded: Mapping[str, Any]) -> None:
-    """Validate a merged snapshot inside the repository's locked transaction."""
-    _decode(encoded)
 
 
 def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
@@ -908,26 +898,12 @@ def initial_settings(
     """
     result: dict[str, Any] = {}
     values: dict[str, SettingValue] = {setting.key: setting.default for setting in SETTINGS}
-    imported: dict[str, SettingValue] = {}
-    if keys is None and os.environ.get("AGENT_COMPUTE_CONFIG"):
-        from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-        configuration = ComputeConfiguration.from_env()
-        imported = {
-            "compute.poll_seconds": configuration.poll_seconds,
-            "compute.observation_seconds": configuration.observation_seconds,
-        }
     for setting in SETTINGS:
         if keys is not None and setting.key not in keys and setting.storage_key not in keys:
             continue
-        value: Any = imported.get(setting.key, setting.default)
-        raw = manager_env(setting.env, "") if setting.env else ""
-        if (
-            raw == ""
-            and setting.env
-            and setting.empty_env_imports
-            and manager_env(setting.env) is not None
-        ):
+        value: Any = setting.default
+        raw = os.environ.get(setting.env, "") if setting.env else ""
+        if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
             value = ""
         elif raw:
             try:
@@ -940,7 +916,7 @@ def initial_settings(
                             f"({setting.env}): use at least {setting.minimum_bytes} bytes"
                         ) from None
                     raise ValueError(f"Invalid initial configuration for {setting.label}") from None
-                value = imported.get(setting.key, setting.default)
+                value = setting.default
                 if problems is not None:
                     problems.append(
                         f"{setting.env} is not a valid {setting.label}; imported the default"
@@ -999,7 +975,6 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
         "secret_configured": {
             setting.key: bool(values[setting.key]) for setting in SETTINGS if setting.secret
         },
-        "bootstrap": bootstrap_snapshot(values),
         "setup": setup_status(values),
     }
 
@@ -1059,8 +1034,6 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
         ]
         # A shared encryption key alone does not mean an optional provider is enabled.
         started = any(values[field] for field in fields if field != "source_control_encryption_key")
-        if key == "compute":
-            started = started or bool(os.environ.get("AGENT_COMPUTE_CONFIG"))
         groups.append(
             {
                 "key": key,
@@ -1091,7 +1064,7 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
         if _values is not None:
             return _values[key]
     if setting.env:
-        raw = manager_env(setting.env)
+        raw = os.environ.get(setting.env)
         if raw == "" and setting.empty_env_imports:
             return ""
         if raw:
@@ -1132,7 +1105,7 @@ def setting_env(name: str, default: str | None = None) -> str | None:
         if _values is not None and setting is not None:
             value = _values[setting.key]
             return str(value).lower() if isinstance(value, bool) else str(value)
-    return manager_env(name, default)
+    return os.environ.get(name, default)
 
 
 def public_api_url() -> str:
@@ -1163,7 +1136,7 @@ def public_api_url() -> str:
 
 def settings_environment() -> dict[str, str]:
     """Build a provider configuration mapping from bootstrap and saved settings."""
-    result = manager_environment(os.environ)
+    result = dict(os.environ)
     with _lock:
         if _values is not None:
             for env, setting in _SETTINGS_BY_ENV.items():

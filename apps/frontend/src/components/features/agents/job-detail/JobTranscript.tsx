@@ -36,7 +36,7 @@ function StoredTurnView({
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
-  threadId?: string;
+  threadId: string;
 }) {
   const { turn } = props;
   return (
@@ -226,7 +226,7 @@ export function JobTranscript({
         )}
 
         {runNote && job.state !== 'failed' ? (
-          <p className="mb-2 text-xs text-gray-400 dark:text-gray-500">{runNote}</p>
+          <p className="mb-2 text-xs text-muted">{runNote}</p>
         ) : null}
 
         {job.attempts.length > 1 ? (
@@ -244,9 +244,7 @@ export function JobTranscript({
                 ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`
                 : ''}
             </summary>
-            <p className="mt-2 text-gray-400 dark:text-gray-500">
-              {t('conversation.executionHistoryHint')}
-            </p>
+            <p className="mt-2 text-muted">{t('conversation.executionHistoryHint')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {job.attempts.map((attempt) => (
                 <button
@@ -308,7 +306,7 @@ export function JobTranscript({
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-              Waiting to start
+              {t('jobPage.waitingToStart')}
             </div>
           ) : null}
         </div>
@@ -330,10 +328,10 @@ export function JobTranscript({
         <div className="mt-2">
           <button
             type="button"
-            onClick={() => openRun(job.id, job.turnNo ?? 1)}
-            className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            onClick={() => openRun(job.id, job.turnNo)}
+            className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
-            View execution
+            {t('transcript.viewExecution')}
           </button>
         </div>
 

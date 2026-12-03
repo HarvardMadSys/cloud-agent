@@ -10,6 +10,8 @@ tested directly rather than through a server.
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -68,60 +70,11 @@ class TestNetPolicy:
         assert httpx.URL(endpoint.origin).host == endpoint.host
         assert net_policy.dial_host(endpoint.host) == endpoint.host
 
-    @pytest.mark.parametrize(
-        ("base", "other", "expected"),
-        [
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:443/messages?session=1#tools",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:443/mcp",
-                "https://[2606:4700:4700::1111]/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:8443/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1001]/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "http://[2606:4700:4700::1111]/messages",
-                False,
-            ),
-        ],
-    )
-    def test_ipv6_same_origin_uses_scheme_host_and_effective_port(
-        self, base: str, other: str, expected: bool
-    ) -> None:
-        """Default ports match, while a different host, scheme or port does not."""
-        assert net_policy.normalize_url(base).same_origin(other) is expected
-
     @pytest.mark.parametrize("port", ["", ":443", ":8443"])
-    def test_ipv6_redirects_and_resources_accept_the_same_authority(self, port: str) -> None:
-        """Credential origin and resource checks use valid bracketed authorities."""
+    def test_ipv6_resources_accept_the_same_authority(self, port: str) -> None:
+        """Resource checks use valid bracketed authorities."""
         endpoint = net_policy.normalize_url(f"https://[2606:4700:4700::1111]{port}/mcp")
         target = f"{endpoint.origin}/mcp/messages?session=1"
-        redirect = net_policy.validate_redirect(
-            endpoint,
-            target,
-            net_policy.EgressPolicy(),
-            hops=1,
-            credential_origin=endpoint.origin,
-        )
-        assert httpx.URL(redirect.url).host == endpoint.host
         assert net_policy.resource_covers(endpoint.url, target)
 
     @pytest.mark.parametrize(
@@ -309,18 +262,6 @@ class TestNetPolicy:
         policy = net_policy.EgressPolicy(allowed_hosts=frozenset({"bridge.internal"}))
         assert net_policy.check_addresses("bridge.internal", ["10.0.0.5"], policy) == ("10.0.0.5",)
 
-    def test_credential_headers_cannot_be_overridden_into_a_redirect(self) -> None:
-        """A redirect leaving the credential's origin is refused, not followed."""
-        endpoint = net_policy.normalize_url("https://mcp.example.com/mcp")
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.validate_redirect(
-                endpoint,
-                "https://evil.example.net/mcp",
-                net_policy.EgressPolicy(),
-                hops=1,
-                credential_origin=endpoint.origin,
-            )
-
     def test_strips_control_headers_a_connection_may_not_set(self) -> None:
         """Host, Cookie and forwarding headers are ours, not a user's."""
         cleaned = net_policy.sanitize_headers(
@@ -434,7 +375,6 @@ class TestConfigImport:
             """
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
 
     def test_one_bad_entry_does_not_lose_the_others(self) -> None:
@@ -456,7 +396,6 @@ class TestConfigImport:
             '"env":{"API_KEY":"${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
@@ -468,11 +407,34 @@ class TestConfigImport:
             '"headers":{"Authorization":"Bearer ${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.auth_kind.value == "static"
         assert draft.header_auth.header_name == "Authorization"
         assert draft.header_auth.scheme == "Bearer"
         assert draft.secrets[0].value is None
+
+    def test_an_http_sse_transport_is_refused_by_name_and_not_offered(self) -> None:
+        """The 2024-11-05 transport is named, with Streamable HTTP as the way on."""
+        from cloud_agent.application import mcp_connection_inputs as inputs
+        from cloud_agent.domain.errors import Refused
+        from cloud_agent.mcp.models import HTTP_SSE_UNSUPPORTED
+
+        with pytest.raises(Refused) as refused:
+            inputs.parse_transport("http-sse")
+        assert refused.value.message == HTTP_SSE_UNSUPPORTED
+        with pytest.raises(Refused) as unknown:
+            inputs.parse_transport("carrier-pigeon")
+        assert "streamable-http" in unknown.value.message
+        assert "http-sse" not in unknown.value.message
+
+    @pytest.mark.parametrize("declared", ["sse", "http+sse"])
+    def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
+        """Importing it would save a connection the platform never opens."""
+        entry = {"type": declared, "url": "https://docs.example/sse"}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"old": entry}}))
+        assert result.drafts == ()
+        [(name, reason)] = result.rejected
+        assert name == "old"
+        assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
 
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""

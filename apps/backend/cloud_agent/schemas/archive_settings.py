@@ -70,9 +70,8 @@ class SandboxArchiveSettingsResponse(BaseModel):
 class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
     """Heartbeat copy. Includes the secret and omits empty credential fields.
 
-    Older sandbox managers reject unknown policy keys. An unset access key must not
-    appear on the wire; a set key is delivered only to a sandbox manager that can
-    apply it. The admin configured flag is not part of this payload.
+    An unset access key does not appear on the wire. The admin configured flag
+    is not part of this payload.
     """
 
     aws_secret_access_key: str = ""
@@ -86,8 +85,6 @@ class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
             data.pop("aws_secret_access_key", None)
         data.pop("aws_secret_access_key_configured", None)
         # Only an explicit opt-out goes on the wire; omission is the default.
-        # Older sandbox managers reject the key, so the heartbeat never sends
-        # the opt-out to a host that lacks the checkpoint capability.
         if not (data.get("enabled") and data.get("checkpoints_enabled") is False):
             data.pop("checkpoints_enabled", None)
         return data

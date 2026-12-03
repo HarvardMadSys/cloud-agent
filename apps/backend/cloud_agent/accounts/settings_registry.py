@@ -213,8 +213,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "smtp",
         env="AGENT_LOCAL_EMAIL_PROVIDER",
-        description="smtp, tencent_ses, or the name of a registered provider. No fallback "
-        "between them.",
+        description="smtp or tencent_ses. No fallback between them.",
     ),
     Setting("accounts.smtp_host", "SMTP host", CATEGORY, "", env="AGENT_SMTP_HOST"),
     _numeric(

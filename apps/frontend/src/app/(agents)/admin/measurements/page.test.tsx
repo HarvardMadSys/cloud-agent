@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -97,6 +96,8 @@ import {
 } from '@/lib/api/adminMeasurements';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { runnerPool } from '@/test/runnerPool';
+import { runnerHost } from '@/test/runnerHost';
 
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {
@@ -269,31 +270,19 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
 }
 
 function host(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
+  return runnerHost({
     host: 'host-a',
     active: true,
     last_worker_id: 'worker-1',
     first_seen_at: '2026-09-21T09:00:00Z',
     last_seen_at: '2026-09-21T10:00:00Z',
     seconds_since_seen: 2,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: [],
     slots_total: 2,
-    slots_used: 0,
     runner_version: '1.0.0',
-    sandbox_manager_url: null,
     last_heartbeat_at: '2026-09-21T10:00:00Z',
     sandbox_runtime: 'io.containerd.kata.v2',
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
-    capacity_epoch: null,
-    capacity: null,
     ...overrides,
-  };
+  });
 }
 
 beforeEach(() => {
@@ -326,12 +315,9 @@ beforeEach(() => {
   // The control card reads on mount in every test; an unmocked read would
   // reject and the page would render a state no test asked for.
   vi.mocked(getProfilingControl).mockResolvedValue(control());
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue({
-    hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })],
-    active_host: null,
-    runtime_versions: {},
-    observed_at: '2026-09-21T10:00:00Z',
-  });
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({ hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })] }),
+  );
 });
 afterEach(cleanup);
 
@@ -1015,17 +1001,16 @@ describe('measurement collection control', () => {
   });
 
   it('offers enrolled online runners without obsolete registrations', async () => {
-    vi.mocked(getAgentRunnerHosts).mockResolvedValue({
-      hosts: [
-        host(),
-        host({ host: 'old-runner', status: 'offline' }),
-        host({ host: 'not-enrolled', enrolled: false }),
-        host({ host: 'draining-runner', status: 'draining' }),
-      ],
-      active_host: null,
-      runtime_versions: {},
-      observed_at: '2026-09-22T00:00:00Z',
-    });
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+      runnerPool({
+        hosts: [
+          host(),
+          host({ host: 'old-runner', status: 'offline' }),
+          host({ host: 'not-enrolled', enrolled: false }),
+          host({ host: 'draining-runner', status: 'draining' }),
+        ],
+      }),
+    );
     render(<AdminMeasurementsPage />);
     await openForm();
     const hosts = optionNames(screen.getByLabelText('Host'));

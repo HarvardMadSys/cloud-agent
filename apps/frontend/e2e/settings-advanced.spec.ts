@@ -39,13 +39,22 @@ test.beforeEach(async ({ page, request }) => {
         })),
         values: Object.fromEntries(FIELDS.map(([key, , , , value]) => [key, value])),
         secret_configured: {},
-        bootstrap: [],
         setup: { required: false, groups: [], bootstrap_missing: [] },
       },
     }),
   );
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({ json: { hosts: [], host_setting_definitions: [], runtime_versions: {} } }),
+    route.fulfill({
+      json: {
+        hosts: [],
+        active_host: null,
+        execution_profile: 'untrusted-kata-v1',
+        host_settings: {},
+        host_setting_definitions: [],
+        runtime_versions: {},
+        observed_at: null,
+      },
+    }),
   );
   await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
     route.fulfill({ json: null }),

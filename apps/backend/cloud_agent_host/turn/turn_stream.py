@@ -72,7 +72,7 @@ def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
 
     ``None`` is a real answer, not a failure: a turn whose sandbox manager returned no
     summary was not measured, and a synthesized empty snapshot would store
-    "this turn used nothing" -- a claim nobody made. The attempt's legacy
+    "this turn used nothing" -- a claim nobody made. The attempt's
     resource row already says "no member totals were attributed", so silence
     here leaves the two consistent.
     """

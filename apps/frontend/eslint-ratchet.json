@@ -21,11 +21,11 @@
     {
       "files": ["scripts/check-runtime-site-config.mjs"],
       "rules": {
-        "complexity": ["error", 22],
+        "complexity": ["error", 20],
         "max-lines": [
           "error",
           {
-            "max": 950
+            "max": 876
           }
         ]
       }
@@ -35,9 +35,14 @@
         "src/app/(agents)/admin/database/DatabaseExplorer.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/app/(agents)/admin/usage/page.tsx",
-        "src/app/(agents)/layout.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx"
       ],
+      "rules": {
+        "complexity": ["error", 16]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/job-detail/JobDetailHeader.tsx"],
       "rules": {
         "complexity": ["error", 16]
       }
@@ -47,9 +52,10 @@
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
-        "src/components/features/agents/job-detail/JobDetailHeader.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
-        "src/components/features/agents/trajectory/trajectory.ts"
+        "src/components/features/agents/trajectory/trajectory.ts",
+        "src/app/(agents)/admin/conversations/page.tsx",
+        "src/components/features/agents/conversation/conversationTurnNavigation.ts"
       ],
       "rules": {
         "complexity": ["error", 17]
@@ -59,10 +65,8 @@
       "files": [
         "src/app/(agents)/admin/conversations/\\[threadId\\]/page.tsx",
         "src/app/(agents)/admin/conversations/filters.ts",
-        "src/app/(agents)/admin/conversations/page.tsx",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
-        "src/components/features/agents/useAgentJobs.ts",
         "src/components/features/teams/TeamDetails.tsx",
         "src/lib/pluginConfiguration.ts"
       ],
@@ -74,8 +78,8 @@
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/sidebar/AddWorkspace.tsx",
-        "src/components/features/agents/agentPush.ts",
-        "src/lib/workspaceLink.ts"
+        "src/lib/workspaceLink.ts",
+        "src/lib/api/client.ts"
       ],
       "rules": {
         "complexity": ["error", 19]
@@ -83,11 +87,13 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
-        "src/components/features/teams/JoinTeamView.tsx"
+        "src/components/features/teams/JoinTeamView.tsx",
+        "src/components/features/agents/job-detail/JobTranscript.tsx"
       ],
       "rules": {
         "complexity": ["error", 20]
@@ -96,7 +102,8 @@
     {
       "files": [
         "src/components/features/agents/AgentNotifications.tsx",
-        "src/components/features/agents/environment/EnvironmentManager.tsx"
+        "src/components/features/agents/environment/EnvironmentManager.tsx",
+        "src/components/features/agents/trajectory/AssistantStepDetails.tsx"
       ],
       "rules": {
         "complexity": ["error", 21]
@@ -116,7 +123,8 @@
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
-        "src/lib/api/agents/terminals.ts"
+        "src/lib/api/agents/terminals.ts",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -124,12 +132,10 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/components/features/agents/conversation/conversationTurnNavigation.ts",
-        "src/components/features/agents/job-detail/JobTranscript.tsx",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
-        "src/components/features/settings/ProfileSettings.tsx"
+        "src/components/features/settings/ProfileSettings.tsx",
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -138,10 +144,8 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/lib/api/client.ts"
+        "src/components/features/agents/composer/PendingMessageQueue.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]
@@ -151,25 +155,23 @@
       "files": [
         "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
-        "src/lib/api/agentChanges.ts"
+        "src/lib/api/agentChanges.ts",
+        "src/components/features/agents/job-detail/GitPanel.tsx"
       ],
       "rules": {
         "complexity": ["error", 26]
       }
     },
     {
-      "files": [
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
-        "src/components/features/agents/mcp/McpAddDialog.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpAddDialog.tsx"],
       "rules": {
         "complexity": ["error", 27]
       }
     },
     {
       "files": [
-        "src/components/features/agents/conversation/ChatMessages.tsx",
-        "src/components/features/agents/job-detail/GitPanel.tsx"
+        "src/app/(agents)/admin/hosts/capacity.ts",
+        "src/components/features/agents/conversation/ChatMessages.tsx"
       ],
       "rules": {
         "complexity": ["error", 28]
@@ -186,12 +188,15 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
       "rules": {
         "complexity": ["error", 31]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/sidebar/AccountMenu.tsx"],
+      "rules": {
+        "complexity": ["error", 32]
       }
     },
     {
@@ -204,10 +209,14 @@
       }
     },
     {
+      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "rules": {
+        "complexity": ["error", 33]
+      }
+    },
+    {
       "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
         "src/app/(agents)/admin/hosts/page.tsx",
-        "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
       ],
       "rules": {
@@ -215,23 +224,34 @@
       }
     },
     {
-      "files": ["src/components/features/agents/composer/RepositoryPicker.tsx"],
+      "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
+      "rules": {
+        "complexity": ["error", 34]
+      }
+    },
+    {
+      "files": [
+        "src/app/(agents)/admin/settings/page.tsx",
+        "src/components/features/agents/composer/RepositoryPicker.tsx"
+      ],
       "rules": {
         "complexity": ["error", 36]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/measurements/page.tsx",
-        "src/app/(agents)/admin/settings/page.tsx",
-        "src/components/features/agents/trajectory/agentLiveStatus.ts"
-      ],
+      "files": ["src/components/features/agents/trajectory/agentLiveStatus.ts"],
+      "rules": {
+        "complexity": ["error", 36]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
       "rules": {
         "complexity": ["error", 37]
       }
     },
     {
-      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": {
         "complexity": ["error", 39]
       }
@@ -239,40 +259,37 @@
     {
       "files": [
         "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
-        "src/components/features/agents/goal/GoalBar.tsx",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
+        "src/components/features/agents/goal/GoalBar.tsx"
       ],
       "rules": {
         "complexity": ["error", 41]
       }
     },
     {
+      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "rules": {
+        "complexity": ["error", 42]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
+      "rules": {
+        "complexity": ["error", 43]
+      }
+    },
+    {
       "files": [
-        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/conversation/useSideChatSession.ts"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/AssistantStepDetails.tsx"],
-      "rules": {
-        "complexity": ["error", 45]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/conversation/LedgerUsage.tsx"],
-      "rules": {
-        "complexity": ["error", 46]
-      }
-    },
-    {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResources.tsx",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/trajectory/trajectoryProtocol.ts"
       ],
       "rules": {
@@ -289,10 +306,13 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/sandboxes/sandboxActions.ts",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
+      "rules": {
+        "complexity": ["error", 52]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
         "complexity": ["error", 56]
       }
@@ -309,52 +329,55 @@
     {
       "files": ["src/components/features/agents/trajectory/RunDetails.tsx"],
       "rules": {
-        "complexity": ["error", 65]
+        "complexity": ["error", 62]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/sandboxes/SandboxManagement.tsx",
-        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 71]
+        "complexity": ["error", 66]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/sandboxes/SandboxManagement.tsx"],
+      "rules": {
+        "complexity": ["error", 70]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/JobDetail.tsx"],
+      "rules": {
+        "complexity": ["error", 75]
       }
     },
     {
       "files": ["src/components/features/agents/conversation/SideChat.tsx"],
       "rules": {
-        "complexity": ["error", 78]
+        "complexity": ["error", 75]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
+      "rules": {
+        "complexity": ["error", 77]
       }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
       "rules": {
-        "complexity": ["error", 79]
+        "complexity": ["error", 78]
       }
     },
     {
       "files": ["src/components/features/agents/adapt/events.ts"],
       "rules": {
-        "complexity": ["error", 80]
+        "complexity": ["error", 79]
       }
     },
     {
       "files": ["src/components/features/agents/conversation/activityOverview.ts"],
       "rules": {
         "complexity": ["error", 81]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": {
-        "complexity": ["error", 84]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/JobDetail.tsx"],
-      "rules": {
-        "complexity": ["error", 83]
       }
     },
     {
@@ -369,7 +392,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1192
+            "max": 1188
           }
         ]
       }
@@ -380,7 +403,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1534
+            "max": 1488
           }
         ]
       }
@@ -391,7 +414,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1287
+            "max": 1256
           }
         ]
       }
@@ -402,7 +425,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1118
+            "max": 1116
           }
         ]
       }
@@ -435,7 +458,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1196
+            "max": 1155
           }
         ]
       }
@@ -446,7 +469,7 @@
         "max-lines": [
           "error",
           {
-            "max": 881
+            "max": 869
           }
         ]
       }
@@ -457,7 +480,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1032
+            "max": 1021
           }
         ]
       }
@@ -468,7 +491,7 @@
         "max-lines": [
           "error",
           {
-            "max": 999
+            "max": 995
           }
         ]
       }
@@ -479,7 +502,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1127
+            "max": 1114
           }
         ]
       }
@@ -501,7 +524,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1005
+            "max": 983
           }
         ]
       }
@@ -512,7 +535,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1019
+            "max": 955
           }
         ]
       }
@@ -523,7 +546,7 @@
         "max-lines": [
           "error",
           {
-            "max": 835
+            "max": 819
           }
         ]
       }
@@ -534,7 +557,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1322
+            "max": 1168
           }
         ]
       }
@@ -545,7 +568,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1226
+            "max": 1085
           }
         ]
       }

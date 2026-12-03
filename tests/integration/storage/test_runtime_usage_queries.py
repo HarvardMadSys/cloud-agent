@@ -170,7 +170,7 @@ async def test_a_finished_connection_turn_shows_its_agents_tokens(db, store, adm
     await _settle(db, [first["id"], follow_up["id"]], START)
 
     async with _client(store, owner="owner-one") as client:
-        mine = await client.get("/v1/agent/usage/tokens", params={"all": "true"})
+        mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
@@ -236,7 +236,7 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
     await _settle(db, [first["id"], follow_up["id"]], START)
 
     async with _client(store, owner="owner-one") as client:
-        mine = await client.get("/v1/agent/usage/tokens", params={"all": "true"})
+        mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
@@ -260,7 +260,7 @@ async def test_another_owners_turns_are_not_in_mine(db, store, admin_token):
     await _turn(db, store, user_id="owner-one")
     await _turn(db, store, user_id="owner-two")
     async with _client(store, owner="owner-two") as client:
-        body = (await client.get("/v1/agent/usage/tokens", params={"all": "true"})).json()
+        body = (await client.get("/v1/agent/usage/tokens", params={"range": "all"})).json()
     assert body["summary"]["run_count"] == 1
     assert body["summary"]["totals"]["tokens_out"] == 10
 
@@ -479,8 +479,7 @@ async def _run_at(db, store, created_at: datetime, *, user_id: str = "owner-one"
 async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
     """Batches read every selected run once, in order, with its attempts' usage.
 
-    The first run an all-time range starts from is the cohort's own: a Fork's
-    copy and another owner's run are neither counted nor where it starts.
+    A Fork's copy and another owner's run are not counted.
     """
     day = datetime(2026, 9, 1, tzinfo=UTC)
     until = day + timedelta(days=3, hours=18)
@@ -498,9 +497,6 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
         )
     await _run_at(db, store, day - timedelta(days=9), user_id="owner-two")
     await _run_at(db, store, until)
-
-    assert await store.admin_usage.first_run_at("owner-one") == day + timedelta(hours=10)
-    assert await store.admin_usage.first_run_at("nobody") is None
 
     async def batches(**changes) -> list[tuple[list[dict], list[dict]]]:
         arguments = {

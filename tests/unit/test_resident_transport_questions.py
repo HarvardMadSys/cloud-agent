@@ -83,7 +83,6 @@ def test_retained_http_launch_refreshes_the_trusted_bridge_without_mcp(
         sandbox_id="asbx_retained",
         generation=1,
         runtime_id=runtime_id,
-        shared_live=True,
     )
     launch = ResidentLaunch(
         thread_id="athr_retained",

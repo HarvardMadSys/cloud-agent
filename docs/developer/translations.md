@@ -137,7 +137,6 @@ UI labels shown in bold, API fields, states and command names stay in English.
 | checkout (noun / verb) | 本地仓库、仓库副本 / 检出 |
 | stack | 一套服务、环境 |
 | provider | 服务商 |
-| inference grant | 推理授权 |
 | credential | 凭据 |
 | token | 令牌 |
 | relay, tunnel | 中继、隧道 |

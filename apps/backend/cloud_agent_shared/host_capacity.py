@@ -88,8 +88,8 @@ def memory_usage(*, total_bytes: int | None, available_bytes: int | None) -> Mem
 
 #: Missing-measurement vocabulary for storage. The first four are the runner's
 #: to produce; ``invalid_sample`` is the control plane's verdict on a sub-block
-#: that failed validation, and ``not_reported`` is what an older runner's
-#: silence reads as. Every member is explained on the page, so this is closed.
+#: that failed validation, and ``not_reported`` is what a runner's silence
+#: reads as. Every member is explained on the page, so this is closed.
 STORAGE_MISSING_DISABLED: Final = "disabled"
 STORAGE_MISSING_UNSUPPORTED: Final = "unsupported"
 STORAGE_MISSING_UNVERIFIED: Final = "unverified"

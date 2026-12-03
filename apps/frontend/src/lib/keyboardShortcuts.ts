@@ -66,7 +66,7 @@ export function isReservedShortcut(binding: ShortcutBinding): boolean {
   return (binding.shift ? RESERVED_SHIFT_KEYS : RESERVED_KEYS).has(binding.key);
 }
 
-export function isShortcutBinding(value: unknown): value is ShortcutBinding {
+function isShortcutBinding(value: unknown): value is ShortcutBinding {
   if (!value || typeof value !== 'object') return false;
   const binding = value as Partial<ShortcutBinding>;
   return (

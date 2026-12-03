@@ -39,7 +39,7 @@ export function SkillEditor({
     event.preventDefault();
     if (busy) return;
     setError(null);
-    if (new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
+    if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
       setError(`Skill instructions must be no larger than ${formatBytes(limits.max_skill_bytes)}.`);
       return;
     }
@@ -85,7 +85,7 @@ export function SkillEditor({
           Name
           <input
             required
-            maxLength={limits.max_name_length}
+            maxLength={limits?.max_name_length}
             value={name}
             disabled={busy}
             onChange={(event) => setName(event.target.value)}
@@ -97,7 +97,7 @@ export function SkillEditor({
           Description
           <textarea
             required
-            maxLength={limits.max_description_length}
+            maxLength={limits?.max_description_length}
             rows={2}
             value={description}
             disabled={busy}
@@ -121,7 +121,7 @@ export function SkillEditor({
             className={`${SKILL_FIELD} font-mono leading-relaxed`}
           />
           <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-            Markdown supported · up to {formatBytes(limits.max_skill_bytes)}.
+            Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
           </span>
         </label>
         <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />

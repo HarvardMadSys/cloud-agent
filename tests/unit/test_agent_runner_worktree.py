@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.service.local_settings import source_import_max_bytes
@@ -247,6 +248,7 @@ def test_an_unusable_base_name_is_left_unpinned(tmp_path: Path, remote):
 
 def test_the_claim_keeps_the_conversations_base_branch():
     body = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 1,

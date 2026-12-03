@@ -7,7 +7,8 @@ import json
 import asyncpg
 import pytest
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import _db_config, store as store
+from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -18,11 +19,15 @@ _THIS = "0048_sandbox_plugins"
 
 async def test_plugin_upgrade_defaults_and_rollback_preserve_existing_chats(store):
     """Older writers can omit plugins; rollback removes only the new column."""
-    job = await _create_job(store, setup_script="npm ci", metadata={"origin": "test"})
-    config = _db_config()
+    job = await _create_job(store, metadata={"origin": "test"})
+    config = db_config()
     downgrade_to(config, _BEFORE)
     conn = await asyncpg.connect(**config)
     try:
+        # A chat from before environments, with its own setup script.
+        await conn.execute(
+            "UPDATE agent_threads SET setup_script = 'npm ci' WHERE id = $1", job["thread_id"]
+        )
         original_memory = dict(
             await conn.fetchrow(
                 "INSERT INTO agent_user_memories (user_id, portrait, memories) "

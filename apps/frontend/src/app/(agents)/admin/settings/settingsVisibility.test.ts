@@ -47,7 +47,7 @@ describe('provider-aware setting visibility', () => {
       shown: [...SES, ...CREDENTIALS],
     },
     {
-      case: 'a registered mail provider',
+      case: 'an unknown mail provider',
       values: { 'accounts.email_provider': 'acme' },
       shown: [],
     },
@@ -57,7 +57,7 @@ describe('provider-aware setting visibility', () => {
       shown: [...SMTP, ...SMS],
     },
     {
-      case: 'phone sign-in on with a registered provider',
+      case: 'phone sign-in on with an unknown provider',
       values: { 'accounts.sms_enabled': true, 'accounts.sms_provider': 'acme-sms' },
       shown: [...SMTP, ...SMS],
     },

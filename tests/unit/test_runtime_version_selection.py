@@ -393,7 +393,6 @@ def _full_claim() -> WorkerClaimResponse:
             "activation_generation": 1,
             "process_generation": 1,
         },
-        mcp_token="t",
         clone_token="c",
         mcp_bindings=["docs"],
         sandbox_mcp_servers=[

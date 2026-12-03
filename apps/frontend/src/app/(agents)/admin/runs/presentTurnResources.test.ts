@@ -400,7 +400,6 @@ describe('not collected', () => {
     expect(cells.state.text).toBe('Not collected');
     expect(cells.state.text).not.toBe('0');
     expect(cells.completeness).toBe('unavailable');
-    expect(runResourceCells(undefined).state.text).toBe('Not collected');
   });
 });
 

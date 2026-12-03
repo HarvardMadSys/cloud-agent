@@ -29,7 +29,6 @@ from cloud_agent.providers.compute.setup_tunnels import (
     tunnel_username,
 )
 from cloud_agent.settings import text_setting
-from cloud_agent_shared.sandbox_manager_compat import manager_environment
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -322,8 +321,7 @@ class AutomaticComputeSetup:
         return connection
 
     async def _reserved_ports(self, bind: str) -> set[int]:
-        """Honor legacy and custom routes as well as generated route identities."""
-        profiles = list(self.configuration.profiles.values())
+        """Honor custom routes as well as generated route identities."""
         rows = await self.repository.list_deployment_profiles()
         ports = set()
         for row in rows:
@@ -332,30 +330,15 @@ class AutomaticComputeSetup:
                 ports.add(int(automatic["reverse_port"]))
             elif not automatic:
                 template = await self.resolver.resolve(f"stored-profile:{row['id']}:environment")
-                values = manager_environment(
-                    {
-                        key: value
-                        for key, value in dotenv_values(
-                            stream=io.StringIO(template), interpolate=False
-                        ).items()
-                        if value is not None
-                    }
-                )
-                if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
-                    ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
-        for profile in profiles:
-            template = await self.resolver.resolve(profile.environment_ref)
-            values = manager_environment(
-                {
+                values = {
                     key: value
                     for key, value in dotenv_values(
                         stream=io.StringIO(template), interpolate=False
                     ).items()
                     if value is not None
                 }
-            )
-            if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
-                ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
+                if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
+                    ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
         return ports
 
     def _assets(

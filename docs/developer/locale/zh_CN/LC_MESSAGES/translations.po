@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:18+0000\n"
+"POT-Creation-Date: 2026-11-29 01:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -434,14 +434,6 @@ msgstr ""
 
 #: ../developer/translations.md
 msgid "服务商"
-msgstr ""
-
-#: ../developer/translations.md
-msgid "inference grant"
-msgstr ""
-
-#: ../developer/translations.md
-msgid "推理授权"
 msgstr ""
 
 #: ../developer/translations.md

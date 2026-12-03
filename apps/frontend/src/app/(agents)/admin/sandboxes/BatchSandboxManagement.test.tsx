@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -32,6 +33,7 @@ function detail(id: string, overrides: Partial<AdminSandbox> = {}): AdminSandbox
   return {
     observed_at: observedAt,
     sandbox: {
+      ...SANDBOX_DEFAULTS,
       id,
       origin_thread_id: `thread-${id}`,
       title: `Session ${id}`,
@@ -60,6 +62,7 @@ function detail(id: string, overrides: Partial<AdminSandbox> = {}): AdminSandbox
       ...overrides,
     },
     members: [],
+    deletion_attempts: [],
   };
 }
 

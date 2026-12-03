@@ -44,9 +44,6 @@ _ARG_PIN = re.compile(r"^ARG ([A-Z0-9_]+_VERSION)=(\S+)$", re.MULTILINE)
 #: `ARG NAME_VERSIONS=...` — a menu argument a build could set apart from its pin.
 _ARG_MENU = re.compile(r"^ARG ([A-Z0-9_]+_VERSIONS)=", re.MULTILINE)
 
-#: `NAME="$(env_or_dotenv NAME)"` — a configuration read of a runtime version.
-_SCRIPT_READ = re.compile(r"env_or_dotenv ([A-Z0-9_]+_VERSIONS?)\)")
-
 #: `check claude "${CLAUDE_CODE_VERSION}"` at the end of the image build.
 _VERIFIED = re.compile(r'check \S+ "\$\{([A-Z0-9_]+_VERSION)\}"')
 
@@ -56,19 +53,6 @@ _INSTALL = re.compile(r'install-runtimes\.sh \S+ \S+ \S+ "\$\{([A-Z0-9_]+_VERSIO
 
 def _pins() -> dict[str, str]:
     return dict(_ARG_PIN.findall(DOCKERFILE.read_text()))
-
-
-def test_the_deploy_script_passes_no_runtime_version_to_the_build() -> None:
-    """A version only one host's build received is one no other side attests."""
-    script = SANDBOX_HOST.read_text()
-
-    assert _SCRIPT_READ.findall(script) == [], (
-        "deploy/host/sandbox_host.sh reads a runtime version from the host's "
-        "configuration; the image's versions are the Dockerfile's reviewed pins"
-    )
-    assert "--build-arg" not in script, (
-        "deploy/host/sandbox_host.sh passes a build argument to the sandbox image"
-    )
 
 
 def test_every_pin_is_verified_against_the_installed_binary() -> None:

@@ -10,18 +10,20 @@ from __future__ import annotations
 
 import contextlib
 import os
+import random
 import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable, WorkWaitUnsupported
+from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     SandboxBackend,
     SandboxError,
     build_backend_from_env,
 )
+from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_host.host_capacity import (
     HostCapacityCollector,
     build_storage_probe,
@@ -43,7 +45,7 @@ from cloud_agent_host.sandbox_manager_client import (
 from cloud_agent_host.service import incident_relay
 from cloud_agent_host.service.enrollment import HostHeartbeat, ensure_enrolled
 from cloud_agent_host.service.host_capabilities import (
-    _advertised_host_capabilities,
+    _environment_host_capabilities,
     _shared_live_deployment_ready,
     _shared_live_host_capabilities,
     _shared_live_ready_file,
@@ -51,7 +53,6 @@ from cloud_agent_host.service.host_capabilities import (
 )
 from cloud_agent_host.service.host_control import (
     claim_payload,
-    keepalive_client,
     release_turn,
     wait_for_work,
 )
@@ -79,7 +80,7 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import manager_env
+from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -99,15 +100,19 @@ logger = get_logger("cloud_agent_host.runner")
 FIRST_SETTINGS_WAIT_S = 30.0
 
 
-#: How long a host polls before asking again for the wait endpoint a control
-#: plane did not have. Hosts deploy first, so this is the rest of a rollout.
-WORK_WAIT_RETRY_S = 300.0
-
-
 #: The root profiling operation covering one attempt's startup chain, from the
 #: claim request to the moment the prompt is handed to the resident CLI. It is
 #: the name an experiment lists in its run descriptor's `operations`.
 STARTUP_OPERATION = "attempt.startup"
+
+
+def _jittered(interval_s: float) -> float:
+    """A random half to all of ``interval_s``, never more.
+
+    Hosts released together, by a control plane that restarted or a listener
+    that reconnected, would otherwise claim together at every interval after.
+    """
+    return interval_s * random.uniform(0.5, 1.0)
 
 
 class _WorkWaiter:
@@ -115,11 +120,11 @@ class _WorkWaiter:
 
     Each wait passes the token the previous one returned, which predates the
     claim that just found nothing; anything queued since has advanced it, so
-    nothing that claim missed waits out an interval. Waits no longer than the
-    poll it replaces, so what the control plane cannot signal is found as soon
-    as before. Sleeps that same interval instead when the control plane has no
-    wait endpoint, asking again after :data:`WORK_WAIT_RETRY_S`, or when a
-    wait fails.
+    work only this host can take answers the wait at once, and work any host
+    may take wakes this host or another for it. Waits no longer than the
+    interval, so what the control plane cannot signal is found at the next
+    claim. Sleeps instead when a wait fails. Each wait and each such sleep
+    lasts a random half to all of the interval (:func:`_jittered`).
     """
 
     def __init__(
@@ -129,31 +134,28 @@ class _WorkWaiter:
         self._interval_s = interval_s
         self._client = client
         self._token: str | None = None
-        self._poll_until = 0.0
 
     def wait(self, host_credential: str) -> None:
         """Return when the host should claim again."""
-        if self._interval_s <= 0 or time.monotonic() < self._poll_until:
+        if self._interval_s <= 0:
             time.sleep(self._interval_s)
             return
+        interval_s = _jittered(self._interval_s)
         try:
             self._token = wait_for_work(
                 base_url=self._base_url,
                 host_credential=host_credential,
                 since=self._token,
-                timeout_s=self._interval_s,
+                timeout_s=interval_s,
                 client=self._client,
             )
-        except WorkWaitUnsupported:
-            self._poll_until = time.monotonic() + WORK_WAIT_RETRY_S
-            time.sleep(self._interval_s)
         except Exception as exc:
             self._token = None
             logger.warning(
                 "agent_work_wait_failed",
                 extra={"event": "agent_work_wait_failed", "error": str(exc)[:300]},
             )
-            time.sleep(self._interval_s)
+            time.sleep(interval_s)
 
 
 #: How long the host-heartbeat thread waits on the sandbox manager: for the
@@ -171,6 +173,11 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
     The host heartbeat must remain a liveness signal even while the workspace
     sandbox manager is restarting. Returning ``None`` means "not observed this beat";
     it must never be confused with an authoritative empty list or deletion.
+
+    Every listed group gets a row, however many there are: a beat carries as
+    many as fit and the rest go on the next (``enrollment.heartbeat``). A row
+    carries of each member only what the control plane reconciles members by
+    (``HeartbeatMember``), since it is resent on every beat.
     """
     client: SandboxManagerClient | None = None
     try:
@@ -179,10 +186,10 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
         rows = client.list()
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
-        for row in rows[:4096]:
-            if row.get("shared_live") is not True:
-                raise ValueError("sandbox manager returned a non-shared sandbox")
-            members = [dict(item) for item in row.get("members") or [] if isinstance(item, dict)]
+        for row in rows:
+            members = heartbeat_members(
+                item for item in row.get("members") or [] if isinstance(item, dict)
+            )
             activation_generation = int(row["activation_generation"])
             running = bool(row["running"])
             active = bool(row.get("group_busy")) or int(row.get("terminal_count") or 0) > 0
@@ -224,12 +231,12 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
                     "resource_usage": None
                     if resource_usage is None
                     else resource_usage.model_dump(),
-                    "shared_live": True,
                     "members": members,
                     "checkpoint": (
                         row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else None
                     ),
-                    "incidents": incident_relay.carry(row),
+                    # Carried, and so confirmed, only by the beat that sends it.
+                    "incidents": incident_relay.listed(row),
                 }
             )
         return observations
@@ -475,10 +482,10 @@ def _sandbox_manager_url_from_env() -> str | None:
     Unset, the second is the first, and the drift the original comment warns
     about remains impossible without somebody explicitly asking for it.
     """
-    advertised = (manager_env("AGENT_SANDBOX_MANAGER_ADVERTISE_URL") or "").strip()
+    advertised = (os.environ.get("AGENT_SANDBOX_MANAGER_ADVERTISE_URL") or "").strip()
     if advertised:
         return advertised
-    return (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip() or None
+    return (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip() or None
 
 
 def _runner_version() -> str:
@@ -600,8 +607,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     else:
         backend.preflight()
 
-    stamper = getattr(backend, "version_stamp", None)
-    stamp: dict[str, Any] = stamper() if stamper is not None else {}
+    stamp = backend.version_stamp()
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if SHARED_SANDBOX_CAPABILITY not in capabilities:
         raise RuntimeError(
@@ -629,7 +635,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         host=host,
         sandbox_manager_url=_sandbox_manager_url_from_env(),
         slots_total=host_default,
-        capabilities=_advertised_host_capabilities(backend, stamp),
+        capabilities=_environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
     )
     if identity is None:
@@ -732,14 +738,11 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
 
     retained_stop_worker = _RetainedSandboxStopWorker(_stop_retained_sandboxes)
 
-    def apply_archive_settings(settings: dict[str, Any] | None) -> None:
+    def apply_archive_settings(settings: dict[str, Any]) -> None:
         """Relay policy and immediately report loss or gain of confirmation."""
         before = archive_settings.report()
         try:
-            if settings is None:
-                archive_settings.invalidate()
-            else:
-                archive_settings.apply(settings)
+            archive_settings.apply(settings)
         finally:
             if archive_settings.report() != before:
                 pool.wake()
@@ -765,6 +768,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
             image_menu=backend.image_menu,
             network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip() or "bridge",
             registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
+            container_runtime=backend.runtime or None,
             on_change=downloaded,
         )
         # A menu too long to report keeps these first (``version_stamp``).
@@ -781,7 +785,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         launch_error=lambda: qualification_error or turns.launch_error,
         # Read per beat: the claim loop replaces ``stamp`` when a qualification
         # refresh changes what this host can run.
-        capabilities=lambda: _advertised_host_capabilities(backend, stamp),
+        capabilities=lambda: _environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
         sandbox_runtime=stamp.get("sandbox_runtime"),
         sandbox_image_digest=stamp.get("sandbox_image_digest"),
@@ -789,10 +793,8 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # Read per beat: the image's own menu, plus whatever has been
         # downloaded since this runner started, as last listed; each beat
         # past a few seconds lists it again in the background.
-        runtime_versions_available=(
-            (lambda: backend.version_stamp().get("runtime_versions_available"))
-            if stamper is not None
-            else stamp.get("runtime_versions_available")
+        runtime_versions_available=lambda: backend.version_stamp().get(
+            "runtime_versions_available"
         ),
         runtime_downloads_report=None if downloads is None else downloads.report,
         on_runtime_downloads=None if downloads is None else downloads.apply,

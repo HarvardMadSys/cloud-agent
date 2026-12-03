@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
 import { EXAMPLES, STAGES, stageDuration } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 vi.mock('@/lib/api/accounts', async (original) => ({
   ...(await original<typeof import('@/lib/api/accounts')>()),

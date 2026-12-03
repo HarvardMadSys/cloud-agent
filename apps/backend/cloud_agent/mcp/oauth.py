@@ -34,14 +34,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 from urllib.parse import quote, urlencode, urlsplit
 
-from cloud_agent.mcp.models import AuthKind, AuthProfile, OAuthProfile
 from cloud_agent.mcp.net_policy import (
     EgressPolicy,
     EndpointRejected,
@@ -61,10 +59,6 @@ OIDC_METADATA_WELL_KNOWN = "/.well-known/openid-configuration"
 #: How long a started flow stays resumable. Long enough for a login with a
 #: second factor, short enough that an abandoned flow is not a standing offer.
 FLOW_LIFETIME = timedelta(minutes=15)
-
-#: Refresh this long before the access token actually expires, so a call that
-#: starts just before the boundary does not fail just after it.
-REFRESH_MARGIN = timedelta(seconds=120)
 
 #: The registration mechanisms, in the order they are attempted.
 RegistrationKind = Literal["preregistered", "cimd", "dcr"]
@@ -103,7 +97,6 @@ class AuthorizationServerMetadata:
     authorization_endpoint: str
     token_endpoint: str
     registration_endpoint: str | None = None
-    revocation_endpoint: str | None = None
     scopes_supported: tuple[str, ...] = ()
     response_types_supported: tuple[str, ...] = ("code",)
     grant_types_supported: tuple[str, ...] = ("authorization_code", "refresh_token")
@@ -205,7 +198,6 @@ def parse_authorization_server_metadata(
         authorization_endpoint=authorization_endpoint,
         token_endpoint=token_endpoint,
         registration_endpoint=_optional_string(payload.get("registration_endpoint")),
-        revocation_endpoint=_optional_string(payload.get("revocation_endpoint")),
         scopes_supported=_string_tuple(payload.get("scopes_supported")),
         response_types_supported=_string_tuple(payload.get("response_types_supported"))
         or ("code",),
@@ -613,27 +605,13 @@ class TokenRequest:
 
 @dataclass(frozen=True)
 class TokenSet:
-    """What a token response gave us, and what it implies for the next refresh."""
+    """What a token response gave us."""
 
     access_token: str
     refresh_token: str | None = None
     expires_at: datetime | None = None
     scopes: tuple[str, ...] = ()
     token_type: str = "Bearer"
-
-    @property
-    def expires_soon(self) -> bool:
-        """Whether the token is inside the refresh margin."""
-        return self.needs_refresh()
-
-    def needs_refresh(
-        self, *, margin: timedelta = REFRESH_MARGIN, now: datetime | None = None
-    ) -> bool:
-        """Whether this token should be refreshed before the next use."""
-        if self.expires_at is None:
-            return False
-        current = now or datetime.now(UTC)
-        return self.expires_at - margin <= current
 
 
 def parse_token_response(payload: Mapping[str, Any], *, now: datetime | None = None) -> TokenSet:
@@ -720,40 +698,6 @@ def apply_refresh(
     merged["issuer"] = previous.get("issuer")
     merged["resource"] = previous.get("resource")
     return merged
-
-
-def revocation_request(
-    metadata: AuthorizationServerMetadata,
-    client: ClientIdentity,
-    token: str,
-    *,
-    token_type_hint: str = "refresh_token",
-) -> tuple[str, dict[str, str]] | None:
-    """Build a revocation call, or ``None`` when the server does not offer one.
-
-    Revocation is best-effort by design: a server without the endpoint gets its
-    token dropped locally, and the connection is reported as disconnected
-    either way. Pretending otherwise would leave a user believing a credential
-    was destroyed when it was not.
-    """
-    if not metadata.revocation_endpoint:
-        return None
-    body = {"token": token, "token_type_hint": token_type_hint, "client_id": client.client_id}
-    if client.client_secret:
-        body["client_secret"] = client.client_secret
-    return metadata.revocation_endpoint, body
-
-
-def build_profile(flow: OAuthFlow, client: ClientIdentity) -> OAuthProfile:
-    """Record the settings a later refresh needs, from a completed flow."""
-    return OAuthProfile(
-        issuer=flow.metadata.issuer,
-        resource=flow.resource,
-        scopes=flow.scopes,
-        client_id=client.client_id,
-        client_auth_method=client.auth_method,
-        registration=client.registration,
-    )
 
 
 def default_scopes(
@@ -863,28 +807,6 @@ async def discover_authorization_server(
     )
 
 
-def client_metadata_document(
-    *, client_id: str, client_name: str, redirect_uris: Sequence[str]
-) -> str:
-    """Serialize a client ID metadata document.
-
-    Served by the platform at the URL that doubles as the client id, which is
-    what the mechanism is: the authorization server fetches this to learn who
-    is asking, instead of registering them first.
-    """
-    return json.dumps(
-        {
-            "client_id": client_id,
-            "client_name": client_name,
-            "redirect_uris": list(redirect_uris),
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
-        },
-        sort_keys=True,
-    )
-
-
 def redirect_uri(base_url: str, provider: str) -> str:
     """The exact callback one connection will use.
 
@@ -898,17 +820,11 @@ def redirect_uri(base_url: str, provider: str) -> str:
     return f"{base_url.rstrip('/')}/v1/agent/mcp/oauth/callback/{provider}"
 
 
-def default_auth_profile() -> AuthProfile:
-    """The profile a freshly imported HTTP connection starts with."""
-    return AuthProfile(kind=AuthKind.NONE)
-
-
 __all__ = [
     "AS_METADATA_WELL_KNOWN",
     "FLOW_LIFETIME",
     "OIDC_METADATA_WELL_KNOWN",
     "PROTECTED_RESOURCE_WELL_KNOWN",
-    "REFRESH_MARGIN",
     "AuthorizationServerMetadata",
     "ClientIdentity",
     "FlowVersions",
@@ -922,10 +838,7 @@ __all__ = [
     "TokenSet",
     "apply_refresh",
     "authorization_server_metadata_urls",
-    "build_profile",
     "choose_registration",
-    "client_metadata_document",
-    "default_auth_profile",
     "default_scopes",
     "discover_authorization_server",
     "new_state",
@@ -938,6 +851,5 @@ __all__ = [
     "refresh_request",
     "registration_request_body",
     "resource_metadata_from_challenge",
-    "revocation_request",
     "state_hash",
 ]

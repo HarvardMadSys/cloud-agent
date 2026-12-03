@@ -71,15 +71,14 @@ const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
 const RUN_STATE_FALLBACK = RUN_STATE_STYLES.queued;
 
 export function RunState({ state, quiet = false }: { state: string; quiet?: boolean }) {
-  const displayState = state === 'publishing' ? 'running' : state;
-  const style = RUN_STATE_STYLES[displayState] ?? RUN_STATE_FALLBACK;
+  const style = RUN_STATE_STYLES[state] ?? RUN_STATE_FALLBACK;
   if (quiet) {
     // In a list the row is already the frame: the dot carries the colour and
     // the word stays grey, so a column of states reads as one quiet line each.
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
         <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-        {displayState}
+        {state}
       </span>
     );
   }
@@ -88,7 +87,7 @@ export function RunState({ state, quiet = false }: { state: string; quiet?: bool
       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${style.badge}`}
     >
       <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-      {displayState}
+      {state}
     </span>
   );
 }
@@ -136,34 +135,4 @@ export function number(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? value.toLocaleString()
     : 'Unavailable';
-}
-
-/**
- * Format a recorded amount without losing what was reported.
- *
- * The value is a decimal string and is never parsed as a float: the display
- * keeps at most four places, a smaller non-zero amount reads as such rather
- * than as zero, and the exact string stays available for a tooltip. A true zero
- * is a zero; an unknown amount is not.
- */
-export function money(value: string | null | undefined): { display: string; exact: string | null } {
-  if (value == null || !/^\d+(\.\d+)?$/.test(value)) {
-    return { display: 'Unavailable', exact: null };
-  }
-  if (/^0+(\.0*)?$/.test(value)) return { display: '$0', exact: value };
-  const point = value.indexOf('.');
-  const shown = point === -1 ? value : value.slice(0, point + 5);
-  if (/^0(\.0*)?$/.test(shown)) return { display: '<$0.0001', exact: value };
-  const [whole, fraction] = shown.split('.');
-  const trimmed = fraction?.replace(/0+$/, '');
-  return {
-    display: `$${Number(whole).toLocaleString('en-US')}${trimmed ? `.${trimmed}` : ''}`,
-    exact: value,
-  };
-}
-
-/** A metric with its partly-unknown remainder kept visible instead of hidden. */
-export function metric(value: number | null | undefined, unknown: number | undefined): string {
-  if (typeof value !== 'number') return 'Unavailable';
-  return unknown ? `${number(value)} (${number(unknown)} unknown)` : number(value);
 }

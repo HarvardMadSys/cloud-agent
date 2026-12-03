@@ -353,7 +353,7 @@ def writer() -> MeasurementWriter:
 
 
 def reset_writer(writer_: MeasurementWriter | None = None) -> None:
-    """Replace the process's write queue. Tests call this."""
+    """Replace the process's write queue."""
     global _writer
     with _writer_lock:
         _writer = writer_

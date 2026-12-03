@@ -128,23 +128,6 @@ def test_an_empty_environment_value_also_beats_dotenv(tmp_path: Path) -> None:
     assert "COMPOSE_PROJECT is not set" in result.stderr
 
 
-def test_no_project_name_is_written_into_the_scripts() -> None:
-    """The old constant is gone from both halves of the host deploy.
-
-    `deploy.sh` reads the same value `sandbox_host.sh` does and exports it, so
-    the stray-stack guard and the bring-up cannot disagree about which
-    containers belong to this deployment — which is the disagreement that
-    produced two sandbox managers on this host once already.
-    """
-    bringup = SANDBOX_HOST.read_text()
-    deploy = HOST_DEPLOY.read_text()
-
-    assert "-p hybridinference-agent-remote" not in bringup
-    assert "EXPECTED_PROJECT=hybridinference-agent-remote" not in deploy
-    assert 'EXPECTED_PROJECT="${COMPOSE_PROJECT}"' in deploy
-    assert "export COMPOSE_PROJECT" in deploy
-
-
 def test_a_named_sibling_environment_is_not_a_stray_stack() -> None:
     """The guard has to allow the other environment on this same machine.
 

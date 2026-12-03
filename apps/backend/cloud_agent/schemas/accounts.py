@@ -11,7 +11,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
+from cloud_agent.domain.accounts import (
+    MAX_PURPOSE_CHARS,
+    MAX_REASON_CHARS,
+    AdminAction,
+)
+from cloud_agent.schemas._datetimes import (
+    UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 
 #: Longer than any address RFC 5321 allows; the validator decides the rest.
 _EMAIL_MAX_CHARS = 320
@@ -58,18 +65,11 @@ class AuthOptionsResponse(BaseModel):
     terms_url: str = ""
     terms_text: str = ""
     #: The deployment's own Terms files by locale. When given, they replace
-    #: ``terms_url`` and the Admin text, and ``terms_text`` is the English one.
+    #: ``terms_url`` and the Admin text, which are then both empty.
     terms_by_locale: dict[str, str] = Field(default_factory=dict)
     #: True while the first administrator has not been created.
     setup_required: bool = False
     max_accounts_per_browser: int = 5
-
-
-class EmailPasswordRequest(_Request):
-    """Sign-in, and the original sign-up body."""
-
-    email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
-    password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class LoginRequest(_Request):
@@ -315,17 +315,7 @@ class AdminAccountsResponse(BaseModel):
 class AccountActionRequest(_Request):
     """One administrator action, at the version the administrator read."""
 
-    action: Literal[
-        "approve",
-        "reject",
-        "revoke",
-        "suspend",
-        "restore",
-        "grant_admin",
-        "revoke_admin",
-        "delete",
-        "resume",
-    ]
+    action: AdminAction
     reason: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 
@@ -413,7 +403,13 @@ class BroadcastPreviewResponse(BaseModel):
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
-    scheduled_at: datetime | None = None
+    scheduled_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When to send. Leave it out to send within the next pass. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class BroadcastEntry(BaseModel):
@@ -500,7 +496,14 @@ class LocaleRequest(_Request):
     """The interface language the owner chose, and when (a choice made signed out)."""
 
     locale: Literal["en", "zh-CN"]
-    chosen_at: datetime | None = None
+    chosen_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When the language was chosen, for a choice made signed out: the latest choice "
+            "wins. Leave it out for now; a later time counts as now. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class LocaleResponse(BaseModel):
@@ -538,7 +541,6 @@ __all__ = [
     "ChangePasswordRequest",
     "CreateBroadcastRequest",
     "DeleteAccountRequest",
-    "EmailPasswordRequest",
     "EmailRequest",
     "EraseAccountRequest",
     "EraseAccountResponse",

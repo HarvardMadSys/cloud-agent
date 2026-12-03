@@ -36,6 +36,7 @@ function binding(overrides: Partial<McpBindingApi> = {}): McpBindingApi {
     authorization_epoch: 1,
     capability_revision: 1,
     policy_revision: 1,
+    location: 'remote',
     ...overrides,
   };
 }

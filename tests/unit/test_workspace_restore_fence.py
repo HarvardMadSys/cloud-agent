@@ -105,7 +105,7 @@ async def test_the_manifest_names_the_fence_taken_after_the_job_was_read(monkeyp
     job = {
         "id": "ajob_one",
         "thread_id": "athr_one",
-        "thread_sandbox": {"shared_live": True, "state": "stopped", "start_seq": 26},
+        "thread_sandbox": {"state": "stopped", "start_seq": 26},
     }
 
     assert await _workspace_access._sandbox_manager_for_job(_store("stopped"), job) is manager

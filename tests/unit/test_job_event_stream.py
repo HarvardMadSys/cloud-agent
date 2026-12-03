@@ -4,8 +4,10 @@ The stream used to read Postgres every second. Now it reads when its job
 notifies (an event stored, a state changed), when the listening connection
 resets, or after ``_IDLE_READ_S`` as a backstop. What has to hold:
 
-* an event stored while the stream waits reaches it at once, not at a timeout;
+* an event stored while the stream waits reaches it at once, not at a timeout,
+  whether its wake comes from this process's store or another's notification;
 * one stored *during* a read is not left for the timeout either;
+* one whose wake is lost still arrives, at the backstop;
 * a job that ends closes its stream as soon as it says so;
 * nothing listening means the old one-second clock, not a stalled stream;
 * another job's notification costs this stream nothing;
@@ -26,9 +28,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.observers import subscribers
 
 from cloud_agent.api import threads
 from cloud_agent.domain.execution import JobStreamState
+from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 
 JOB = "ajob_1"
@@ -141,6 +145,40 @@ async def test_an_event_stored_while_the_stream_waits_reaches_it_at_once(idle_re
     await stream.aclose()
 
 
+async def test_an_event_this_process_stored_wakes_the_stream_once_it_commits(idle_read_never):
+    """The store tells the process's wakes after its commit; no notification is needed."""
+    queries = Queries()
+    signal = _listening()
+    wakes = ProcessWakes(NotifyOutbox())
+    wakes.serve(job_events=signal)
+    stream = await _open(queries, signal)
+    frame = asyncio.create_task(anext(stream))
+    await _settle()
+    assert not frame.done()
+
+    queries.store("one")
+    await wakes.committed(job_events=[JOB])
+
+    assert "id: 1\nevent: message" in await asyncio.wait_for(frame, AT_ONCE_S)
+    await stream.aclose()
+
+
+async def test_an_event_whose_wake_is_lost_still_arrives_at_the_backstop(monkeypatch):
+    """A lost wake costs the stream a wait of at most ``_IDLE_READ_S``, never the event."""
+    monkeypatch.setattr(threads, "_IDLE_READ_S", 0.1)
+    monkeypatch.setattr(threads, "_KEEPALIVE_S", 60.0)
+    queries = Queries()
+    stream = await _open(queries, _listening())
+    frame = asyncio.create_task(anext(stream))
+    await _settle()
+
+    queries.store("nobody woke the stream for this")
+
+    assert "id: 1\n" in await asyncio.wait_for(frame, 5)
+    assert queries.reads >= 2, "found by a backstop read, not the first one"
+    await stream.aclose()
+
+
 async def test_an_event_stored_during_a_read_is_not_left_for_the_timeout(idle_read_never):
     queries = Queries()
     signal = _listening()
@@ -164,7 +202,7 @@ async def test_a_job_that_ends_closes_its_stream_when_it_says_so(idle_read_never
     stream = await _open(queries, signal)
     frame = asyncio.create_task(anext(stream))
     await _settle()
-    assert signal.subscribers(JOB) == 1
+    assert subscribers(signal, JOB) == 1
 
     queries.store("last words")
     queries.job["state"] = "succeeded"
@@ -174,7 +212,7 @@ async def test_a_job_that_ends_closes_its_stream_when_it_says_so(idle_read_never
     assert "event: job_finished" in await asyncio.wait_for(anext(stream), AT_ONCE_S)
     with pytest.raises(StopAsyncIteration):
         await anext(stream)
-    assert signal.subscribers(JOB) == 0, "a finished stream leaves no subscription behind"
+    assert subscribers(signal, JOB) == 0, "a finished stream leaves no subscription behind"
 
 
 async def test_live_wakeups_reload_only_the_minimal_state_and_finish_with_the_current_url(
@@ -221,7 +259,7 @@ async def test_another_jobs_notification_costs_this_stream_nothing(idle_read_nev
     frame.cancel()
     with pytest.raises(asyncio.CancelledError):
         await frame
-    assert signal.subscribers(JOB) == 0
+    assert subscribers(signal, JOB) == 0
 
 
 async def test_a_reset_listener_makes_every_stream_read_once(idle_read_never):
@@ -294,7 +332,7 @@ async def test_a_running_jobs_stream_ends_at_the_cap_for_the_client_to_resume(
     assert [frame.split("\n")[0] for frame in frames] == ["id: 1"]
     assert queries.job["state"] == "running"
     if signal is not None:
-        assert signal.subscribers(JOB) == 0, "an ended stream leaves no subscription behind"
+        assert subscribers(signal, JOB) == 0, "an ended stream leaves no subscription behind"
 
 
 async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):

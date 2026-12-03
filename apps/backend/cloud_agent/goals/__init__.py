@@ -17,20 +17,17 @@ from __future__ import annotations
 
 from cloud_agent.goals.decision import GoalContext, decide
 from cloud_agent.goals.models import (
-    GOAL_REPORT_PROTOCOL,
     GOAL_REPORT_RUNTIMES,
     MAX_OBJECTIVE_CHARS,
     MAX_REASON_CHARS,
     MAX_REPORT_REPAIRS,
     REPORT_REPAIR_RUNTIMES,
-    UNLIMITED_ROUNDS,
     GoalConflict,
     GoalError,
     GoalLimits,
     GoalRoundKind,
     GoalState,
     GoalView,
-    GoalWakeupTrigger,
 )
 from cloud_agent.goals.prompts import (
     REPORT_INSTRUCTIONS,
@@ -47,7 +44,6 @@ from cloud_agent.goals.report import (
 
 __all__ = [
     "GOAL_REPORT_FENCE",
-    "GOAL_REPORT_PROTOCOL",
     "GOAL_REPORT_RUNTIMES",
     "MAX_OBJECTIVE_CHARS",
     "MAX_REASON_CHARS",
@@ -56,7 +52,6 @@ __all__ = [
     "REPORT_INVALID_REASONS",
     "REPORT_REPAIR_RUNTIMES",
     "REPORT_VERSION",
-    "UNLIMITED_ROUNDS",
     "GoalConflict",
     "GoalContext",
     "GoalError",
@@ -64,7 +59,6 @@ __all__ = [
     "GoalRoundKind",
     "GoalState",
     "GoalView",
-    "GoalWakeupTrigger",
     "decide",
     "parse_goal_report",
     "prompt_with_goal",

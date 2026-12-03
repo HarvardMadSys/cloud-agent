@@ -29,7 +29,6 @@ from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSess
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentVariable,
-    environment_payload,
 )
 from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
@@ -90,17 +89,6 @@ def test_a_snapshot_reference_names_only_its_owners_key_and_a_pullable_image():
 )
 def test_lockfiles_are_recognised_by_name_in_any_directory(path, manifest):
     assert is_lockfile(path) is manifest
-
-
-def test_an_older_host_gets_the_binding_without_snapshot_fields():
-    bound = BoundEnvironment(
-        binding_id="b", update_script="make gen", setup_fingerprint=FINGERPRINT
-    )
-    old = environment_payload(bound, ["environment-v1"])
-    assert "update_script" not in old and "setup_fingerprint" not in old
-    # What an older host parses has no field it would refuse.
-    BoundEnvironment.model_validate(old)
-    assert environment_payload(bound, ["environment-snapshot-v1"])["update_script"] == "make gen"
 
 
 def test_the_setup_fingerprint_follows_only_what_installation_sees(monkeypatch):
@@ -523,8 +511,8 @@ def test_a_prebuild_whose_snapshot_is_gone_installs_nothing(monkeypatch, tmp_pat
 
 def test_a_finished_run_forgets_its_containers_preparation(monkeypatch, tmp_path):
     backend = _Backend()
-    backend.manager = SimpleNamespace(
-        inspect=lambda _: SimpleNamespace(container_id="container-1", running=True, started_at="1")
+    backend.manager.inspect = lambda _: SimpleNamespace(
+        container_id="container-1", running=True, started_at="1"
     )
     EnvironmentPreparation(tmp_path).prepare(backend, BoundEnvironment(binding_id="b"))
     assert list(tmp_path.iterdir())
@@ -555,7 +543,7 @@ class _RetiringSupervisor:
         return self.held
 
 
-def _retire(monkeypatch, supervisor, *, retired_status: int = 200) -> list[list[str]]:
+def _retire(monkeypatch, supervisor, confirmed: int = 204) -> list[list[str]]:
     from cloud_agent_host import environment_tests
 
     monkeypatch.setattr(
@@ -577,9 +565,9 @@ def _retire(monkeypatch, supervisor, *, retired_status: int = 200) -> list[list[
             ids = json.loads(request.content)["snapshot_ids"]
             asked.append(ids)
             return httpx.Response(
-                retired_status, json={"snapshots": [{"snapshot_id": ids[0], "owner": OWNER}]}
+                200, json={"snapshots": [{"snapshot_id": ids[0], "owner": OWNER}]}
             )
-        return httpx.Response(204)
+        return httpx.Response(confirmed)
 
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://t") as client:
         environment_tests._delete_retired_snapshots(client)
@@ -597,10 +585,19 @@ def test_a_host_drops_every_retired_image_it_holds(monkeypatch):
     assert all(item["object_key"] is None for batch in supervisor.deletes[1:] for item in batch)
 
 
-@pytest.mark.parametrize(("held", "status"), [(None, 200), ([SNAPSHOT], 404)])
-def test_older_components_still_delete_stored_objects(monkeypatch, held, status):
-    supervisor = _RetiringSupervisor(held)
-    _retire(monkeypatch, supervisor, retired_status=status)
+def test_a_deletion_handed_on_is_logged_and_the_pass_goes_on(monkeypatch, caplog):
+    """A 409 means the lease ended and another host holds it; nothing to retry here."""
+    supervisor = _RetiringSupervisor([SNAPSHOT])
+    with caplog.at_level("INFO", logger="cloud_agent_host.environment_tests"):
+        asked = _retire(monkeypatch, supervisor, confirmed=409)
+    assert asked == [[SNAPSHOT]]
+    (record,) = [r for r in caplog.records if r.msg == "environment_snapshot_deletion_not_held"]
+    assert record.snapshot_id == SNAPSHOT
+
+
+def test_a_sandbox_manager_that_cannot_list_images_still_deletes_stored_objects(monkeypatch):
+    supervisor = _RetiringSupervisor(None)
+    _retire(monkeypatch, supervisor)
     assert len(supervisor.deletes) == 1 and supervisor.deletes[0][0]["object_key"] == "k"
 
 

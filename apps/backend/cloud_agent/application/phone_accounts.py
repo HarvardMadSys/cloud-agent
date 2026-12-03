@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.application.accounts import LocalAccountFlows
 
-PHONE_PURPOSES = ("signup", "login", "bind", "delete_account", "bind_email", "set_password")
 #: Purposes that confirm a signed-in owner; their codes go only to its own number.
 OWNER_PURPOSES = frozenset({"delete_account", "bind_email", "set_password"})
 #: Purposes that need a signed-in account.
@@ -261,7 +260,6 @@ class PhoneFlows:
 __all__ = [
     "ACCOUNT_PURPOSES",
     "OWNER_PURPOSES",
-    "PHONE_PURPOSES",
     "InvalidPhone",
     "InvalidPhoneCode",
     "PhoneCooldown",

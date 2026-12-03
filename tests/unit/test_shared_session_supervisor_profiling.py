@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
+from tests.support.process_state import forget_profiling
 from tests.unit.test_shared_session_supervisor import (
     SharedChatSessionSupervisor,
     SharedMemberManifest,
@@ -14,7 +15,6 @@ from tests.unit.test_shared_session_supervisor import (
     _members,
     _spec,
     _TransportFactory,
-    operation_profiling,
     pytest,
     replace,
     time,
@@ -22,6 +22,8 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.tool_windows import ToolMark
+from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 
 
 def test_shared_claude_turn_fences_and_returns_exact_tool_marks():
@@ -430,9 +432,9 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
     monkeypatch, tmp_path
 ):
     """With the sandbox manager's switch on, the container work comes back as durations."""
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "sandbox-manager-stages-1",
@@ -442,7 +444,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
             }
         ),
     )
-    operation_profiling.reset_cache()
+    forget_profiling()
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
 
@@ -476,9 +478,9 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
 
 
 def _enable_sandbox_manager_profiling(monkeypatch) -> None:
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": "sandbox-manager-context-1",
@@ -488,7 +490,7 @@ def _enable_sandbox_manager_profiling(monkeypatch) -> None:
             }
         ),
     )
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 def test_a_lapsed_selection_stops_the_sandbox_manager_recording(monkeypatch):

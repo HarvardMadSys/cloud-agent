@@ -48,7 +48,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
@@ -78,8 +78,6 @@ MAX_ATTEMPT_EVENTS = 200
 MAX_ATTEMPT_PREFIXES = 20
 #: Names one platform injection lists (skills, attachments); counted beyond.
 MAX_INJECTION_NAMES = 20
-#: The reference plugin's density, and the harness token meter it mirrors.
-CHARS_PER_TOKEN = 4
 
 ContentCategory = Literal[
     "user_messages",
@@ -119,8 +117,6 @@ _CONTENT_EVENT: dict[str, ContentCategory] = {
     # the job's, counted from ``task_prompt``.
     "user_message": "user_messages",
 }
-#: Where each runtime's evidence came from, as a profile names it.
-RequestSource = Literal["claude_usage", "codex_token_usage", "pi_usage", "opencode_step"]
 CompactionSource = Literal[
     "cli_compact_boundary",
     "codex_context_compaction",
@@ -132,11 +128,6 @@ CompactionSource = Literal[
 _CODEX_COMPACTION_ITEM = "contextCompaction"
 _PI_RAW_COMPACTION = re.compile(r"^unknown type '(compaction_end)'$")
 _RAW_TRIGGER = re.compile(r'"reason"\s*:\s*"(manual|threshold|overflow)"')
-
-
-def estimate_tokens(chars: int) -> int:
-    """Price stored characters at the reference density, rounding up."""
-    return -(-max(0, chars) // CHARS_PER_TOKEN)
 
 
 def _count(value: Any) -> int | None:
@@ -971,15 +962,6 @@ def _bounded(requests: list[_Request]) -> tuple[list[_Request], int]:
         return requests, 0
     half = MAX_ATTEMPT_POINTS // 2
     return [*requests[:half], *requests[-half:]], len(requests) - MAX_ATTEMPT_POINTS
-
-
-@dataclass(frozen=True)
-class StoredProfile:
-    """A stored attempt profile, read back with the identity it belongs to."""
-
-    attempt_id: int
-    job_id: str
-    profile: dict[str, Any] = field(default_factory=dict)
 
 
 def main_prefix(profile: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

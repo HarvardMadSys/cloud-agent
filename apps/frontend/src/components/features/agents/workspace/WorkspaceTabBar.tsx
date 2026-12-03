@@ -25,8 +25,8 @@ export function WorkspaceTabBar({
   const [focusTab, setFocusTab] = useState<WorkspaceTab | null>(null);
   const tabs: { key: WorkspaceTab; label: string; chat?: SideChatTab }[] = [
     { key: 'git', label: 'Git' },
-    { key: 'terminal', label: 'Terminal' },
-    { key: 'files', label: 'Files' },
+    { key: 'terminal', label: t('jobPage.terminal') },
+    { key: 'files', label: t('jobPage.files') },
     { key: 'environment', label: t('environment.title') },
     ...chats.map((chat) => {
       const label = t(chat.reviewPrompt ? 'review.tab' : 'sideChat.tab');
@@ -64,13 +64,13 @@ export function WorkspaceTabBar({
             >
               <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            Back to conversation
+            {t('workspaceTabs.back')}
           </button>
         </div>
       ) : null}
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
-          aria-label="Workspace views"
+          aria-label={t('workspaceTabs.views')}
           role="tablist"
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
         >

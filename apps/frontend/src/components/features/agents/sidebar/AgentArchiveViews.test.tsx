@@ -20,9 +20,15 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mocks.replace }),
 }));
 
+// `prefetch` is for Next, not the DOM: React warns about a boolean on `<a>`.
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...props }: React.ComponentProps<'a'>) => (
-    <a href={typeof href === 'string' ? href : ''} {...props}>
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
       {children}
     </a>
   ),
@@ -53,6 +59,7 @@ vi.mock('../useAgentJobs', () => ({
 
 import { AgentsSidebar } from './AgentsSidebar';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
@@ -62,6 +69,7 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     createdAt: new Date().toISOString(),
     title: 'Development environment setup',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'owner/repo',
     baseSha: 'abcdef1',
     branch: 'agent/thread-1',

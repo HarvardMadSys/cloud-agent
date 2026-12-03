@@ -55,7 +55,7 @@ async def test_sign_up_closes_without_mail(client, monkeypatch):
     monkeypatch.setenv("AGENT_SMTP_FROM", "no-reply@example.org")
     response = await client.get("/v1/auth/config")
     assert response.json() == {"signup_enabled": True}
-    monkeypatch.setenv(config.ENV_SIGNUP_ENABLED, "false")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_ENABLED", "false")
     assert (await client.get("/v1/auth/config")).json()["signup_enabled"] is False
 
 
@@ -127,9 +127,3 @@ async def test_a_retired_gateway_session_signs_nobody_in(client):
         "/v1/agent/profile", headers={"authorization": f"Bearer {gateway_session}"}
     )
     assert response.status_code == 401
-
-
-async def test_removed_gateway_usage_views_are_gone(client):
-    admin = {"authorization": "Bearer admin-token-for-tests-0123456789abcdef"}
-    for path in ("/admin/agent/runs/j1/llm-requests", "/admin/agent/steps?job_id=j1"):
-        assert (await client.get(path, headers=admin)).status_code == 404

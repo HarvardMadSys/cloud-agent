@@ -26,10 +26,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
     from datetime import datetime
 
 # --------------------------------------------------------------------------
@@ -42,10 +42,20 @@ class Transport(StrEnum):
 
     #: One endpoint that answers JSON or SSE per request. The current spec.
     STREAMABLE_HTTP = "streamable-http"
-    #: The 2024-11-05 shape: an SSE stream that announces a POST endpoint.
+    #: The 2024-11-05 HTTP+SSE shape. The database still allows it, so a
+    #: stored connection reads; the platform refuses to connect one or to
+    #: save a new one (:data:`HTTP_SSE_UNSUPPORTED`).
     HTTP_SSE = "http-sse"
     #: A child process speaking JSON-RPC on stdin/stdout.
     STDIO = "stdio"
+
+
+#: Why a connection on :attr:`Transport.HTTP_SSE` is refused, in the words the
+#: owner reads. Streamable HTTP replaced that transport in MCP 2025-03-26.
+HTTP_SSE_UNSUPPORTED = (
+    "This server uses the HTTP+SSE transport of MCP 2024-11-05, which this platform does "
+    "not support. Connect the server's Streamable HTTP address instead."
+)
 
 
 class ExecutionLocation(StrEnum):
@@ -166,7 +176,6 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
     "2026-07-28",
     "2025-11-25",
     "2025-06-18",
-    "2024-11-05",
 )
 
 #: The revision the platform prefers when the server does not choose.
@@ -222,8 +231,7 @@ class OAuthProfile:
     #: Set when the authorization server issued us a secret (a confidential
     #: client). Public clients leave it empty.
     client_auth_method: str = "none"
-    #: Where the client registration came from, for diagnostics and for
-    #: deciding whether revocation must also delete the registration.
+    #: Where the client registration came from, for diagnostics.
     registration: Literal["preregistered", "cimd", "dcr"] = "dcr"
 
 
@@ -363,45 +371,6 @@ class McpConnection:
         """Whether this connection may currently authorize anything."""
         return self.enabled and self.status in (ConnectionStatus.ACTIVE, ConnectionStatus.DRAFT)
 
-    def revision_tuple(self) -> tuple[int, int, int, int, int]:
-        """Every version that a decision must be fenced against, in order.
-
-        One call site asking for "the versions" is safer than five call sites
-        each remembering a different subset, which is how a stale approval
-        survives a reconfiguration.
-        """
-        return (
-            self.config_revision,
-            self.authorization_epoch,
-            self.oauth_generation,
-            self.credential_version,
-            self.capability_revision,
-        )
-
-
-@dataclass(frozen=True)
-class McpCredential:
-    """The stored secret material for one connection.
-
-    Absent for ``none``: there is nothing on the platform to hold. ``expires_at`` is ``None`` when the
-    issuer gave no expiry, which reads as "live until refused" rather than
-    "never expires".
-    """
-
-    connection_id: str
-    access_token_ciphertext: str | None = None
-    refresh_token_ciphertext: str | None = None
-    client_secret_ciphertext: str | None = None
-    expires_at: datetime | None = None
-    scopes: tuple[str, ...] = ()
-    issuer: str | None = None
-    resource: str | None = None
-    credential_version: int = 1
-    #: Whether the issuer rotates the refresh token, and whether it issued a
-    #: new one last time. Guessing here loses the ability to refresh at all.
-    refresh_rotates: bool = False
-    updated_at: datetime | None = None
-
 
 @dataclass(frozen=True)
 class Capability:
@@ -512,30 +481,13 @@ class ThreadBinding:
     policy_revision: int = 1
     enabled: bool = True
     #: Use the default policy: advertise discovered capabilities and ask before
-    #: each call. Explicit per-capability choices override this default. Also
-    #: used by legacy bindings whose owners have not chosen specific tools.
+    #: each call. Explicit per-capability choices override this default.
     selection_pending: bool = False
     rules: Mapping[str, ToolRule] = field(default_factory=dict)
     resource_rules: Mapping[str, ToolPolicy] = field(default_factory=dict)
     prompt_rules: Mapping[str, ToolPolicy] = field(default_factory=dict)
     created_at: datetime | None = None
     updated_at: datetime | None = None
-
-    def policy_for(self, kind: CapabilityKind, name: str) -> ToolPolicy:
-        """Read an explicit override, then the binding's confirmation or deny default."""
-        match kind:
-            case CapabilityKind.RESOURCE | CapabilityKind.RESOURCE_TEMPLATE:
-                rules = self.resource_rules
-            case CapabilityKind.PROMPT:
-                rules = self.prompt_rules
-            case _:
-                rules = {name: rule.policy for name, rule in self.rules.items()}
-        policy = rules.get(name)
-        if policy is not None:
-            return policy
-        # Default access advertises capabilities without approving execution.
-        # Explicit selections keep their original deny-by-default semantics.
-        return ToolPolicy.CONFIRM if self.selection_pending else ToolPolicy.DENY
 
     def rule_for(self, kind: CapabilityKind, name: str) -> ToolRule | None:
         """The stored rule for one capability, if the owner enabled it."""
@@ -637,27 +589,9 @@ class McpServer:
         }
 
 
-@runtime_checkable
-class ConnectionStore(Protocol):
-    """The storage operations the MCP package needs.
-
-    Declared here rather than imported from ``storage.store`` so that the
-    package's logic can be exercised without a database, and so that a caller
-    can see the whole contract in one place. The concrete store satisfies it
-    structurally; nothing inherits from it.
-    """
-
-    async def list_mcp_connections(self, *, user_id: str) -> Sequence[Mapping[str, Any]]:
-        """Return every connection this user owns."""
-        ...
-
-    async def get_mcp_connection(self, *, connection_id: str) -> Mapping[str, Any] | None:
-        """Return one connection by immutable id, whoever owns it."""
-        ...
-
-
 __all__ = [
     "ALIAS_PATTERN",
+    "HTTP_SSE_UNSUPPORTED",
     "PREFERRED_PROTOCOL_VERSION",
     "STATELESS_PROTOCOL_VERSIONS",
     "SUPPORTED_PROTOCOL_VERSIONS",
@@ -675,7 +609,6 @@ __all__ = [
     "InvocationStatus",
     "LaunchSpec",
     "McpConnection",
-    "McpCredential",
     "McpServer",
     "Mount",
     "OAuthProfile",

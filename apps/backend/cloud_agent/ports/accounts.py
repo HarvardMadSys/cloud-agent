@@ -384,10 +384,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Open a session if the account may still sign in with the proof it gave."""
         ...
 
-    async def session_owner(self, token_hash: bytes) -> SessionOwner | None:
-        """Return a live session's account, or ``None``."""
-        ...
-
     async def revoke_session(self, token_hash: bytes, *, reason: str) -> None:
         """End one session."""
         ...
@@ -492,10 +488,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
         """Revocations whose cleanup is not yet acknowledged: ``(account, generation)``."""
-        ...
-
-    async def termination_open(self, account_id: str) -> bool:
-        """Whether a termination of the account still waits for its cleanup."""
         ...
 
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
@@ -634,7 +626,7 @@ class OwnerWorkTermination(Protocol):
         """Cancel queued turns, ask running ones to stop and release residencies.
 
         Returns ``cancelled`` and ``stopping`` job counts and the
-        ``released_residencies`` whose grants and processes the caller closes.
+        ``released_residencies`` whose processes the caller closes.
         """
         ...
 

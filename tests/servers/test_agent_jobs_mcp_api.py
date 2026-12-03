@@ -423,42 +423,6 @@ async def test_a_connection_that_cannot_be_used_says_why_instead_of_vanishing(
     assert "expired" in created.text
 
 
-async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
-    client: AsyncClient, store: FakeStorage
-):
-    """A tombstone that still holds a token is not a disconnect.
-
-    The row is kept so a binding can say *this was disconnected* rather than
-    *this never existed*, and its versions move so any approval made against the
-    old credential stops resolving instead of quietly continuing.
-    """
-    row = store.connect_mcp(user_id=_OWNER)
-    other = store.connect_mcp(user_id=_OTHER, token="ghu_someone_elses_secret")
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
-    assert created.status_code == 201, created.text
-
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
-    )
-
-    assert row["access_token_ciphertext"] is None
-    assert row["refresh_token_ciphertext"] is None
-    assert row["deleted_at"] is not None
-    assert row["status"] == "disabled"
-    assert row["authorization_epoch"] == 2
-    # Only the caller's row: a disconnect without its owner scope would take
-    # everyone else's connection with it.
-    assert other["access_token_ciphertext"] is not None
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=other["id"], user_id=_OWNER)
-        is False
-    )
-    assert await store.mcp.list_mcp_connections(user_id=_OWNER) == []
-    assert len(await store.mcp.list_mcp_connections(user_id=_OWNER, include_deleted=True)) == 1
-
-
 async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     client: AsyncClient, store: FakeStorage
 ):
@@ -588,18 +552,16 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     assert "wiki.example.com" not in json.dumps(body)
 
 
-async def test_the_claim_hands_over_the_mcp_credential_too(client: AsyncClient):
-    """**The whole MCP chain, measured across the claim boundary.**
+async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
+    """The member's MCP credential comes with its residency, never with the claim.
 
-    This is where it broke and nothing noticed. `worker_claim` minted an
-    `mcp`-scoped token and computed the relay address, and
-    `WorkerClaimResponse` declared neither — so pydantic dropped both on the
-    way out and every sandbox got an empty MCP credential.
+    The claim used to carry an attempt-scoped ``mcp`` token as well, which no
+    host read once each member's CLI held its residency's credential (#974),
+    and which the relay no longer accepts. The residency route's own hand-over
+    is checked across the HTTP boundary in ``test_agent_jobs_api``.
 
-    The relay's own tests all passed, because they construct a token and call
-    the endpoint directly. They never cross this boundary, which is exactly
-    where the two halves stopped agreeing: a field with a writer, a reader, and
-    a schema in between that knew about neither.
+    The runner's control token is the only worker token in the claim, under
+    whatever name a second one might come back.
     """
     await _create_job(client)
 
@@ -607,13 +569,11 @@ async def test_the_claim_hands_over_the_mcp_credential_too(client: AsyncClient):
         await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
     ).json()
 
-    assert body["mcp_token"], "the sandbox was handed no MCP credential"
-
-    from cloud_agent.tokens import SCOPE_MCP, parse_worker_token
-
-    # Scoped, and not the same credential as the runner's.
-    assert parse_worker_token(body["mcp_token"])["scope"] == SCOPE_MCP
-    assert body["mcp_token"] != body["worker_token"]
+    assert "mcp_token" not in body
+    worker_tokens = [
+        key for key, value in body.items() if isinstance(value, str) and value.startswith("ajt.")
+    ]
+    assert worker_tokens == ["worker_token"]
 
 
 @pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
@@ -657,7 +617,6 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
         web_search.RUNTIME_SERVER_ID,
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert body["mcp_token"]
     assert all(
         secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
     )

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -28,8 +27,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db_config
+from tests.support.local_accounts import pool as pool
 from tests.support.model_connections import (
     use_test_cipher,
     verified_connection,
@@ -45,12 +44,13 @@ from cloud_agent.application.pending_messages import settle_queue, settle_waitin
 from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
+from cloud_agent.storage._sql.sandbox_transitions import ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories import pending_messages as pending_message_storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
+    FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -67,22 +67,6 @@ _HOST_CREDENTIAL = "test-credential-hash"
 _REPO = "owner/name"
 
 
-def _db_config() -> dict[str, Any]:
-    """The per-worker test database; anything not named ``*_test_*`` is refused."""
-    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    name = base if worker_id == "master" else f"{base}_{worker_id}"
-    if "_test_" not in name:
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
 def _claim_body(worker_id: str) -> dict[str, Any]:
     return with_connection_capability(
         {
@@ -91,7 +75,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
                 "sandbox_image_digest": _IMAGE_DIGEST,
                 "runner_capabilities": [
                     SHARED_SANDBOX_CAPABILITY,
-                    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                     shared_deployment_capability("test-deployment"),
                 ],
                 "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -99,25 +82,6 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
             },
         }
     )
-
-
-@pytest_asyncio.fixture
-async def pool():
-    """The per-worker database at head, emptied before and after each case."""
-    config = _db_config()
-    try:
-        created = await asyncpg.create_pool(**config, min_size=1, max_size=8)
-    except Exception as exc:  # pragma: no cover - the tier's precondition
-        pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
-    apply_migrations(config)
-    async with created.acquire() as conn:
-        await reset_agent_tables(conn)
-    try:
-        yield created
-    finally:
-        async with created.acquire() as conn:
-            await reset_agent_tables(conn)
-        await created.close()
 
 
 class Api:
@@ -188,13 +152,12 @@ class Api:
         return response.json()
 
     async def turns(self, thread_id: str) -> list[dict[str, Any]]:
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT id, turn_no, state, task_prompt, model, reasoning_effort, "
-                "turn_source, parent_job_id, client_request_id "
-                "FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
-                thread_id,
-            )
+        rows = await self.pool.fetch(
+            "SELECT id, turn_no, state, task_prompt, model, reasoning_effort, "
+            "turn_source, parent_job_id, client_request_id "
+            "FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
+            thread_id,
+        )
         return [dict(row) for row in rows]
 
     async def queue(self, thread_id: str) -> dict[str, Any]:
@@ -269,10 +232,9 @@ class Api:
         assert response.status_code == 200, response.text
         claim = response.json()
         assert claim is not None and claim["job_id"] == expected_job_id, claim
-        async with self.pool.acquire() as conn:
-            claim["lease_generation"] = await conn.fetchval(
-                "SELECT lease_generation FROM agent_attempts WHERE id = $1", claim["attempt_id"]
-            )
+        claim["lease_generation"] = await self.pool.fetchval(
+            "SELECT lease_generation FROM agent_attempts WHERE id = $1", claim["attempt_id"]
+        )
         return claim
 
     async def start(self, job: dict[str, Any]) -> dict[str, Any]:
@@ -289,9 +251,10 @@ class Api:
             container_name=known["container_name"] if known else f"chat-{thread_id}",
             runtime_id="claude-code",
             runtime_version=claim.get("runtime_version"),
-            # The runner reserves with its own image, the one it attested.
+            # The runner reserves with the image it attested, and that image's fork helper.
             sandbox_image_digest=_IMAGE_DIGEST,
             execution_profile=claim["execution_profile"],
+            fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
         )
         assert reserved is not None
         self._sandboxes[thread_id] = reserved
@@ -367,7 +330,7 @@ async def api(pool, monkeypatch):
     )
     await store.host_pool.record_host_heartbeat(
         host=_HOST,
-        capabilities=[SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY],
+        capabilities=[SHARED_SANDBOX_CAPABILITY],
         sandbox_image_digest=_IMAGE_DIGEST,
     )
 
@@ -526,7 +489,7 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
         to_state="succeeded",
     )
 
-    config = _db_config()
+    config = db_config()
     pools = [await asyncpg.create_pool(**config, min_size=1, max_size=4) for _ in range(2)]
     try:
         replicas = [Storage(replica) for replica in pools]
@@ -567,7 +530,6 @@ async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api
     assert stopped.json()["cancel_requested"] is True
     # Paused in the cancel's own commit, before the turn has even ended.
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
-    assert (await api.thread(job["id"]))["queue_paused_reason"] == "stopped"
 
     # The runner ends the turn cancelled; its finish settles, and sends nothing.
     await api.finish(running, "cancelled")
@@ -1394,22 +1356,21 @@ async def test_guarded_submit_waits_for_actual_sibling_admission_at_the_group_lo
     admission_pid = None
     group = await api.store.sandbox.thread_sandbox(thread_id=thread_id)
     assert group is not None
-    original_capture = api.store.sandbox._capture_attempt_ledger
+    execute = asyncpg.Connection.execute
 
-    async def hold_admission(conn: Any, **fields: Any) -> None:
+    async def hold_admission(conn: Any, query: str, *args: Any, **kwargs: Any) -> Any:
         nonlocal admission_pid
-        await original_capture(conn, **fields)
-        if fields["thread_id"] == sibling["thread_id"]:
-            # Hold the admission's next write boundary in its own transaction.
-            # Its attempt and membership are already locked in normal order.
+        if query is ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL and args == (sibling["thread_id"],):
+            # Hold its last write boundary: its attempt and membership are already locked.
             await conn.fetchval(
                 "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
             )
             admission_pid = await conn.fetchval("SELECT pg_backend_pid()")
             admission_holds_group.set()
             await release_admission.wait()
+        return await execute(conn, query, *args, **kwargs)
 
-    monkeypatch.setattr(api.store.sandbox, "_capture_attempt_ledger", hold_admission)
+    monkeypatch.setattr(asyncpg.Connection, "execute", hold_admission)
     admission = asyncio.create_task(api.start(ordinary))
     watch = None
     before = await api.queue(thread_id)
@@ -1910,8 +1871,6 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert "not listed on its connection" in queue["messages"][0]["last_error"]
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
-    thread = await api.thread(job["id"])
-    assert thread["pending_messages"][0]["last_error"] == queue["messages"][0]["last_error"]
 
 
 # -- 10.1: the owner's message before the goal's next round -------------------------

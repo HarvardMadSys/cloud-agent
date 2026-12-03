@@ -23,7 +23,6 @@ from cloud_agent.domain.execution import (
     RUNNING,
     SUCCEEDED,
     TERMINAL_STATES,
-    job_state_change_allowed,
 )
 
 CLAIMS = "repositories/attempt_commands/claims.py"
@@ -102,6 +101,6 @@ def test_a_turn_starts_queued_or_settled() -> None:
 
 def test_a_settled_turn_never_changes_state() -> None:
     assert all(JOB_STATE_TRANSITIONS[state] == frozenset() for state in TERMINAL)
-    assert job_state_change_allowed(RUNNING, SUCCEEDED)
-    assert not job_state_change_allowed(QUEUED, SUCCEEDED)
-    assert not job_state_change_allowed(CANCELLED, QUEUED)
+    assert SUCCEEDED in JOB_STATE_TRANSITIONS[RUNNING]
+    assert SUCCEEDED not in JOB_STATE_TRANSITIONS[QUEUED]
+    assert QUEUED not in JOB_STATE_TRANSITIONS[CANCELLED]

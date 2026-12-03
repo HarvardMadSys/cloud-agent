@@ -153,7 +153,7 @@ async function readInvocationPages(
 ): Promise<McpInvocationsApi> {
   const invocations: McpInvocationApi[] = [];
   let beforeId: number | undefined;
-  let response: McpInvocationsApi = { invocations: [] };
+  let response: McpInvocationsApi = { invocations: [], has_more: false, next_before_id: null };
   for (let page = 0; page < pages; page += 1) {
     response = await listMcpInvocations({
       jobId,
@@ -234,7 +234,7 @@ function CapabilityList({
         const key = selectionKey(group.kind);
         return (
           <div key={group.kind} className="mt-3">
-            <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 dark:text-gray-500">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
               {group.label}
             </h4>
             {items.map((capability) => (
@@ -600,7 +600,7 @@ function McpSessionPanelContent({
         >
           <h3
             id="mcp-approvals"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 dark:text-gray-500"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted"
           >
             Tool approvals
           </h3>

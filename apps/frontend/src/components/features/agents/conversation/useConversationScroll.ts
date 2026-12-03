@@ -14,6 +14,10 @@
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { measureTranscript, type BlockBox, type TurnBox } from './transcriptGeometry';
+
+export type { BlockBox };
+
 /** Distance between the turn's opening and the top of the reading area. */
 export const TURN_SCROLL_OFFSET_PX = 24;
 /** Reading line from the top of the visible area, capped so a tall window does not push it down. */
@@ -28,20 +32,7 @@ const BOTTOM_EPSILON_PX = 2;
  */
 const GESTURE_WINDOW_MS = 500;
 
-export type ConversationScrollMode = 'following' | 'reading' | 'jumping';
-
-/** One turn's anchor, in the scroll container's content coordinates. */
-export interface TurnBox {
-  key: string;
-  top: number;
-  element: HTMLElement;
-}
-
-/** One rendered row's anchor, in the scroll container's content coordinates. */
-export interface BlockBox {
-  key: string;
-  top: number;
-}
+type ConversationScrollMode = 'following' | 'reading' | 'jumping';
 
 /**
  * Where the reader is, in terms that survive a layout change.
@@ -50,7 +41,7 @@ export interface BlockBox {
  * kept beside the row so a row that disappears — an attempt switch, a folded
  * tool result — still falls back inside the turn the reader was reading.
  */
-export interface ReadingAnchor {
+interface ReadingAnchor {
   blockKey?: string;
   turnKey: string;
   /** Position of that turn in the transcript, for the clamped fallback. */
@@ -70,12 +61,12 @@ interface ViewportMetrics {
   composerHeight: number;
 }
 
-export interface ConversationScrollViewport extends ViewportMetrics {
+interface ConversationScrollViewport extends ViewportMetrics {
   /** Whether the pointer is precise enough for the rail's thin marks. */
   finePointer: boolean;
 }
 
-export interface ConversationScrollOptions {
+interface ConversationScrollOptions {
   /** Turn anchors in transcript order. Their keys are the rail's entries. */
   turnKeys: readonly string[];
   /** Identity of the conversation on screen; a change resets the position. */
@@ -84,7 +75,7 @@ export interface ConversationScrollOptions {
   active?: boolean;
 }
 
-export interface ConversationScroll {
+interface ConversationScroll {
   containerRef: (element: HTMLElement | null) => void;
   /** The sticky composer, whose height is not part of the reading area. */
   composerRef: (element: HTMLElement | null) => void;
@@ -207,7 +198,7 @@ export function restoreScrollTop(
 }
 
 /** Which attempt the transcript is showing, and for which turn. */
-export interface AttemptSelection {
+interface AttemptSelection {
   jobId: string;
   /** Display number of the selected attempt; 0 means "every attempt". */
   attemptNo: number;
@@ -235,15 +226,6 @@ export function shouldHoldReading(
   if (chosenAttemptNo !== next.attemptNo) return false;
   // Asking for the newest run is not settling on a fixed older one.
   return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
-}
-
-/** Distance from the top of the container to an element inside it, in content coordinates. */
-function contentTop(element: HTMLElement, container: HTMLElement): number {
-  return (
-    element.getBoundingClientRect().top -
-    container.getBoundingClientRect().top +
-    container.scrollTop
-  );
 }
 
 /**
@@ -319,6 +301,8 @@ export function useConversationScroll({
   const turnKeysRef = useRef<readonly string[]>(turnKeys);
   const activeRef = useRef(active);
   const geometryRef = useRef<Geometry | null>(null);
+  /** Set when the rows may have moved since `geometryRef` measured them. */
+  const geometryStaleRef = useRef(false);
   const readingAnchorRef = useRef<ReadingAnchor | null>(null);
   const generationRef = useRef(0);
   const frameRef = useRef<number | null>(null);
@@ -371,30 +355,26 @@ export function useConversationScroll({
     );
   }, []);
 
-  const readGeometry = useCallback((force: boolean): Geometry | null => {
+  /**
+   * The turns and rows, measured only when the cache cannot answer: `force`,
+   * different turns or viewport, or rows that moved while `positions` matter.
+   * Without `positions`, a stale measurement still knows which turn is newest.
+   */
+  const readGeometry = useCallback((force: boolean, positions = true): Geometry | null => {
     const target = containerElement.current;
     if (!target) return null;
     // Deliberately not keyed on `scrollHeight`: rows do not move when the
-    // container scrolls, and a layout change invalidates the cache explicitly.
+    // container scrolls, and a layout change marks the cache stale explicitly.
     // Keying on the content height would re-measure every row on every frame a
     // streamed token made the page taller.
     const signature = `${turnKeysRef.current.join('\u0001')}|${target.clientWidth}|${target.clientHeight}`;
     const cached = geometryRef.current;
-    if (!force && cached !== null && cached.signature === signature) return cached;
+    const fresh = !positions || !geometryStaleRef.current;
+    if (!force && fresh && cached !== null && cached.signature === signature) return cached;
 
-    const turns: TurnBox[] = [];
-    for (const element of target.querySelectorAll<HTMLElement>('[data-turn-key]')) {
-      const key = element.dataset.turnKey;
-      if (key) turns.push({ key, top: contentTop(element, target), element });
-    }
-    const blocks: BlockBox[] = [];
-    for (const element of target.querySelectorAll<HTMLElement>('[data-block-key]')) {
-      if (element.closest('[hidden]')) continue;
-      const key = element.dataset.blockKey;
-      if (key) blocks.push({ key, top: contentTop(element, target) });
-    }
-    const geometry: Geometry = { signature, turns, blocks };
+    const geometry: Geometry = { signature, ...measureTranscript(target) };
     geometryRef.current = geometry;
+    geometryStaleRef.current = false;
     return geometry;
   }, []);
 
@@ -445,8 +425,7 @@ export function useConversationScroll({
     (force: boolean) => {
       const target = containerElement.current;
       if (!target || !activeRef.current) return;
-      const geometry = readGeometry(force);
-      if (geometry === null) return;
+      if (force) geometryStaleRef.current = true;
 
       const occlusion = measureComposerOcclusion(target);
       const readingHeight = Math.max(0, target.clientHeight - occlusion);
@@ -475,8 +454,11 @@ export function useConversationScroll({
       // the top of what they can actually see, which is the visible area rather
       // than the container the sticky composer shares.
       const line = readingLine(target.scrollTop, readingHeight);
-      const nextActive = activeTurnKey(geometry.turns, line, atEnd);
-      setActive(nextActive);
+      // Following the end needs no row's position: the newest turn is current
+      // and nothing is anchored. Rows are measured once the reader leaves it.
+      const geometry = readGeometry(false, !(atEnd && modeRef.current === 'following'));
+      if (geometry === null) return;
+      setActive(activeTurnKey(geometry.turns, line, atEnd));
       if (modeRef.current !== 'following') {
         readingAnchorRef.current = readingAnchorOf(
           geometry.turns,
@@ -684,8 +666,9 @@ export function useConversationScroll({
       lastWidthRef.current = width;
       lastComposerHeightRef.current = occlusion;
 
-      // Measure once for this layout; `sync` below reuses this reading.
-      readGeometry(true);
+      // The rows may have moved. Following the end reads none of them, so they
+      // are measured when a position is needed, not on every frame of output.
+      geometryStaleRef.current = true;
 
       if (modeRef.current === 'following' && wasAtEnd) {
         writeScrollTop(container, maxScroll);
@@ -694,7 +677,8 @@ export function useConversationScroll({
         // end: focus scrolling an older turn into view, or the browser's own
         // anchor adjustment. Snapping to the end on the next frame would fight
         // them for as long as the run keeps producing output, so where it
-        // landed becomes the reading position instead.
+        // landed becomes the reading position instead, anchored in this layout.
+        readGeometry(false);
         enterMode('reading');
       } else {
         restoreReadingPosition(false);

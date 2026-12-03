@@ -10,7 +10,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -70,46 +69,6 @@ def _spec() -> ChatSandboxSpec:
         runtime_version="2.1.220",
         sandbox_image_digest="sha256:image-pinned",
     )
-
-
-def test_a_reaper_probe_never_waits_on_an_install_into_another_container(monkeypatch):
-    """A runtime copy into one chat must not hold up every other chat's turn."""
-    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
-    spec = _spec()
-    other = replace(spec, thread_id="athr_02", sandbox_id="asbx_02")
-    assert spec.container_name != other.container_name
-    installing = threading.Event()
-    finish = threading.Event()
-
-    def exec_capture(target, _argv, **_kwargs):
-        if target.container_name == spec.container_name and not installing.is_set():
-            installing.set()
-            finish.wait(5)
-        return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
-
-    def ensure_reaper(target):
-        thread = threading.Thread(
-            target=manager.ensure_member_process_reaper, args=(target,), daemon=True
-        )
-        thread.start()
-        return thread
-
-    held = ensure_reaper(spec)
-    try:
-        assert installing.wait(5), "the install never started"
-        elsewhere = ensure_reaper(other)
-        elsewhere.join(1)
-        assert not elsewhere.is_alive(), "a probe waited on another container's install"
-        same = ensure_reaper(spec)
-        same.join(0.2)
-        assert same.is_alive(), "two installs into one container interleaved"
-    finally:
-        finish.set()
-    held.join(5)
-    same.join(5)
-    assert not held.is_alive() and not same.is_alive()
 
 
 def test_archive_export_is_stopped_exact_id_and_metadata_excludes_secrets(monkeypatch, tmp_path):
@@ -673,7 +632,7 @@ def test_guest_observer_snapshot_verifies_the_status_pid_binary(monkeypatch):
 
     monkeypatch.setattr(manager, "exec_capture", capture)
 
-    snapshot = manager._guest_observer_snapshot(_spec(), after_poll_seq=21)
+    snapshot = manager._guest_observer_controller(_spec()).snapshot(after_poll_seq=21)
 
     assert snapshot.status.poll_seq == 22
     command = calls[0]
@@ -817,8 +776,7 @@ def test_listing_keeps_owned_containers_and_leaves_unlabelled_ones(
 ):
     """Ownership is the namespace label; an unlabelled container is not adopted.
 
-    Containers without one predate the label and the single-network change,
-    and are left for the one-time cleanup rather than inspected and claimed.
+    A container without one is left alone rather than inspected and claimed.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()
@@ -1235,7 +1193,7 @@ def test_exec_names_member_credentials_without_putting_values_on_the_client_argv
         **_MEMBER_SECRETS,
         "PATH": "/sandbox/bin",
         "HOME": "/home/agent-member-0",
-        "XDG_CONFIG_HOME": "/agent-state/opencode-members/x/opencode/config",
+        "XDG_CONFIG_HOME": "/agent-state/opencode-homes/x/opencode/config",
         "https_proxy": "http://sandbox-proxy",
     }
 
@@ -1452,7 +1410,6 @@ def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1531,7 +1488,6 @@ def test_every_runtime_credential_reaches_a_resident_exec_by_name_only(monkeypat
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id=name,
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1582,7 +1538,6 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1609,17 +1564,15 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
     assert script.count("-path /agent-state/claude ") == walks
     assert "normalize /agent-state/claude/projects" in script
     assert "/home/agent-member-" not in script
-    assert script.count("-path /agent-state/codex-members") == walks
-    assert script.count("-path /agent-state/opencode-members") == walks
-    assert script.count("-path /agent-state/kilo-members") == walks
-    # The trusted collections hold other members' 0700 homes; a traversal
-    # into them would fail on the first one it cannot open.
+    # The trusted collections, and those an earlier release kept the same homes
+    # in, hold other members' 0700 homes; a traversal into them would fail on
+    # the first one it cannot open.
     for runtime_id in ("codex", "opencode", "kilo"):
         assert script.count(f"-path /agent-state/{runtime_id}-homes ") == walks
+        assert script.count(f"-path /agent-state/{runtime_id}-members ") == walks
     # A member's provider home is never widened, not even by its owner: the
     # pass no longer enters the collections at all.
-    assert "-members/" not in script
-    assert "-homes/" not in script
+    assert "-homes/" not in script and "-members/" not in script
     assert '"$member"' not in script
     assert calls[0][1]["user_uid"] == MEMBER_UID_BASE
 
@@ -1653,7 +1606,7 @@ def test_a_member_pipe_joins_two_member_execs_without_a_shared_file(monkeypatch,
         "os.execvp(args[0], args)\n"
     )
     docker.chmod(0o755)
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
     monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
     received = tmp_path / "received"
@@ -1697,7 +1650,7 @@ def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
         "os.execvp(args[0], args)\n"
     )
     docker.chmod(0o755)
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
     monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
 
@@ -1716,7 +1669,7 @@ def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
 
 
 def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypatch):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[tuple[list[str], dict]] = []
     answers = iter(
@@ -1738,12 +1691,12 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
 
     assert [kwargs.get("user_uid") for _argv, kwargs in calls] == [None, 11001, 11003, None]
     assert calls[0][0] == calls[3][0], "the roots are cleared only once no member home is left"
-    assert "-members" in calls[1][0][2] and '-uid "$uid"' in calls[1][0][2]
+    assert '-uid "$uid"' in calls[1][0][2]
     assert "/agent-state/codex-homes" in calls[0][0][2] and "-homes" in calls[1][0][2]
 
 
 def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[tuple[list[str], dict]] = []
 
@@ -1769,7 +1722,7 @@ def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch)
 
 @pytest.mark.parametrize("owners", [b"0\n", b"10001\n", b"11005\n", b"not-a-uid\n"])
 def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners):
-    spec = replace(_spec(), shared_live=True, resident_slot_capacity=4)
+    spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[dict] = []
 
@@ -1790,7 +1743,6 @@ def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monk
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1827,7 +1779,6 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1864,63 +1815,12 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
         manager._parse_member_processes(b"41 nope\n")
 
 
-def test_pre_upgrade_container_receives_the_root_owned_process_reaper(monkeypatch, tmp_path):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    source = tmp_path / "member-process-reaper"
-    source.write_text("#!/usr/bin/env python3\n")
-    monkeypatch.setenv("AGENT_MEMBER_PROCESS_REAPER_SOURCE", str(source))
-    monkeypatch.setattr(
-        manager.exact,
-        "require",
-        lambda _spec: ChatSandboxInspection(
-            container_id="old-container-id",
-            name=spec.container_name,
-            status=ChatSandboxStatus.RUNNING,
-            running=True,
-            image="old-image",
-            labels=spec.docker_labels(),
-            mounts=(),
-            networks=("agent-net",),
-        ),
-    )
-    exec_calls: list[tuple[list[str], dict]] = []
-    docker_calls: list[list[str]] = []
-
-    def fake_exec(_spec, argv, **kwargs):
-        exec_calls.append((list(argv), kwargs))
-        return SimpleNamespace(
-            returncode=1 if len(exec_calls) == 1 else 0,
-            stdout=b"",
-            stderr=b"",
-        )
-
-    def fake_run(argv, **_kwargs):
-        docker_calls.append(list(argv))
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
-    monkeypatch.setattr(manager.exact, "run", fake_run)
-
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(docker_calls) == 1
-    assert docker_calls[0][:3] == ["docker", "cp", str(source)]
-    assert docker_calls[0][3].startswith(
-        "old-container-id:/usr/local/bin/member-process-reaper.install-"
-    )
-    assert "chown 0:0" in exec_calls[1][0][2]
-    assert "chmod 0555" in exec_calls[1][0][2]
-    assert exec_calls[1][1]["user_uid"] == 0
-
-
 def test_shared_writer_freeze_runs_as_each_owner_without_cap_kill(monkeypatch):
     spec = ChatSandboxSpec(
         thread_id="athr_shared",
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=3,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1966,7 +1866,6 @@ def test_shared_writer_freeze_replacement_runs_exact_id_cleanup(monkeypatch):
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2019,7 +1918,6 @@ def test_shared_writer_thaw_reads_manifest_and_resumes_as_each_owner(monkeypatch
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2568,7 +2466,6 @@ def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypat
         sandbox_id="asbx_shared",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2724,33 +2621,6 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
     assert "sleep 0.05" in script
     assert "/bin/kill" not in script
     assert "|| true" not in script
-
-
-def test_stale_terminal_reaper_matches_pidfile_and_wrapper_argv(monkeypatch):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    payload = _inspect_payload(spec, status="running", running=True)
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **_kwargs):
-        calls.append(list(argv))
-        if argv[1:3] == ["container", "inspect"]:
-            return SimpleNamespace(returncode=0, stdout=payload, stderr="")
-        if argv[1] == "exec":
-            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-        raise AssertionError(argv)
-
-    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
-
-    manager.reap_stale_terminal_processes(spec)
-
-    script = calls[-1][-1]
-    assert f"{ACTIVATION_TMPFS}/terminal-*.pid" in script
-    # The sh wrapper's argv names the pidfile; an exec'd bash names its rcfile.
-    assert 'rcfile="${pidfile%.pid}.bashrc"' in script
-    assert 'grep -Fqx -e "$pidfile" -e "$rcfile"' in script
-    assert 'kill -KILL -"$pid"' in script
-    assert "pkill" not in script
 
 
 def test_unsettled_retry_reset_targets_only_the_two_container_owned_roots(monkeypatch):

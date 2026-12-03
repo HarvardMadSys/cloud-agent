@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -80,7 +81,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue([]),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn(),
   getAgentJobGit: vi.fn(),
 }));
@@ -187,6 +188,7 @@ function conversation(streamed: AgentEvent[] = []): AgentJob {
     title: 'Current task',
     prompt: 'Keep going',
     state: 'running',
+    conversationState: 'running',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -228,13 +230,15 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   drawn.storedEvents = new Set(STORED.flatMap((turn) => turn.events));
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    ...offering(['qwen-test']),
-    github_connected: true,
-    github_install_url: null,
-  } as Awaited<ReturnType<typeof getAgentConfig>>);
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      ...offering(['qwen-test']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
     thread_id: threadId,
     pending_messages: [],

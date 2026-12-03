@@ -80,7 +80,6 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 SHARED_READY_TIMEOUT="${SHARED_READY_TIMEOUT:-900}"
 DEPLOY_PROTOCOL="shared-live-exact-sha-v4"
 # Candidate recipe capability consumed by downstream deployment orchestration.
-# AGENT_DEPLOY_DRAIN_FENCE_V1
 # AGENT_DEPLOY_DRAIN_FENCE_V2
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -192,6 +191,16 @@ for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_SESSION_REDIRECT_URI \
     || die "remove ${retired} from this deployment's .env: Cloud Agent no longer supports Gateway sign-in or Gateway inference (see docs/developer/upgrade-notes.md#independent-accounts-cutover)"
 done
 
+# The settings root key's retired name is refused before anything starts: the
+# keys service and the control plane would refuse it too, after the pull. The
+# key is the value, so the same value under the new name reads every setting.
+if [[ -n "$(from_env AGENT_SESSION_SECRET)" ]]; then
+  if [[ -z "$(from_env AGENT_SETTINGS_ENCRYPTION_KEY)" ]]; then
+    die "AGENT_SESSION_SECRET in this deployment's .env is no longer read as the settings root key: set AGENT_SETTINGS_ENCRYPTION_KEY to the same value (every saved setting stays readable), then remove AGENT_SESSION_SECRET (see docs/developer/upgrade-notes.md)"
+  fi
+  die "remove AGENT_SESSION_SECRET from this deployment's .env: nothing reads it, and AGENT_SETTINGS_ENCRYPTION_KEY is the settings root key"
+fi
+
 # The target API uses the same exact generation as the deployment waiter when
 # deciding whether a replica may materialize a new retained group. Export it
 # for every Compose invocation, including a bounded cold-start bootstrap.
@@ -230,9 +239,6 @@ compose() {
   local command=(docker compose -p "${COMPOSE_PROJECT}")
   [ ! -f .env ] || command+=(--env-file .env)
   command+=(-f "${COMPOSE_FILE}")
-  if [[ -n "${AGENT_COMPUTE_DIRECTORY:-$(from_env AGENT_COMPUTE_DIRECTORY)}" ]]; then
-    command+=(-f "$SCRIPT_DIR/docker-compose.compute.yml")
-  fi
   if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
     command+=(-f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}")
   fi
@@ -268,32 +274,6 @@ export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 # volume before anything that needs one starts, and refuses to invent one where
 # data may depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py).
 # A value this deployment's .env still sets is stored there on the next start.
-
-# The value Compose resolves for one variable: this process's environment, then
-# .env with its interpolation applied, so `NAME=${OTHER:-}` reads as empty. An
-# artifact deployment resolved its environment with Compose already.
-resolved_value() {
-  local line resolved
-  if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
-    from_env "$1"
-    return 0
-  fi
-  # Through the same Compose files as every other call, the private override
-  # last, so this reads what the deployment itself would.
-  resolved="$(compose config --environment)" \
-    || die "Compose could not resolve this deployment's configuration"
-  while IFS= read -r line; do
-    if [[ "${line%%=*}" == "$1" ]]; then
-      printf '%s' "${line#*=}"
-      return 0
-    fi
-  done <<< "${resolved}"
-}
-
-# The web app is served at the root of its hostname. A value left from when it
-# could be mounted under a prefix would now be ignored without a word.
-[ -z "$(resolved_value AGENT_WEB_BASE_PATH)" ] \
-  || die "AGENT_WEB_BASE_PATH is set, but mounting the web app under a path prefix was removed; serve it on its own hostname and delete the line from ${DEPLOY_ROOT}/.env"
 
 # Ports come from .env when set; these defaults match the compose file.  The
 # control-plane port is needed before the compatibility fence only on a true
@@ -447,10 +427,10 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out rather than looped: `tests/unit/deploy/test_artifact_mode_invariants.py`
-  # and `test_control_plane_deploy.py` pin these two probes by their exact text,
-  # and a fence in this script is worth more as a line somebody can grep for than
-  # as two iterations of a loop.
+  # Spelled out rather than looped: `tests/unit/test_control_plane_deploy.py`
+  # matches these two probes by their exact text in its fake `docker`, and a
+  # fence in this script is worth more as a line somebody can grep for than as
+  # two iterations of a loop.
   local missing=()
   RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
   RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"

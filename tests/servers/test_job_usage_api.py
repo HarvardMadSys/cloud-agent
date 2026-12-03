@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.storage import OneFake
-from tests.support.usage import END, START
+from tests.support.usage import END, START, rollups_from_events
 
 from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -49,11 +49,12 @@ def store():
     )
 
     async def job_usage_reads(*, job_id: str, user_id: str) -> dict | None:
-        # The one-snapshot read, made of the rows each test sets above — and
-        # scoped the way the real snapshot read is: None for a job that is
-        # not this caller's own undeleted one. The stand-in's jobs carry no
-        # deleted_at, so the deleted-conversation case stays pinned by the
-        # real SQL's predicate, not here.
+        # The one-snapshot read, made of the rows each test sets above and
+        # reduced into attempt rollups as the store reduces them — and scoped
+        # the way the real snapshot read is: None for a job that is not this
+        # caller's own undeleted one. The stand-in's jobs carry no deleted_at,
+        # so the deleted-conversation case stays pinned by the real SQL's
+        # predicate, not here.
         if job_id != "ajob_1" or user_id != "owner" or fake.get_job.return_value is None:
             return None
         job = fake.get_job.return_value
@@ -61,7 +62,7 @@ def store():
             return None
         return {
             "job": job,
-            "inputs": fake.job_usage_inputs.return_value,
+            "rollups": rollups_from_events(fake.job_usage_inputs.return_value["events"]),
             "version": VERSION,
         }
 

@@ -2,10 +2,10 @@
  * Coming back from GitHub to where the owner left.
  *
  * Connecting GitHub or giving the App a repository is a round trip through
- * github.com. It used to end on the Integrations page, so a task half written
- * in the composer was lost and the owner had to find their way back to it.
- * Before leaving, the composer notes where it was and what was in it; the
- * callback page returns there, and the composer puts the draft back.
+ * github.com, which would otherwise end on the integrations settings, away
+ * from a task half written in the composer. Before leaving, the composer
+ * notes where it was and what was in it; the callback page returns there, and
+ * the composer puts the draft back.
  *
  * Session storage, per tab, because the round trip happens in this tab. The
  * draft is the owner's own unsent text and choices — never a credential — and
@@ -19,7 +19,7 @@ const draftKey = (userId?: string) =>
 const MAX_AGE_MS = 30 * 60 * 1000;
 
 /** What the composer had when the owner left it. */
-export interface ComposerDraft {
+interface ComposerDraft {
   task: string;
   repo: string;
   runtime: string;
@@ -34,7 +34,7 @@ function write(key: string, value: unknown): void {
     window.sessionStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now() }));
   } catch {
     // Storage can be unavailable (private mode, quota). The trip still works;
-    // it just ends on the Integrations page, as it always did.
+    // it just ends on the integrations settings.
   }
 }
 
@@ -87,17 +87,14 @@ export function takeReturnPath(): string | null {
  */
 export function peekComposerDraft(userId?: string): ComposerDraft | null {
   const draft = read<ComposerDraft>(draftKey(userId));
-  if (!draft || typeof draft.task !== 'string') return null;
+  const fields = ['task', 'repo', 'runtime', 'chosenModel', 'chosenModelConnectionId'] as const;
+  if (!draft || !fields.every((field) => typeof draft[field] === 'string')) return null;
   return {
     task: draft.task,
-    repo: typeof draft.repo === 'string' ? draft.repo : '',
-    runtime: typeof draft.runtime === 'string' ? draft.runtime : '',
-    // A receipt written before this field has only `model`, which could be a
-    // model the server filled in. It is ignored, so the server resolves again.
-    chosenModel: typeof draft.chosenModel === 'string' ? draft.chosenModel : '',
-    // Absent from a receipt written before sources: that pick has no connection.
-    chosenModelConnectionId:
-      typeof draft.chosenModelConnectionId === 'string' ? draft.chosenModelConnectionId : '',
+    repo: draft.repo,
+    runtime: draft.runtime,
+    chosenModel: draft.chosenModel,
+    chosenModelConnectionId: draft.chosenModelConnectionId,
   };
 }
 

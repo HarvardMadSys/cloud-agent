@@ -37,7 +37,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import oauth_authorization
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
-from cloud_agent.mcp.models import CapabilityKind, ToolPolicy
+from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.registry import mcp_cipher
 
 if TYPE_CHECKING:
@@ -257,7 +257,6 @@ class FakeStore(AllCapabilities):
             "client_auth_method",
             "registration",
             "token_endpoint",
-            "revocation_endpoint",
             "registration_endpoint",
         ):
             if kwargs.get(key) is not None:
@@ -1383,7 +1382,7 @@ class TestAuthorization:
             )
         assert callback.status_code == 302
         assert callback.headers["location"].startswith(
-            "https://web.example.com/agents/integrations?"
+            "https://web.example.com/agents/settings/plugins?"
         )
         assert parse_qs(urlsplit(callback.headers["location"]).query)["mcp_authorized"] == ["1"]
         assert exchange.call_args.args[0].form()["redirect_uri"] == expected
@@ -1502,7 +1501,7 @@ class TestAuthorization:
                 refused = finish(session)
                 assert refused.status_code == 302
                 assert refused.headers["location"].startswith(
-                    "https://example.com/agents/integrations?"
+                    "https://example.com/agents/settings/plugins?"
                 )
                 result = parse_qs(urlsplit(refused.headers["location"]).query)
                 assert result["mcp_authorized"] == ["0"]
@@ -1555,13 +1554,13 @@ class TestTheDynamicClientIdentity:
         "web_base", ["https://agents.example.com", "https://example.com/agents/", ""]
     )
     @pytest.mark.parametrize("ok", [True, False])
-    def test_callback_returns_to_the_web_integrations_page(self, monkeypatch, web_base, ok):
+    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base, ok):
         monkeypatch.setenv("AGENT_WEB_BASE_URL", web_base)
         monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com/agents/api")
         message = "authorization denied & retry allowed" if not ok else ""
         response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
         target = response.headers["location"]
-        assert target.split("?")[0] == f"{web_base.rstrip('/')}/integrations"
+        assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
         query = parse_qs(urlsplit(target).query)
         assert query["mcp_authorized"] == ["1" if ok else "0"]
         assert query["mcp_connection"] == ["3"]
@@ -1595,7 +1594,6 @@ class TestTheDynamicClientIdentity:
             "scopes": ["read"],
             "authorization_endpoint": "https://auth.example.com/authorize",
             "token_endpoint": "https://auth.example.com/token",
-            "revocation_endpoint": None,
             "registration_endpoint": "https://auth.example.com/register",
         }
 
@@ -2272,7 +2270,7 @@ class TestInvocationDecisions:
     @pytest.mark.parametrize("kind", ["tool", "prompt", "resource", "resource_template"])
     def test_always_allow_records_the_exact_held_capability(self, kind) -> None:
         """An approval carries its server-derived permission intent in the same write."""
-        from cloud_agent.mcp.models import Capability, CapabilityKind
+        from cloud_agent.mcp.models import Capability
 
         store = FakeStore()
         connection_id = _seed(store)
@@ -2621,22 +2619,6 @@ class TestInvocationDecisions:
         assert view["capability_description"] == "A prompt of the same name."
 
 
-class TestMcpAvailableOnDeployment:
-    """A normal deployment immediately supports connections and bindings."""
-
-    @pytest.mark.parametrize("legacy_value", ["0", "off", ""])
-    def test_no_rollout_flag_is_needed(self, monkeypatch, legacy_value):
-        monkeypatch.setenv("AGENT_MCP_ENABLED", legacy_value)
-        store = FakeStore()
-        connection = _seed(store)
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/connections/{connection}/secret",
-                json={"expected_authorization_epoch": 1, "secret": "test-token"},
-            )
-        assert response.status_code == 200
-
-
 class TestPerServiceTimeouts:
     """One service's patience is not every service's limit."""
 
@@ -2694,19 +2676,6 @@ class TestPerServiceTimeouts:
             )
             assert created.status_code == 201, created.text
             assert created.json()["request_timeout_s"] is None
-
-
-class TestCapabilitySelectionSemantics:
-    """The policy vocabulary the API accepts."""
-
-    def test_an_unknown_policy_is_refused(self) -> None:
-        """The three values are the whole vocabulary."""
-        assert set(ToolPolicy) == {
-            ToolPolicy.DENY,
-            ToolPolicy.CONFIRM,
-            ToolPolicy.ALLOW,
-        }
-        assert CapabilityKind.TOOL.value == "tool"
 
 
 class _CountingBody(httpx.AsyncByteStream):

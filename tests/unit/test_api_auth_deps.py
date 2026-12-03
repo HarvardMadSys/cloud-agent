@@ -379,6 +379,15 @@ async def test_a_trusted_deployment_falls_back_to_the_socket(
     assert response.json()["ip"] == "203.0.113.9"
 
 
+async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
+    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
+
+    assert response.json()["ip"] == "203.0.113.9"
+
+
 # ── log_admin_action ───────────────────────────────────────────────────
 
 

@@ -348,7 +348,7 @@ export function MeasurementControlPanel({
       .then((pool) => {
         if (controller.signal.aborted) return;
         setHosts(
-          (pool.hosts ?? []).filter(
+          pool.hosts.filter(
             (item) => item.enrolled && ['online', 'draining'].includes(item.status),
           ),
         );

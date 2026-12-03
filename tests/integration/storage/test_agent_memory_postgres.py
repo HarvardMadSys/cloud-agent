@@ -12,7 +12,7 @@ from tests.integration.storage.test_agent_job_store import (
     pool as pool,
     store as store,
 )
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.agent_memory import MemoryTask
@@ -364,7 +364,7 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(store, pool):
 
 
 async def test_migration_round_trip(store, pool):
-    config = _db_config()
+    config = db_config()
     try:
         downgrade_to(config, "0068_sandbox_checkpoints")
         async with pool.acquire() as conn:
@@ -585,7 +585,7 @@ async def test_insights_read_only_the_owners_own_recent_requests(store, pool):
 
 
 async def test_the_cutover_copies_switches_and_the_preferences_tasks_received(store, pool):
-    config = _db_config()
+    config = db_config()
 
     def entry(content, *, kind="preference", scope=None, edited=False, repo=None):
         value = {"id": content, "kind": kind, "content": content, "source_job_id": "job-1"}
@@ -659,7 +659,7 @@ _OLD_TABLES = (
 
 
 async def test_the_retired_memory_tables_are_dropped_and_come_back_empty(store, pool):
-    config = _db_config()
+    config = db_config()
 
     async def present(conn):
         return [await conn.fetchval("SELECT to_regclass($1)::text", table) for table in _OLD_TABLES]

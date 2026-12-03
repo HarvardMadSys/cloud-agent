@@ -22,11 +22,11 @@ Existing rows are backfilled with ``2``. Since before this schema's baseline,
 creating a group required the at-anchor helper: initially it was attested by
 shared-sandbox protocol v2 and ``native-fork-at-anchor-v1``; after #351 it is
 attested directly by the helper's version-2 label. The helper's behavior did
-not change when that label was introduced. The exception is a row copied in
-from an old-chain database by ``scripts/convert_legacy_database_copy.py``,
-which may predate historical Fork: a row whose id is in
-``legacy_archive.agent_sandboxes`` keeps null. The decision is made in SQL
-because that conversion renders this revision offline. The value is literal
+not change when that label was introduced. The exception is a row that a
+conversion of an old-chain database copied in, which may predate historical
+Fork: a row whose id is in ``legacy_archive.agent_sandboxes`` keeps null. The
+decision is made in SQL because that conversion rendered this revision
+offline. The value is literal
 historical evidence, never a reference to a future runtime's helper pin.
 """
 

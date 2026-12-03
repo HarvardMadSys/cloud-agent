@@ -221,17 +221,6 @@ async def test_a_checkpoint_after_a_claimed_turn_does_not_move_its_group(pool, s
     assert (await _reserve(store, follow_up, claim, "runner-a"))["host"] == "runner-a"
 
 
-async def _captures(pool, host: str = "runner-a") -> None:
-    """The host declares that its stops capture checkpoints."""
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_runner_hosts "
-            "SET capabilities = capabilities || '[\"sandbox-checkpoints-v1\"]'::jsonb "
-            "WHERE host = $1",
-            host,
-        )
-
-
 async def _running(pool, sandbox_id: str) -> None:
     async with pool.acquire() as conn:
         await conn.execute(
@@ -244,7 +233,6 @@ async def _running(pool, sandbox_id: str) -> None:
 async def test_removing_a_host_moves_its_groups_out_before_revoking_it(pool, store: Storage):
     job, group = await _settled_stopped_group(pool, store)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     assert await store.host_pool.remove_host(host="runner-a") == "moving_out"
@@ -283,7 +271,6 @@ async def test_removing_a_host_whose_groups_cannot_move_needs_consent(pool, stor
     """With no other host, a running group would stay on the removed host."""
     _, group = await _settled_stopped_group(pool, store)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
 
     assert await store.host_pool.remove_host(host="runner-a") == "no_move_target"
     assert (await store.host_pool.get_host(host="runner-a"))["enrolled"]
@@ -295,7 +282,6 @@ async def test_removing_a_host_whose_groups_cannot_move_needs_consent(pool, stor
 async def test_putting_a_removed_host_back_to_work_stops_its_move(pool, store: Storage):
     _, group = await _settled_stopped_group(pool, store)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
     assert await store.host_pool.remove_host(host="runner-a") == "moving_out"
     assert len(await store.sandbox.sandboxes_moving_out()) == 1
@@ -321,7 +307,6 @@ async def test_removal_counts_a_checkpoint_that_no_longer_covers_its_group(pool,
             "WHERE sandbox_id = $1",
             group["sandbox_id"],
         )
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     assert await store.host_pool.remove_host(host="runner-a") == "cannot_move"
@@ -335,7 +320,6 @@ async def test_removal_counts_a_checkpoint_that_no_longer_covers_its_group(pool,
 async def test_removal_does_not_wait_for_a_stopped_group_without_a_checkpoint(pool, store: Storage):
     """Nothing checkpoints a group already stopped, so it would wait forever."""
     await _settled_stopped_group(pool, store)
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     assert await store.host_pool.remove_host(host="runner-a") == "cannot_move"
@@ -348,7 +332,6 @@ async def test_a_checkpoint_failing_during_the_move_holds_the_removal_for_consen
 ):
     _, group = await _settled_stopped_group(pool, store)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
     assert await store.host_pool.remove_host(host="runner-a") == "moving_out"
 
@@ -421,7 +404,6 @@ async def test_a_turn_claimed_before_the_removal_moves_out_the_group_it_starts(
     assert follow_up is not None
     claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     removal = await store.host_pool.remove_host(host="runner-a")
@@ -466,7 +448,6 @@ async def test_removing_a_host_while_it_restores_a_group_moves_that_group_out(po
     assert follow_up is not None
     assert await store.host_pool.remove_host(host="runner-a") == "ok"
     await _host(store, "runner-c", _RESTORE_HOST)
-    await _captures(pool, "runner-c")
     claim = await _claim(store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
     assert (await _state(pool))["state"] == "restoring"
@@ -511,7 +492,6 @@ async def test_a_group_whose_container_was_never_created_does_not_hold_the_remov
         from_states=("running",),
         to_state="failed",
     )
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     removal = await store.host_pool.remove_host(host="runner-a")
@@ -659,17 +639,14 @@ async def test_the_move_out_report_names_why_groups_would_stay(pool, store: Stor
     await _on_machine(pool, "leaving")
     repo = store.compute_resources
 
-    # runner-a archives but does not capture checkpoints.
+    # No other host could restore its groups.
     report = await repo.move_out_report(allocation_id="leaving")
     assert report == {
         "moving": False,
-        "blocker": "host_without_checkpoints",
+        "blocker": "no_restore_target",
         "unmoved": 1,
         "unmovable": 1,
     }
-
-    await _host(store, "runner-a", [*_RESTORE_HOST, "sandbox-checkpoints-v1"])
-    assert (await repo.move_out_report(allocation_id="leaving"))["blocker"] == "no_restore_target"
 
     await _host(store, "runner-c", _RESTORE_HOST)
     report = await repo.move_out_report(allocation_id="leaving")
@@ -705,7 +682,6 @@ async def test_a_removal_does_not_move_an_untrusted_group_to_a_host_without_kata
     _, group = await _settled_stopped_group(pool, store)
     await _untrusted(pool)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     assert await store.host_pool.remove_host(host="runner-a") == "no_move_target"
@@ -719,7 +695,6 @@ async def test_a_lease_move_out_needs_a_host_that_runs_its_untrusted_groups(pool
     _, group = await _settled_stopped_group(pool, store)
     await _untrusted(pool)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _on_machine(pool, "leaving")
     await _host(store, "runner-c", _RESTORE_HOST)
     repo = store.compute_resources
@@ -784,7 +759,6 @@ async def test_a_removal_moves_out_a_running_group_whose_deletion_failed(pool, s
     _, group = await _settled_stopped_group(pool, store)
     await _deletion_failed(store)
     await _running(pool, group["sandbox_id"])
-    await _captures(pool)
     await _host(store, "runner-c", _RESTORE_HOST)
 
     # Revoked at once, the host would keep the group and its chat would wait for good.

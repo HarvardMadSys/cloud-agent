@@ -52,7 +52,11 @@ async def test_worker_batch_stores_events_in_order_and_answers_a_replay_with_the
     replay = await client.post(path, json=batch, headers=auth)
 
     assert first.status_code == replay.status_code == 201
-    assert first.json() == replay.json() == {"event_ids": [event["id"] for event in store.events]}
+    assert (
+        first.json()
+        == replay.json()
+        == {"event_ids": [event["id"] for event in store.events], "cancel_requested": False}
+    )
     assert [(event["client_seq"], event["event_type"]) for event in store.events] == [
         (1, "lifecycle"),
         (2, "message"),

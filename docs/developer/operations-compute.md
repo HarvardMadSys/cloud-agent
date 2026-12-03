@@ -2,9 +2,8 @@
 
 Use Admin → Servers to deploy existing SSH machines or CloudLab allocations,
 manage their leases, and choose where new sandboxes run. Operations and renewal
-run in the control plane, so closing the browser does not stop them. The
-[compute lifecycle design](../agents/specs/2026-10-04-compute-resource-lifecycle-design.zh-CN.md)
-records the protocol; [ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
+run in the control plane, so closing the browser does not stop them.
+[ENVIRONMENT.md](../../ENVIRONMENT.md#optional-compute-resource-management)
 lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox
@@ -129,8 +128,8 @@ Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `/etc/fstab` lines and systemd drop-ins
 ([Retained Docker storage on a host](operations.md#retained-docker-storage-on-a-host)).
 The path is saved with the allocation and reused on retries and replacement
-nodes, which need the same mount. Preflight checks the disk without changing the
-host, and deployment checks it again. Setup stops before changing anything when:
+nodes, which need the same mount. Deployment checks the disk before it installs
+anything, and setup stops before changing anything when:
 
 - the mount is missing, read-only or a symlink;
 - a nonempty Docker or containerd store exists outside the selected mount, or a
@@ -144,8 +143,8 @@ host, and deployment checks it again. Setup stops before changing anything when:
 
 Retained data with missing binds needs operator repair before a retry; bootstrap
 never deletes or moves sandbox data. After a reboot, the daemons start only once
-the disk and bind mounts are present. Older API clients that omit
-`sandbox_storage_path` use the profile's `data_mount`.
+the disk and bind mounts are present. A request that omits
+`sandbox_storage_path` uses the profile's `data_mount`.
 
 ## Prepare a trusted deployment profile
 
@@ -218,7 +217,7 @@ revision, plus the compute encryption key and the sandbox manager token, which a
 new deployment generates. The form shows missing prerequisites; update older
 images or use manual setup.
 
-### Manual and file-backed setup
+### Manual setup
 
 **Advanced manual setup** takes a reviewed source archive, its 40-character
 revision and installation directory, the Host environment, the two tunnel keys
@@ -227,42 +226,25 @@ encrypts every environment and credential value in Postgres; profile read APIs
 expose only IDs and labels. Create a new profile to change tunnel credentials,
 the install directory or the Host environment.
 
-File-backed configuration remains for existing deployments and recovery. Start
-from these templates:
-
-- [`compute.example.json`](../../deploy/control-plane/compute.example.json)
-- [`compute-host.env.example`](../../deploy/control-plane/compute-host.env.example)
-- [Host field descriptions](operations.md#host-configuration-reference)
-
-Copy them to a private directory outside Git and replace every example address,
-token, network and all-zero digest or revision. Secret files must be readable by
-the control-plane container's UID 10001 and not world-readable; mount the
-directory read-only. The Servers form uses the first available profile in
-configuration order, and API clients may name a profile ID. Requests cannot
+Start the Host environment from
+[`compute-host.env.example`](../../deploy/control-plane/compute-host.env.example)
+and the [Host field descriptions](operations.md#host-configuration-reference),
+and replace every example address, token and network. The Servers form uses the
+first available profile, and API clients may name a profile ID. Requests cannot
 supply scripts, source paths, Docker flags or environment values. Encrypted
-compute connections are referenced by ID; mounted deployment secrets use the
-separate `deployment:<name>` namespace, and deployment files cannot reference
+compute connections are referenced by ID, and deployment files cannot reference
 compute connections.
 
-Build the bundle from the reviewed commit the control plane lets Hosts
+Build the archive from the reviewed commit the control plane lets Hosts
 advertise; every component uses the same revision:
 
 ```sh
 COMPUTE_DEPLOY_SHA=$(git rev-parse HEAD)
-git archive --format=tar.gz --output=/private/compute/bundles/host.tar.gz "$COMPUTE_DEPLOY_SHA"
-shasum -a 256 /private/compute/bundles/host.tar.gz
+git archive --format=tar.gz --output=host.tar.gz "$COMPUTE_DEPLOY_SHA"
 ```
 
-Set the profile fields as follows:
-
-| Field | Value |
-| --- | --- |
-| `deployment_sha` | Full 40-character revision. |
-| `source_sha256` | Printed SHA-256 digest. |
-| `source_bundle` | Absolute bundle path visible inside the control-plane container. |
-| `deploy_root` | Dedicated installation directory on the remote node. |
-
-The digest is checked before upload. The archive must hold the reviewed
+The control plane records the archive's SHA-256 digest when the profile is
+saved. The digest is checked before upload. The archive must hold the reviewed
 repository root, with no containing directory and no working-tree secrets.
 Bootstrap rejects symlinks, path traversal and private deployment state, and
 adds `.dockerignore` entries that keep tunnel files out of image builds. The
@@ -318,11 +300,7 @@ CloudLab VMs use the manifest's SSH port, and by default the control plane
 connects without verifying the VM's host key. That allows automatic setup but
 leaves the connection open to impersonation of the node. Select **SSH host-key
 checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned. The previous release cannot
-use this setting: after a rollback, observation, lease and provider operations
-still work, but bootstrap, inventory or retirement that needs SSH waits until
-this release is back. Redeploy forward rather than replacing the marker with
-unverified keys.
+is available and the host identity must be pinned.
 
 ### CloudLab nodes that register their own host keys
 
@@ -334,8 +312,10 @@ experiments this control plane creates from the Cloud Agent profile:
    as a **project-private** CloudLab profile and set its project and name as
    the server template. Its node, image and data-disk parameters replace
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
-2. Provide a public HTTPS control-plane address through `AGENT_PUBLIC_API_URL`
-   or `AGENT_COMPUTE_REGISTRATION_URL`.
+2. Provide a public HTTPS control-plane address as **Public API URL**
+   (**Admin → Settings → General**) or **Compute node registration URL**
+   (**Admin → Settings → CloudLab**, under Advanced), initially
+   `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
    control plane stores only its hash, and it expires after two hours. At first
    boot the node generates fresh SSH host keys and posts their public halves to
@@ -358,33 +338,17 @@ nothing ran on a node that never registered, so release needs no SSH inventory.
 `registration_unavailable` means no public HTTPS control-plane address is
 configured.
 
-## Enable legacy file-backed profiles
+## The CloudLab API endpoint
 
-Admin-managed profiles need no compute directory or JSON configuration.
-CloudLab deployments still set the Portal API URL; existing-SSH deployments do
-not. To keep mounting profiles and credential files, set these in the private
-deployment environment:
-
-```text
-AGENT_COMPUTE_DIRECTORY=/private/compute
-AGENT_CLOUDLAB_API_URL=<operator-verified HTTPS Portal API base URL>
-```
-
-Put `compute.json`, `bundles/host.tar.gz` and `secrets/` under that directory.
-`deploy/control-plane/deploy.sh` then adds `docker-compose.compute.yml`, which
-mounts the directory read-only at `/run/compute` and sets
-`AGENT_COMPUTE_CONFIG=/run/compute/compute.json` on the main API; the MCP-only
-listener gets neither. Manual Compose commands must add
-`-f deploy/control-plane/docker-compose.compute.yml`, and other deployment
-systems can set `AGENT_COMPUTE_CONFIG` with an equivalent read-only mount. The
-image includes `openssh-client`; the control plane gets no Docker socket or
-root. Apply database migrations before starting the worker.
+The image includes `openssh-client`; the control plane gets no Docker socket or
+root. Existing-SSH deployments need no endpoint.
 
 CloudLab has no default endpoint. Set the **CloudLab API URL** setting (or
 `AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API,
 `https://boss.emulab.net:43794`, as CloudLab's
 [portal-api README](https://gitlab.flux.utah.edu/emulab/portal-api) gives it,
-then run **Connections → Validate**. The portal's web address,
+then press **Check** on the CloudLab account under a server's **Accounts & SSH
+keys**. The portal's web address,
 `www.cloudlab.us`, does not serve the API: its port 43794 is filtered, so a URL
 naming it waits out the 60-second connect timeout and reports that CloudLab
 could not be reached. Validation makes a read-only experiment-list request,
@@ -434,7 +398,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Connections → Validate** checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
@@ -499,8 +463,7 @@ Inside the window the Host gets a `move_out` admission hold only when its groups
 can move:
 
 - lifecycle archives and checkpoints are on, and every Host of the allocation
-  advertises `sandbox-checkpoints-v1` and has applied the current archive
-  revision;
+  has applied the current archive revision;
 - another online Host that restores and archives on that revision would pass
   admission for new groups now. A Host under a `new_groups` hold, in its own
   lease window or with a stale observation does not count, and of two Hosts
@@ -526,7 +489,7 @@ member as _moving out_, and it is released at its lease end.
 
 | Alert | When |
 | --- | --- |
-| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `host_without_checkpoints` (the Host's release predates checkpoints), `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
+| `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
 | `compute_move_out_unfinished` | Once, if groups are still unmoved five minutes before the lease ends, or the claim-stop lead if longer. |
 | `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays for **Remove from pool**. |
 
@@ -547,7 +510,8 @@ credential. It does not rebuild context from transcripts. Before enabling it:
    renewal reason and hardware types in order. The defaults are a **180-minute
    replacement lead time** and a **7-day maximum node age**. Saving the policy
    does not start a move.
-4. Set `AGENT_ALERT_WEBHOOK_URL` for external alerts; without it, events stay in
+4. Set **Alert webhook URL** under **Admin → Settings → Operations** (initially
+   `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, events stay in
    the logs and operation status.
 
 In the renewal window, extension is tried first. A refused or unconfirmed
@@ -601,10 +565,8 @@ credentials.
 - Run the policy for **two weeks with at least two automatic moves**, checking
   alerts, cleanup and retained chats.
 
-A manual staging drill on 2026-10-10 moved real sessions from Clemson to Utah
-with a 161-second pause. Losing the only
-source disk, or having no replacement capacity before expiry, can still lose
-sessions; keep off-node backups where required. Before live traffic, verify the
+Losing the only source disk, or having no replacement capacity before expiry,
+can still lose sessions; keep off-node backups where required. Before live traffic, verify the
 CloudLab profile end to end: deployment, a real task, retained continuation and
 Fork on one Host. Renewal success and unit tests, which mock HTTP and SSH, do
 not prove the profile's virtualization or network suitability.

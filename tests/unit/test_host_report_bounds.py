@@ -28,7 +28,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent_host.runner import default_worker_id
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -37,7 +36,6 @@ from cloud_agent_shared.shared_protocol import (
 
 _REAL_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("0123456789abcdef0123456789abcdef01234567"),
 ]
 

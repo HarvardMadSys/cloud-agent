@@ -557,9 +557,8 @@ class ChatSandboxManager(
     def _belongs_to_namespace(self, inspection: ChatSandboxInspection) -> bool:
         """Fence daemon-wide discovery to this independently deployed stack.
 
-        Ownership is the immutable namespace label and nothing else. Containers
-        without one predate that label and the single-network change; they are
-        left for the one-time cleanup rather than adopted by guesswork.
+        Ownership is the immutable namespace label and nothing else: a container
+        without one is never adopted by guesswork.
         """
         return inspection.labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
 
@@ -1010,49 +1009,6 @@ class ChatSandboxManager(
             input_fd=master_fd,
             operation_uid=user_uid,
         )
-
-    def reap_stale_terminal_processes(self, spec: ChatSandboxSpec) -> None:
-        """Remove PTYs whose sandbox manager client disappeared before graceful close.
-
-        Interactive terminal streams are intentionally ephemeral and cannot
-        be reattached after a sandbox manager process restart.  The retained container
-        is durable, however, and Docker may leave an exec process alive after
-        its attaching client dies.  Match both the unguessable pidfile and the
-        exact argv before signalling, so a stale/reused numeric PID can never
-        target the Agent CLI or PID 1.  The ``sh`` wrapper's argv carries the
-        pidfile; a bash terminal's carries its rcfile, named after the pidfile.
-        """
-        current = self.exact.require(spec)
-        if not current.running:
-            return
-        script = (
-            "set -eu; command -v tr >/dev/null; command -v grep >/dev/null; "
-            f"for pidfile in {ACTIVATION_TMPFS}/terminal-*.pid; do "
-            '[ -e "$pidfile" ] || continue; '
-            'rcfile="${pidfile%.pid}.bashrc"; '
-            'pid=$(cat "$pidfile" 2>/dev/null || :); '
-            'case "$pid" in ""|*[!0-9]*) rm -f "$pidfile" "$rcfile"; continue;; esac; '
-            'if [ -r "/proc/$pid/cmdline" ] '
-            '&& tr "\\000" "\\n" < "/proc/$pid/cmdline" '
-            '| grep -Fqx -e "$pidfile" -e "$rcfile"; then '
-            'kill -CONT -"$pid" 2>/dev/null || :; '
-            'kill -KILL -"$pid" 2>/dev/null || :; '
-            'attempt=0; while kill -0 -"$pid" 2>/dev/null; do '
-            'attempt=$((attempt + 1)); test "$attempt" -lt 100 || exit 124; '
-            "sleep 0.05; done; "
-            'fi; rm -f "$pidfile" "$rcfile"; done'
-        )
-        result = self.exec_capture(
-            spec,
-            ["/bin/sh", "-c", script],
-            workdir="/",
-            timeout_s=15,
-        )
-        if result.returncode != 0:
-            raise SandboxError(
-                "stale retained terminal cleanup failed: "
-                + result.stderr.decode("utf-8", "replace")[:300]
-            )
 
 
 __all__ = [

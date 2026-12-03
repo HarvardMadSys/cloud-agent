@@ -30,14 +30,13 @@ Postgres, and each item below is a race or a scope that a fake cannot fail:
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.mcp import refresh
@@ -46,36 +45,16 @@ from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-owner"
 _OTHER = "user-other"
 _URL = "https://mcp.example.com/mcp"
 _PREVIOUS_REVISION = "0007_attempt_turn_resources"
 
 
-def _db_config() -> dict[str, Any]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
 @pytest_asyncio.fixture
 async def pool():
     """A store over the test database, always left empty at head afterwards."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
@@ -156,7 +135,7 @@ async def _create_job(store: Storage, *, user_id: str = _OWNER) -> dict[str, Any
         task_prompt="fix the flaky test",
         runtime="claude-code",
         model="glm-5.1",
-        base_sha="deadbeef",
+        environment_selection={},
     )
 
 
@@ -603,7 +582,6 @@ async def test_consuming_an_oauth_flow_has_exactly_one_winner(store: Storage) ->
         scopes=["read"],
         authorization_endpoint="https://issuer.example.com/authorize",
         token_endpoint="https://issuer.example.com/token",
-        revocation_endpoint=None,
         registration_endpoint=None,
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
@@ -649,7 +627,6 @@ def _oauth_start(row: dict[str, Any], *, state_hash: str) -> dict[str, Any]:
         "scopes": ["read"],
         "authorization_endpoint": "https://issuer.example.com/authorize",
         "token_endpoint": "https://issuer.example.com/token",
-        "revocation_endpoint": None,
         "registration_endpoint": None,
         "expires_at": datetime.now(UTC) + timedelta(minutes=10),
     }
@@ -1205,8 +1182,8 @@ async def test_policy_sequence_migration_starts_above_previous_approval_revision
     job = await _create_job(store)
     connection = await _connect(store, _OWNER)
     await _invocation(store, job, connection, policy_revision=5000)
-    downgrade_to(_db_config(), "0009_mcp_refresh_lease")
-    apply_migrations(_db_config())
+    downgrade_to(db_config(), "0009_mcp_refresh_lease")
+    apply_migrations(db_config())
     async with pool.acquire() as conn:
         assert await conn.fetchval("SELECT nextval('agent_mcp_policy_revision_seq')") > 5000
 
@@ -1381,7 +1358,6 @@ async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(stor
         scopes=["read"],
         authorization_endpoint="https://issuer.example.com/authorize",
         token_endpoint="https://issuer.example.com/token",
-        revocation_endpoint=None,
         registration_endpoint=None,
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
@@ -1427,7 +1403,6 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
         client_auth_method="client_secret_basic" if oauth else None,
         registration="dcr" if oauth else None,
         token_endpoint="https://issuer.example.com/token" if oauth else None,
-        revocation_endpoint="https://issuer.example.com/revoke" if oauth else None,
         registration_endpoint="https://issuer.example.com/register" if oauth else None,
         auth_config_patch=(
             {"client_id": "old-target-client", "managed_github_oauth": True}
@@ -1474,7 +1449,6 @@ async def test_a_new_target_does_not_inherit_the_old_targets_credential(store, a
         "issuer",
         "resource",
         "token_endpoint",
-        "revocation_endpoint",
         "registration_endpoint",
         "client_auth_method",
         "registration",
@@ -2338,7 +2312,7 @@ async def test_the_0007_migration_maps_legacy_server_names_onto_bindings() -> No
     so every call is confirmed once instead of inheriting an approval nobody
     gave.
     """
-    config = _db_config()
+    config = db_config()
     apply_migrations(config)
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=2)
@@ -2389,7 +2363,7 @@ async def test_the_0007_migration_maps_legacy_server_names_onto_bindings() -> No
                 _OTHER,
             )
 
-        apply_migrations(config)
+        apply_migrations(config, "0008_generic_mcp_connections")
 
         async with pool.acquire() as conn:
             mapped = await conn.fetch(
@@ -2459,7 +2433,7 @@ async def test_the_ambiguous_quarantine_branch_cannot_be_reached_from_the_old_sc
     database the upgrade can start on cannot contain them. The branch is
     defensive, and this pins why no test can drive it: the insert raises.
     """
-    config = _db_config()
+    config = db_config()
     apply_migrations(config)
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=2)

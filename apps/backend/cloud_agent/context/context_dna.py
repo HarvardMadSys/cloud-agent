@@ -60,11 +60,6 @@ class DnaBands(BaseModel):
     events_capped: bool = False
 
 
-def item_key(entry: Any) -> str:
-    """A stored event's id, or the turn a prompt opens."""
-    return f"e{entry.event_id}" if entry.event_id is not None else f"p{entry.job_id}"
-
-
 #: A content row with its category and estimated size, worked out once.
 PreparedRow = tuple["Mapping[str, Any]", str, int]
 

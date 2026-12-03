@@ -109,9 +109,8 @@ MAX_REQUEST_HEAD = 16 * 1024
 
 #: Whether the managed browser may run without Chromium's own sandbox when the
 #: guest refuses unprivileged user namespaces (Docker's default seccomp profile
-#: does, under runc and Kata alike). Decided at the Phase 0 review
-#: (docs/agents/specs/2026-11-02-computer-use-base-capability.md): the sandbox
-#: already runs unvetted repository code as its members, the container and the
+#: does, under runc and Kata alike). Decided when the browser was added: the
+#: sandbox already runs unvetted repository code as its members, the container and the
 #: Kata VM are the boundary, and a page that escaped Chromium would hold only
 #: the service user, which can do less than a member. ``status`` reports which
 #: mode is in effect.

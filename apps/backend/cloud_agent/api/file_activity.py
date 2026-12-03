@@ -14,7 +14,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
@@ -57,16 +56,6 @@ def _not_found(job_id: str) -> HTTPException:
 
 def _invalid(message: str) -> HTTPException:
     return typed_error(422, "invalid_filter", message)
-
-
-class FileActivityFilterEcho(BaseModel):
-    """The filters a page was read with, echoed so a cursor can be bound."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    sort: SortKey
-    filter: FilterKey
-    q: str = Field(max_length=MAX_SEARCH_CHARS)
 
 
 @router.get(

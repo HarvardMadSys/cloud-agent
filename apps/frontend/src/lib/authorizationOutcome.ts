@@ -1,8 +1,8 @@
 /**
  * What an OAuth return page says about an authorization that did not finish.
  *
- * `/integrations` and `/connected` are reached by redirects — from the control
- * plane's MCP callback, and from GitHub or GitLab — and the outcome arrives in
+ * `/settings/plugins` and `/connected` are reached by redirects — from the
+ * control plane's MCP callback, and from GitHub or GitLab — and the outcome arrives in
  * the query string. So does anything a crafted link puts there: the page looks
  * the same whoever wrote the URL. React escapes the text, so it cannot become
  * markup, but a sentence on a trusted page reads as the app speaking. So these

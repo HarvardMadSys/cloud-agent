@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { providedSource, TEST_PROVIDED } from '@/test/connectionConfig';
+import { agentConfig, providedSource, TEST_PROVIDED } from '@/test/connectionConfig';
 import { useComposerModel } from './useComposerModel';
 
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
@@ -11,7 +11,7 @@ const PROVIDED = { model: 'model-1', connectionId: TEST_PROVIDED };
 
 /** An owner whose default the server resolved to a provided model. */
 function loaded(): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['codex'],
     github_connected: true,
@@ -21,7 +21,7 @@ function loaded(): AgentConfigApi {
     model_connections_enabled: true,
     model_connections: [],
     provided_sources: [providedSource(['model-1', 'model-2'])],
-  };
+  });
 }
 
 function composer(config: AgentConfigApi) {

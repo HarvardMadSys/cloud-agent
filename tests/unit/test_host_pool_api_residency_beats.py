@@ -26,17 +26,14 @@ from cloud_agent.api import hosts
 async def test_the_beat_reports_a_residency_it_did_not_extend_as_lost(residency_client):
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.beat_answers = {
-        ("th-linked", 1): "agr-1",  # extended, grant linked → renew
-        ("th-grantless", 1): "",  # extended, workspace-only → nothing to renew
-        # th-lost absent → not extended → reported lost
-    }
+    # th-lost is not extended, so it is reported lost.
+    store.beat_extends = {("th-linked", 1), ("th-workspace", 1)}
 
     response = await client.post(
         "/v1/agent/host/heartbeat",
         json={
             "retained_sandboxes": [
-                _live_group(("th-linked", 1), ("th-grantless", 1), ("th-lost", 3))
+                _live_group(("th-linked", 1), ("th-workspace", 1), ("th-lost", 3))
             ]
         },
         headers={"Authorization": f"Bearer {credential}"},
@@ -49,7 +46,7 @@ async def test_the_beat_reports_a_residency_it_did_not_extend_as_lost(residency_
 async def test_stopped_shared_group_releases_each_member_residency(residency_client):
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.release_answer = "agr-stopped"
+    store.release_answer = True
 
     response = await client.post(
         "/v1/agent/host/heartbeat",
@@ -62,7 +59,6 @@ async def test_stopped_shared_group_releases_each_member_residency(residency_cli
                     "generation": 1,
                     "activation_generation": 2,
                     "running": False,
-                    "shared_live": True,
                     "members": [
                         {
                             "thread_id": "athr_source",
@@ -120,7 +116,7 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
     """A stopped group stays listed until its chats are deleted; its release happens once."""
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.release_answer = "agr-open"
+    store.release_answer = True
     store.closed_residencies = {("asbx_stopped", "athr_released", 4)}
 
     response = await client.post(
@@ -147,7 +143,7 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
 async def test_every_live_member_of_a_beat_is_extended_in_one_batch(residency_client):
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.beat_answers = {("athr_a", 1): "agr-a", ("athr_b", 2): ""}
+    store.beat_extends = {("athr_a", 1), ("athr_b", 2)}
 
     response = await client.post(
         "/v1/agent/host/heartbeat",

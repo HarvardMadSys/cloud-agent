@@ -21,9 +21,7 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "test-settings-session-key-32-bytes-long")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-session-key-32-bytes-long")
     yield
     settings.reset_settings()
 
@@ -78,11 +76,11 @@ def test_secrets_are_encrypted_imported_write_only_and_bound_to_their_key(monkey
     assert secret not in json.dumps(view)
     moved = {**encoded, "serper_api_key": encoded["mcp_github_client_secret"]}
     with pytest.raises(SettingsEncryptionError):
-        settings.validate_stored_settings(moved)
+        settings.validate_settings_update(encoded, moved)
 
 
 def test_secret_configuration_requires_a_stable_key(monkeypatch):
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
         settings.encode_changes({"sandbox_manager_token": "secret-that-must-never-be-persisted"})
     assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
@@ -139,28 +137,28 @@ def test_invalid_numeric_values_are_refused_without_echo(value):
 
 
 def test_what_an_owner_may_keep_cannot_be_less_than_one_turn():
-    values = settings.initial_settings()
-    values.update(settings.encode_changes({"attachments.max_user_bytes": 1024}))
+    initial = settings.initial_settings()
+    values = {**initial, **settings.encode_changes({"attachments.max_user_bytes": 1024})}
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
+        settings.validate_settings_update(initial, values)
     values.update(settings.encode_changes({"attachments.max_total_bytes": 1024}))
     values.update(settings.encode_changes({"attachments.max_file_bytes": 1024}))
-    settings.validate_stored_settings(values)
+    settings.validate_settings_update(initial, values)
 
 
 def test_merged_validation_refuses_inconsistent_limits():
-    values = settings.initial_settings()
-    values.update(settings.encode_changes({"attachments.max_total_bytes": 100}))
+    initial = settings.initial_settings()
+    values = {**initial, **settings.encode_changes({"attachments.max_total_bytes": 100})}
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
-    values = settings.initial_settings()
-    values.update(
-        settings.encode_changes(
+        settings.validate_settings_update(initial, values)
+    values = {
+        **initial,
+        **settings.encode_changes(
             {"goals.arm_after_seconds": 1000, "goals.stalled_after_seconds": 60}
-        )
-    )
+        ),
+    }
     with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_stored_settings(values)
+        settings.validate_settings_update(initial, values)
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -380,6 +378,56 @@ def test_a_url_policy_is_declared_only_on_url_settings():
     assert misdeclared == []
 
 
+@pytest.mark.parametrize(
+    "key", [definition.key for definition in settings.SETTINGS if definition.url]
+)
+def test_a_refused_link_names_its_setting_and_says_what_would_save(key):
+    """The editor marks the field a refusal names, and shows what a valid link looks like."""
+    definition = settings.SETTINGS_BY_KEY[key]
+    with pytest.raises(settings.InvalidSetting) as cause:
+        settings.encode_changes({key: "status page please"})
+    assert cause.value.key == key
+    assert str(cause.value).startswith(f"Invalid value for {definition.label} ({key}). ")
+    assert "status page please" not in str(cause.value)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "hint"),
+    [
+        (
+            "site.status_url",
+            "status page please",
+            "Use an http:// or https:// address without a fragment.",
+        ),
+        (
+            "site.docs_url",
+            "mailto:docs@example.com",
+            "Use an http:// or https:// address without a fragment.",
+        ),
+        (
+            "site.contact_url",
+            "contact us",
+            "Use an http:// or https:// address without a fragment, or mailto: and one address.",
+        ),
+        (
+            "compute.cloudlab_api_url",
+            "http://boss.emulab.net:43794",
+            "Use an https:// address without a query or fragment.",
+        ),
+        (
+            "github_app_install_url",
+            "https://example.com/apps",
+            "Use an https://github.com address.",
+        ),
+    ],
+)
+def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
+    label = settings.SETTINGS_BY_KEY[key].label
+    with pytest.raises(ValueError) as cause:
+        settings.encode_changes({key: value})
+    assert str(cause.value) == f"Invalid value for {label} ({key}). {hint}"
+
+
 def test_what_an_operator_reads_names_no_one_deployment():
     """Labels, descriptions and hints describe the product, not a deployment of it."""
     read = ("label", "description", "hint", "apply_description")
@@ -519,7 +567,7 @@ async def test_upgrade_imports_new_fields_once_without_reimporting_old_settings(
 
 
 def test_missing_required_setup_is_reported_without_exposing_saved_secrets(monkeypatch):
-    monkeypatch.delenv("AGENT_SESSION_SECRET")
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
     encoded = settings.initial_settings()
     view = settings.settings_response(1, encoded)
     assert view["setup"]["required"] is True
@@ -687,25 +735,3 @@ async def test_credentials_at_the_floor_are_not_reported(monkeypatch, caplog):
         await settings.initialize_settings(Repository())
     assert settings.weak_credentials() == []
     assert "agent_weak_credential" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://localhost:8080",
-        "http://gateway.localhost",
-        "http://127.0.0.1:8080/v1/identity/jwks",
-        "http://[::1]:8080",
-        "http://local-gateway:8080",
-    ],
-)
-def _bound_gateway() -> dict[str, Any]:
-    return {
-        **settings.initial_settings(),
-        **settings.encode_changes(
-            {
-                "gateway_base_url": "https://gateway.example",
-                "sandbox_manager_token": "test-dispatch-token-for-this-gateway",
-            }
-        ),
-    }

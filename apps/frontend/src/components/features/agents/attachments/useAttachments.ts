@@ -1,11 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
-import {
-  DEFAULT_ATTACHMENT_LIMITS,
-  formatBytes,
-  type AttachmentLimits,
-} from '@/lib/attachmentLimits';
+import { formatBytes, type AttachmentLimits } from '@/lib/attachmentLimits';
 import { isSafeUploadPath, uploadPathFor } from '@/lib/attachmentPath';
 import { imagesFromClipboard } from '@/lib/clipboardImages';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
@@ -72,10 +68,14 @@ function revokePreview(url: string | undefined): void {
   }
 }
 
-export function useAttachments(
-  t: Translator,
-  limits: AttachmentLimits = DEFAULT_ATTACHMENT_LIMITS,
-) {
+/**
+ * The composer's attachments, checked against `limits` as they are picked.
+ *
+ * `limits` is what /config advertises, undefined until it answers. Until then
+ * a pick is checked for a safe path only, and the control plane, which checks
+ * every bound again, refuses what does not fit.
+ */
+export function useAttachments(t: Translator, limits: AttachmentLimits | undefined) {
   const [entries, setEntries] = useState<AttachmentEntry[]>([]);
   const nextKey = useRef(0);
   // Admission is decided against a running tally rather than against `entries`,
@@ -168,19 +168,26 @@ export function useAttachments(
         // A rejected file gets no preview: nothing will carry it anywhere, and
         // the reason is what the user has to read.
         const reject = (error: string) => queued.push({ ...entry, status: 'rejected', error });
-        if (!isSafeUploadPath(path, limits.max_path_length)) {
+        if (!isSafeUploadPath(path, limits?.max_path_length ?? Infinity)) {
           reject(t('attach.errorPath'));
           continue;
         }
-        if (file.size > limits.max_file_bytes) {
+        // The server stores no empty file. Sent anyway, it was refused by the
+        // request's validation and the chip showed that error instead of the
+        // reason; a dropped folder's empty __init__.py or .gitkeep hit it.
+        if (file.size === 0) {
+          reject(t('attach.errorEmpty'));
+          continue;
+        }
+        if (limits && file.size > limits.max_file_bytes) {
           reject(t('attach.errorFileTooLarge', { limit: formatBytes(limits.max_file_bytes) }));
           continue;
         }
-        if (tally.current.count + 1 > limits.max_files) {
+        if (limits && tally.current.count + 1 > limits.max_files) {
           reject(t('attach.errorTooMany', { limit: limits.max_files }));
           continue;
         }
-        if (tally.current.bytes + file.size > limits.max_total_bytes) {
+        if (limits && tally.current.bytes + file.size > limits.max_total_bytes) {
           reject(t('attach.errorTotalTooLarge', { limit: formatBytes(limits.max_total_bytes) }));
           continue;
         }

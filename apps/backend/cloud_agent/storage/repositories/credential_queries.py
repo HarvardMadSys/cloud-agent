@@ -1,8 +1,6 @@
-"""Postgres implementation of the Model-credential resolution port.
+"""Postgres implementation of the MCP relay's credential lookups.
 
-Lifted from the single storage class this package replaced. The statements,
-their bound parameters and their transaction ownership are what they were;
-their fence predicates are composed from :mod:`cloud_agent.storage._sql.fences`,
+Their fence predicates are composed from :mod:`cloud_agent.storage._sql.fences`,
 which the GitHub relay's caller fence reads too.
 """
 
@@ -80,10 +78,9 @@ class PostgresCredentialQueries:
         serving tools to a turn its owner had stopped, or to a machine that
         was taken out of the pool, until the lease ran out.
 
-        Only Agent job, attempt and host tables participate. Gateway account
-        roles and status do not belong to this database. Inference
-        authorization uses Gateway-issued grants separately from this MCP
-        lookup.
+        Only Agent-owned execution and connection state participates. The
+        model connection's key reaches a member through its claim and
+        residency, not through this MCP lookup.
 
         The bindings are read fresh on every call rather than carried on the
         job, so narrowing a session takes effect on its next tool call instead

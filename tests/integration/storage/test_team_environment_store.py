@@ -214,7 +214,8 @@ async def test_a_member_who_leaves_loses_it_and_their_chats_stop(store, pool):
     # still find its values in what bob's chat already wrote.
     masked = await store.environments.get_environment_binding("bob", binding, include_secrets=False)
     assert masked.environment_id == env["id"]
-    assert await store.environments.get_job_environment(job["id"]) is not None
+    unmasked = await store.environments.get_environment_binding("bob", binding, for_masking=True)
+    assert unmasked.environment_id == env["id"]
     [step] = await store.environments.redact_environment_steps(
         "bob", binding, [{"phase": "setup", "state": "succeeded", "output": "team-service-token"}]
     )
@@ -307,7 +308,7 @@ async def test_a_members_installation_snapshot_serves_the_whole_team(store, pool
     snapshot_id = await store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=alice_binding, repo=REPO, base_sha="c" * 40
     )
-    run = await _claim(store, capable=True)
+    run = await _claim(store)
     assert await store.environment_snapshots.capture_target(run, "environment-host")
     assert await store.environment_snapshots.record_capture(
         run_id=run["id"],
@@ -375,7 +376,7 @@ async def test_a_team_snapshot_is_retired_by_the_teams_changes_alone(store, pool
     snapshot_id = await store.environment_snapshots.queue_prebuild(
         user_id="bob", binding_id=bob_binding, repo=REPO, base_sha="c" * 40
     )
-    run = await _claim(store, capable=True)
+    run = await _claim(store)
     assert await store.environment_snapshots.capture_target(run, "environment-host")
     assert await store.environment_snapshots.record_capture(
         run_id=run["id"],

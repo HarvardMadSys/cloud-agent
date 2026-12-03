@@ -88,9 +88,8 @@ while True:
  os.write(1,os.read(fd,64))
  sys.exit(0)
 """
-#: How long one guest wait lasts, and its exit status when no receipt came.
+#: How long one guest wait lasts.
 _WAIT_S = 30
-_NOT_YET = 3
 #: The least time between the starts of two guest waits, so waits that keep
 #: ending at once, failing or not, cost at most an exec a second.
 _RETRY_S = 1.0

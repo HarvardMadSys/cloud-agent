@@ -18,27 +18,27 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 6055 }] }
+      "rules": { "max-lines": ["error", { "max": 6022 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2972 }] }
+      "rules": { "max-lines": ["error", { "max": 2956 }] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2157 }] }
+      "rules": { "max-lines": ["error", { "max": 2104 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2069 }] }
+      "rules": { "max-lines": ["error", { "max": 2059 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1909 }] }
+      "rules": { "max-lines": ["error", { "max": 1849 }] }
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1860 }] }
+      "rules": { "max-lines": ["error", { "max": 1803 }] }
     },
     {
       "files": ["src/components/features/agents/conversation/ChatMessages.test.tsx"],
@@ -46,27 +46,23 @@
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1577 }] }
+      "rules": { "max-lines": ["error", { "max": 1378 }] }
     },
     {
       "files": ["src/app/(agents)/admin/measurements/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1376 }] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/capacity.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1354 }] }
+      "rules": { "max-lines": ["error", { "max": 1361 }] }
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1350 }] }
+      "rules": { "max-lines": ["error", { "max": 1347 }] }
+    },
+    {
+      "files": ["src/app/(agents)/admin/hosts/capacity.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1300 }] }
     },
     {
       "files": ["src/app/(agents)/admin/sandboxes/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1264 }] }
-    },
-    {
-      "files": ["src/lib/api/__tests__/agents.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1218 }] }
+      "rules": { "max-lines": ["error", { "max": 1240 }] }
     }
   ]
 }

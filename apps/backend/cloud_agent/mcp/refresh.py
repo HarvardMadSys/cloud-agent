@@ -382,7 +382,6 @@ def _build_request(row: Mapping[str, Any], *, cipher: CredentialCipher) -> oauth
         issuer=str(row["issuer"]),
         authorization_endpoint=str(row.get("authorization_endpoint") or row["issuer"]),
         token_endpoint=str(row["token_endpoint"]) if row.get("token_endpoint") else "",
-        revocation_endpoint=row.get("revocation_endpoint"),
         registration_endpoint=row.get("registration_endpoint"),
     )
     if not metadata.token_endpoint:

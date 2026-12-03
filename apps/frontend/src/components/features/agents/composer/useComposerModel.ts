@@ -6,6 +6,7 @@ import {
   modelPicker,
   NO_MODEL,
   resolvedChoice,
+  rewriteSource,
   sameChoice,
   storedChoice,
   type ModelChoice,
@@ -106,6 +107,8 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string) {
       ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
     },
     unavailableHint,
+    // What the prompt rewriter calls: the model shown, on its own connection.
+    rewrite: rewriteSource(config, choice),
     adoptModels,
     missingModel,
     picker,

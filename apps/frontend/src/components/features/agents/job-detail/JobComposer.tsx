@@ -38,6 +38,7 @@ import { SkillSelectionDialog } from './LazyPanels';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { effortOverride } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
+import { PromptRewrite } from '../composer/PromptRewrite';
 import type { useJobRunActions } from './useJobRunActions';
 
 /** What the next message runs with, before the model: the thread's harness. */
@@ -61,10 +62,11 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
   return canSendNow && otherModel ? t('modelSource.steerQueued') : '';
 }
 
-function runtimeNote(job: AgentJob, contextLost: boolean): string {
-  if (contextLost) return `Start a new chat · ${job.runtime}`;
-  if (job.state === 'cancelled') return `Restores any saved changes · ${job.runtime}`;
-  return `Inherits ${job.runtime}`;
+function runtimeNote(job: AgentJob, contextLost: boolean, t: ReturnType<typeof useT>): string {
+  const runtime = job.runtime;
+  if (contextLost) return t('composer.runtimeNew', { runtime });
+  if (job.state === 'cancelled') return t('composer.runtimeRestores', { runtime });
+  return t('composer.runtimeInherits', { runtime });
 }
 
 /**
@@ -141,7 +143,7 @@ export function JobComposer({
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
@@ -164,7 +166,9 @@ export function JobComposer({
   const otherModel =
     Boolean(modelOverride(inherited, choice).model) ||
     'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
-  const canSteer = queue.canSendNow && !otherModel;
+  // A rewrite in flight, or its questions waiting: sending would send the draft it replaces.
+  const [rewriting, setRewriting] = useState(false);
+  const canSteer = queue.canSendNow && !otherModel && !rewriting;
   const followUp = useComposerDraftValue(draft);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
@@ -180,7 +184,7 @@ export function JobComposer({
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const options = useComposerOptions(false);
+  const options = useComposerOptions(rewriting);
   const noteId = useId();
   const queued = queuedNote(queue.canSendNow, otherModel, t);
   return (
@@ -209,12 +213,7 @@ export function JobComposer({
           attemptId={questionTurn.attemptId}
           active={questionTurn.active && !isArchived}
         />
-        <McpSessionPanel
-          jobId={job.id}
-          threadId={job.threadId ?? job.id}
-          active={isActive}
-          approvalsOnly
-        />
+        <McpSessionPanel jobId={job.id} threadId={job.threadId} active={isActive} approvalsOnly />
         {/* Its own card above the composer rather than inside it: the
                     queue is what the conversation will send next, not part of
                     the message being written. */}
@@ -284,7 +283,13 @@ export function JobComposer({
             </div>
           ) : (
             <form
-              onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
+              onSubmit={(event) => {
+                if (rewriting) {
+                  event.preventDefault();
+                  return;
+                }
+                void submitFollowUp(event, goalCommand.submit);
+              }}
               onDragOver={(event) => {
                 if (contextLost || submitting || !event.dataTransfer.types.includes('Files'))
                   return;
@@ -355,19 +360,24 @@ export function JobComposer({
                 aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
                 aria-activedescendant={goalCommand.activeId}
                 disabled={contextLost}
-                placeholder={
-                  contextLost
-                    ? 'Unable to reconnect this chat'
-                    : 'Message or run a task, / commands, @ files or sessions'
-                }
-                aria-label="Add a follow-up"
+                placeholder={t(
+                  contextLost ? 'composer.contextLost' : 'composer.followUpPlaceholder',
+                )}
+                aria-label={t('composer.followUp')}
                 aria-describedby={`${noteId}-note ${noteId}-queued`}
                 className="block max-h-[30vh] min-h-14 w-full resize-y rounded-t-2xl border-0 bg-transparent px-4 pb-1 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
               />
               <ComposerOptionsPanel options={options}>
+                <PromptRewrite
+                  {...settings.rewrite}
+                  value={followUp}
+                  disabled={contextLost || submitting}
+                  onApply={setFollowUp}
+                  onActiveChange={setRewriting}
+                />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
-                  {runtimeNote(job, contextLost)}
+                  {runtimeNote(job, contextLost, t)}
                   {modelPicker ? '' : ` · ${inheritedLabel}`}
                   {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
                   {steerNote(queue.canSendNow, otherModel, apple, t)}
@@ -398,11 +408,12 @@ export function JobComposer({
                           again. A model change restarts this member's CLI and
                           native-resumes it in the same retained workspace; it
                           does not replace or clone the sandbox. */}
-                      <Picker compact label="Model for this turn" {...modelPicker} />
+                      <Picker compact label={t('composer.modelForTurn')} {...modelPicker} />
                       <EffortPicker
                         label={t('composer.reasoningForTurn')}
                         value={effort}
                         offer={effortOffer}
+                        connectionId={choice.connectionId}
                         dropped={effortDropped}
                         onChange={setChosenEffort}
                       />
@@ -422,6 +433,7 @@ export function JobComposer({
                       contextLost ||
                       inheritedUnavailable ||
                       !followUp.trim() ||
+                      rewriting ||
                       submitting ||
                       attachments.uploading ||
                       readingFiles ||

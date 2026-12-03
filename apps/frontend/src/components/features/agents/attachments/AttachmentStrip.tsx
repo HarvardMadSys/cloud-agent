@@ -154,11 +154,7 @@ function FileChip({
           : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
       }`}
     >
-      <span
-        className={
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'
-        }
-      >
+      <span className={rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>
         {group.folder ? <FolderIcon /> : <FileIcon />}
       </span>
       <span
@@ -171,7 +167,7 @@ function FileChip({
       </span>
       <span
         className={`shrink-0 text-[11px] ${
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'
+          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'
         }`}
       >
         {rejected
@@ -188,7 +184,7 @@ function FileChip({
         aria-label={t('attach.remove', { name: group.label })}
         data-attachment-remove=""
         onClick={(event) => onRemove(group, event.currentTarget)}
-        className="shrink-0 rounded text-gray-400 hover:text-gray-700 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-200"
+        className="shrink-0 rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
       >
         <RemoveIcon />
       </button>

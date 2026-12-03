@@ -14,13 +14,14 @@ import ast
 import importlib.util
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
-from cloud_agent.domain.accounts import ADMIN_ACTIONS
+from cloud_agent.domain.accounts import AdminAction
 from cloud_agent.domain.audit import (
     ACTIONS,
-    AUDIT_CATEGORIES,
+    AuditCategory,
     actions_in,
     actor_account_id,
     attribute,
@@ -146,7 +147,7 @@ def test_every_computed_action_is_known_and_declared() -> None:
     compute = _compute_actions()
     assert compute, "admin_compute writes no audit row any more?"
     assert sorted(compute - set(ACTIONS)) == []
-    accounts = {f"agent.local_account.{name}" for name in ADMIN_ACTIONS}
+    accounts = {f"agent.local_account.{name}" for name in get_args(AdminAction)}
     assert sorted(accounts - set(ACTIONS)) == []
     provided = _provided_model_actions()
     assert len(provided) == 6, "admin_operator_models writes a different set of actions?"
@@ -181,14 +182,6 @@ _DECLARED_AFTER_0114 = {
     "agent.operator_model_connection.enable",
     "agent.operator_model_connection.disable",
     "agent.operator_model_connection.delete",
-    "agent.operator_model_connection.set_limit",
-    "agent.operator_model_user_limit.set",
-    "agent.operator_model_user_limit.clear",
-    "agent.operator_model_connection.set_terms",
-    "agent.operator_model_user_budget.set",
-    "agent.operator_model_user_budget.clear",
-    "agent.operator_model_user_access.set",
-    "agent.operator_model_user_access.clear",
     "agent.local_account.provision_invite",
     "agent.local_account.provision_revoke",
     "agent.source_control.github_app_created",
@@ -235,7 +228,7 @@ def write_page_list() -> None:
 
 
 def test_every_category_shows_something() -> None:
-    for category in AUDIT_CATEGORIES:
+    for category in get_args(AuditCategory):
         assert actions_in(category), category
 
 

@@ -4,6 +4,8 @@ import '@/styles/terminal.css';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -13,9 +15,6 @@ import {
 
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
-
-// Compatibility fallback for sandbox managers that predate advertised limits.
-const DEFAULT_MAX_SESSIONS = 4;
 
 // xterm's cell box for this pane's font (13px monospace, 1.25 line height),
 // and the chrome around it: the pane's padding, borders and header, xterm's
@@ -74,9 +73,12 @@ export function TerminalWorkspace({
   active,
   ready = true,
 }: TerminalWorkspaceProps) {
+  const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [maxSessions, setMaxSessions] = useState(DEFAULT_MAX_SESSIONS);
+  // The sandbox manager's limits, unknown (and so not applied here) until the
+  // listing answers. The sandbox manager enforces its own regardless.
+  const [maxSessions, setMaxSessions] = useState(Number.POSITIVE_INFINITY);
   const [maxInputBytes, setMaxInputBytes] = useState<number | undefined>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   // The pane someone just opened or picked, which takes keyboard focus.
@@ -86,7 +88,9 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is shown, so the listing below needs no `t`, and a
+  // change of language says a failure already on screen again.
+  const [error, setError] = useState<Message | null>(null);
   const loadedWorkspaceRef = useRef<string | null>(null);
   const currentWorkspaceRef = useRef(workspaceKey);
   const workspaceGenerationRef = useRef(0);
@@ -115,7 +119,7 @@ export function TerminalWorkspace({
     workspaceGenerationRef.current += 1;
     setSessions([]);
     setExitedIds(new Set());
-    setMaxSessions(DEFAULT_MAX_SESSIONS);
+    setMaxSessions(Number.POSITIVE_INFINITY);
     setMaxInputBytes(undefined);
     setVisibleIds([]);
     setFocusId(null);
@@ -154,22 +158,12 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     loadedWorkspaceRef.current = requestWorkspace;
     setLoading(true);
-    void listAgentTerminals(jobId, { includeLimits: true })
+    void listAgentTerminals(jobId)
       .then((response) => {
         if (!requestIsCurrent(requestWorkspace, generation)) return;
-        const items = Array.isArray(response) ? response : response.terminals;
-        const maximum = Array.isArray(response) ? undefined : response.max_sessions;
-        const inputMaximum = Array.isArray(response) ? undefined : response.max_input_bytes;
-        setMaxInputBytes(
-          typeof inputMaximum === 'number' && Number.isInteger(inputMaximum) && inputMaximum >= 4
-            ? inputMaximum
-            : undefined,
-        );
-        setMaxSessions(
-          typeof maximum === 'number' && Number.isInteger(maximum) && maximum > 0
-            ? maximum
-            : DEFAULT_MAX_SESSIONS,
-        );
+        const items = response.terminals;
+        setMaxInputBytes(response.max_input_bytes);
+        setMaxSessions(response.max_sessions);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened
@@ -187,7 +181,7 @@ export function TerminalWorkspace({
         if (requestIsCurrent(requestWorkspace, generation)) {
           loadedWorkspaceRef.current = null;
           setLoadFailed(true);
-          setError(cause instanceof Error ? cause.message : 'Could not load terminals');
+          setError(failure(cause, 'terminal.loadFailed'));
         }
       })
       .finally(() => {
@@ -275,7 +269,7 @@ export function TerminalWorkspace({
       setFocusId(session.id);
     } catch (cause: unknown) {
       if (requestIsCurrent(requestWorkspace, generation)) {
-        setError(cause instanceof Error ? cause.message : 'Could not create terminal');
+        setError(failure(cause, 'terminal.createFailed'));
       }
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
@@ -296,7 +290,7 @@ export function TerminalWorkspace({
     } catch (cause: unknown) {
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
-        const refreshed = await listAgentTerminals(requestJobId);
+        const refreshed = (await listAgentTerminals(requestJobId)).terminals;
         if (!requestIsCurrent(requestWorkspace, generation)) return;
         if (!refreshed.some((session) => session.id === terminalId)) {
           setSessions(refreshed);
@@ -305,7 +299,7 @@ export function TerminalWorkspace({
       } catch {
         // Preserve the original kill error when reconciliation is unavailable.
       }
-      setError(cause instanceof Error ? cause.message : 'Could not kill terminal');
+      setError(failure(cause, 'terminal.killFailed'));
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
@@ -342,7 +336,7 @@ export function TerminalWorkspace({
   return (
     <section
       ref={sectionRef}
-      aria-label="Workspace terminal"
+      aria-label={t('terminal.region')}
       className="flex h-full min-h-0 flex-col overflow-y-auto"
     >
       {error ? (
@@ -350,12 +344,12 @@ export function TerminalWorkspace({
           role="alert"
           className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
         >
-          {error}
+          {say(t, error)}
           {/* A terminal opened while the listing was out hides the empty
               state's Retry, and nothing more opens until the listing lands. */}
           {loadFailed && visible.length ? (
             <button type="button" onClick={retryLoad} className="ml-2 underline">
-              Retry
+              {t('common.retry')}
             </button>
           ) : null}
         </p>
@@ -414,11 +408,10 @@ export function TerminalWorkspace({
             </svg>
           </span>
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            {loading || awaitingInitialLoad ? 'Loading terminals…' : 'No open terminals'}
+            {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}
           </p>
           <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
-            Terminal changes appear in this workspace&apos;s Git and Files views, but do not
-            automatically update an existing pull request.
+            {t('terminal.emptyNote')}
           </p>
           {loadFailed ? (
             <button
@@ -426,12 +419,12 @@ export function TerminalWorkspace({
               onClick={retryLoad}
               className="mt-4 inline-flex items-center rounded-md border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
             >
-              Retry
+              {t('common.retry')}
             </button>
           ) : (
             <button
               type="button"
-              aria-label="New terminal"
+              aria-label={t('terminal.new')}
               onClick={() => void create('new')}
               disabled={!canCreate || busy}
               className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-2 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50"
@@ -439,15 +432,13 @@ export function TerminalWorkspace({
               <span aria-hidden="true" className="text-base leading-none">
                 +
               </span>
-              {busy ? 'Starting…' : 'New terminal'}
+              {t(busy ? 'terminal.starting' : 'terminal.new')}
             </button>
           )}
         </div>
       )}
       {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
-          Changes appear in Git and Files, but do not automatically update an existing pull request.
-        </p>
+        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">{t('terminal.note')}</p>
       ) : null}
     </section>
   );

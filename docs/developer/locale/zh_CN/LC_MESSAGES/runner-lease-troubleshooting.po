@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 06:31+0000\n"
+"POT-Creation-Date: 2026-11-30 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -261,21 +261,16 @@ msgid ""
 "cannot be recorded stops being read. A 409 ends the turn as a refused "
 "heartbeat does, and if the sender gives up, the turn fails before it "
 "settles. `finish`, the release and terminal suspend and resume wait for "
-"the events queued before them. A control plane that answers the batch "
-"route with 404 or 405 predates it: the runner logs "
-"`agent_event_batches_unsupported` and posts that attempt's remaining "
-"events one at a time to `/events`."
+"the events queued before them."
 msgstr ""
 "轮次循环为每个事件编号、脱敏并放入队列，由一个发送线程按顺序把队列提交到 `POST "
 "/v1/agent/worker/jobs/<job>/events:batch`，每个请求最多 100 个事件或 256 "
 "KiB。遇到传输失败以及 HTTP 408、429、500、502、503 和 504 时，整批重试，最长 60 "
 "秒，间隔从一秒起倍增到八秒；事件编号保证重试是安全的。队列超过 1,000 个事件或 4 MiB 时，轮次循环会等待，所以事件无法记录的 CLI "
 "会停止被读取。409 "
-"会像被拒绝的心跳那样结束轮次；发送线程放弃时，轮次在结算前失败。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。对批量路由返回"
-" 404 或 405 的控制平面版本较旧：runner 会记录 `agent_event_batches_unsupported`，并把这个 "
-"attempt 余下的事件逐个提交到 `/events`。"
+"会像被拒绝的心跳那样结束轮次；发送线程放弃时，轮次在结算前失败。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。"
 
-#: ../developer/runner-lease-troubleshooting.md:82
+#: ../developer/runner-lease-troubleshooting.md:80
 msgid ""
 "A failure in post-claim preparation, such as image inspection or manifest"
 " validation, still attempts a terminal failure before heartbeat renewal "
@@ -286,7 +281,7 @@ msgstr ""
 "认领之后的准备工作（例如检查镜像或校验清单）失败时，除非租约已被拒绝，仍会在停止心跳续租之前尝试提交终结性的失败。最后的 "
 "`shared_workspace_settled` 通知上传失败，不会让 supervisor 和控制平面都已结算的轮次失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:88
+#: ../developer/runner-lease-troubleshooting.md:86
 msgid ""
 "The control plane's admission and settlement receipts are retried **for "
 "as long as the lease holds**, with ten-second timeouts and delays "
@@ -306,7 +301,7 @@ msgstr ""
 "已经结算的会话。supervisor 结算最多尝试三次，间隔五秒。只有传输失败和 HTTP 408、502、503、504 会重试；409 和 "
 "410 是最终结果。提示词只发送一次，在收到准入确认之后。"
 
-#: ../developer/runner-lease-troubleshooting.md:99
+#: ../developer/runner-lease-troubleshooting.md:97
 msgid ""
 "Repeating a settlement returns the recorded boundary for the same live "
 "attempt and activation, without moving the workspace epoch or the native "
@@ -316,11 +311,11 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:104
+#: ../developer/runner-lease-troubleshooting.md:102
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"
 
-#: ../developer/runner-lease-troubleshooting.md:106
+#: ../developer/runner-lease-troubleshooting.md:104
 msgid ""
 "A reported preparation failure **before admission** leaves the "
 "conversation usable: the runner abandons the activation and reports a "
@@ -331,7 +326,7 @@ msgstr ""
 "**准入之前**已上报的准备失败不会影响对话的使用：runner "
 "放弃这次激活，报告轮次失败，下一条消息会恢复保留的原生会话。前提是已知保留容器是哪一个；在记录容器身份之前发生的失败无法提供这样的证明。"
 
-#: ../developer/runner-lease-troubleshooting.md:111
+#: ../developer/runner-lease-troubleshooting.md:109
 msgid ""
 "An admission request with no acknowledgement is different. The database "
 "may have committed it although the prompt was never sent, so the "
@@ -344,7 +339,7 @@ msgstr ""
 "只释放准入之前的轮次（`admitted_job_id IS NULL`），所以终结状态转换会把那个上下文标记为 LOST。runner "
 "永远不会重放未经确认的已准入提示词。"
 
-#: ../developer/runner-lease-troubleshooting.md:117
+#: ../developer/runner-lease-troubleshooting.md:115
 msgid ""
 "Recovering after an expired activation or a killed runner would need a "
 "further protocol: quarantine the member, fence the old runner's "
@@ -360,18 +355,18 @@ msgstr ""
 "还不够，因为工作区设置命令不经过它的 agent "
 "轮次通道。绝不要仅仅因为准入字段为空就把轮次重新排队，也不要清除丢失标记或重放已准入的提示词来修正界面上的显示。"
 
-#: ../developer/runner-lease-troubleshooting.md:125
+#: ../developer/runner-lease-troubleshooting.md:123
 msgid ""
 "Owners see plain-language messages for interrupted responses and "
 "unavailable conversations; infrastructure details stay in API records and"
 " operator logs. LOST memberships stay disabled."
 msgstr "对于被打断的回复和不可用的对话，所有者看到的是通俗易懂的提示；基础设施细节只留在 API 记录和运维日志中。处于 LOST 的成员保持禁用。"
 
-#: ../developer/runner-lease-troubleshooting.md:129
+#: ../developer/runner-lease-troubleshooting.md:127
 msgid "The safe release case: a child never accepted its turn"
 msgstr "可以安全释放的情况：子进程从没接下这个轮次"
 
-#: ../developer/runner-lease-troubleshooting.md:131
+#: ../developer/runner-lease-troubleshooting.md:129
 msgid ""
 "The host runs each turn in a child process. It releases a claim back to "
 "the queue only when it can prove that the child never accepted the turn: "
@@ -386,7 +381,7 @@ msgstr ""
 " Docker "
 "或网络预检失败之后）。仍然存活但没有回应的子进程永远不会被释放。接受之后，崩溃、被杀和确认丢失都归租约协议处理，对话可能会丢失，而不是重复这个轮次。"
 
-#: ../developer/runner-lease-troubleshooting.md:140
+#: ../developer/runner-lease-troubleshooting.md:138
 msgid ""
 "The release is `POST /v1/agent/worker/jobs/<job>/release` with the turn's"
 " worker token. The control plane requires the same running attempt and "
@@ -398,7 +393,7 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:145
+#: ../developer/runner-lease-troubleshooting.md:143
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
 "Heartbeats report `launch_error`, which appears beside the host on Admin "

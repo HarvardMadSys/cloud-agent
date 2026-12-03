@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { soleTurnConversationState } from '@/test/conversationState';
+import { invocationPage, mcpInvocation } from '@/test/mcp';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -59,7 +62,6 @@ import {
   listMcpInvocations,
   updateMcpThreadBinding,
   type McpBindingApi,
-  type McpInvocationApi,
 } from '@/lib/api/mcp';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import {
@@ -75,6 +77,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
+import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/questions', () => ({
   listThreadQuestions: vi
@@ -147,7 +150,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
+  listMcpInvocations: vi.fn().mockResolvedValue(invocationPage()),
   decideMcpInvocation: vi.fn(),
   getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
   listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
@@ -223,21 +226,22 @@ vi.mock('@/lib/api/agents', () => ({
   writeAgentTerminalInput: vi.fn(),
 }));
 
-const AGENT_CONFIG = {
-  environment_limits: {},
+const AGENT_CONFIG = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['claude-code'],
   ...offering(['qwen-test', 'glm-test']),
   github_connected: true,
-  github_install_url: null,
-};
+});
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -277,20 +281,17 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 /** A later turn of the conversation, as the thread read returns it. */
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
+    ...RUNNING_JOB,
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: 'ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
-    cancel_requested: false,
     current_attempt_id: null,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     turn_no: 2,
     state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
-    runtime: 'claude-code',
     model: 'qwen-test',
     model_connection_id: TEST_CONNECTION,
     ...overrides,
@@ -307,7 +308,7 @@ function addSideChat() {
 
 function sideChatFixture() {
   installSideChatLocks();
-  const source = {
+  const source = jobRow({
     id: 'tabs-main',
     thread_id: 'tabs-main-thread',
     sandbox_id: 'tabs-group',
@@ -315,6 +316,8 @@ function sideChatFixture() {
     native_state: 'ready',
     native_fork_available: true,
     turn_no: 1,
+    revision: 1,
+    thread_revision: 1,
     state: 'succeeded',
     conversation_state: 'idle',
     task_prompt: 'Main',
@@ -323,7 +326,7 @@ function sideChatFixture() {
     model_connection_id: TEST_CONNECTION,
     repo: 'owner/repository',
     current_attempt_id: null,
-  } as AgentJobApi;
+  });
   const jobs = new Map([[source.id, source]]);
   let forks = 0;
   vi.mocked(getAgentJob).mockImplementation(async (id) => jobs.get(id)!);
@@ -397,13 +400,8 @@ const HISTORY = [
 ];
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
-    const job = makeJob({
-      state: 'done',
-      turnNo: 1,
-      threadId: 'thread-questions',
-      currentAttemptId: 1,
-    });
-    const latest = {
+    const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
+    const latest = jobRow({
       id: 'newer-live-job',
       thread_id: 'thread-questions',
       turn_no: 2,
@@ -412,7 +410,7 @@ describe('JobDetail', () => {
       cancel_requested: false,
       native_state: 'ready',
       task_prompt: 'Next task',
-    } as AgentJobApi;
+    });
     vi.mocked(listThreadQuestions).mockResolvedValue({
       job_id: latest.id,
       attempt_id: 2,
@@ -672,9 +670,8 @@ describe('JobDetail', () => {
     ['signed out', {}, undefined, undefined],
     ['queued', { state: 'queued' }, 'alice', undefined],
     ['running', { state: 'running' }, 'alice', undefined],
-    ['a later queued turn', {}, 'alice', 'queued'],
-    ['a later running turn', {}, 'alice', 'running'],
-    ['a later publishing turn', {}, 'alice', 'publishing'],
+    ['a later queued turn', { conversationState: 'queued' }, 'alice', 'queued'],
+    ['a later running turn', { conversationState: 'running' }, 'alice', 'running'],
   ] as const)(
     'disables PR watching when the conversation is %s',
     async (_reason, overrides, userId, latestState) => {
@@ -760,7 +757,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
-  it.each([null, 'queued', 'running', 'publishing'])(
+  it.each([null, 'queued', 'running'])(
     'keeps PR watching disabled when the latest queue turn state is %s',
     async (latestJobState) => {
       vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
@@ -880,7 +877,7 @@ describe('JobDetail', () => {
     }
   });
 
-  it.each(['queued', 'running', 'publishing'] as const)(
+  it.each(['queued', 'running'] as const)(
     'polls a historical conversation while the latest queue turn is %s until it settles',
     async (initialState) => {
       vi.useFakeTimers();
@@ -1223,7 +1220,7 @@ describe('JobDetail', () => {
 
   it('lazily prepares a real side session and isolates Escape on the tab button', async () => {
     installSideChatLocks();
-    const source = {
+    const source = jobRow({
       id: 'real-main',
       thread_id: 'main-contract',
       sandbox_id: 'group',
@@ -1239,7 +1236,7 @@ describe('JobDetail', () => {
       model_connection_id: TEST_CONNECTION,
       repo: 'owner/repository',
       current_attempt_id: null,
-    } as AgentJobApi;
+    });
     const child = {
       ...source,
       id: 'real-side',
@@ -1300,29 +1297,17 @@ describe('JobDetail', () => {
   });
 
   it('approves a tool call directly in the conversation without a Tools workspace tab', async () => {
-    const invocation: McpInvocationApi = {
+    const invocation = mcpInvocation({
       id: 11,
-      job_id: 'ajob_1',
-      thread_id: 'thread-1',
       connection_id: 3,
       connection_label: 'Issue tracker',
       capability_name: 'get_issue',
-      capability_kind: 'tool',
-      capability_description: null,
-      capability_annotations: {},
-      status: 'pending',
-      arguments_digest: 'digest',
       arguments: { number: 7 },
-      created_at: null,
-      expires_at: null,
-      decided_at: null,
-      result_summary: null,
-      guidance: '',
-    };
-    vi.mocked(listMcpInvocations).mockResolvedValue({ invocations: [invocation] });
+    });
+    vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([invocation]));
     vi.mocked(decideMcpInvocation).mockImplementation(async () => {
       const approved = { ...invocation, status: 'approved' as const };
-      vi.mocked(listMcpInvocations).mockResolvedValue({ invocations: [approved] });
+      vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([approved]));
       return approved;
     });
     render(<JobDetail job={makeJob()} />);
@@ -1354,7 +1339,7 @@ describe('JobDetail', () => {
       .mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Not found', 405));
     vi.mocked(getAgentJobThread).mockReset();
     vi.mocked(listAllAgentThreadEvents).mockReset();
-    vi.mocked(listMcpInvocations).mockReset().mockResolvedValue({ invocations: [] });
+    vi.mocked(listMcpInvocations).mockReset().mockResolvedValue(invocationPage());
     vi.mocked(getMcpThreadBindings).mockReset().mockResolvedValue({ bindings: [] });
     vi.mocked(updateMcpThreadBinding).mockReset();
     vi.mocked(uploadAttachment).mockReset();
@@ -1399,13 +1384,12 @@ describe('JobDetail', () => {
       patch: '',
       commits: [],
     });
-    // Absent by default: the stats bar is additive, and every case here
-    // predates it. The bar's own file covers what it renders when present.
+    // None by default: the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
     vi.mocked(createAgentTerminal).mockReset();
     vi.mocked(deleteAgentTerminal).mockReset();
-    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue([]);
+    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
     vi.mocked(resizeAgentTerminal).mockReset();
     vi.mocked(streamAgentTerminal).mockReset();
     vi.mocked(writeAgentTerminalInput).mockReset();
@@ -1421,27 +1405,7 @@ describe('JobDetail', () => {
         job={makeJob({
           skills: [{ id: 7, name: 'Review', description: 'Review changes', revision: 1 }],
         })}
-        threadJobs={[
-          {
-            id: 'ajob_later',
-            repo: 'owner/repository',
-            base_sha: 'abcdef1',
-            cancel_requested: false,
-            current_attempt_id: null,
-            published_pr_url: null,
-            detail: null,
-            metadata: null,
-            created_at: null,
-            updated_at: null,
-            turn_no: 2,
-            state: 'queued',
-            task_prompt: 'Later',
-            runtime: 'claude-code',
-            model: 'qwen-test',
-            model_connection_id: TEST_CONNECTION,
-            skills: [],
-          },
-        ]}
+        threadJobs={[laterTurn({ state: 'queued', skills: [] })]}
       />,
     );
     // The size is still the assertion: this job carries one skill and the
@@ -1868,6 +1832,7 @@ describe('JobDetail', () => {
       authorization_epoch: 1,
       capability_revision: 1,
       policy_revision: 1,
+      location: 'remote',
     };
     vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding] });
     let finishSave!: (value: { bindings: McpBindingApi[] }) => void;
@@ -2248,6 +2213,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -2324,6 +2290,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_2',
               turnNo: 2,
+              state: 'done',
               forkable: true,
               messages: [],
               events: [
@@ -3728,12 +3695,10 @@ describe('JobDetail', () => {
               },
             ],
           })}
-          threadJobs={
-            [
-              { id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 },
-              { id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 },
-            ] as AgentJobApi[]
-          }
+          threadJobs={[
+            jobRow({ id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 }),
+            jobRow({ id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 }),
+          ]}
           events={
             [
               record(501, 'ajob_0', 1, 'tool_use', launch),
@@ -3816,23 +3781,22 @@ describe('JobDetail', () => {
       resources: null,
     });
     const historicalJobs = Array.from({ length: 50 }, (_, index) => ({
+      ...jobRow({ state: 'succeeded', published_pr_url: null }),
       id: `past-${index}`,
-      state: 'succeeded',
       turn_no: index + 1,
       current_attempt_id: index + 1,
       task_prompt: `Completed task ${index}`,
-      published_pr_url: null,
-    })) as AgentJobApi[];
+    }));
     const threadJobs = [
       ...historicalJobs,
-      {
+      jobRow({
         id: 'ajob_1',
         state: 'running',
         turn_no: 51,
         current_attempt_id: 51,
         task_prompt: 'Current task',
         published_pr_url: null,
-      } as AgentJobApi,
+      }),
     ];
     const historicalEvents: AgentThreadEventApi[] = historicalJobs.flatMap((turn, index) =>
       Array.from({ length: 100 }, (_, offset) => ({
@@ -4588,9 +4552,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(terminal).not.toHaveTextContent('pytest -q');
     expect(terminal).not.toHaveTextContent('2 passed');
     expect(terminal).not.toHaveTextContent('Terminal input is available after the agent finishes');
@@ -4623,9 +4585,7 @@ describe('JobDetail', () => {
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
 
-    await waitFor(() =>
-      expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1', { includeLimits: true }),
-    );
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
   });
 
@@ -5070,6 +5030,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Earlier answer', attemptNo: 1 }],
@@ -5104,6 +5065,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_0',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [
@@ -5149,6 +5111,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_success',
               turnNo: 1,
+              state: 'done',
               forkable: true,
               messages: HISTORY,
               events: [{ kind: 'message', text: 'Settled answer', attemptNo: 1 }],
@@ -5156,6 +5119,7 @@ describe('JobDetail', () => {
             {
               jobId: 'ajob_failed',
               turnNo: 2,
+              state: 'failed',
               forkable: false,
               messages: [
                 {
@@ -5196,6 +5160,7 @@ describe('JobDetail', () => {
     const historicalTurn = {
       jobId: 'ajob_0',
       turnNo: 1,
+      state: 'done' as const,
       forkable: true,
       messages: HISTORY,
       events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
@@ -5806,6 +5771,7 @@ describe('the trajectory tab', () => {
         {
           jobId: 'ajob_0',
           turnNo: 1,
+          state: 'done',
           forkable: true,
           messages: HISTORY,
           events: [{ kind: 'message', text: 'Earlier answer' }],
@@ -5900,6 +5866,7 @@ describe('conversation turn navigation', () => {
   const EARLIER_TURN = {
     jobId: 'ajob_0',
     turnNo: 1,
+    state: 'done' as const,
     forkable: false,
     messages: [
       {

@@ -79,8 +79,15 @@ async def test_a_save_acts_for_the_task_the_token_names(
         headers=_auth(),
     )
     result = _result(response)
-    # The attempt goes along, so the write re-checks it in its own transaction.
-    task = MemoryTask(user_id=_OWNER, job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_LEASE)
+    # The attempt and residency go along, so the write re-checks both in its own
+    # transaction.
+    task = MemoryTask(
+        user_id=_OWNER,
+        job_id=_JOB,
+        attempt_id=_ATTEMPT,
+        lease_generation=_LEASE,
+        residency_generation=_RESIDENCY,
+    )
     assert memory_store.saved == [(task, "Use pnpm, not npm.", False)]
     assert json.loads(result["content"][0]["text"])["saved"]["id"] == "m1"
 

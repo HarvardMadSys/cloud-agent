@@ -21,7 +21,7 @@ Operators read the trail as "Reading a task's recorded events" in
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 #: shared ``ADMIN_TOKEN``, first-run setup, the bootstrap command; ``service``
 #: a named automation; ``system`` the control plane acting on its own policy.
 ActorType = Literal["admin", "break_glass", "service", "system", "user", "anonymous"]
-ACTOR_TYPES: tuple[str, ...] = get_args(ActorType)
 
 #: The actors the Audit log shows unless asked for everything: people. A use
 #: of break-glass access is always worth a look, so it is never hidden.
@@ -48,7 +47,6 @@ AuditCategory = Literal[
     "sensitive_access",
     "access_control",
 ]
-AUDIT_CATEGORIES: tuple[str, ...] = get_args(AuditCategory)
 
 #: ``change`` altered the platform or someone else's account or data;
 #: ``access`` opened someone's data to the actor; ``self_service`` is an
@@ -58,7 +56,6 @@ AuditKind = Literal["change", "access", "self_service"]
 #: What the request did. ``requested`` was accepted and runs later; its final
 #: result is :data:`FinalOutcome`. ``refused`` and ``replayed`` changed nothing.
 Outcome = Literal["applied", "requested", "refused", "failed", "replayed"]
-OUTCOMES: tuple[str, ...] = get_args(Outcome)
 FinalOutcome = Literal["applied", "failed", "cancelled"]
 
 #: The target id of an action that acts on every account at once.
@@ -136,7 +133,7 @@ def _sandbox(name: str, *, correlated: bool = False) -> AuditAction:
 
 
 _DECLARED: tuple[AuditAction, ...] = (
-    # Administrators deciding about an account (domain.accounts.ADMIN_ACTIONS).
+    # Administrators deciding about an account (domain.accounts.AdminAction).
     *(
         _account(name)
         for name in (
@@ -199,21 +196,8 @@ _DECLARED: tuple[AuditAction, ...] = (
             "enable",
             "disable",
             "delete",
-            # No longer written: written while an administrator set a model's
-            # prices (``set_terms``) or its daily request limit (``set_limit``),
-            # and each account's budget and models (below). Rows remain, so
-            # they still read as what they were.
-            "set_terms",
-            "set_limit",
         )
     ),
-    AuditAction("agent.operator_model_user_budget.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_budget.clear", "accounts", "account"),
-    AuditAction("agent.operator_model_user_access.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_access.clear", "accounts", "account"),
-    # An account's own request limit on one model, from the same time.
-    AuditAction("agent.operator_model_user_limit.set", "accounts", "account"),
-    AuditAction("agent.operator_model_user_limit.clear", "accounts", "account"),
     # Servers in the pool.
     # Placement: no host named means "any available server".
     AuditAction("agent.runner_host.set_active", "servers", "host", "new_host", fixed_target="any"),
@@ -370,10 +354,7 @@ def attribute(
 
 __all__ = [
     "ACTIONS",
-    "ACTOR_TYPES",
     "ALL",
-    "AUDIT_CATEGORIES",
-    "OUTCOMES",
     "PEOPLE",
     "ActorType",
     "Attribution",

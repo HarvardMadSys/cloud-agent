@@ -659,7 +659,7 @@ def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
     """
     chunks: list[str] = []
     total = 0
-    output = OutputPump(getattr(process, "chunks", process.lines)(), name="agent-patch")
+    output = OutputPump(process.chunks(), name="agent-patch")
     deadline = time.monotonic() + deadline_s
     try:
         while True:

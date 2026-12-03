@@ -75,7 +75,7 @@ class _Manager:
     async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
         self.calls.append(("residency_lost", thread_id))
 
-    async def suspend_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def suspend_terminals(self, workspace: str, *, job_id: str):
         if self.fail_suspend:
             raise ConnectionError("host away")
         self.calls.append(("suspend", workspace, job_id))
@@ -96,7 +96,7 @@ class _Manager:
             self.terminals.remove(terminal_id)
         return {"ok": True}
 
-    async def resume_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def resume_terminals(self, workspace: str, *, job_id: str):
         self.calls.append(("resume", workspace, job_id))
         return {"ok": True}
 
@@ -240,7 +240,7 @@ async def test_a_resident_member_is_not_extended_once_access_ends(api):
     beat = await api.store.residency.heartbeat_residencies(
         residencies=[key], ttl_seconds=1800, host=queue._HOST
     )
-    assert beat == {}
+    assert beat == set()
 
 
 async def test_a_queued_turn_is_refused_at_claim_and_cancelled_by_the_pass(api):
@@ -412,7 +412,7 @@ async def test_revocation_closes_a_member_running_on_the_owner_connection(api):
         await api.store.residency.heartbeat_residencies(
             residencies=[key], ttl_seconds=1800, host=queue._HOST
         )
-        == {}
+        == set()
     )
 
     generation = revoked.account.version

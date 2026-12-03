@@ -51,7 +51,7 @@ from cloud_agent.application.model_connection_check import (
     CheckStop,
     discover_models,
 )
-from cloud_agent.application.model_connection_efforts import read_effort_facts, with_efforts
+from cloud_agent.application.model_connection_efforts import read_effort_facts, refreshed_efforts
 from cloud_agent.application.model_connection_save import (
     CheckLimitReached,
     EditPlan,
@@ -88,6 +88,7 @@ from cloud_agent_shared.model_connections import (
 )
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository
 
 
@@ -258,6 +259,8 @@ class ModelStatusView(BaseModel):
     checked_at: str | None = None
     #: Per API, what the provider declared about reasoning levels.
     efforts: dict[str, EffortFactView] = Field(default_factory=dict)
+    #: When the listings were last asked. A fact a refresh kept because its
+    #: listing could not be read is older (``refreshed_efforts``).
     efforts_checked_at: str | None = None
 
 
@@ -290,6 +293,18 @@ class ModelConnectionView(BaseModel):
     model_status: list[ModelStatusView]
     created_at: str
     updated_at: str
+
+
+class RefreshedConnectionView(ModelConnectionView):
+    """A connection as a refresh of its reasoning levels left it.
+
+    ``kept_previous_efforts`` is true when a model listing the provider
+    answered at an earlier read could not be read this time, so the levels it
+    declared then were kept for its APIs; false when every listing was read,
+    or when the one that failed could not be read before either.
+    """
+
+    kept_previous_efforts: bool = False
 
 
 class ModelConnectionList(BaseModel):
@@ -736,22 +751,49 @@ async def discover_for_form(
     )
 
 
-@router.post("/{connection_id}/refresh-efforts", response_model=ModelConnectionView)
+def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPException:
+    """Why a refresh that could read neither listing wrote nothing, and what helps.
+
+    ``stored`` is the check entries the refresh read for, which say which
+    listing answered this key here before.
+    """
+    if read.key_refused(stored):
+        return _refused(
+            422,
+            "model_connection_key_refused",
+            "The provider refused this connection's key. Nothing was changed; update the "
+            "key to read the reasoning levels again.",
+        )
+    return _refused(
+        422,
+        "model_connection_listing_unavailable",
+        "Could not read the provider's model list. Nothing was changed; try again later.",
+    )
+
+
+@router.post("/{connection_id}/refresh-efforts", response_model=RefreshedConnectionView)
 async def refresh_efforts(
     connection_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
-) -> ModelConnectionView:
+) -> RefreshedConnectionView:
     """Read again which reasoning levels the provider declares for this connection's models.
 
     For a connection saved before these were read, or after the provider
     changed what it declares. With the saved key at the saved Base URL: one of
     the owner's hourly checks, at most two listing requests, no inference.
     Only the effort facts of models verified at the connection's current state
-    are written, and only while it is still that state (409 otherwise); a
-    listing that fails leaves its APIs ``unknown``. Nothing else changes and
-    no running process is closed: a turn re-checks its level when it is
-    claimed.
+    are written, and only while it is still that state (409 otherwise). A
+    listing that cannot be read changes nothing it describes: its APIs keep
+    the facts last read, and ``kept_previous_efforts`` says so when that
+    listing was read before. When neither listing can be read, nothing is
+    written and the check is spent: 422 ``model_connection_key_refused`` when
+    the provider refused the key, from both listings (401 or 403) or with a
+    401 from one that answered it before, which a new key fixes and a retry
+    does not, and
+    ``model_connection_listing_unavailable`` otherwise. Nothing else
+    changes and no running process is closed: a turn re-checks its level when
+    it is claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -773,17 +815,22 @@ async def refresh_efforts(
             "model_connection_check_limit",
             "Too many checks in the last hour. Try again later.",
         )
-    efforts = await read_effort_facts(
+    read = await read_effort_facts(
         base_url=row["base_url"], api_key=_key(row), models=list(current)
     )
+    refreshed = refreshed_efforts(current, read.facts)
+    if refreshed is None:
+        raise _nothing_read(read, current)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,
         connection_id=row["id"],
         expected=row,
         changes={},
-        model_checks=with_efforts(current, efforts),
+        model_checks=refreshed.checks,
     )
     if updated is None:
         await _live(store, user_id, row["id"])
         raise _changed()
-    return _view(updated)
+    return RefreshedConnectionView(
+        **_view(updated).model_dump(), kept_previous_efforts=refreshed.kept_previous
+    )

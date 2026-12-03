@@ -9,7 +9,7 @@ import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 
 export const TIMING_DOM_MAX = 600;
 
-export interface StripBand {
+interface StripBand {
   kind: TimingKind;
   leftPct: number;
   widthPct: number;
@@ -61,7 +61,7 @@ export function bandAt(bands: readonly { leftPct: number }[], pct: number): numb
 }
 
 /** CSS colours for the gradient (Tailwind classes cannot be interpolated into one). */
-export const TIMING_CSS: Record<TimingKind, string> = {
+const TIMING_CSS: Record<TimingKind, string> = {
   reasoning: 'rgb(139 92 246)',
   text: 'rgb(236 72 153)',
   toolarg: 'rgb(245 158 11)',

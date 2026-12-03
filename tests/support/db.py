@@ -1,4 +1,8 @@
-"""Resetting the agent schema between database-backed tests.
+"""This worker's test database, and resetting the agent schema between tests.
+
+:func:`db_config` names the database and refuses one not named ``*_test_*``.
+The ``db`` fixture hands a test a pool over it at head, emptied before and
+after; :func:`emptied_database` is the same for a fixture of another name.
 
 One ``TRUNCATE ... CASCADE`` rather than a hand-ordered list of ``DELETE``s:
 the schema now has circular references (a job names its current attempt, an
@@ -11,9 +15,19 @@ will be wrong. ``CASCADE`` empties whatever references the named tables.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 import warnings
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import asyncpg
+import pytest
+import pytest_asyncio
+from tests.support.migrations import apply_migrations
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
 #: How long another session may stay mid-transaction before the reset treats it
 #: as left over. Statements in this suite take well under a second; one this old
@@ -23,6 +37,54 @@ LEFTOVER_SESSION_AGE = timedelta(seconds=60)
 
 class LeftoverSessionWarning(UserWarning):
     """The reset terminated a database session that outlived its test."""
+
+
+def db_config() -> dict[str, Any]:
+    """The per-worker test database; anything not named ``*_test_*`` is refused."""
+    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
+    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
+    name = base if worker_id == "master" else f"{base}_{worker_id}"
+    if "_test_" not in name:
+        pytest.fail(f"SAFETY: TEST_DB_NAME='{name}' is not a test database.")
+    return {
+        "host": os.getenv("TEST_DB_HOST", "localhost"),
+        "port": int(os.getenv("TEST_DB_PORT", "5432")),
+        "database": name,
+        "user": os.getenv("TEST_DB_USER", "postgres"),
+        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
+    }
+
+
+@contextlib.asynccontextmanager
+async def emptied_database() -> AsyncIterator[asyncpg.Pool]:
+    """A pool of five over this worker's test database at head, emptied before and after.
+
+    The test is skipped when PostgreSQL cannot be reached; ``make test-db-local``
+    fails a run that skipped a database test.
+    """
+    config = db_config()
+    try:
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
+    except Exception as exc:
+        pytest.skip(f"PostgreSQL not available: {exc}")
+    try:
+        apply_migrations(config)
+        async with pool.acquire() as conn:
+            await reset_agent_tables(conn)
+        try:
+            yield pool
+        finally:
+            async with pool.acquire() as conn:
+                await reset_agent_tables(conn)
+    finally:
+        await pool.close()
+
+
+@pytest_asyncio.fixture
+async def db() -> AsyncIterator[asyncpg.Pool]:
+    """A pool over this worker's emptied test database (:func:`emptied_database`)."""
+    async with emptied_database() as pool:
+        yield pool
 
 
 async def backdate_measurement_arrival(pool: Any, *, moment: Any) -> None:
@@ -185,3 +247,43 @@ async def reset_agent_tables(
             "updated_at = NOW(), updated_by = NULL, last_stop_revision = NULL, "
             "last_stopped_at = NULL, last_stopped_run_id = NULL"
         )
+
+
+async def heartbeat_one(
+    residency: Any,
+    *,
+    thread_id: str,
+    generation: int,
+    host: str | None = None,
+    ttl_seconds: float = 120,
+) -> bool:
+    """Beat one residency through the batch heartbeat hosts send; whether it was extended."""
+    extended = await residency.heartbeat_residencies(
+        residencies=[(thread_id, generation)], ttl_seconds=ttl_seconds, host=host
+    )
+    return (thread_id, generation) in extended
+
+
+async def live_session_account(pool: Any, token_hash: bytes) -> str | None:
+    """The account a live, unrevoked session row belongs to, or ``None``."""
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT account_id FROM agent_local_sessions "
+            "WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()",
+            token_hash,
+        )
+
+
+def due_stop(sandbox: Any) -> Callable[..., Awaitable[dict[str, Any] | None]]:
+    """Check one group's due stop through the batch check host beats make.
+
+    ``due_stop(store.sandbox)(host=..., thread_id=..., sandbox_id=...,
+    container_id=..., sandbox_generation=...)`` answers that group's stop
+    fence, or ``None`` when its stop is not due.
+    """
+
+    async def check(*, host: str, **observation: Any) -> dict[str, Any] | None:
+        [due] = await sandbox.due_thread_sandbox_stops(host=host, observations=[observation])
+        return due
+
+    return check

@@ -32,8 +32,8 @@ from cloud_agent.api._local_browser import current_browser
 from cloud_agent.api.auth import enforce_login_limits
 from cloud_agent.api.auth_phone import enforce_code_checks, phone_flows
 from cloud_agent.api.deps import (
+    app_storage,
     get_client_ip,
-    get_storage,
     local_session_owner,
     require_store,
 )
@@ -99,7 +99,8 @@ async def save_locale(body: LocaleRequest, request: Request) -> LocaleResponse:
     """
     owner = await _owner(request)
     now = datetime.now(UTC)
-    chosen = now if body.chosen_at is None else min(body.chosen_at.astimezone(UTC), now)
+    # LocaleRequest's type holds ``chosen_at`` in UTC already.
+    chosen = now if body.chosen_at is None else min(body.chosen_at, now)
     locale, chosen_at = await local_accounts(request).set_locale(
         account_id=owner.account.id, locale=body.locale, chosen_at=chosen
     )
@@ -219,7 +220,7 @@ async def delete_account(
     )
     background.add_task(
         _terminate,
-        require_store(get_storage(request)),
+        require_store(app_storage(request)),
         deleted.id,
         deleted.version,
     )

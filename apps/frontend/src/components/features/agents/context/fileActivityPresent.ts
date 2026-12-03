@@ -53,7 +53,7 @@ export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {
 };
 
 /** A path split so a narrow column can wrap on its separators, not mid-token. */
-export interface PathParts {
+interface PathParts {
   directory: string;
   name: string;
 }
@@ -74,17 +74,6 @@ export function filterCount(
 }
 
 /** A file's own filter counts, in the chips' order. */
-export interface RowCounts {
-  reads: number;
-  writes: number;
-  searches: number;
-  images: number;
-}
-
-export function rowCounts(row: FileActivityRowApi): RowCounts {
-  return { reads: row.reads, writes: row.writes, searches: row.searches, images: row.images };
-}
-
 /** Whether a file has failed, pending or unanswered operations to disclose. */
 export function rowHasUnsettled(row: FileActivityRowApi): boolean {
   return row.failed + row.pending + row.not_recorded > 0;
@@ -94,7 +83,7 @@ export function rowHasUnsettled(row: FileActivityRowApi): boolean {
  * The line churn to show, in the form the design asks for: both sides known,
  * one side known, or neither. A dash is never a zero.
  */
-export interface LineChurn {
+interface LineChurn {
   added: string;
   removed: string;
   /** Which side has no recorded number; null when both do. */
@@ -143,11 +132,6 @@ export const KIND_MARK: Record<string, string> = {
   text: 'bg-slate-500/15 text-slate-600 dark:bg-slate-400/20 dark:text-slate-300',
   other: 'bg-slate-500/10 text-muted dark:bg-slate-400/15',
 };
-
-/** A stable key for a row across re-reads: the normalized path is the identity. */
-export function rowKey(row: Pick<FileActivityRowApi, 'path'>): string {
-  return row.path;
-}
 
 /** A stable key for one recorded operation. */
 export function operationKey(operation: FileOperationApi): string {

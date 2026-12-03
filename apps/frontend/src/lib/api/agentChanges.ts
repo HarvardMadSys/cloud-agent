@@ -12,10 +12,14 @@ import { config } from '@/config/env';
 import type { AgentJobApi, AgentJobUsageApi } from './agents';
 import { parseFrame } from './agents';
 import { fetchWithAuth } from './client';
+import { reconnectDelay, retryAfterMs } from './reconnect';
 
 const API_BASE = config.apiBase;
 
-/** First and largest wait before reconnecting after a drop. */
+/**
+ * The ceiling of the first wait before reconnecting after a drop, and the
+ * largest it grows to. Each wait is random in its upper half (`reconnectDelay`).
+ */
 export const CHANGES_RECONNECT_MIN_MS = 1_000;
 export const CHANGES_RECONNECT_MAX_MS = 30_000;
 
@@ -78,8 +82,10 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Hold the owner's change stream open until `signal` aborts, reconnecting with
- * a growing delay after each drop.
+ * Hold the owner's change stream open until `signal` aborts, reconnecting
+ * after each drop. Each wait is random in the upper half of a ceiling that
+ * doubles from `CHANGES_RECONNECT_MIN_MS`, and starts there again on `hello`;
+ * a refusal's `Retry-After` comes before it (`reconnect.ts`).
  *
  * Resolves `unavailable` when the deployment pushes nothing (404) or the
  * session is no longer valid (401/403): the tab then keeps reading on its own
@@ -90,6 +96,11 @@ export async function streamAgentChanges(
 ): Promise<'aborted' | 'unavailable'> {
   const { signal } = opts;
   let delay = CHANGES_RECONNECT_MIN_MS;
+  const reconnectLater = async (floorMs?: number) => {
+    opts.onDisconnect();
+    await pause(reconnectDelay(delay, floorMs), signal);
+    delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
+  };
   while (!signal.aborted) {
     let resp: Response;
     try {
@@ -99,16 +110,14 @@ export async function streamAgentChanges(
       });
     } catch {
       if (signal.aborted) break;
-      opts.onDisconnect();
-      await pause(delay, signal);
-      delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
+      await reconnectLater();
       continue;
     }
     if ([401, 403, 404].includes(resp.status)) return 'unavailable';
     if (!resp.ok || !resp.body) {
-      opts.onDisconnect();
-      await pause(delay, signal);
-      delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
+      // A 429 (the cap on how many streams this account holds open) or a 503
+      // may say how long to wait at least.
+      await reconnectLater(retryAfterMs(resp));
       continue;
     }
 
@@ -159,9 +168,7 @@ export async function streamAgentChanges(
       reader.releaseLock();
     }
     if (signal.aborted) break;
-    opts.onDisconnect();
-    await pause(delay, signal);
-    delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
+    await reconnectLater();
   }
   return 'aborted';
 }

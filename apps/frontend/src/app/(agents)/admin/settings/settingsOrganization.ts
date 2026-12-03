@@ -1,13 +1,12 @@
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 /**
- * Registry categories, and the names of tabs this page has since retired,
- * mapped to the tab that shows them now. Any other category is its own tab.
+ * Registry categories mapped to the tab that shows them. Any other category is
+ * its own tab.
  */
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
-  ['Identity & access', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],
@@ -299,7 +298,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Usage and history',
     advanced: true,
-    keys: ['ledger_idle_s', 'capacity_history_retention_s'],
+    keys: ['capacity_history_retention_s'],
   },
   {
     title: 'Main API',
@@ -339,6 +338,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.key_url',
       'model_sign_in.base_url',
       'model_sign_in.models',
+      'model_sign_in.secret',
     ],
   },
 ];
@@ -414,7 +414,7 @@ export function isAdvancedSetting(definition: AdminSettingDefinition): boolean {
   return placement(definition).advanced;
 }
 
-export interface OrganizedGroup {
+interface OrganizedGroup {
   title: string;
   fields: AdminSettingDefinition[];
 }

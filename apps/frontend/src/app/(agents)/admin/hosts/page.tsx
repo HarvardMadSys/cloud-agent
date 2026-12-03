@@ -219,35 +219,6 @@ function RowToggle({
   );
 }
 
-/**
- * Fill in what a control plane older than this page does not send.
- *
- * The two halves deploy separately on purpose, and the UI may ship first: a
- * control plane without the collector omits `capacity`, `capacity_epoch` and
- * `observed_at` entirely rather than sending nulls. Absent is not the same
- * value as null to the helpers below — `capacity === null` is false for
- * `undefined`, so the type guard that decides "this host was measured" would
- * say yes and then read a field off nothing. Normalizing once, at the funnel
- * every pool response passes through, is what keeps that a single rule instead
- * of a second spelling of "no observation" in every reader.
- */
-function normalizeHosts(hosts: AgentRunnerHost[]): AgentRunnerHost[] {
-  return hosts.map((host) => ({
-    ...host,
-    capacity: host.capacity ?? null,
-    capacity_epoch: host.capacity_epoch ?? null,
-    // The requested executor count arrived later still, and "never sent"
-    // must read as "not set" rather than leave the cell and its control to
-    // disagree.
-    slots_desired: host.slots_desired ?? null,
-    // Runtime settings arrived last of all. Nothing set and nothing reported
-    // are the honest readings of a control plane that sends neither.
-    settings_desired: host.settings_desired ?? {},
-    settings_applied: host.settings_applied ?? null,
-    settings_local: host.settings_local ?? null,
-  }));
-}
-
 export default function AdminHostsPage() {
   const { state } = useAuth();
   // Keyed on the account: switching users remounts the view, which aborts
@@ -274,7 +245,7 @@ interface PoolSnapshot {
   activeHost: string | null;
   /** Runtime settings set for every server. */
   hostSettings: HostSettingValues;
-  /** Every runtime setting an admin may set; empty from an older control plane. */
+  /** Every runtime setting an admin may set. */
   hostSettingDefinitions: HostSettingDefinition[];
   observedAt: string | null;
   /** A monotonic reading taken when this snapshot was applied. */
@@ -374,14 +345,14 @@ function HostsView() {
   }, []);
 
   const applyPool = useCallback((next: AgentRunnerHostPool) => {
-    const hosts = normalizeHosts(next.hosts);
+    const hosts = next.hosts;
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
     setPool({
       hosts,
-      executionProfile: next.execution_profile ?? DEFAULT_EXECUTION_PROFILE,
+      executionProfile: next.execution_profile,
       activeHost: next.active_host,
-      hostSettings: next.host_settings ?? {},
-      hostSettingDefinitions: next.host_setting_definitions ?? [],
+      hostSettings: next.host_settings,
+      hostSettingDefinitions: next.host_setting_definitions,
       observedAt: next.observed_at,
       appliedAtMs: monotonicNow(),
     });
@@ -893,9 +864,8 @@ function HostsView() {
                                 Saving is not applying, and the cell's own note
                                 says which happened — "applying 8" until the
                                 host confirms, "not applied" for an offline
-                                host, "redeploy to change" for a runner that
-                                predates remote limits — with the longer reason
-                                on hover. Nothing else is written under the
+                                host — with the longer reason on hover.
+                                Nothing else is written under the
                                 field: the number is the host's number, and an
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (
@@ -975,7 +945,7 @@ function HostsView() {
                           {/* A recommendation, not a refusal: this host takes
                                 untrusted work and gives each new sandbox an
                                 unbounded writable layer on the disk above. */}
-                          {host.untrusted_without_disk_quota === true && (
+                          {host.untrusted_without_disk_quota && (
                             <span
                               role="status"
                               title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."

@@ -36,7 +36,7 @@ def test_seal_round_trips_and_hides_the_secret(monkeypatch: pytest.MonkeyPatch) 
     assert set(sealed["aws_secret_access_key"]) == {"ciphertext"}
     policy = stored_archive_policy(_row({**sealed, "enabled": True}, revision=4))
     assert policy.aws_secret_access_key == _SECRET
-    assert policy.uses_access_key is True
+    assert policy.access_key_auth is True
     assert policy.revision == 4
 
 
@@ -58,7 +58,6 @@ def test_a_key_sealed_under_another_settings_key_does_not_open(
 
 def test_sealing_without_an_encryption_key_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     with pytest.raises(SandboxArchivePolicyError, match="encryption key"):
         seal_archive_storage({"aws_secret_access_key": _SECRET})
 

@@ -7,12 +7,7 @@ import type {
   SandboxArchiveSettings,
   SandboxArchiveSettingsUpdate,
 } from '@/lib/api/adminArchiveSettings';
-import {
-  DEFAULT_SANDBOX_ARCHIVE_URI,
-  SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-  SANDBOX_ARCHIVE_PREFIX,
-  SANDBOX_ARCHIVE_SETTINGS_CAPABILITY,
-} from '@/lib/api/adminArchiveSettings';
+import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
 import { isS3BucketName } from './settingValues';
@@ -73,7 +68,7 @@ function initialDraft(settings: SandboxArchiveSettings): Draft {
     bucket: bucketOf(settings.s3_uri),
     // On by default: enabling archives also enables checkpoints unless an
     // administrator saved an opt-out.
-    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled !== false : true,
+    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled : true,
     region: settings.region,
     kmsKeyArn: settings.kms_key_arn,
     expectedBucketOwner: settings.expected_bucket_owner,
@@ -101,7 +96,7 @@ function wholeNumber(
     : { error };
 }
 
-export function validateSandboxArchiveSettings(
+function validateSandboxArchiveSettings(
   draft: Draft,
   revision: number,
   saved: { accessKeyId: string; secretConfigured: boolean } = {
@@ -305,37 +300,19 @@ export default function SandboxArchiveSettingsCard({
   const limitsPending =
     numericFields.some(({ key }) => draft[key] !== editor.saved[key] || errors[key]) ||
     errors.form !== undefined;
-  // An enabled policy with another bucket reaches only a server that can
-  // archive there. An older one is sent no policy: until it is redeployed it
-  // takes no work at all, and its sandbox manager goes on archiving the groups
-  // it holds into the previous bucket. A disabled policy reaches every server.
-  const required =
-    settings.enabled && settings.s3_uri !== DEFAULT_SANDBOX_ARCHIVE_URI
-      ? [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY]
-      : [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY];
-  const capable = (host: AgentRunnerHost) =>
-    required.every((capability) => host.capabilities.includes(capability));
-  const supportedHosts = hosts.filter(capable);
-  const appliedHosts = supportedHosts.filter(
+  const appliedHosts = hosts.filter(
     (host) => host.sandbox_archive_settings_applied_revision === settings.revision,
   );
-  const pendingHosts = supportedHosts.filter(
+  const pendingHosts = hosts.filter(
     (host) => host.sandbox_archive_settings_applied_revision !== settings.revision,
   );
-  const unsupportedHosts = hosts.filter((host) => !capable(host));
-  const compatibleNoun = supportedHosts.length === 1 ? 'server' : 'servers';
-  const unsupportedVerb = unsupportedHosts.length === 1 ? 'needs' : 'need';
   const rolloutText =
     hosts.length === 0
       ? 'No active server is available to apply this revision.'
-      : `Applied on ${appliedHosts.length} of ${supportedHosts.length} compatible ${compatibleNoun}.`;
+      : `Applied on ${appliedHosts.length} of ${hosts.length} ${hosts.length === 1 ? 'server' : 'servers'}.`;
   const pendingText =
     pendingHosts.length > 0
       ? ` Waiting for ${pendingHosts.map((host) => host.host).join(', ')}.`
-      : '';
-  const unsupportedText =
-    unsupportedHosts.length > 0
-      ? ` ${unsupportedHosts.map((host) => host.host).join(', ')} ${unsupportedVerb} a redeploy.`
       : '';
 
   return (
@@ -357,7 +334,6 @@ export default function SandboxArchiveSettingsCard({
       <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
         {rolloutText}
         {pendingText}
-        {unsupportedText}
       </p>
       <form
         noValidate
@@ -438,9 +414,8 @@ export default function SandboxArchiveSettingsCard({
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
                   On by default with archives. At each clean stop, also store the container&apos;s
-                  changes over its image, so a later release can restore the chat on another server.
-                  Adds a commit and export to each stop. Servers that predate checkpoints ignore
-                  this setting.
+                  changes over its image, so another server can restore the chat once this one is
+                  removed. Adds a commit and export to each stop.
                 </span>
               </span>
             </label>

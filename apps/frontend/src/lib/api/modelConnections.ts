@@ -52,9 +52,10 @@ export interface ModelStatus {
   paths: AgentPath[];
   protocols: Partial<Record<ModelProtocol, ProtocolResult>>;
   checked_at: string | null;
-  /** Per API; absent from a control plane that predates it. */
-  efforts?: Partial<Record<ModelProtocol, EffortFact>>;
-  efforts_checked_at?: string | null;
+  /** Per API. */
+  efforts: Partial<Record<ModelProtocol, EffortFact>>;
+  /** When the listings were last asked; a level a refresh kept from an earlier read is older. */
+  efforts_checked_at: string | null;
 }
 
 export interface ModelConnection {
@@ -71,6 +72,15 @@ export interface ModelConnection {
   updated_at: string;
 }
 
+/** A connection as a refresh of its reasoning levels left it. */
+export interface RefreshedConnection extends ModelConnection {
+  /**
+   * A model list the provider answered at an earlier read could not be read
+   * this time, so the levels it declared then were kept. Optional in the API.
+   */
+  kept_previous_efforts?: boolean;
+}
+
 export interface ModelConnectionInput {
   name: string;
   base_url: string;
@@ -82,9 +92,9 @@ export interface ModelConnectionList {
   configured: boolean;
   enabled: boolean;
   /** How many models one owner may verify per hour. */
-  checks_per_hour?: number;
+  checks_per_hour: number;
   /** How many models one connection may list. */
-  max_models?: number;
+  max_models: number;
   connections: ModelConnection[];
   /**
    * The model provider the owner can create or link an account at for a key
@@ -105,11 +115,14 @@ export interface ModelSignInResult {
   skipped_models: string[];
 }
 
-/** The server's per-connection limit, when an older answer does not say. */
-export const MAX_MODELS = 16;
-
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
+
+/** A refresh that could read neither of the provider's model listings: nothing was written. */
+export const LISTING_UNAVAILABLE = 'model_connection_listing_unavailable';
+
+/** A refresh whose key both listings refused (401/403): nothing was written; a new key helps. */
+export const KEY_REFUSED = 'model_connection_key_refused';
 
 /** Each verified model's result, from a refused save; `null` for any other failure. */
 export function refusedModels(cause: unknown): ModelStatus[] | null {
@@ -211,8 +224,12 @@ export async function updateModelConnection(
 /**
  * Read again which reasoning levels the provider declares for this
  * connection's models: one hourly check, no inference, nothing else changes.
+ * A listing that cannot be read keeps the levels last read from it, and the
+ * answer says so (`kept_previous_efforts`) when that listing was read before;
+ * when neither can be read, it is refused with `KEY_REFUSED` if both refused
+ * the key, and with `LISTING_UNAVAILABLE` otherwise.
  */
-export async function refreshModelConnectionEfforts(id: string): Promise<ModelConnection> {
+export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/refresh-efforts'), { method: 'POST' }),
   );

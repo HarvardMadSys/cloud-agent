@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.mcp.http_body import iter_response_bytes
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
     import httpx
 
@@ -74,8 +74,14 @@ def event_items(payload: dict[str, Any], field_name: str) -> list[Any]:
     return value
 
 
-async def sse_events(response: httpx.Response) -> AsyncIterator[dict[str, Any] | None]:
-    """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``; bounded."""
+async def sse_events(
+    response: httpx.Response, *, observe: Callable[[bytes], None] | None = None
+) -> AsyncIterator[dict[str, Any] | None]:
+    """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``; bounded.
+
+    ``observe`` is shown the answer's bytes as they arrive, before they are
+    parsed, for a caller that reads something else out of them.
+    """
     content_type = response.headers.get("content-type", "")
     if "text/event-stream" not in content_type:
         raise CheckStop("not_streaming", http_status=response.status_code)
@@ -83,6 +89,8 @@ async def sse_events(response: httpx.Response) -> AsyncIterator[dict[str, Any] |
     buffer = ""
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     async for chunk in iter_response_bytes(response):
+        if observe is not None:
+            observe(chunk)
         total += len(chunk)
         if total > MAX_STREAM_BYTES:
             raise CheckStop("too_large", http_status=response.status_code)

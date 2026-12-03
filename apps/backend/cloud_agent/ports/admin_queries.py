@@ -206,10 +206,6 @@ class AdminUsageQueries(Protocol):
         """
         ...
 
-    async def first_run_at(self, user_id: str) -> datetime | None:
-        """When the owner's first run the cohort can select was created."""
-        ...
-
     def batched_selection(
         self,
         *,

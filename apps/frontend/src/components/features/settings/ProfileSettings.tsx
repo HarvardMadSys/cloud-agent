@@ -8,11 +8,63 @@ import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+/**
+ * The types the server keeps (`_IMAGE_FORMATS` in the backend's
+ * `profile/user_profile.py`), each with the first bytes by which its image
+ * library (Pillow) knows that format. The server refuses an image whose bytes
+ * are another format than its type says, though a browser shows it anyway. A
+ * JPEG holding several pictures (MPO) starts as any JPEG does, and the server
+ * takes it as one.
+ */
+const IMAGE_TYPES = new Map<string, (head: string) => boolean>([
+  ['image/png', (head) => head.startsWith('\x89PNG\r\n\x1a\n')],
+  ['image/jpeg', (head) => head.startsWith('\xff\xd8\xff')],
+  [
+    'image/webp',
+    (head) =>
+      head.startsWith('RIFF') &&
+      head.slice(8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8X', 'VP8L'].includes(head.slice(12, 16)),
+  ],
+]);
+/** The server's bound (`MAX_PROFILE_IMAGE_PIXELS`). */
+const MAX_IMAGE_PIXELS = 16_000_000;
+
+/** Whether the browser can show this image within the server's pixel bound. */
+function decodes(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => {
+      const pixels = probe.naturalWidth * probe.naturalHeight;
+      resolve(pixels > 0 && pixels <= MAX_IMAGE_PIXELS);
+    };
+    probe.onerror = () => resolve(false);
+    probe.src = url;
+  });
+}
+
+/**
+ * Whether the server would keep this image, as far as the browser can tell:
+ * its bytes are the format its type names, and it decodes within the bound.
+ * A file's type comes from its name, so a renamed file that is no image, or
+ * an image of another format, reached the preview and was refused at Save.
+ */
+async function usable(url: string, type: string): Promise<boolean> {
+  const data = url.indexOf(',') + 1;
+  // 24 base64 characters are the first 18 bytes, enough for every type's.
+  const head = atob(url.slice(data, data + 24));
+  return Boolean(IMAGE_TYPES.get(type)?.(head)) && (await decodes(url));
+}
+
 const ROW =
   'grid gap-3 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6';
 const INPUT =
   'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
+
+/** Whether `draft` is the picture the server refused at Save, `refused`. */
+function isRefused(draft: string | null, refused: string | null): boolean {
+  return refused !== null && draft === refused;
+}
 
 export function ProfileSettings() {
   const { state } = useAuth();
@@ -43,6 +95,12 @@ function ProfileEditor({ userId }: { userId: string }) {
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<'load' | 'save' | 'conflict' | null>(null);
   const [imageError, setImageError] = useState<'type' | 'size' | 'read' | null>(null);
+  // The picture the server refused at Save. Save waits while it is still the
+  // draft: another picture, or none, frees it; the same file picked again
+  // does not, and says why again. A file refused when it is picked never
+  // becomes the draft, so its error blocks nothing.
+  const [refusedImage, setRefusedImage] = useState<string | null>(null);
+  const imageRefused = isRefused(image, refusedImage);
   const [notice, setNotice] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const reader = useRef<FileReader | null>(null);
@@ -64,6 +122,7 @@ function ProfileEditor({ userId }: { userId: string }) {
     setLoading(true);
     setError(null);
     setImageError(null);
+    setRefusedImage(null);
     setNotice(false);
     void getUserProfile(controller.signal)
       .then((profile) => {
@@ -107,10 +166,19 @@ function ProfileEditor({ userId }: { userId: string }) {
     setReadingImage(true);
     next.onload = () => {
       if (reader.current !== next) return;
-      if (typeof next.result === 'string') setImage(next.result);
-      else setImageError('read');
-      setReadingImage(false);
-      reader.current = null;
+      const url = next.result;
+      const checked = typeof url === 'string' ? usable(url, file.type) : Promise.resolve(false);
+      void checked.then((ok) => {
+        // Another file, or leaving the page, took over meanwhile.
+        if (reader.current !== next) return;
+        if (ok) {
+          setImage(url as string);
+          // The picture the server refused, picked again: say so again.
+          if (url === refusedImage) setImageError('read');
+        } else setImageError('read');
+        setReadingImage(false);
+        reader.current = null;
+      });
     };
     next.onerror = () => {
       if (reader.current !== next) return;
@@ -134,7 +202,7 @@ function ProfileEditor({ userId }: { userId: string }) {
       !dirty ||
       disabled ||
       readingImage ||
-      imageError ||
+      imageRefused ||
       error === 'conflict' ||
       savingRequest.current
     )
@@ -143,6 +211,8 @@ function ProfileEditor({ userId }: { userId: string }) {
     savingRequest.current = controller;
     setSaving(true);
     setError(null);
+    // What a refused pick said is about a file this save does not send.
+    setImageError(null);
     setNotice(false);
     try {
       const profile = await saveUserProfile(
@@ -165,9 +235,10 @@ function ProfileEditor({ userId }: { userId: string }) {
           cause instanceof APIError &&
           cause.statusCode === 422 &&
           image !== saved.image_data_url
-        )
+        ) {
           setImageError('read');
-        else setError('save');
+          setRefusedImage(image);
+        } else setError('save');
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -309,9 +380,7 @@ function ProfileEditor({ userId }: { userId: string }) {
         <button
           type="submit"
           className="ui-button ui-button-primary ui-focus-ring rounded-lg"
-          disabled={
-            disabled || !dirty || readingImage || Boolean(imageError) || error === 'conflict'
-          }
+          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
         >
           {saving ? t('settings.profile.saving') : t('settings.profile.save')}
         </button>

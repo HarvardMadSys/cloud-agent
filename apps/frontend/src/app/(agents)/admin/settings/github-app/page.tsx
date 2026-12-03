@@ -72,12 +72,20 @@ function CreateForm() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    // `required` lets a login of only spaces through, and the server reads an
+    // empty login as the administrator's own account: the App would have been
+    // created there, not on the organization chosen.
+    const owner = ownerKind === 'organization' ? organization.trim() : '';
+    if (ownerKind === 'organization' && !owner) {
+      setError("Enter the organization's GitHub login, such as my-org.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const started = await startGitHubAppManifest({
         name,
-        organization: ownerKind === 'organization' ? organization.trim() : '',
+        organization: owner,
         public: isPublic,
         replace,
       });

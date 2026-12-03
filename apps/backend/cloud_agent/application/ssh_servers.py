@@ -12,7 +12,7 @@ command on one. What the platform does is here:
   effect at once instead of at the next turn, and again when a turn marks its
   group running, so a change made while the group started reaches that turn.
 
-See ``docs/agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md``.
+See "SSH servers" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def install_command(public_key: str) -> str:
     )
 
 
-def _extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
+def extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
     """The deployment's own additions to the sandbox's protected space, if configured here."""
     raw = os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS") or ""
     networks = []
@@ -147,7 +147,7 @@ async def resolve_public_ipv4(address: str) -> str:
     anything private, reserved or protected is refused whole, rather than
     raced, and a name with no IPv4 address cannot be reached from a sandbox.
     """
-    extra = _extra_protected()
+    extra = extra_protected()
     try:
         literal = ipaddress.ip_address(address)
     except ValueError:

@@ -24,7 +24,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.sandbox_manager.sandbox_manager_routing import SandboxManagerUrlRefused
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 from cloud_agent.schemas.admin_sandboxes import (
-    SANDBOX_CURSOR_SCOPE,
     SandboxCursor,
     SandboxTrajectoryCursor,
     sandbox_cursor_scope,
@@ -56,7 +55,6 @@ def sandbox():
         "active_attempt_count": 0,
         "resident_slot_capacity": 8,
         "active_operation_count": 1,
-        "snapshot_state": "pending",
         "terminal_count": 2,
         "terminal_count_observed_at": END,
         "resource_usage": {
@@ -159,7 +157,6 @@ def sandbox_detail(**overrides):
         "sandbox": sandbox()
         | {
             "active_operation_count": 0,
-            "snapshot_state": "none",
             "terminal_count": None,
             "terminal_count_observed_at": None,
             "resource_usage": None,
@@ -190,7 +187,6 @@ def terminal_probe(setup, monkeypatch):
                     "container_id": "container-one",
                     "generation": 1,
                     "running": True,
-                    "shared_live": True,
                     "docker_status": "running",
                     "terminal_count": 0,
                     "group_busy": False,
@@ -319,7 +315,6 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     row = body["sandboxes"][0]
     assert row["resident_slot_capacity"] == 8
     assert row["active_operation_count"] == 1
-    assert row["snapshot_state"] == "pending"
     assert row["terminal_count"] == 2
     assert row["terminal_count_observed_at"] == END.isoformat().replace("+00:00", "Z")
     assert row["resource_usage"]["sample_id"] == "resource-sample-1"
@@ -337,7 +332,7 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
 
 async def test_valid_cursor_and_page_limit_are_forwarded(setup):
     app, queries, _ = setup
-    parsed = SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="asbx_previous")
+    parsed = SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_previous")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
             PREFIX, headers=ADMIN, params={"cursor": encode_cursor(parsed), "limit": 200}
@@ -404,7 +399,9 @@ async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):
             headers=ADMIN,
             params={
                 "state": "all",
-                "cursor": encode_cursor(SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="one")),
+                "cursor": encode_cursor(
+                    SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="one")
+                ),
             },
         )
         invalid = await client.get(PREFIX, headers=ADMIN, params={"state": "deleted"})
@@ -477,12 +474,10 @@ async def test_detail_sanitizes_members_and_preserves_stopped_state(setup):
         {"terminal_count": 0, "terminal_count_observed_at": None},
         {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=91)},
         {"terminal_count": 2, "terminal_count_observed_at": END - timedelta(seconds=91)},
-        {"terminal_count": 0, "terminal_count_observed_at": END},
-        {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=90)},
     ],
 )
 @pytest.mark.parametrize("count", [0, 2])
-async def test_detail_refreshes_unavailable_or_zero_terminal_activity_before_rereading(
+async def test_detail_refreshes_unavailable_or_stale_terminal_activity_before_rereading(
     terminal_probe, overrides, count
 ):
     app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
@@ -569,10 +564,13 @@ async def test_detail_refreshes_own_group_when_full_host_inventory_fails(termina
     [
         {"terminal_count": 2, "terminal_count_observed_at": END},
         {"terminal_count": 2, "terminal_count_observed_at": END - timedelta(seconds=90)},
+        # The sandbox manager counts every member's terminals: a fresh zero is the group's.
+        {"terminal_count": 0, "terminal_count_observed_at": END},
+        {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=90)},
         {"state": "stopped"},
     ],
 )
-async def test_detail_does_not_probe_current_positive_census_or_stopped_container(
+async def test_detail_does_not_probe_a_current_census_or_stopped_container(
     terminal_probe, overrides
 ):
     app, queries, commands, host_pool, sandbox_manager, _ = terminal_probe
@@ -628,7 +626,6 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
         {"container_id": "container-replaced"},
         {"generation": 2},
         {"running": False},
-        {"shared_live": False},
     ],
 )
 async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive_container(
@@ -657,32 +654,7 @@ async def test_detail_rejects_missing_or_invalid_sandbox_manager_terminal_counts
     assert response.status_code == 200
     body = response.json()
     assert body["sandbox"]["terminal_count"] is None
-    assert "Update its sandbox manager" in body["terminal_activity_error"]
-    queries.detail.assert_awaited_once_with("asbx_other")
-    commands.record_terminal_observation.assert_not_awaited()
-
-
-@pytest.mark.parametrize("terminal_count", [None, 0])
-@pytest.mark.parametrize("group_busy", [True, None, "missing"])
-async def test_detail_does_not_treat_legacy_origin_terminal_count_as_group_idle(
-    terminal_probe, group_busy, terminal_count
-):
-    app, queries, commands, _, sandbox_manager, _ = terminal_probe
-    queries.detail.return_value = sandbox_detail(
-        terminal_count=terminal_count, terminal_count_observed_at=END
-    )
-    row = sandbox_manager.list_sandboxes.return_value[0]
-    row["thread_id"] = row.pop("origin_thread_id")
-    if group_busy == "missing":
-        row.pop("group_busy")
-    else:
-        row["group_busy"] = group_busy
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(f"{PREFIX}/asbx_other", headers=ADMIN)
-    assert response.status_code == 200
-    body = response.json()
-    assert body["sandbox"]["terminal_count"] == terminal_count
-    assert "Wait until it is idle" in body["terminal_activity_error"]
+    assert "no usable terminal count" in body["terminal_activity_error"]
     queries.detail.assert_awaited_once_with("asbx_other")
     commands.record_terminal_observation.assert_not_awaited()
 
@@ -896,39 +868,6 @@ async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_reco
         commands.record_terminal_observation.assert_awaited_once()
     else:
         commands.record_terminal_observation.assert_not_awaited()
-
-
-@pytest.mark.parametrize("group_busy", [True, "missing"])
-@pytest.mark.parametrize("terminal_count", [None, 0, 2])
-async def test_stop_rejects_busy_legacy_census_before_atomic_stop(
-    terminal_probe, group_busy, terminal_count
-):
-    app, queries, commands, _, sandbox_manager, _ = terminal_probe
-    queries.detail.return_value = sandbox_detail(
-        terminal_count=terminal_count, terminal_count_observed_at=END
-    )
-    row = sandbox_manager.list_sandboxes.return_value[0]
-    row["thread_id"] = row.pop("origin_thread_id")
-    if group_busy == "missing":
-        row.pop("group_busy")
-    else:
-        row["group_busy"] = group_busy
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            f"{PREFIX}/asbx_other/stop",
-            headers=ADMIN,
-            json={
-                "generation": 1,
-                "container_id": "container-one",
-                "last_activity_at": END.isoformat(),
-            },
-        )
-    assert response.status_code == 409
-    assert "Wait until it is idle" in response.json()["detail"]
-    sandbox_manager.list_sandboxes.assert_awaited_once_with(thread_id="athr_other", timeout=5)
-    commands.record_terminal_observation.assert_not_awaited()
-    commands.request_admin_stop.assert_not_awaited()
-    queries.detail.assert_awaited_once_with("asbx_other")
 
 
 @pytest.mark.parametrize("terminal_count", [None, 0, 2])
@@ -1681,9 +1620,9 @@ async def test_the_stop_control_still_names_the_reviewed_container(setup):
         {"cursor": encode_cursor(SandboxCursor(scope="another-surface", after_id="asbx_one"))},
         {
             "cursor": encode_cursor(
-                SandboxCursor(scope=SANDBOX_CURSOR_SCOPE, after_id="asbx_one").model_copy(
-                    update={"version": 2}
-                )
+                SandboxCursor(
+                    scope=sandbox_cursor_scope("running"), after_id="asbx_one"
+                ).model_copy(update={"version": 2})
             )
         },
     ],

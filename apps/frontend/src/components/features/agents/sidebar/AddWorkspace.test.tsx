@@ -11,6 +11,7 @@ import {
   type AgentConfigApi,
 } from '@/lib/api/agents';
 import { AddWorkspace } from './AddWorkspace';
+import { agentConfig } from '@/test/connectionConfig';
 
 /** Another popup that opens while the workspace panel is still open. */
 function OtherPopup() {
@@ -35,12 +36,13 @@ vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   return { useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key) };
 });
-const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi => ({
-  repos,
-  github_connected: true,
-  github_install_url: null,
-  runtimes: [],
-});
+const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi =>
+  agentConfig({
+    repos,
+    github_connected: true,
+    github_install_url: null,
+    runtimes: [],
+  });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
