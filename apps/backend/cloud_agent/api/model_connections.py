@@ -772,7 +772,8 @@ def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPEx
     """Why a refresh that could read neither listing wrote nothing, and what helps.
 
     ``stored`` is the check entries the refresh read for, which say which
-    listing answered this key here before.
+    listing answered this key here before. "Try again later" only when a
+    listing failed in a way that may pass: each retry spends an hourly check.
     """
     if read.key_refused(stored):
         return _refused(
@@ -780,6 +781,13 @@ def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPEx
             "model_connection_key_refused",
             "The provider refused this connection's key. Nothing was changed; update the "
             "key to read the reasoning levels again.",
+        )
+    if read.lasting():
+        return _refused(
+            422,
+            "model_connection_listing_unusable",
+            "The provider's model list cannot be read at this Base URL. Nothing was "
+            "changed; trying again will not help.",
         )
     return _refused(
         422,
@@ -805,13 +813,17 @@ async def refresh_efforts(
     the facts last read, and ``kept_previous_efforts`` says so when that
     listing was read before. When neither listing can be read, nothing is
     written and the check is spent. A connection deleted or changed meanwhile
-    answers 404 or 409, as for a write; otherwise 422
+    answers 404 or 409, as for a write. Otherwise it answers 422:
     ``model_connection_key_refused`` when the provider refused the key, from
     both listings (401 or 403) or with a 401 from one that answered it before,
-    which a new key fixes and a retry does not, and
-    ``model_connection_listing_unavailable`` otherwise. Nothing else changes
-    and no running process is closed: a turn re-checks its level when it is
-    claimed.
+    which a new key fixes and a retry does not;
+    ``model_connection_listing_unusable`` when each listing failed in a way a
+    retry repeats (no listing, a refusal, a redirect, an address that cannot
+    be used, a rejected request, an answer too large or not a model list);
+    and ``model_connection_listing_unavailable`` when one failed in a way
+    that may pass (a timeout, a 5xx, a rate limit, an unexpected status),
+    which a later retry may cure. Nothing else changes and no running process
+    is closed: a turn re-checks its level when it is claimed.
     """
     _require_enabled()
     store = require_store(store)

@@ -19,9 +19,9 @@ owner's "refresh" reads them for a saved connection for one hourly check. A
 listing that fails reads as ``unknown``, never "unsupported", and never fails
 a save. A refresh reads the endpoint and key its facts came from, so a listing
 it cannot read keeps the facts last read from it (``refreshed_efforts``), and
-one that can read neither tells a refused key from a failure a retry may cure
-(``EffortRead.key_refused``). How the answers are read is
-``domain.model_efforts``.
+one that can read neither tells a refused key (``EffortRead.key_refused``) and
+failures a retry repeats (``EffortRead.lasting``) from one a retry may cure.
+How the answers are read is ``domain.model_efforts``.
 """
 
 from __future__ import annotations
@@ -57,6 +57,22 @@ ANTHROPIC_LISTING_QUERY = "?limit=1000"
 #: The longest one read waits for both listings together. A listing still
 #: answering then is unread; the other one's read stands.
 READ_TIMEOUT_S = 70.0
+#: The failures that reading a listing again, with the same key at the same
+#: Base URL, meets again: an address a read may not use, a redirect, a
+#: refusal, no listing there (404), a rejected request, or an answer too large
+#: or not a model list. Not a timeout, a 5xx or a rate limit, which pass, nor a
+#: status no category covers (``unexpected_status``), which may.
+_LASTING_FAILURES = frozenset(
+    {
+        "blocked_address",
+        "redirected",
+        "auth",
+        "endpoint_missing",
+        "request_rejected",
+        "too_large",
+        "invalid_response",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -98,6 +114,15 @@ class EffortRead:
         return (self.openai_status == 401 and _answered(stored, OPENAI_LISTING_PROTOCOLS)) or (
             self.anthropic_status == 401 and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
         )
+
+    def lasting(self) -> bool:
+        """Whether reading again with this key at this Base URL fails the same way.
+
+        Both listings failed, each in a way that does not pass by itself
+        (``_LASTING_FAILURES``). One that failed for a while, a timeout, a 5xx
+        or a rate limit, may answer the next read whatever the other did.
+        """
+        return {self.openai_failure, self.anthropic_failure} <= _LASTING_FAILURES
 
 
 async def _listing(

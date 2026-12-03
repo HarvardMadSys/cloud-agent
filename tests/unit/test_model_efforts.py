@@ -677,6 +677,47 @@ async def test_a_read_says_the_key_was_refused_only_when_no_retry_with_it_can_he
     assert not answered.key_refused(both)
 
 
+async def test_a_read_says_whether_reading_again_would_fail_the_same_way():
+    async def public(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(
+        openai: int | dict[str, Any], anthropic: int | dict[str, Any], resolve: Any = public
+    ) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            outcome = anthropic if "anthropic-version" in request.headers else openai
+            if isinstance(outcome, dict):
+                return httpx.Response(200, json=outcome)
+            return httpx.Response(outcome, json=_gateway("openai"))
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    async def private(host: str, port: int) -> list[str]:
+        return ["10.0.0.5"]
+
+    # No model list, a refusal, a redirect, a rejected request, an answer that
+    # is not a model list, an address a read may not use: the same key at the
+    # same Base URL gets the same again.
+    assert (await read(404, 404)).lasting()
+    assert (await read(401, 404)).lasting()
+    assert (await read(302, 400)).lasting()
+    assert (await read({"error": {"message": "busy"}}, 404)).lasting()
+    assert (await read(200, 200, resolve=private)).lasting()
+    # A list failing for a while may answer the next read, beside anything.
+    assert not (await read(503, 404)).lasting()
+    assert not (await read(429, 401)).lasting()
+    # So may one answering a status no category covers.
+    assert not (await read(408, 404)).lasting()
+    # A list that was read did not fail.
+    assert not (await read(200, 404)).lasting()
+
+
 def _read_now(
     checks: dict[str, dict[str, Any]], *, anthropic: ListingRead, openai: ListingRead
 ) -> dict[str, dict[str, Any]]:

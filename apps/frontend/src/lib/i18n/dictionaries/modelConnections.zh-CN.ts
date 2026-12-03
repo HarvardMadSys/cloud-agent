@@ -90,6 +90,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '重新读取服务商的模型列表中声明的推理强度。消耗一次检查次数，不运行模型。',
   'connections.refreshEffortsFailed': '无法刷新推理强度，未做任何更改，请稍后重试。',
   'connections.refreshEffortsUnreadable': '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
+  'connections.refreshEffortsUnusable':
+    '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
   'connections.refreshEffortsKeyRefused':
     '服务商拒绝了此连接的密钥，未做任何更改。请更新密钥，保存时会重新读取推理强度。',
   'connections.refreshingEfforts': '正在刷新…',

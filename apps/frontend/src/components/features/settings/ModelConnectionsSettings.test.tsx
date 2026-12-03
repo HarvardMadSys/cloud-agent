@@ -656,12 +656,15 @@ describe('reasoning levels', () => {
   });
 
   // The server refuses a refresh that could read neither listing (a 503, a
-  // timeout), and keeps the levels it had; when both refused the key, it says
-  // so instead, since trying again later cannot help.
+  // timeout), and keeps the levels it had; when the provider refused the key,
+  // or neither list can be read at this Base URL at all, it says so instead,
+  // since trying again later cannot help.
   const unreadable = () =>
     new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
   const keyRefused = () =>
     new APIError('model_connection_key_refused', 'Nothing was changed.', 422);
+  const unusable = () =>
+    new APIError('model_connection_listing_unusable', 'Nothing was changed.', 422);
 
   it("says plainly when the provider's model list could not be read", async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
@@ -695,6 +698,19 @@ describe('reasoning levels', () => {
     expect(alert).not.toHaveTextContent('try again later');
   });
 
+  it('says when trying again cannot help, not to try again later', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const alert = await within(region()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
+    );
+    expect(alert).not.toHaveTextContent('try again later');
+  });
+
   describe('in Chinese', () => {
     beforeAll(async () => {
       await loadDictionary('zh-CN');
@@ -719,6 +735,15 @@ describe('reasoning levels', () => {
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
         '服务商的其中一份模型列表无法读取，已保留它之前声明的推理强度。',
+      );
+    });
+
+    it('says that the model list cannot be read at this Base URL, and retrying will not help', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
       );
     });
 

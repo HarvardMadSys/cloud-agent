@@ -299,6 +299,7 @@ _ANTHROPIC_READ = {**_DECLARED, **dict.fromkeys(OPENAI_LISTING_PROTOCOLS, _UNREA
 _NONE_READ = dict.fromkeys(PROTOCOLS, _UNREAD)
 _KEY_REFUSED = ("model_connection_key_refused", "update the key")
 _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
+_UNUSABLE = ("model_connection_listing_unusable", "trying again will not help")
 
 
 @pytest.mark.parametrize(
@@ -315,9 +316,9 @@ _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
         # ... or one failing for a while (503).
         (_BOTH_READ, (503, 401), _KEY_REFUSED),
         # A 403 from one listing alone may be a firewall's or a region block's,
-        # even from one that answered before.
+        # even from one that answered before; neither goes away by itself.
         (_BOTH_READ, (503, 403), _UNAVAILABLE),
-        (_OPENAI_READ, (403, 404), _UNAVAILABLE),
+        (_OPENAI_READ, (403, 404), _UNUSABLE),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
         # the key, so that listing never answered: beside a 503 the key is not
         # the cause ...
@@ -325,8 +326,9 @@ _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
         # ... nor at an Anthropic-native endpoint, where the OpenAI-style
         # listing never answered.
         (_ANTHROPIC_READ, (401, 503), _UNAVAILABLE),
-        # Nothing answered this key before: one refusal says nothing about it.
-        (_NONE_READ, (401, 404), _UNAVAILABLE),
+        # Nothing answered this key before: one refusal says nothing about it,
+        # and the same key at the same Base URL is refused the same way again.
+        (_NONE_READ, (401, 404), _UNUSABLE),
         (_BOTH_READ, ("unreachable", "unreachable"), _UNAVAILABLE),
     ],
     ids=[
@@ -363,6 +365,67 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
     assert advice in error["message"]
     assert store.model_connections.rows[view["id"]] == before
     assert _KEY not in refused.text
+
+
+@pytest.mark.parametrize(
+    ("saved", "failures", "answer"),
+    [
+        # A provider with no model list at all: nothing was read at the save
+        # either, and no read ever will be.
+        (_NONE_READ, (404, 404), _UNUSABLE),
+        # The list read at the save is gone, and the other was never served.
+        (_OPENAI_READ, (404, 404), _UNUSABLE),
+        # The Base URL now resolves to an address a read may not use, ...
+        (_BOTH_READ, ("blocked_address", "blocked_address"), _UNUSABLE),
+        # ... or redirects elsewhere.
+        (_BOTH_READ, (302, 302), _UNUSABLE),
+        # Both lists answer with something a read cannot use: larger than it
+        # reads, not a model list, or a rejected request.
+        (_BOTH_READ, ("too_large", "too_large"), _UNUSABLE),
+        (_BOTH_READ, ("invalid_response", "invalid_response"), _UNUSABLE),
+        (_BOTH_READ, (400, 422), _UNUSABLE),
+        # One list failing for a while may answer the next read, whatever the
+        # other did: a 5xx, a rate limit or no answer in time.
+        (_OPENAI_READ, (503, 404), _UNAVAILABLE),
+        (_BOTH_READ, ("too_large", 429), _UNAVAILABLE),
+        (_BOTH_READ, ("unreachable", "endpoint_missing"), _UNAVAILABLE),
+        # So may one answering a status no category covers, such as 408.
+        (_BOTH_READ, (408, 404), _UNAVAILABLE),
+    ],
+    ids=[
+        "no-listing-at-all",
+        "listing-gone",
+        "blocked-address",
+        "redirected",
+        "too-large",
+        "not-a-model-list",
+        "request-rejected",
+        "503-beside-404",
+        "429-beside-too-large",
+        "unreachable-beside-404",
+        "unexpected-status-beside-404",
+    ],
+)
+async def test_a_refresh_that_reads_no_listing_says_whether_trying_again_can_help(
+    listings, saved, failures, answer
+):
+    kind, advice = answer
+    listings.answers["gpt-4.1"] = copy.deepcopy(saved)
+    store = _Store()
+    view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    listings.answers.clear()
+    listings.failures = failures
+
+    async with await _client(_settings_app(store)) as client:
+        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
+
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == kind
+    assert "Nothing was changed" in error["message"]
+    assert advice in error["message"]
+    assert store.model_connections.rows[view["id"]] == before
 
 
 async def test_a_task_runs_at_a_declared_level_and_stores_it():

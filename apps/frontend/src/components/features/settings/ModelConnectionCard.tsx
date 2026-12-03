@@ -6,6 +6,7 @@ import {
   deleteModelConnection,
   KEY_REFUSED,
   LISTING_UNAVAILABLE,
+  LISTING_UNUSABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
@@ -29,17 +30,20 @@ type CardError =
   | 'connections.error'
   | 'connections.refreshEffortsFailed'
   | 'connections.refreshEffortsUnreadable'
+  | 'connections.refreshEffortsUnusable'
   | 'connections.refreshEffortsKeyRefused';
 
 /**
  * What a failed refresh says. When the provider's model list could not be
  * read, the server keeps the levels it had: neither "updated" nor "the same"
  * would be true. When it refused the key, trying again later cannot help, and
- * a new key is read when it is saved.
+ * a new key is read when it is saved; nor can it when the list cannot be read
+ * at this Base URL at all, and each retry would spend a check.
  */
 function refreshFailure(cause: unknown): CardError {
   if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
   if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
+  if (cause.code === LISTING_UNUSABLE) return 'connections.refreshEffortsUnusable';
   if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
   return 'connections.refreshEffortsFailed';
 }
