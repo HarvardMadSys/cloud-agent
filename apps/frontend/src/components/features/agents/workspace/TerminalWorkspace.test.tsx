@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -21,7 +21,7 @@ import {
   type AgentTerminalListApi,
 } from '@/lib/api/agents';
 
-import { TERMINAL_INPUT_LIMIT, terminalListing } from '@/test/terminals';
+import { TERMINAL_INPUT_LIMIT, terminal, terminalListing } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
 
@@ -101,18 +101,6 @@ vi.mock('@/lib/api/agents', () => ({
   streamAgentTerminal: vi.fn(),
   writeAgentTerminalInput: vi.fn(),
 }));
-
-function terminal(id: string, shell = 'zsh'): AgentTerminalApi {
-  return {
-    id,
-    shell,
-    state: 'running',
-    cwd: '/workspace',
-    rows: 24,
-    cols: 80,
-    last_seq: 0,
-  };
-}
 
 function rect(left: number, right: number): DOMRect {
   return {
@@ -772,6 +760,28 @@ describe('TerminalWorkspace', () => {
     resolveKill();
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-a', oldTerminal.id));
     expect(selectedTab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps a kill that failed in the workspace left behind out of the next one', async () => {
+    // A refused kill lists the terminals again; the owner can move on meanwhile.
+    let failListing: (cause: Error) => void = () => undefined;
+    vi.mocked(listAgentTerminals)
+      .mockResolvedValueOnce(terminalListing([terminal('term-a')]))
+      .mockReturnValueOnce(
+        new Promise<AgentTerminalListApi>((_resolve, reject) => {
+          failListing = reject;
+        }),
+      )
+      .mockResolvedValue(terminalListing([terminal('term-b')]));
+    vi.mocked(deleteAgentTerminal).mockRejectedValue(new Error('Could not kill term-a'));
+    const view = render(<TerminalWorkspace jobId="job-a" active />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kill Terminal 1' }));
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(2));
+    view.rerender(<TerminalWorkspace jobId="job-b" active />);
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenLastCalledWith('job-b'));
+    await act(async () => failListing(new Error('Workspace is unavailable')));
+    expect(await screen.findByRole('tab', { name: 'Terminal 1 · zsh' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('batches input while preserving byte order across an in-flight write', async () => {

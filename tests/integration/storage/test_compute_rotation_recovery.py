@@ -13,7 +13,6 @@ from tests.integration.storage.test_compute_rotation_workflow import (
     run_all,
     successor_of,
 )
-from tests.integration.storage.test_host_pool_store import db as db, hosts as hosts, store as store
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -59,9 +58,11 @@ async def restart_after_crash(r, db):
     await run_all(r, db)
 
 
-async def test_recover_candidate_created_before_its_acknowledgement(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+async def test_recover_candidate_created_before_its_acknowledgement(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     original = r.repo.create_rotation_candidate
     crashed = False
 
@@ -75,19 +76,19 @@ async def test_recover_candidate_created_before_its_acknowledgement(db, store, h
 
     monkeypatch.setattr(r.repo, "create_rotation_candidate", create)
     await queue_move(r, source)
-    await restart_after_crash(r, db)
+    await restart_after_crash(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
-    assert len(await successor_of(db, r.allocation_id)) == 1
+    assert len(await successor_of(host_pool_db, r.allocation_id)) == 1
     assert r.cloud.created == ["first", "t1"]
     assert (await hosts.get_host(host=host))["status"] == "online"
 
 
 async def test_partial_stop_is_restarted_before_discarding_the_candidate(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     original = r.nodes.stop
     failed = False
 
@@ -100,7 +101,7 @@ async def test_partial_stop_is_restarted_before_discarding_the_candidate(
 
     monkeypatch.setattr(r.nodes, "stop", stop)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     calls = r.nodes.calls
@@ -109,10 +110,10 @@ async def test_partial_stop_is_restarted_before_discarding_the_candidate(
 
 
 async def test_restart_during_rollback_retries_starting_the_original_node(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
     original = r.nodes.deploy
     crashed = False
@@ -126,7 +127,7 @@ async def test_restart_during_rollback_retries_starting_the_original_node(
 
     monkeypatch.setattr(r.nodes, "deploy", deploy)
     await queue_move(r, source)
-    await restart_after_crash(r, db)
+    await restart_after_crash(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert r.nodes.calls.count(("deploy", "first-node")) == 2
@@ -134,10 +135,10 @@ async def test_restart_during_rollback_retries_starting_the_original_node(
 
 @pytest.mark.parametrize("code", ["ssh_connection_failed", "result_unknown"])
 async def test_a_lost_connection_restarting_the_original_node_is_retried(
-    db, store, hosts, monkeypatch, code
+    host_pool_db, host_pool_store, hosts, monkeypatch, code
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
     original = r.nodes.deploy
     failed = False
@@ -151,7 +152,7 @@ async def test_a_lost_connection_restarting_the_original_node_is_retried(
 
     monkeypatch.setattr(r.nodes, "deploy", deploy)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert failed
     assert rotation["state"] == "succeeded", rotation
@@ -161,13 +162,13 @@ async def test_a_lost_connection_restarting_the_original_node_is_retried(
 
 @pytest.mark.parametrize("code", ["remote_step_failed", "ssh_connection_failed"])
 async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paused(
-    db, store, hosts, monkeypatch, code
+    host_pool_db, host_pool_store, hosts, monkeypatch, code
 ):
     """With the Host down on both nodes, the move stops for an administrator, urgently."""
     from cloud_agent.application import compute_rotation
 
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
     alerts = []
 
@@ -192,13 +193,13 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
 
     monkeypatch.setattr(r.nodes, "deploy", deploy)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked", rotation
     assert attempts == (1 if code == "remote_step_failed" else 2)
     assert rotation["result"]["blocked_reasons"][0]["code"] == "rotation_rollback_failed"
     assert ("compute_rotation_failed", "rotation_rollback_failed") in alerts
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert await conn.fetchval(
             "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'", host
         )
@@ -206,14 +207,16 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     monkeypatch.setattr(compute_rotation, "_now", real_now)
     monkeypatch.setattr(r.nodes, "deploy", type(r.nodes).deploy.__get__(r.nodes))
     await r.repo.retry_operation(rotation["id"])
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
 
 
-async def test_an_unexpected_failure_before_the_stop_resumes_claims(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
-    async with db.acquire() as conn:
+async def test_an_unexpected_failure_before_the_stop_resumes_claims(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET expires_at=NOW()+interval '90 minutes' WHERE id=$1",
             r.allocation_id,
@@ -224,12 +227,12 @@ async def test_an_unexpected_failure_before_the_stop_resumes_claims(db, store, h
 
     monkeypatch.setattr(r.cloud, "validate_config", refuse)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked", rotation
     assert rotation["result"]["blocked_reasons"][0]["code"] == "invalid_configuration"
     assert rotation["result"]["hold_set"] is False
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert not await conn.fetchval(
             "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'", host
         )
@@ -237,10 +240,10 @@ async def test_an_unexpected_failure_before_the_stop_resumes_claims(db, store, h
 
 
 async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     original = r.repo.set_rotation_hold
     failed = False
 
@@ -253,7 +256,7 @@ async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
 
     monkeypatch.setattr(r.repo, "set_rotation_hold", set_hold)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert failed
     assert rotation["state"] == "succeeded", rotation
@@ -262,9 +265,11 @@ async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
     assert r.cloud.released == [source["external_id"]]
 
 
-async def test_resuming_claims_is_durable_before_new_work_can_start(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_resuming_claims_is_durable_before_new_work_can_start(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     original = r.repo.set_rotation_hold
     crashed = False
 
@@ -281,14 +286,16 @@ async def test_resuming_claims_is_durable_before_new_work_can_start(db, store, h
 
     monkeypatch.setattr(r.repo, "set_rotation_hold", set_hold)
     await queue_move(r, source)
-    await restart_after_crash(r, db)
+    await restart_after_crash(r, host_pool_db)
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
     assert r.nodes.calls.count(("transfer-final", "first-node->t1-node")) == 1
 
 
-async def test_discard_can_retry_after_committing_release(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_discard_can_retry_after_committing_release(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
     original = r.cloud.release
     failed = False
@@ -302,10 +309,10 @@ async def test_discard_can_retry_after_committing_release(db, store, hosts, monk
 
     monkeypatch.setattr(r.cloud, "release", release)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
-    failed_node, _ = await successor_of(db, r.allocation_id)
+    failed_node, _ = await successor_of(host_pool_db, r.allocation_id)
     assert failed_node["external_id"] in r.cloud.released
 
 
@@ -313,10 +320,10 @@ async def test_discard_can_retry_after_committing_release(db, store, hosts, monk
     "effect", ["stop", "transfer", "rebind_slot_host", "deploy", "revoke_transfer", "wipe"]
 )
 async def test_restart_after_remote_effect_keeps_one_host_and_one_copy(
-    db, store, hosts, monkeypatch, effect
+    host_pool_db, host_pool_store, hosts, monkeypatch, effect
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     owner = r.repo if effect == "rebind_slot_host" else r.nodes
     original = getattr(owner, effect)
     crashed = False
@@ -332,20 +339,20 @@ async def test_restart_after_remote_effect_keeps_one_host_and_one_copy(
 
     monkeypatch.setattr(owner, effect, perform)
     await queue_move(r, source)
-    await restart_after_crash(r, db)
+    await restart_after_crash(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
-    [replacement] = await successor_of(db, r.allocation_id)
+    [replacement] = await successor_of(host_pool_db, r.allocation_id)
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]
     assert r.cloud.released == [source["external_id"]]
 
 
 async def test_retirement_request_is_recovered_after_revision_changes(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     original = r.commands.retire
     crashed = False
 
@@ -356,7 +363,7 @@ async def test_retirement_request_is_recovered_after_revision_changes(
             crashed = True
             # An allocation may be edited while the worker is down. Its saved
             # retirement request must still be recovered with its original body.
-            async with db.acquire() as conn:
+            async with host_pool_db.acquire() as conn:
                 await conn.execute(
                     "UPDATE agent_compute_allocations SET revision=revision+1 WHERE id=$1",
                     r.allocation_id,
@@ -366,7 +373,7 @@ async def test_retirement_request_is_recovered_after_revision_changes(
 
     monkeypatch.setattr(r.commands, "retire", retire)
     await queue_move(r, source)
-    await restart_after_crash(r, db)
+    await restart_after_crash(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     retirements = await r.repo.list_operations(request_id=f"retire:{rotation['id']}")
@@ -376,9 +383,11 @@ async def test_retirement_request_is_recovered_after_revision_changes(
 
 
 @pytest.mark.parametrize("effect", ["revoke_transfer", "wipe"])
-async def test_cleanup_failure_retries_without_rolling_back(db, store, hosts, monkeypatch, effect):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_cleanup_failure_retries_without_rolling_back(
+    host_pool_db, host_pool_store, hosts, monkeypatch, effect
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     original = getattr(r.nodes, effect)
     attempts = 0
 
@@ -391,7 +400,7 @@ async def test_cleanup_failure_retries_without_rolling_back(db, store, hosts, mo
 
     monkeypatch.setattr(r.nodes, effect, perform)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     assert attempts == 2
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
     assert r.nodes.calls.count(("deploy", "first-node")) == 1
@@ -399,10 +408,10 @@ async def test_cleanup_failure_retries_without_rolling_back(db, store, hosts, mo
 
 
 async def test_rollback_does_not_start_the_old_copy_until_the_target_is_stopped(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
     r.nodes.fail_start_on = {"t1-node"}
     original = r.nodes.stop
 
@@ -413,23 +422,23 @@ async def test_rollback_does_not_start_the_old_copy_until_the_target_is_stopped(
 
     monkeypatch.setattr(r.nodes, "stop", stop)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked", rotation
     assert r.nodes.calls.count(("deploy-reenroll", "first-node")) == 0
     assert not r.cloud.released
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert await conn.fetchval(
             "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'", host
         )
 
 
 async def test_deadline_pauses_claims_before_the_replacement_is_ready(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(store, hosts, monkeypatch)
-    source, host = await ready_slot(r, db)
-    async with db.acquire() as conn:
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET expires_at=NOW()+interval '90 minutes' WHERE id=$1",
             r.allocation_id,
@@ -438,7 +447,7 @@ async def test_deadline_pauses_claims_before_the_replacement_is_ready(
     operation = await r.repo.claim_operation(worker_id="deadline-test")
     await r.worker.reconciler.execute(operation)
     assert not any(call[0] == "stage" for call in r.nodes.calls)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT scope FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'",
@@ -448,11 +457,13 @@ async def test_deadline_pauses_claims_before_the_replacement_is_ready(
         )
 
 
-async def test_even_an_urgent_move_waits_for_running_turns(db, store, hosts, monkeypatch):
-    r = await rig(store, hosts, monkeypatch)
-    source, _ = await ready_slot(r, db)
+async def test_even_an_urgent_move_waits_for_running_turns(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
     expires = datetime.now(UTC) + timedelta(minutes=15)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET expires_at=$2 WHERE id=$1",
             r.allocation_id,
@@ -477,7 +488,7 @@ async def test_even_an_urgent_move_waits_for_running_turns(db, store, hosts, mon
     monkeypatch.setattr(r.repo, "running_attempts", running)
     monkeypatch.setattr(r.nodes, "stop", stop)
     await queue_move(r, source)
-    await run_all(r, db)
+    await run_all(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert "compute_rotation_drain_overdue" in rotation["result"]["alerts"]

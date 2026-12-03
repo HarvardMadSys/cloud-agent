@@ -1,11 +1,11 @@
 """Read what a process holds in memory and never reports.
 
 How many streams an account holds open, who waits on a signal, what the
-notification outbox still holds, which changes a host may still take, and
-the control state the profiler acts on: production keeps each of these and
-acts on it, but nothing in production asks for it. Tests do, so they read it
-here, from the objects' own state, rather than through methods production
-would carry only for them.
+notification outbox still holds, which changes a host may still take and the
+wake-ups kept for it, and the control state the profiler acts on: production
+keeps each of these and acts on it, but nothing in production asks for it.
+Tests do, so they read it here, from the objects' own state, rather than
+through methods production would carry only for them.
 """
 
 from __future__ import annotations
@@ -46,6 +46,11 @@ def held_notifications(outbox: NotifyOutbox) -> int:
 def open_changes(signal: WorkSignal) -> int:
     """How many changes any host may take are still open."""
     return len(signal._open)
+
+
+def kept_wake_ups(signal: WorkSignal) -> int:
+    """How many wake-ups are kept for hosts whose claims were in flight."""
+    return len(signal._spares) + len(signal._tried)
 
 
 def parked_waits(signal: WorkSignal, host: str | None) -> int:

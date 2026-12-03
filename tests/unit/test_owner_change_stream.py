@@ -5,6 +5,7 @@ What has to hold:
 * a tab is told ``hello`` only once its changes are being collected, so a list
   it reads after that misses nothing;
 * a changed job or thread reaches it at once, with its revision and values;
+* a thread's values are flat, so a tab can compare two of its pushes;
 * a job's changed usage reaches it with its value, from this process's store
   as from a notification; the queue and tool approvals as hints to read again;
 * a row that is gone is reported as deleted, not silently skipped;
@@ -127,6 +128,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
         "archived_at": None,
         "deleted_at": None,
         "updated_at": datetime(2026, 10, 10, tzinfo=UTC),
+        "goal_revision": 2,
     }
     signal = _listening()
     stream = await _open(queries, signal)
@@ -149,6 +151,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
             "archived_at": None,
             "deleted_at": None,
             "updated_at": "2026-10-10T00:00:00+00:00",
+            "goal_revision": 2,
         },
     )
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == (
@@ -164,6 +167,30 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
     )
     assert queries.reads == [(["ajob_1"], ["athr_1"])], "one read for both"
     await stream.aclose()
+
+
+def test_a_conversation_is_pushed_as_flat_values():
+    """A tab compares two pushes of a conversation field by field with ``===``.
+
+    That compares a string, a number, a boolean or ``null`` whole, and anything
+    else by identity: a nested value would differ in every push, and the tab
+    would read for each stored answer again.
+    """
+    pushed = changes._thread(
+        {
+            "id": "athr_1",
+            "revision": 7,
+            "title": "Fix the flaky test",
+            "title_source": "manual",
+            "pinned_at": datetime(2026, 10, 9, tzinfo=UTC),
+            "archived_at": datetime(2026, 10, 10, tzinfo=UTC),
+            "deleted_at": None,
+            "updated_at": datetime(2026, 10, 10, tzinfo=UTC),
+            "goal_revision": 2,
+        }
+    )
+    flat = (str, int, float, bool, type(None))
+    assert [field for field, value in pushed.items() if type(value) not in flat] == []
 
 
 async def test_usage_arrives_with_its_value_and_the_rest_as_hints(monkeypatch):

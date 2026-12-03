@@ -21,10 +21,8 @@ from tests.integration.storage.test_agent_job_store import (
     _SHARED_HOST_CAPABILITIES,
     _claim,
     _create_job,
-    _waiting_on,
-    pool as pool,
-    store as store,
 )
+from tests.support.db import waiting_on as _waiting_on
 
 from cloud_agent.storage._sql.compute_admission import lock_compute_topology
 
@@ -46,71 +44,71 @@ async def _enroll(store, *hosts: str) -> None:
         )
 
 
-async def test_a_policy_change_waits_for_a_claim_in_flight(store, pool):
+async def test_a_policy_change_waits_for_a_claim_in_flight(job_store, job_pool):
     """A claim past its policy read finishes on that policy before the change commits."""
-    await _enroll(store, "runner-a", "runner-b")
-    job = await _create_job(store)
-    async with pool.acquire() as fence:
+    await _enroll(job_store, "runner-a", "runner-b")
+    job = await _create_job(job_store)
+    async with job_pool.acquire() as fence:
         transaction = fence.transaction()
         await transaction.start()
         await lock_compute_topology(fence, exclusive=True)
         fence_pid = await fence.fetchval("SELECT pg_backend_pid()")
         claim = asyncio.create_task(
-            _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
+            _claim(job_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
         )
         # The claim holds the policy lock and waits at the fence.
-        claim_pid = await _waiting_on(pool, fence_pid)
-        change = asyncio.create_task(store.host_pool.set_active_runner_host(host="runner-b"))
-        await _waiting_on(pool, claim_pid)
+        claim_pid = await _waiting_on(job_pool, fence_pid)
+        change = asyncio.create_task(job_store.host_pool.set_active_runner_host(host="runner-b"))
+        await _waiting_on(job_pool, claim_pid)
         assert not change.done()
         await transaction.commit()
 
     claimed = await asyncio.wait_for(claim, 10)
     assert claimed is not None and claimed["id"] == job["id"], "on the policy it read"
     assert await asyncio.wait_for(change, 10) is True
-    assert await store.host_pool.active_runner_host() == "runner-b"
+    assert await job_store.host_pool.active_runner_host() == "runner-b"
 
 
-async def test_a_claim_during_a_policy_change_waits_and_acts_on_the_new_policy(store, pool):
+async def test_a_claim_during_a_policy_change_waits_and_acts_on_the_new_policy(job_store, job_pool):
     """New chats pinned to another host while this claim waited are not this host's."""
-    await _enroll(store, "runner-a", "runner-b")
-    job = await _create_job(store)
-    async with pool.acquire() as fence:
+    await _enroll(job_store, "runner-a", "runner-b")
+    job = await _create_job(job_store)
+    async with job_pool.acquire() as fence:
         transaction = fence.transaction()
         await transaction.start()
         await lock_compute_topology(fence, exclusive=True)
         fence_pid = await fence.fetchval("SELECT pg_backend_pid()")
-        change = asyncio.create_task(store.host_pool.set_active_runner_host(host="runner-b"))
+        change = asyncio.create_task(job_store.host_pool.set_active_runner_host(host="runner-b"))
         # The change holds the policy lock exclusively and waits at the fence.
-        change_pid = await _waiting_on(pool, fence_pid)
+        change_pid = await _waiting_on(job_pool, fence_pid)
         claim = asyncio.create_task(
-            _claim(store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
+            _claim(job_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
         )
-        await _waiting_on(pool, change_pid)
+        await _waiting_on(job_pool, change_pid)
         assert not claim.done()
         await transaction.commit()
 
     assert await asyncio.wait_for(change, 10) is True
     assert await asyncio.wait_for(claim, 10) is None, "it read the pin it waited for"
-    pinned = await _claim(store, worker_id="w2", lease_ttl_seconds=60, host="runner-b")
+    pinned = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60, host="runner-b")
     assert pinned is not None and pinned["id"] == job["id"]
 
 
-async def test_claims_and_heartbeats_lock_nothing_on_the_policy_row(store, pool):
+async def test_claims_and_heartbeats_lock_nothing_on_the_policy_row(job_store, job_pool):
     """No row lock, so overlapping ones make no MultiXact."""
     hosts = [f"runner-{index}" for index in range(6)]
-    await _enroll(store, *hosts)
-    async with pool.acquire() as conn:
+    await _enroll(job_store, *hosts)
+    async with job_pool.acquire() as conn:
         assert await conn.fetchval("SELECT xmax::text FROM agent_runner_policy") == "0"
 
     for _ in range(3):
         await asyncio.gather(
             *(
-                _claim(store, worker_id=f"w-{host}", lease_ttl_seconds=60, host=host)
+                _claim(job_store, worker_id=f"w-{host}", lease_ttl_seconds=60, host=host)
                 for host in hosts
             ),
             *(
-                store.host_pool.record_host_heartbeat(
+                job_store.host_pool.record_host_heartbeat(
                     host=host,
                     credential_hash=f"{host}-credential-hash",
                     capabilities=_SHARED_HOST_CAPABILITIES,
@@ -120,5 +118,5 @@ async def test_claims_and_heartbeats_lock_nothing_on_the_policy_row(store, pool)
             ),
         )
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert await conn.fetchval("SELECT xmax::text FROM agent_runner_policy") == "0"

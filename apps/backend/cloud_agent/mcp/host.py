@@ -404,6 +404,10 @@ class McpHost:
         """The live session for one member, if any."""
         return self._sessions.get(key.handle())
 
+    def session_keys(self) -> list[SessionKey]:
+        """The key of every session open now."""
+        return [session.key for session in self._sessions.values()]
+
     def forget(self, key: SessionKey) -> None:
         """Drop a session record without closing it, for a superseded owner."""
         self._sessions.pop(key.handle(), None)

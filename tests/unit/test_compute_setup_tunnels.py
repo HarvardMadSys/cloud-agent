@@ -15,9 +15,12 @@ from pydantic import ValidationError
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.setup_tunnels import (
     _REMOTE_SCRIPT,
+    TUNNEL_POLICY_DIRECTORY,
+    TUNNEL_POLICY_PREFIX,
     ControlPlaneEndpoint,
     SshTunnelSetup,
     generate_tunnel_key,
+    tunnel_leftovers,
     tunnel_username,
 )
 
@@ -70,6 +73,22 @@ def test_tunnel_accounts_are_stable_distinct_and_never_management_user():
     for setup_id, role in [("bad\nMatch all", "mcp"), ("okay", "shell"), ("okay", "inference")]:
         with pytest.raises(ProviderError):
             tunnel_username(setup_id, role)
+
+
+def test_leftovers_name_the_accounts_and_sshd_files_the_script_creates():
+    with_models = tunnel_leftovers("setup-1", model=True)
+    before_models = tunnel_leftovers("setup-1", model=False)
+
+    roles = ("control", "mcp", "model")
+    assert with_models["accounts"] == [tunnel_username("setup-1", role) for role in roles]
+    assert before_models["accounts"] == with_models["accounts"][:2]
+    assert with_models["ssh_policy_files"] == [
+        f"{TUNNEL_POLICY_DIRECTORY}/{TUNNEL_POLICY_PREFIX}{account}.conf"
+        for account in with_models["accounts"]
+    ]
+    # The remote script names each account's policy file the same way.
+    assert f"Path('{TUNNEL_POLICY_DIRECTORY}')" in _REMOTE_SCRIPT
+    assert f"('{TUNNEL_POLICY_PREFIX}' + username + '.conf')" in _REMOTE_SCRIPT
 
 
 @pytest.mark.parametrize(

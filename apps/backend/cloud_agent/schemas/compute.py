@@ -375,7 +375,7 @@ class RetireComputeRequest(ComputeRequest):
 
 
 class RemoveComputeRequest(ComputeRequest):
-    """Remove server inventory against the allocation the admin reviewed."""
+    """Remove a server's, account's or setup's records at the revision the admin reviewed."""
 
     expected_revision: int = Field(ge=0)
 

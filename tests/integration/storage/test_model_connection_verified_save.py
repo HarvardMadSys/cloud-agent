@@ -7,13 +7,11 @@ production code against the database.
 
 from __future__ import annotations
 
-# ruff: noqa: F811 -- imported pytest fixtures remain parameters
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.integration.storage.test_agent_job_store import pool, store  # noqa: F401
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -99,26 +97,26 @@ async def _checks(pool) -> int:
         return int(await conn.fetchval("SELECT count(*) FROM agent_model_connection_checks"))
 
 
-async def test_a_failed_create_leaves_no_connection_and_no_key(pool, store, provider):
+async def test_a_failed_create_leaves_no_connection_and_no_key(job_pool, job_store, provider):
     provider.answer = _FAILS
-    async with _client(store) as client:
+    async with _client(job_store) as client:
         refused = await client.post(PATH, json=_CREATE)
 
     assert refused.status_code == 422, refused.text
     assert _KEY not in refused.text
-    assert await _rows(pool) == []
+    assert await _rows(job_pool) == []
     # The attempt still counted against the owner's budget, one per model.
-    assert await _checks(pool) == 2 and provider.calls == ["gpt-4.1", "o4-mini"]
+    assert await _checks(job_pool) == 2 and provider.calls == ["gpt-4.1", "o4-mini"]
 
 
-async def test_a_verified_create_lands_with_its_facts_in_one_insert(pool, store, provider):
-    async with _client(store) as client:
+async def test_a_verified_create_lands_with_its_facts_in_one_insert(job_pool, job_store, provider):
+    async with _client(job_store) as client:
         created = await client.post(PATH, json=_CREATE)
 
     assert created.status_code == 201, created.text
-    [row] = await _rows(pool)
+    [row] = await _rows(job_pool)
     assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY
-    stored = await store.model_connections.get_model_connection(
+    stored = await job_store.model_connections.get_model_connection(
         user_id="user-1", connection_id=row["id"]
     )
     assert {m: r["revision"] for m, r in stored["model_checks"].items()} == {
@@ -127,17 +125,19 @@ async def test_a_verified_create_lands_with_its_facts_in_one_insert(pool, store,
     }
 
 
-async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(pool, store, provider):
-    reserved = await store.model_connections.reserve_model_connection_checks(
+async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(
+    job_pool, job_store, provider
+):
+    reserved = await job_store.model_connections.reserve_model_connection_checks(
         user_id="user-1", count=check.CHECKS_PER_HOUR - 1, limit=check.CHECKS_PER_HOUR, seconds=3600
     )
     assert reserved
-    async with _client(store) as client:
+    async with _client(job_store) as client:
         refused = await client.post(PATH, json=_CREATE)
 
     assert refused.status_code == 429, refused.text
-    assert provider.calls == [] and await _rows(pool) == []
-    assert await _checks(pool) == check.CHECKS_PER_HOUR - 1
+    assert provider.calls == [] and await _rows(job_pool) == []
+    assert await _checks(job_pool) == check.CHECKS_PER_HOUR - 1
 
 
 @pytest.mark.parametrize(
@@ -148,23 +148,25 @@ async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(pool, s
         {"models": ["gpt-4.1", "o4-mini", "gpt-5"]},
     ],
 )
-async def test_a_failed_edit_leaves_the_working_row_byte_for_byte(pool, store, provider, change):
-    async with _client(store) as client:
+async def test_a_failed_edit_leaves_the_working_row_byte_for_byte(
+    job_pool, job_store, provider, change
+):
+    async with _client(job_store) as client:
         assert (await client.post(PATH, json=_CREATE)).status_code == 201
-        [before] = await _rows(pool)
+        [before] = await _rows(job_pool)
         provider.answer = _FAILS
         refused = await client.patch(f"{PATH}/{before['id']}", json=change)
 
     assert refused.status_code == 422, refused.text
-    assert await _rows(pool) == [before]
+    assert await _rows(job_pool) == [before]
 
 
-async def test_a_disable_made_while_a_new_key_is_verified_wins(pool, store, provider):
-    async with _client(store) as client:
+async def test_a_disable_made_while_a_new_key_is_verified_wins(job_pool, job_store, provider):
+    async with _client(job_store) as client:
         created = (await client.post(PATH, json=_CREATE)).json()
 
         async def disable() -> None:
-            await store.model_connections.update_model_connection(
+            await job_store.model_connections.update_model_connection(
                 user_id="user-1", connection_id=created["id"], changes={"enabled": False}
             )
 
@@ -174,6 +176,6 @@ async def test_a_disable_made_while_a_new_key_is_verified_wins(pool, store, prov
         )
 
     assert late.status_code == 409, late.text
-    [row] = await _rows(pool)
+    [row] = await _rows(job_pool)
     assert row["enabled"] is False
     assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY

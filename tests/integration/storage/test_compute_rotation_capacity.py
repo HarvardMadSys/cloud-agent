@@ -25,7 +25,6 @@ from tests.integration.storage.test_compute_rotation_workflow import (
     rotation_of,
     successor_of,
 )
-from tests.integration.storage.test_host_pool_store import db as db, hosts as hosts, store as store
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_release import NEVER_CREATED
@@ -324,13 +323,13 @@ async def assert_never_created_and_released(r, candidate: dict) -> None:
 
 
 async def test_a_type_without_capacity_gives_way_to_the_next_type_at_once(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
 
-    settled = await settle(r, db)
+    settled = await settle(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert settled and rotation["state"] == "succeeded", (
@@ -347,7 +346,7 @@ async def test_a_type_without_capacity_gives_way_to_the_next_type_at_once(
     )
     # One create for each type: the refused type was not asked again.
     assert r.cloud.posts == ["first", "t1", "t2"]
-    refused, replacement = await successor_of(db, r.allocation_id)
+    refused, replacement = await successor_of(host_pool_db, r.allocation_id)
     await assert_never_created_and_released(r, refused)
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [r.host]
@@ -360,17 +359,19 @@ async def test_a_type_without_capacity_gives_way_to_the_next_type_at_once(
     assert await profile_of(r, target) == "slot-b"
 
 
-async def test_a_rate_limited_create_keeps_its_type_and_retries_it(db, store, hosts, monkeypatch):
-    r = await rig(db, store, hosts, monkeypatch)
+async def test_a_rate_limited_create_keeps_its_type_and_retries_it(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = RATE_LIMITED
     await move(r)
 
-    assert not await settle(r, db, passes=12)
+    assert not await settle(r, host_pool_db, passes=12)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert (rotation["state"], rotation["step"]) == ("waiting", "preparing_candidate")
     assert rotation["result"]["attempts"] == []
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     [acquire] = await operations_of(r, candidate["id"], "acquire")
     assert acquire["state"] == "waiting"
     assert acquire["result"]["blocked_reasons"][0]["code"] == "rate_limited"
@@ -379,24 +380,26 @@ async def test_a_rate_limited_create_keeps_its_type_and_retries_it(db, store, ho
     assert set(r.cloud.posts[1:]) == {"t1"} and len(r.cloud.posts) > 2
 
     del r.cloud.portal["t1"]
-    assert await settle(r, db)
+    assert await settle(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded" and rotation["result"]["attempts"] == []
     target = await r.repo.get_allocation(candidate["id"])
     assert [h["host"] for h in target["hosts"]] == [r.host]
 
 
-async def test_an_unknown_create_is_never_replaced_by_another_type(db, store, hosts, monkeypatch):
-    r = await rig(db, store, hosts, monkeypatch)
+async def test_an_unknown_create_is_never_replaced_by_another_type(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = SERVER_ERROR
     await move(r)
 
-    await settle(r, db, passes=12)
+    await settle(r, host_pool_db, passes=12)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked"
     assert rotation["result"]["blocked_reasons"][0]["code"] == "candidate_acquisition_unknown"
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     [acquire] = await operations_of(r, candidate["id"], "acquire")
     assert acquire["state"] == "unknown"
     assert await operations_of(r, candidate["id"], "discard") == []
@@ -404,34 +407,34 @@ async def test_an_unknown_create_is_never_replaced_by_another_type(db, store, ho
 
 
 async def test_a_rejected_credential_stops_the_move_without_another_type(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = UNAUTHORIZED
     await move(r)
 
-    await settle(r, db, passes=20)
+    await settle(r, host_pool_db, passes=20)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "blocked"
     assert rotation["result"]["blocked_reasons"][0]["code"] == "credentials"
     assert [a["class"] for a in rotation["result"]["attempts"]] == ["credentials"]
     assert r.cloud.posts == ["first", "t1"]
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     [acquire] = await operations_of(r, candidate["id"], "acquire")
     assert acquire["state"] == "cancelled"
     assert acquire["result"]["blocked_reasons"][0]["code"] == "credential_invalid"
 
 
 async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experiment(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """The create succeeded; a later read hit the limit with a capacity message.
 
     The candidate has a provider identity, so the move never gives it up for
     the message alone and never sends a second create.
     """
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     real_acquire = r.cloud.acquire
 
     async def acquire_then_limit_reads(request, intent):
@@ -445,12 +448,12 @@ async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experimen
     monkeypatch.setattr(r.cloud, "acquire", acquire_then_limit_reads)
     await move(r)
 
-    assert not await settle(r, db, passes=12)
+    assert not await settle(r, host_pool_db, passes=12)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert (rotation["state"], rotation["step"]) == ("waiting", "preparing_candidate")
     assert rotation["result"]["attempts"] == []
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     [acquire] = await operations_of(r, candidate["id"], "acquire")
     assert acquire["state"] == "waiting"
     assert acquire["result"]["blocked_reasons"][0]["code"] == "capacity_unavailable"
@@ -459,7 +462,7 @@ async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experimen
     assert r.cloud.posts == ["first", "t1"]
 
     r.cloud.reads.clear()
-    assert await settle(r, db)
+    assert await settle(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded" and rotation["result"]["attempts"] == []
     target = await r.repo.get_allocation(candidate["id"])
@@ -477,7 +480,7 @@ async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experimen
     ],
 )
 async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
-    db, store, hosts, monkeypatch, node_types, refused_types, stop
+    host_pool_db, host_pool_store, hosts, monkeypatch, node_types, refused_types, stop
 ):
     """No type waits out the candidate timeout, the last one included.
 
@@ -490,11 +493,11 @@ async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
         delivered.append((event, details))
 
     monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
-    r = await rig(db, store, hosts, monkeypatch, node_types=node_types)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch, node_types=node_types)
     r.cloud.portal.update(dict.fromkeys(refused_types, NO_CAPACITY))
     await move(r)
 
-    settled = await settle(r, db)
+    settled = await settle(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert settled and rotation["state"] == "blocked", (
@@ -509,7 +512,7 @@ async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
     ]
     # One create per type, and none after the move stopped.
     assert r.cloud.posts == ["first", *refused_types]
-    candidates = await successor_of(db, r.allocation_id)
+    candidates = await successor_of(host_pool_db, r.allocation_id)
     assert len(candidates) == len(refused_types)
     for candidate in candidates:
         await assert_never_created_and_released(r, candidate)
@@ -518,21 +521,21 @@ async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
     source = await r.repo.get_allocation(r.allocation_id)
     assert [h["host"] for h in source["hosts"]] == [r.host]
     assert source["release_committed_at"] is None
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         holds = await conn.fetchval(
             "SELECT count(*) FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'",
             r.host,
         )
     assert holds == 0
-    assert await settle(r, db)
+    assert await settle(r, host_pool_db)
     assert r.cloud.posts == ["first", *refused_types]
 
 
 async def test_an_ordinary_acquisition_still_tries_its_types_in_one_pass_and_waits(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """Outside a move, the adapter walks the preference order and the operation waits."""
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal.update(t1=NO_CAPACITY, t2=NO_CAPACITY)
     request_id = str(uuid4())
     created = await r.repo.create_allocation_operation(
@@ -560,7 +563,7 @@ async def test_an_ordinary_acquisition_still_tries_its_types_in_one_pass_and_wai
     posted = len(r.cloud.posts)
 
     for passes in (1, 2):
-        await run_next(r, db, "acquire")
+        await run_next(r, host_pool_db, "acquire")
         [acquire] = await operations_of(r, created["allocation_id"], "acquire")
         assert (acquire["state"], acquire["step"]) == ("waiting", "pending")
         assert acquire["result"]["blocked_reasons"][0]["code"] == "capacity_unavailable"
@@ -574,25 +577,25 @@ async def test_an_ordinary_acquisition_still_tries_its_types_in_one_pass_and_wai
 
 @pytest.mark.parametrize("racing_create", ["refused_again", "created"])
 async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
-    db, store, hosts, monkeypatch, racing_create
+    host_pool_db, host_pool_store, hosts, monkeypatch, racing_create
 ):
     """The candidate's own retry was claimed between the move's read and its abandon.
 
     Nothing is released or requested again while that retry runs. A create it
     gets through is used; a refusal it gets is given up afterwards, once.
     """
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
-    await run_next(r, db, "rotate")
-    child = await run_next(r, db, "acquire")
+    await run_next(r, host_pool_db, "rotate")
+    child = await run_next(r, host_pool_db, "acquire")
     abandon = r.repo.abandon_candidate
     racing: list[dict] = []
 
     async def abandon_after_a_claim(**kwargs):
         if not racing:
-            await wake(db, child["id"])
-            async with db.acquire() as conn:
+            await wake(host_pool_db, child["id"])
+            async with host_pool_db.acquire() as conn:
                 await conn.execute(
                     "UPDATE agent_compute_operations SET next_attempt_at=NOW()+interval '1 hour' "
                     "WHERE id<>$1 AND state='waiting'",
@@ -604,13 +607,13 @@ async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
         return await abandon(**kwargs)
 
     monkeypatch.setattr(r.repo, "abandon_candidate", abandon_after_a_claim)
-    await run_next(r, db, "rotate")
+    await run_next(r, host_pool_db, "rotate")
 
     assert racing, "the move did not try to give up the refused candidate"
     rotation = await rotation_of(r, r.allocation_id)
     assert (rotation["state"], rotation["step"]) == ("waiting", "preparing_candidate")
     assert rotation["result"]["attempts"] == []
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     assert await operations_of(r, candidate["id"], "discard") == []
     held = await r.repo.get_allocation(candidate["id"])
     assert held["observed_state"] != "absent" and held["release_committed_at"] is None
@@ -618,14 +621,14 @@ async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
     if racing_create == "created":
         del r.cloud.portal["t1"]
     await r.worker.execute_claimed(racing[0])
-    assert await settle(r, db)
+    assert await settle(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert r.cloud.posts == (
         ["first", "t1", "t1", "t2"] if racing_create == "refused_again" else ["first", "t1", "t1"]
     )
-    successors = await successor_of(db, r.allocation_id)
+    successors = await successor_of(host_pool_db, r.allocation_id)
     if racing_create == "refused_again":
         assert [a["node_type"] for a in rotation["result"]["attempts"]] == ["t1"]
         refused, replacement = successors
@@ -641,7 +644,7 @@ async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
 
 @pytest.mark.parametrize("retry_answer", ["created", "unknown", "rate_limited", "refused_again"])
 async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_its_result(
-    db, store, hosts, monkeypatch, retry_answer
+    host_pool_db, host_pool_store, hosts, monkeypatch, retry_answer
 ):
     """The candidate's retry ran to its end after the move read a refusal, before it gave up.
 
@@ -649,11 +652,11 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
     a created node, an unknown outcome or a rate limit keeps the candidate;
     only a fresh capacity refusal is given up.
     """
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
-    await run_next(r, db, "rotate")
-    child = await run_next(r, db, "acquire")
+    await run_next(r, host_pool_db, "rotate")
+    child = await run_next(r, host_pool_db, "acquire")
     abandon = r.repo.abandon_candidate
     raced: list[dict] = []
 
@@ -667,8 +670,8 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
                     "rate_limited": RATE_LIMITED,
                     "refused_again": NO_CAPACITY,
                 }[retry_answer]
-            await wake(db, child["id"])
-            async with db.acquire() as conn:
+            await wake(host_pool_db, child["id"])
+            async with host_pool_db.acquire() as conn:
                 await conn.execute(
                     "UPDATE agent_compute_operations SET next_attempt_at=NOW()+interval '1 hour' "
                     "WHERE id<>$1 AND state='waiting'",
@@ -681,13 +684,13 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
         return await abandon(**kwargs)
 
     monkeypatch.setattr(r.repo, "abandon_candidate", abandon_after_a_retry)
-    await run_next(r, db, "rotate")
+    await run_next(r, host_pool_db, "rotate")
 
     assert raced, "the move did not try to give up the refused candidate"
     assert raced[0]["generation"] > child["generation"]
     assert r.cloud.posts == ["first", "t1", "t1"]
     rotation = await rotation_of(r, r.allocation_id)
-    [candidate] = await successor_of(db, r.allocation_id)
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
     [acquire] = await operations_of(r, candidate["id"], "acquire")
     discards = await operations_of(r, candidate["id"], "discard")
     if retry_answer == "refused_again":
@@ -703,7 +706,7 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
 
     if retry_answer == "rate_limited":
         del r.cloud.portal["t1"]
-    await settle(r, db)
+    await settle(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     if retry_answer == "unknown":
@@ -715,7 +718,7 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
         assert r.cloud.posts == ["first", "t1", "t1"]
         return
     assert rotation["state"] == "succeeded", rotation
-    successors = await successor_of(db, r.allocation_id)
+    successors = await successor_of(host_pool_db, r.allocation_id)
     if retry_answer == "refused_again":
         assert r.cloud.posts == ["first", "t1", "t1", "t2"]
         refused, replacement = successors
@@ -733,14 +736,14 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
 
 
 async def test_a_move_restarted_after_giving_up_a_candidate_releases_it_once(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """The process died after the store stopped the candidate, before the move's checkpoint.
 
     The restarted move still records the original capacity refusal, keeps the
     one release already queued and asks no type twice.
     """
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
     abandon = r.repo.abandon_candidate
@@ -754,23 +757,23 @@ async def test_a_move_restarted_after_giving_up_a_candidate_releases_it_once(
         return discard
 
     monkeypatch.setattr(r.repo, "abandon_candidate", abandon_then_lose_the_lease)
-    await run_next(r, db, "rotate")
-    await run_next(r, db, "acquire")
-    await run_next(r, db, "rotate")
+    await run_next(r, host_pool_db, "rotate")
+    await run_next(r, host_pool_db, "acquire")
+    await run_next(r, host_pool_db, "rotate")
     assert lost, "the move did not give up the refused candidate"
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "running" and not rotation["result"].get("attempts")
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET lease_expires_at=NOW() WHERE id=$1",
             rotation["id"],
         )
 
-    assert await settle(r, db)
+    assert await settle(r, host_pool_db)
 
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
-    refused, replacement = await successor_of(db, r.allocation_id)
+    refused, replacement = await successor_of(host_pool_db, r.allocation_id)
     [attempt] = rotation["result"]["attempts"]
     assert (attempt["candidate"], attempt["node_type"], attempt["class"], attempt["code"]) == (
         refused["id"],
@@ -784,7 +787,7 @@ async def test_a_move_restarted_after_giving_up_a_candidate_releases_it_once(
     assert r.cloud.posts == ["first", "t1", "t2"]
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [r.host]
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         second = await conn.fetchval(
             "SELECT count(*) FROM agent_compute_operations WHERE request_id=$1",
             f"rotate:{rotation['id']}:2",
@@ -808,7 +811,7 @@ async def schedule_move(r, db, allocation_id: str) -> dict:
 
 
 async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node(
-    db, store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     """slot-a → slot-b → slot-a, each move first refused capacity for t1.
 
@@ -816,15 +819,15 @@ async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node
     It must be filled from the first move's target, where the Host wrote new
     state, and nothing may copy the original node's old state over that.
     """
-    r = await rig(db, store, hosts, monkeypatch)
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     original = await r.repo.get_allocation(r.allocation_id)
 
-    await schedule_move(r, db, r.allocation_id)
-    assert await settle(r, db)
+    await schedule_move(r, host_pool_db, r.allocation_id)
+    assert await settle(r, host_pool_db)
     first_move = await rotation_of(r, r.allocation_id)
     assert first_move["state"] == "succeeded", first_move
-    refused_1, target_1 = await successor_of(db, r.allocation_id)
+    refused_1, target_1 = await successor_of(host_pool_db, r.allocation_id)
     await assert_never_created_and_released(r, refused_1)
     target_1 = await r.repo.get_allocation(target_1["id"])
     node_1 = target_1["nodes"][0]["name"]
@@ -833,12 +836,12 @@ async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node
     r.nodes.data[node_1] = "written-on-first-target"
     calls_before = len(r.nodes.calls)
 
-    await schedule_move(r, db, target_1["id"])
-    assert await settle(r, db)
+    await schedule_move(r, host_pool_db, target_1["id"])
+    assert await settle(r, host_pool_db)
     second_move = await rotation_of(r, target_1["id"])
     assert second_move["state"] == "succeeded", second_move
     assert [a["node_type"] for a in second_move["result"]["attempts"]] == ["t1"]
-    refused_2, target_2 = await successor_of(db, target_1["id"])
+    refused_2, target_2 = await successor_of(host_pool_db, target_1["id"])
     await assert_never_created_and_released(r, refused_2)
     target_2 = await r.repo.get_allocation(target_2["id"])
     node_2 = target_2["nodes"][0]["name"]

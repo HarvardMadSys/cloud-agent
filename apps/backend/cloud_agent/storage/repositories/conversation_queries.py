@@ -181,9 +181,10 @@ class PostgresConversationQueries:
     ) -> dict[str, list[dict[str, Any]]]:
         """The current values an owner's tabs show for these jobs and threads.
 
-        ``jobs`` and ``threads``, each row with its ``revision``. Only rows the
-        owner holds are returned; an id that is missing was removed or is not
-        theirs, and the caller reports it as gone.
+        ``jobs`` and ``threads``, each row with its ``revision``; a thread also
+        with its goal's ``goal_revision``, which every goal write moves. Only
+        rows the owner holds are returned; an id that is missing was removed or
+        is not theirs, and the caller reports it as gone.
 
         Planned for the owner every time, as the list reads are: each of the
         owner's tabs runs this for every change it is sent, and the generic
@@ -209,7 +210,7 @@ class PostgresConversationQueries:
                 threads = await conn.fetch(
                     """
                     SELECT id, revision, title, title_source, pinned_at, archived_at,
-                           deleted_at, updated_at
+                           deleted_at, updated_at, goal_revision
                     FROM agent_threads
                     WHERE user_id = $1 AND id = ANY($2::text[])
                     """,

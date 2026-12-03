@@ -28,6 +28,7 @@ import {
   PUSH_BATCH_MS,
   PUSH_FALLBACK_POLL_MS,
   receiveHint,
+  receiveThreadChange,
   resetAgentPush,
   setAgentPushLive,
 } from '../agentPush';
@@ -734,6 +735,49 @@ describe('the queue with the owner change stream', () => {
         await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
       });
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the queue for a change to its conversation, not for an answer stored in it', async () => {
+    vi.useFakeTimers();
+    try {
+      act(() => setAgentPushLive(true));
+      renderHook(() => usePendingMessages({ threadId: 'athr_1', active: true }));
+      await act(async () => {});
+      const reads = vi.mocked(getThreadQueue).mock.calls.length;
+      const push = async (revision: number, second: number) => {
+        await act(async () => {
+          receiveThreadChange({
+            id: 'athr_1',
+            revision,
+            title: 'Task',
+            title_source: 'generated',
+            pinned_at: null,
+            archived_at: null,
+            deleted_at: null,
+            updated_at: `2026-12-03T10:00:${String(second).padStart(2, '0')}Z`,
+          });
+          await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+        });
+      };
+
+      // The first push has nothing to compare with.
+      await push(1, 0);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
+      // Ten answers, each moving only the conversation's activity time.
+      for (let answer = 1; answer <= 10; answer += 1) await push(1 + answer, answer);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
+      // A pause moves the revision and nothing the push shows.
+      await push(12, 10);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 2);
+      // The queue resumed while the turn runs, and an answer, sent as one push:
+      // only its revision, two on, tells it from an answer's.
+      await push(14, 11);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 3);
+      await push(15, 12);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 3);
     } finally {
       vi.useRealTimers();
     }

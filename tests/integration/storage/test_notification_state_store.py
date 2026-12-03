@@ -3,16 +3,10 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
-from tests.integration.storage.test_agent_job_store import (  # noqa: F401 - pytest fixtures
-    Storage,
-    _create_job,
-    pool,
-    pytest,
-    store,
-)
+import pytest
+from tests.integration.storage.test_agent_job_store import _create_job
 from tests.integration.storage.test_conversation_queries_store import (
     _OWNER as _HEAVY_OWNER,
     _seed_one_heavy_owner,
@@ -27,6 +21,9 @@ from cloud_agent.storage import notification_state as notification_state_storage
 from cloud_agent.storage.repositories import (
     notification_maintenance as notification_maintenance_storage,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -61,10 +58,10 @@ async def _finish_for_notification(pool, job: dict) -> int:
 
 
 async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent_work(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """A thousand archived chats do not enter the active/recent bootstrap."""
-    async with pool.acquire() as conn, conn.transaction():
+    async with job_pool.acquire() as conn, conn.transaction():
         await conn.execute(
             """
             INSERT INTO agent_threads (
@@ -96,18 +93,18 @@ async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent
             """
         )
 
-    recent = await _create_job(store, task_prompt="recent terminal")
-    recent_attempt = await _finish_for_notification(pool, recent)
-    unclaimed = await _create_job(store, task_prompt="recent unclaimed cancellation")
-    async with pool.acquire() as conn:
+    recent = await _create_job(job_store, task_prompt="recent terminal")
+    recent_attempt = await _finish_for_notification(job_pool, recent)
+    unclaimed = await _create_job(job_store, task_prompt="recent unclaimed cancellation")
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state='cancelled',updated_at=clock_timestamp() WHERE id=$1",
             unclaimed["id"],
         )
-    active = [await _create_job(store, task_prompt=f"active {index}") for index in range(3)]
-    await _create_job(store, user_id="user-2", task_prompt="foreign active")
+    active = [await _create_job(job_store, task_prompt=f"active {index}") for index in range(3)]
+    await _create_job(job_store, user_id="user-2", task_prompt="foreign active")
 
-    first = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+    first = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
     assert first["mode"] == "snapshot"
     assert first["next_cursor"] is None
     assert first["change_cursor"]
@@ -125,7 +122,7 @@ async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent
     assert cancellation["current_attempt_id"] is None
     assert cancellation["finished_at"] is None
 
-    unchanged = await store.conversation_queries.notification_state(
+    unchanged = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=first["change_cursor"], limit=200
     )
     assert unchanged["jobs"] == []
@@ -137,11 +134,11 @@ async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent
 
 
 async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_index_reads(
-    pool, store: Storage, monkeypatch
+    job_pool, job_store: Storage, monkeypatch
 ):
     """Every bootstrap page touches one index-sized slice, not the 24-hour population."""
     count = 100_000
-    async with pool.acquire() as conn, conn.transaction():
+    async with job_pool.acquire() as conn, conn.transaction():
         # These are synthetic scale rows, not a trigger test. Avoid 200,000
         # irrelevant NOTIFY calls and write the exact derived markers directly.
         await conn.execute("SET LOCAL session_replication_role = 'replica'")
@@ -179,7 +176,7 @@ async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_i
             """,
             count,
         )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute("ANALYZE agent_jobs")
         await conn.execute("ANALYZE agent_notification_changes")
 
@@ -191,7 +188,7 @@ async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_i
         return await original(*args, **kwargs)
 
     monkeypatch.setattr(notification_state_storage, "_recent_candidates", counted)
-    first = await store.conversation_queries.notification_state(
+    first = await job_store.conversation_queries.notification_state(
         user_id="notification-scale", limit=200
     )
     assert len(first["jobs"]) == 200
@@ -203,14 +200,14 @@ async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_i
     assert cursor.bootstrap_phase == "recent"
     assert cursor.after_changed_at is not None
 
-    second = await store.conversation_queries.notification_state(
+    second = await job_store.conversation_queries.notification_state(
         user_id="notification-scale", cursor=first["next_cursor"], limit=200
     )
     assert len(second["jobs"]) == 200
     assert {row["id"] for row in first["jobs"]}.isdisjoint(row["id"] for row in second["jobs"])
     assert scans == [201, 201]
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         raw_plan = await conn.fetchval(
             "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "
             + notification_state_storage._RECENT_CANDIDATES_SQL,
@@ -242,11 +239,11 @@ async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_i
     assert examined <= 201, f"examined {examined} markers for a 200-row page"
 
 
-async def test_notification_delta_continuation_reads_one_keyset_page(pool):
+async def test_notification_delta_continuation_reads_one_keyset_page(job_pool):
     """A continuation seeks past history instead of rebuilding the whole interval."""
     count = 100_000
     owner = "notification-delta-scale"
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         base = await conn.fetchval("SELECT pg_current_snapshot()::text")
         await conn.execute(
             """
@@ -313,11 +310,11 @@ async def test_notification_delta_continuation_reads_one_keyset_page(pool):
     assert examined <= 201, f"examined {examined} markers for a 200-row continuation"
 
 
-async def test_notification_delayed_xid_continuation_reads_one_keyset_page(pool):
+async def test_notification_delayed_xid_continuation_reads_one_keyset_page(job_pool):
     """A base-snapshot XID seeks directly to its continuation boundary."""
     count = 100_000
     owner = "notification-delta-xip-scale"
-    writer = await pool.acquire()
+    writer = await job_pool.acquire()
     transaction = writer.transaction()
     await transaction.start()
     committed = False
@@ -343,7 +340,7 @@ async def test_notification_delayed_xid_continuation_reads_one_keyset_page(pool)
                 owner,
             )
         )
-        async with pool.acquire() as observer:
+        async with job_pool.acquire() as observer:
             # Put the delayed writer below xmax so the snapshot records it in xip.
             await observer.fetchval("SELECT pg_current_xact_id()")
             base = await observer.fetchval("SELECT pg_current_snapshot()::text")
@@ -353,9 +350,9 @@ async def test_notification_delayed_xid_continuation_reads_one_keyset_page(pool)
     finally:
         if not committed:
             await transaction.rollback()
-        await pool.release(writer)
+        await job_pool.release(writer)
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         target = await conn.fetchval("SELECT pg_current_snapshot()::text")
         await conn.execute("ANALYZE agent_notification_changes")
         cursor = NotificationStateCursor(
@@ -399,12 +396,12 @@ async def test_notification_delayed_xid_continuation_reads_one_keyset_page(pool)
     assert examined <= 201, f"examined {examined} markers for a delayed-XID continuation"
 
 
-async def test_notification_delayed_xids_share_one_global_page(pool):
+async def test_notification_delayed_xids_share_one_global_page(job_pool):
     """Many base-snapshot XIDs stop after one globally bounded marker page."""
     owner = "notification-delta-many-xips"
     rows_per_xid = 500
     xids: list[int] = []
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         for batch in range(10):
             xid = await conn.fetchval(
                 """
@@ -471,11 +468,11 @@ async def test_notification_delayed_xids_share_one_global_page(pool):
 
 
 async def test_notification_state_recovers_delayed_commit_once_and_reports_deletion(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """A transaction in the bootstrap snapshot survives a stream gap exactly once."""
-    job = await _create_job(store)
-    writer = await pool.acquire()
+    job = await _create_job(job_store)
+    writer = await job_pool.acquire()
     transaction = writer.transaction()
     await transaction.start()
     try:
@@ -487,37 +484,37 @@ async def test_notification_state_recovers_delayed_commit_once_and_reports_delet
             """,
             job["id"],
         )
-        first = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+        first = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
         assert [(row["id"], row["state"]) for row in first["jobs"]] == [(job["id"], "queued")]
         await transaction.commit()
     except BaseException:
         await transaction.rollback()
         raise
     finally:
-        await pool.release(writer)
+        await job_pool.release(writer)
 
-    terminal = await store.conversation_queries.notification_state(
+    terminal = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=first["change_cursor"], limit=200
     )
     assert [(row["id"], row["state"]) for row in terminal["jobs"]] == [(job["id"], "cancelled")]
-    after_terminal = await store.conversation_queries.notification_state(
+    after_terminal = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=terminal["change_cursor"], limit=200
     )
     assert after_terminal["jobs"] == []
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET deleted_at=clock_timestamp() WHERE id=$1",
             job["thread_id"],
         )
-    deleted = await store.conversation_queries.notification_state(
+    deleted = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=after_terminal["change_cursor"], limit=200
     )
     assert deleted["deleted_thread_ids"] == [job["thread_id"]]
     assert deleted["jobs"] == []
 
-    await _create_job(store, user_id="user-2")
-    isolated = await store.conversation_queries.notification_state(
+    await _create_job(job_store, user_id="user-2")
+    isolated = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=deleted["change_cursor"], limit=200
     )
     assert isolated["jobs"] == []
@@ -525,18 +522,18 @@ async def test_notification_state_recovers_delayed_commit_once_and_reports_delet
 
 
 async def test_terminal_job_carries_title_revision_before_the_thread_delta_page(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """A terminal notice has the fresh title even when its thread marker is page two."""
-    job = await _create_job(store)
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=1)
+    job = await _create_job(job_store)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=1)
     while initial["next_cursor"]:
-        initial = await store.conversation_queries.notification_state(
+        initial = await job_store.conversation_queries.notification_state(
             user_id="user-1", cursor=initial["next_cursor"], limit=1
         )
     assert initial["change_cursor"]
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         thread_revision = await conn.fetchval(
             """
             UPDATE agent_threads SET title='Fresh title' WHERE id=$1
@@ -544,9 +541,9 @@ async def test_terminal_job_carries_title_revision_before_the_thread_delta_page(
             """,
             job["thread_id"],
         )
-    await _finish_for_notification(pool, job)
+    await _finish_for_notification(job_pool, job)
 
-    first = await store.conversation_queries.notification_state(
+    first = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=initial["change_cursor"], limit=1
     )
     assert [
@@ -555,7 +552,7 @@ async def test_terminal_job_carries_title_revision_before_the_thread_delta_page(
     assert first["threads"] == []
     assert first["next_cursor"] and first["change_cursor"] is None
 
-    second = await store.conversation_queries.notification_state(
+    second = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=first["next_cursor"], limit=1
     )
     assert second["jobs"] == []
@@ -566,18 +563,18 @@ async def test_terminal_job_carries_title_revision_before_the_thread_delta_page(
     assert second["change_cursor"]
 
 
-async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store: Storage):
+async def test_notification_markers_skip_churn_and_expire_explicitly(job_pool, job_store: Storage):
     """Prune generations expire only pre-prune cursors across older XIDs."""
-    job = await _create_job(store)
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+    job = await _create_job(job_store)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
 
-    older = await pool.acquire()
+    older = await job_pool.acquire()
     transaction = older.transaction()
     await transaction.start()
     committed = False
     try:
         older_xid = int(await older.fetchval("SELECT pg_current_xact_id()::text"))
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             before_thread = await conn.fetchrow(
                 """
                 SELECT change_xid::text,changed_at
@@ -643,14 +640,14 @@ async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store
         durable_xid = int(durable_thread["change_xid"])
         assert older_xid < durable_xid
 
-        assert await store.notification_maintenance.prune_notification_changes() > 0
-        expired = await store.conversation_queries.notification_state(
+        assert await job_store.notification_maintenance.prune_notification_changes() > 0
+        expired = await job_store.conversation_queries.notification_state(
             user_id="user-1", cursor=initial["change_cursor"], limit=200
         )
         assert expired["reset_required"] is True
         assert expired["change_cursor"] is None
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT count(*) FROM agent_notification_changes WHERE user_id='user-1'"
@@ -667,12 +664,14 @@ async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store
             )
         assert durable_xid < floor
 
-        current = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+        current = await job_store.conversation_queries.notification_state(
+            user_id="user-1", limit=200
+        )
         assert [(row["id"], row["title"]) for row in current["jobs"]] == [
             (job["id"], "A durable title")
         ]
         assert current["change_cursor"]
-        steady = await store.conversation_queries.notification_state(
+        steady = await job_store.conversation_queries.notification_state(
             user_id="user-1", cursor=current["change_cursor"], limit=200
         )
         assert steady["reset_required"] is False
@@ -701,9 +700,9 @@ async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store
             await transaction.rollback()
         raise
     finally:
-        await pool.release(older)
+        await job_pool.release(older)
 
-    delta = await store.conversation_queries.notification_state(
+    delta = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=steady["change_cursor"], limit=200
     )
     assert delta["reset_required"] is False
@@ -711,7 +710,7 @@ async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store
         (job["thread_id"], "Late lower-XID title")
     ]
     assert delta["change_cursor"]
-    final = await store.conversation_queries.notification_state(
+    final = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=delta["change_cursor"], limit=200
     )
     assert final["reset_required"] is False
@@ -719,18 +718,18 @@ async def test_notification_markers_skip_churn_and_expire_explicitly(pool, store
     assert final["threads"] == []
 
 
-async def test_notification_prune_floor_tracks_last_committer(pool, store: Storage):
+async def test_notification_prune_floor_tracks_last_committer(job_pool, job_store: Storage):
     """A later commit with an older XID replaces the visible prune generation."""
-    job = await _create_job(store)
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+    job = await _create_job(job_store)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
 
-    older = await pool.acquire()
+    older = await job_pool.acquire()
     transaction = older.transaction()
     await transaction.start()
     committed = False
     try:
         older_xid = int(await older.fetchval("SELECT pg_current_xact_id()::text"))
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 UPDATE agent_notification_changes
@@ -739,12 +738,12 @@ async def test_notification_prune_floor_tracks_last_committer(pool, store: Stora
                 """
             )
 
-        assert await store.notification_maintenance.prune_notification_changes() > 0
-        expired = await store.conversation_queries.notification_state(
+        assert await job_store.notification_maintenance.prune_notification_changes() > 0
+        expired = await job_store.conversation_queries.notification_state(
             user_id="user-1", cursor=initial["change_cursor"], limit=200
         )
         assert expired["reset_required"] is True
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             newer_floor = int(
                 await conn.fetchval(
                     """
@@ -755,7 +754,9 @@ async def test_notification_prune_floor_tracks_last_committer(pool, store: Stora
             )
         assert older_xid < newer_floor
 
-        current = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+        current = await job_store.conversation_queries.notification_state(
+            user_id="user-1", limit=200
+        )
         assert current["change_cursor"]
         await older.execute(
             "UPDATE agent_threads SET title='Committed after the newer prune' WHERE id=$1",
@@ -790,21 +791,23 @@ async def test_notification_prune_floor_tracks_last_committer(pool, store: Stora
             await transaction.rollback()
         raise
     finally:
-        await pool.release(older)
+        await job_pool.release(older)
 
-    reset = await store.conversation_queries.notification_state(
+    reset = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=current["change_cursor"], limit=200
     )
     assert reset["reset_required"] is True
-    rebuilt = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+    rebuilt = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
     assert [(row["id"], row["title"]) for row in rebuilt["jobs"]] == [
         (job["id"], "Committed after the newer prune")
     ]
 
 
-async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(pool, store: Storage):
+async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(
+    job_pool, job_store: Storage
+):
     """The target snapshot catches a late lower-XID overwrite exactly once."""
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_threads (id,user_id,repo,title,execution_profile)
@@ -813,17 +816,17 @@ async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(poo
                 ('athr_notification_page_b','user-1','owner/repo','original-b','trusted-v1')
             """
         )
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=1)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=1)
     assert initial["jobs"] == []
     assert initial["change_cursor"]
 
-    older = await pool.acquire()
+    older = await job_pool.acquire()
     transaction = older.transaction()
     await transaction.start()
     committed = False
     try:
         older_xid = int(await older.fetchval("SELECT pg_current_xact_id()::text"))
-        async with pool.acquire() as newer:
+        async with job_pool.acquire() as newer:
             await newer.execute(
                 "UPDATE agent_threads SET title='visible-a' WHERE id='athr_notification_page_a'"
             )
@@ -840,7 +843,7 @@ async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(poo
             )
         assert older_xid < newer_xid
 
-        first = await store.conversation_queries.notification_state(
+        first = await job_store.conversation_queries.notification_state(
             user_id="user-1", cursor=initial["change_cursor"], limit=1
         )
         assert [(row["id"], row["title"]) for row in first["threads"]] == [
@@ -858,9 +861,9 @@ async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(poo
             await transaction.rollback()
         raise
     finally:
-        await pool.release(older)
+        await job_pool.release(older)
 
-    second = await store.conversation_queries.notification_state(
+    second = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=first["next_cursor"], limit=1
     )
     assert [(row["id"], row["title"]) for row in second["threads"]] == [
@@ -869,22 +872,22 @@ async def test_notification_delta_pages_recover_an_older_xid_behind_the_page(poo
     assert second["next_cursor"] is None
     assert second["change_cursor"]
 
-    behind = await store.conversation_queries.notification_state(
+    behind = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=second["change_cursor"], limit=1
     )
     assert [(row["id"], row["title"]) for row in behind["threads"]] == [
         ("athr_notification_page_a", "late-a")
     ]
-    final = await store.conversation_queries.notification_state(
+    final = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=behind["change_cursor"], limit=1
     )
     assert final["jobs"] == []
     assert final["threads"] == []
 
 
-async def test_notification_delta_pages_defer_post_target_overwrites(pool, store: Storage):
+async def test_notification_delta_pages_defer_post_target_overwrites(job_pool, job_store: Storage):
     """A continuation cannot emit a post-target overwrite and replay it next cycle."""
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_threads (id,user_id,repo,title,execution_profile)
@@ -893,10 +896,10 @@ async def test_notification_delta_pages_defer_post_target_overwrites(pool, store
                 ('athr_notification_target_b','user-1','owner/repo','original-b','trusted-v1')
             """
         )
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=1)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=1)
     assert initial["change_cursor"]
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET title='visible-a' WHERE id='athr_notification_target_a'"
         )
@@ -904,7 +907,7 @@ async def test_notification_delta_pages_defer_post_target_overwrites(pool, store
             "UPDATE agent_threads SET title='visible-b' WHERE id='athr_notification_target_b'"
         )
 
-    first = await store.conversation_queries.notification_state(
+    first = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=initial["change_cursor"], limit=1
     )
     assert [(row["id"], row["title"]) for row in first["threads"]] == [
@@ -912,36 +915,36 @@ async def test_notification_delta_pages_defer_post_target_overwrites(pool, store
     ]
     assert first["next_cursor"] and first["change_cursor"] is None
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET title='after-target-b' WHERE id='athr_notification_target_b'"
         )
 
-    completed = await store.conversation_queries.notification_state(
+    completed = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=first["next_cursor"], limit=1
     )
     assert completed["threads"] == []
     assert completed["next_cursor"] is None
     assert completed["change_cursor"]
 
-    after_target = await store.conversation_queries.notification_state(
+    after_target = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=completed["change_cursor"], limit=1
     )
     assert [(row["id"], row["title"]) for row in after_target["threads"]] == [
         ("athr_notification_target_b", "after-target-b")
     ]
-    final = await store.conversation_queries.notification_state(
+    final = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=after_target["change_cursor"], limit=1
     )
     assert final["threads"] == []
 
 
-async def test_notification_state_never_hydrates_fork_history_jobs(pool, store: Storage):
+async def test_notification_state_never_hydrates_fork_history_jobs(job_pool, job_store: Storage):
     """Copied turns neither write durable markers nor replay through legacy markers."""
-    source = await _create_job(store, task_prompt="fork source")
+    source = await _create_job(job_store, task_prompt="fork source")
     copy_thread_id = "athr_notification_fork_copy"
     copy_job_id = "ajob_notification_fork_copy"
-    async with pool.acquire() as conn, conn.transaction():
+    async with job_pool.acquire() as conn, conn.transaction():
         await conn.execute(
             """
             INSERT INTO agent_threads (id,user_id,repo,title,execution_profile)
@@ -981,10 +984,10 @@ async def test_notification_state_never_hydrates_fork_history_jobs(pool, store: 
             == 0
         )
 
-    initial = await store.conversation_queries.notification_state(user_id="user-1", limit=200)
+    initial = await job_store.conversation_queries.notification_state(user_id="user-1", limit=200)
     assert copy_job_id not in {row["id"] for row in initial["jobs"]}
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_notification_changes (
@@ -995,14 +998,14 @@ async def test_notification_state_never_hydrates_fork_history_jobs(pool, store: 
             copy_job_id,
             "user-1",
         )
-    delta = await store.conversation_queries.notification_state(
+    delta = await job_store.conversation_queries.notification_state(
         user_id="user-1", cursor=initial["change_cursor"], limit=200
     )
     assert copy_job_id not in {row["id"] for row in delta["jobs"]}
     assert delta["deleted_job_ids"] == [copy_job_id]
 
 
-async def test_notification_state_is_planned_for_its_owner_on_every_read(pool):
+async def test_notification_state_is_planned_for_its_owner_on_every_read(job_pool):
     """A connection that has served the read five times still plans it for its owner.
 
     The generic plan hydrated a page by walking all of the owner's
@@ -1012,7 +1015,7 @@ async def test_notification_state_is_planned_for_its_owner_on_every_read(pool):
     connection: every statement is planned for the owner every time, and
     nothing the read sets stays on the connection.
     """
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await _seed_one_heavy_owner(conn)
         # Five conversations are working, so each bootstrap hydrates active
         # turns as well as recent ones.

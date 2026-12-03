@@ -877,7 +877,8 @@ async def discover_models(
 def _listed_entries(body: bytes) -> list[ListedModel]:
     try:
         listed = json.loads(body).get("data")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
+        # Not JSON, not an object, or nested deeper than the parser recurses.
         raise CheckStop("invalid_response", http_status=200) from None
     if not isinstance(listed, list):
         raise CheckStop("invalid_response", http_status=200)

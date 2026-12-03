@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from fastapi.concurrency import iterate_in_threadpool
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, OutputPump, utf8_tail
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
@@ -213,7 +213,14 @@ def _turn_frames(
                     "kind": "event",
                     "event_type": event.event_type,
                     "payload": event.payload,
-                    "raw_line": event.raw_line,
+                    # The runner keeps only a tail of the raw lines (its
+                    # ``TextTail``), so no line's bytes before its last
+                    # ``STDERR_TAIL_BYTES`` can reach it: they are not sent.
+                    "raw_line": (
+                        None
+                        if event.raw_line is None
+                        else utf8_tail(event.raw_line, STDERR_TAIL_BYTES)
+                    ),
                 }
             )
         result = turn.wait()

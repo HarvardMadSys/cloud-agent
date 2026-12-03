@@ -1,11 +1,13 @@
 """Take the member window censuses that are due, container by container.
 
-A census is one Docker exec into a container's guest, answered by that guest's
-single observer, which handles window requests one at a time. One container's
-censuses therefore go out in order: sending them together would only queue
-them inside the guest. Separate containers have separate guests, so they are
-sampled at once: one after another, every concurrent turn on the host would
-stretch the advertised census period of all the others.
+A census is one request to a container's guest, sent over that container's
+long-lived window helper (:mod:`cloud_agent_host.container.census_channel`)
+and answered by the guest's single observer, which handles window requests one
+at a time. One container's censuses therefore go out in order: sending them
+together would only queue them inside the guest. Separate containers have
+separate guests, so they are sampled at once: one after another, every
+concurrent turn on the host would stretch the advertised census period of all
+the others.
 
 Which censuses are due is each window's own answer
 (:meth:`cloud_agent_host.observe.member_window_census.MemberWindow.census_due`); this
@@ -21,13 +23,14 @@ from cloud_agent_host.observe.member_resources import MemberWindowHandle, Member
 
 #: One window the census loop is about to sample, as it leaves the
 #: supervisor's lock: the handle, its sampler and the census number. Named
-#: because the hand-off is what lets the guest exec happen outside the lock,
+#: because the hand-off is what lets the guest request happen outside the lock,
 #: and a reader has to be able to see that the handle and the sampler are
 #: already known to be present.
 DueCensus = tuple[MemberWindowHandle, MemberWindowSampler, int]
 
 #: How many containers are sampled at once. The bound keeps a host with many
-#: running turns from starting a burst of Docker clients every second.
+#: running turns from starting a burst of Docker clients at once, as when every
+#: container's census helper starts together.
 MAX_PARALLEL_CENSUS_CONTAINERS = 8
 
 

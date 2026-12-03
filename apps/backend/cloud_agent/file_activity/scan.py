@@ -23,7 +23,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.file_activity.normalize import codex_changes, codex_operations, tool_operations
+from cloud_agent.file_activity.normalize import CodexNotification, tool_operations
 
 if TYPE_CHECKING:
     from cloud_agent.file_activity.models import FileOperation
@@ -102,7 +102,7 @@ def scan_operations(rows: Iterable[Mapping[str, Any]], *, thread_id: str) -> Sca
     result = ScanResult(thread_id=thread_id)
     seen: set[tuple[Any, ...]] = set()
     #: Each native Codex item's newest notification, by attempt and item id.
-    _newest_codex: dict[tuple[int, str], Mapping[str, Any]] = {}
+    _newest_codex: dict[tuple[int, str], CodexNotification] = {}
     for row in materialized:
         attempt_id = int(row["attempt_id"])
         payload = row.get("payload")
@@ -122,15 +122,16 @@ def scan_operations(rows: Iterable[Mapping[str, Any]], *, thread_id: str) -> Sca
             # A Codex file change is one item announced across several rows.
             # Only its newest notification for the attempt is read, so a
             # pending item that later completes is counted once, as complete,
-            # with the churn its final diff carries.
-            native = codex_changes(payload)
+            # with the churn its final diff carries. The rows are told apart by
+            # the projection's own item fields, so only that newest
+            # notification's body is decoded, once.
+            native = CodexNotification.read(payload)
             if native is None:
                 continue
-            item_id = native[0]
-            if (attempt_id, item_id) not in _newest_codex or _codex_precedes(
-                _newest_codex[(attempt_id, item_id)], payload
-            ):
-                _newest_codex[(attempt_id, item_id)] = payload
+            item_key = (attempt_id, native.item_id)
+            current = _newest_codex.get(item_key)
+            if current is None or _codex_precedes(current.payload, payload):
+                _newest_codex[item_key] = native
             continue
         built = tool_operations(payload, cwds.get(attempt_id))
         for index, operation in enumerate(built):
@@ -139,9 +140,9 @@ def scan_operations(rows: Iterable[Mapping[str, Any]], *, thread_id: str) -> Sca
                 continue
             seen.add(key)
             result.operations.append(operation)
-    for payload in _newest_codex.values():
-        attempt_id = int(payload["attempt_id"])
-        for index, operation in enumerate(codex_operations(payload, cwds.get(attempt_id))):
+    for native in _newest_codex.values():
+        attempt_id = int(native.payload["attempt_id"])
+        for index, operation in enumerate(native.operations(cwds.get(attempt_id))):
             key = _operation_key(operation, index)
             if key in seen:
                 continue

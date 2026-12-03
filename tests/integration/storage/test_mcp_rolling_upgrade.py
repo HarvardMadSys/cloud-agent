@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_mcp_connection_store import (
-    _OWNER,
-    _connect,
-    _create_job,
-    _permission_binding,
-    pool as pool,
-)
 from tests.support.db import db_config
+from tests.support.mcp_connections import (
+    OWNER as _OWNER,
+    connect as _connect,
+    create_job as _create_job,
+    permission_binding as _permission_binding,
+)
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.assembly import Storage
@@ -65,11 +64,11 @@ async def _old_create(conn, name, servers):
 
 
 @pytest.mark.parametrize("revision", ["0008_generic_mcp_connections", "head"])
-async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(pool, revision):
+async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(mcp_pool, revision):
     """Both 0008's commit and the final schema keep the serving API usable."""
     config = db_config()
     downgrade_to(config, "0007_attempt_turn_resources")
-    async with pool.acquire() as conn:
+    async with mcp_pool.acquire() as conn:
         await _old_create(conn, "before", ["github"])
         connection_id = await conn.fetchval(
             "INSERT INTO agent_mcp_connections "
@@ -81,7 +80,7 @@ async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(pool, revision):
         assert (await conn.fetch(_OLD_CONNECTION_READ, _OWNER))[0]["server"] == "github"
 
     apply_migrations(config, revision)
-    async with pool.acquire() as conn:
+    async with mcp_pool.acquire() as conn:
         assert (await conn.fetch(_OLD_JOB_READ, _OWNER))[0]["mcp_servers"] == []
         connections = await conn.fetch(_OLD_CONNECTION_READ, _OWNER)
         assert [(row["id"], row["server"]) for row in connections] == [(connection_id, None)]
@@ -102,16 +101,16 @@ async def test_pre_mcp_api_reads_and_creates_jobs_after_upgrade(pool, revision):
 
     # Finish the rollout: the current API can read both generations' jobs.
     apply_migrations(config)
-    current = Storage(pool)
+    current = Storage(mcp_pool)
     for name in ("before", "during"):
         job = await current.conversation_queries.get_job(name)
         assert job["state"] == "queued"
 
 
-async def test_forward_repair_preserves_new_connections_and_permissions(pool):
+async def test_forward_repair_preserves_new_connections_and_permissions(mcp_pool):
     """Repair the already-deployed 0010 shape, without rolling back user data."""
     config = db_config()
-    store = Storage(pool)
+    store = Storage(mcp_pool)
     job = await _create_job(store)
     connection = await _connect(store, _OWNER)
     thread_id = job["thread_id"]
@@ -124,13 +123,13 @@ async def test_forward_repair_preserves_new_connections_and_permissions(pool):
     # 0011's downgrade restores the exact missing-column shape of the shipped
     # 0010. The regression first proves that both old reads fail against it.
     downgrade_to(config, "0010_mcp_policy_revisions")
-    async with pool.acquire() as conn:
+    async with mcp_pool.acquire() as conn:
         for sql in (_OLD_JOB_READ, _OLD_CONNECTION_READ):
             with pytest.raises(asyncpg.UndefinedColumnError):
                 await conn.fetch(sql, _OWNER)
 
     apply_migrations(config)
-    async with pool.acquire() as conn:
+    async with mcp_pool.acquire() as conn:
         assert (await conn.fetch(_OLD_JOB_READ, _OWNER))[0]["id"] == job["id"]
         assert (await conn.fetch(_OLD_CONNECTION_READ, _OWNER))[0]["server"] is None
         await _old_create(conn, "after-repair", [])
@@ -140,9 +139,9 @@ async def test_forward_repair_preserves_new_connections_and_permissions(pool):
     assert await store.mcp.list_mcp_bindings(thread_id=thread_id) == before_bindings
 
 
-async def test_compatibility_columns_cannot_authorize_or_delete_new_mcp_connections(pool):
+async def test_compatibility_columns_cannot_authorize_or_delete_new_mcp_connections(mcp_pool):
     """Old provider-name access cannot bypass the current binding policies."""
-    store = Storage(pool)
+    store = Storage(mcp_pool)
     job = await _create_job(store)
     first = await _connect(store, _OWNER, label="Work")
     second = await _connect(store, _OWNER, label="Personal")
@@ -151,7 +150,7 @@ async def test_compatibility_columns_cannot_authorize_or_delete_new_mcp_connecti
     )
     before = await store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
 
-    async with pool.acquire() as conn:
+    async with mcp_pool.acquire() as conn:
         assert all(row["server"] is None for row in await conn.fetch(_OLD_CONNECTION_READ, _OWNER))
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute(
