@@ -14,6 +14,7 @@ from cloud_agent.schemas.notification_state import (
     encode_cursor,
     notification_scope,
 )
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 
 if TYPE_CHECKING:
     import asyncpg
@@ -35,7 +36,12 @@ async def read_notification_state(
         # history nor move the baseline past a completion found by this read.
         bootstrap_at = await conn.fetchval("SELECT clock_timestamp()") if cursor is None else None
         async with conn.transaction(isolation="repeatable_read"):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+            # Planned for this owner on every read (``CUSTOM_PLANS_SQL``). The
+            # generic plan hydrated a page by walking all of the owner's
+            # conversations and reading their turns for each: with 10,000
+            # conversations, 14 s for five jobs, so the read ran into this
+            # timeout instead of taking a millisecond.
+            await conn.execute(f"SET LOCAL statement_timeout = '5s'; {CUSTOM_PLANS_SQL}")
             if cursor is None:
                 snapshot = await conn.fetchval("SELECT pg_current_snapshot()::text")
                 cursor = NotificationStateCursor(

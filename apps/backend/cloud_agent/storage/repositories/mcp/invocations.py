@@ -10,6 +10,7 @@ from cloud_agent.mcp.models import Capability, CapabilityKind
 from cloud_agent.storage._sql.mcp import mcp_binding_row
 from cloud_agent.storage._sql.mcp_maintenance import ALLOW_GROUP_PAGE, pending_allow_groups
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency, residency_fence_sql
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import load_json as _load_json
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase, logger
 
@@ -204,6 +205,12 @@ class InvocationsMixin(McpRepositoryBase):
         so new calls cannot shift rows between pages. A pending state filter
         omits calls whose deadline has passed, even before the expiry worker
         persists that transition. Reads never change invocation state.
+
+        A read of all the owner's calls, such as the pending inbox every tab
+        polls, is planned for the owner every time (``CUSTOM_PLANS_SQL``). Its
+        generic plan gathered every job the owner has ever run before reading
+        a call: with 50,000 jobs, 150 ms instead of half a millisecond. A job
+        or a conversation narrows the read to its own calls in either plan.
         """
         clauses: list[str] = []
         params: list[Any] = []
@@ -230,14 +237,17 @@ class InvocationsMixin(McpRepositoryBase):
             clauses.append(f"id < ${len(params)}")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(max(1, min(limit, 200)))
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"""
+        query = f"""
                 SELECT * FROM agent_mcp_invocations {where}
                 ORDER BY id DESC LIMIT ${len(params)}
-                """,
-                *params,
-            )
+                """
+        async with self._pool.acquire() as conn:
+            if user_id is None or job_id is not None or thread_id is not None:
+                rows = await conn.fetch(query, *params)
+            else:
+                async with conn.transaction(readonly=True):
+                    await conn.execute(CUSTOM_PLANS_SQL)
+                    rows = await conn.fetch(query, *params)
         return [dict(row) for row in rows]
 
     async def decide_mcp_invocation(
