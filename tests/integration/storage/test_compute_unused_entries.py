@@ -27,7 +27,7 @@ async def _account(repo, connection_id: str, provider_id: str = "cloudlab") -> d
     )
 
 
-async def _setup(repo, profile_id: str) -> dict:
+async def _setup(repo, profile_id: str, *, ready: bool = True, request_id: str = "old") -> dict:
     return await repo.save_deployment_profile(
         profile_id=profile_id,
         label="Server setup",
@@ -35,7 +35,11 @@ async def _setup(repo, profile_id: str) -> dict:
             "deployment_sha": "a" * 40,
             "deploy_root": "/opt/cloud-agent",
             "files": [],
-            "automatic_setup": {"ready": True, "endpoint": {"model_port": 8002}},
+            "automatic_setup": {
+                "request_id": request_id,
+                "ready": ready,
+                "endpoint": {"model_port": 8002},
+            },
         },
         source_bundle=b"bundle",
         source_sha256="b" * 64,
@@ -74,6 +78,20 @@ async def _end(repo, allocation_id: str) -> None:
     await repo.observe_allocation(
         allocation_id=allocation_id,
         observation={"observed_state": "terminated", "scope_complete": True},
+    )
+
+
+async def _settle_acquisition(repo, allocation_id: str) -> None:
+    """The worker gives the server's acquisition up, as after a refusal it cannot pass."""
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed is not None and claimed["allocation_id"] == allocation_id
+    assert await repo.finish_operation(
+        operation_id=claimed["id"],
+        generation=claimed["generation"],
+        worker_id="worker",
+        state="failed",
+        step="failed",
+        message="refused",
     )
 
 
@@ -169,24 +187,88 @@ async def test_a_changed_or_missing_account_is_not_removed(db, store):
     assert await _refusal(missing) is ConflictCode.RECORD_NOT_FOUND
 
 
-async def test_a_setup_that_only_ended_servers_used_is_removed(db, store):
+async def test_a_setup_stays_until_its_server_ended_and_deploys_nothing(db, store):
     repo = store.compute_resources
     await _setup(repo, "old-setup")
     allocation_id = await _server(repo, profile_id="old-setup")
 
     live = _remove_setup(repo, "old-setup")
     assert await _refusal(live) is ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER
-
+    # Observed gone, but its acquisition may still run and read the setup.
     await _end(repo, allocation_id)
+    deploying = _remove_setup(repo, "old-setup")
+    assert await _refusal(deploying) is ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER
+
+    await _settle_acquisition(repo, allocation_id)
     removed = await _remove_setup(repo, "old-setup")
 
     assert removed["id"] == "old-setup"
     assert removed["configuration"]["automatic_setup"]["endpoint"] == {"model_port": 8002}
     assert "source_bundle" not in removed and "secret_ciphertext" not in removed
     assert await repo.get_deployment_profile("old-setup") is None
-    # The ended server keeps its own copy of what it was deployed with.
+    # The ended server's record still names the setup it was deployed with.
     allocation = await repo.get_allocation(allocation_id)
     assert allocation["deployment_profile"]["id"] == "old-setup"
+
+
+async def test_a_setup_its_saved_request_is_still_preparing_stays(db, store):
+    repo = store.compute_resources
+    await _setup(repo, "preparing", ready=False, request_id="current")
+    await _setup(repo, "abandoned", ready=False, request_id="earlier")
+    await _setup(repo, "prepared", ready=True, request_id="current")
+    await repo.set_provider_defaults(
+        "automatic_setup", {"request": {"request_id": "current"}, "source_commit": "a" * 40}
+    )
+
+    pending = _remove_setup(repo, "preparing")
+    assert await _refusal(pending) is ConflictCode.DEPLOYMENT_PROFILE_PENDING
+    # A run an earlier request left unfinished can never be completed.
+    await _remove_setup(repo, "abandoned")
+    await _remove_setup(repo, "prepared")
+    # Starting a new setup request lets the unfinished one go.
+    await repo.set_provider_defaults(
+        "automatic_setup", {"request": {"request_id": "next"}, "source_commit": "a" * 40}
+    )
+    await _remove_setup(repo, "preparing")
+    assert not await repo.list_deployment_profiles()
+
+
+async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(db, store):
+    repo = store.compute_resources
+    await _account(repo, "cloud")
+    await _account(repo, "key", provider_id="existing_ssh")
+    async with db.acquire() as conn:
+        await conn.execute("UPDATE agent_compute_connections SET status='verified'")
+    await _setup(repo, "chosen")
+    # Read by the policy save, then removed before it reserves the route.
+    snapshot = _snapshot("chosen")
+    await _remove_setup(repo, "chosen")
+
+    saved = repo.update_cloudlab_autoscaling(
+        expected_revision=0,
+        policy={
+            "enabled": False,
+            "min_hosts": 0,
+            "max_hosts": 1,
+            "connection_id": "cloud",
+            "ssh_connection_id": "key",
+            "configuration": {},
+            "deployment_profiles": ["chosen"],
+            "sandbox_storage_path": None,
+            "renewal_policy": {},
+            "slot_policy": {},
+            "scale_up_sustain_seconds": 120,
+            "scale_down_idle_seconds": 3600,
+            "cooldown_seconds": 600,
+            "scale_down_enabled": False,
+        },
+        profile_snapshots={"chosen": snapshot},
+        requested_by="admin",
+    )
+
+    assert await _refusal(saved) is ConflictCode.DEPLOYMENT_PROFILE_REMOVED
+    assert not await repo.list_reserved_deployment_profiles()
+    assert (await repo.get_cloudlab_autoscaling())["policy"]["deployment_profiles"] == []
 
 
 async def test_autoscaling_keeps_the_setups_it_may_deploy(db, store):

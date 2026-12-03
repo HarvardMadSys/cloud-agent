@@ -75,21 +75,39 @@ def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
     return tunnel_leftovers(row["id"], model=endpoint.get("model_port") is not None)
 
 
+#: The deploys that read a server's stored setup even once its machine was
+#: observed gone, as ``ProfilesMixin.remove_deployment_profile`` counts them.
+_DEPLOYING = ({"acquire", "upgrade", "rotate"}, {"pending", "running", "waiting", "unknown"})
+
+
 def setup_view(
-    row: dict[str, Any], *, servers: list[dict[str, Any]], autoscaling: bool
+    row: dict[str, Any],
+    *,
+    servers: list[dict[str, Any]],
+    autoscaling: bool,
+    pending_request: str | None,
 ) -> dict[str, Any]:
-    """One saved setup, and whether a server that has not ended or autoscaling keeps it."""
+    """One saved setup, and whether a server, autoscaling or its own setup run keeps it."""
     automatic = row["configuration"].get("automatic_setup")
+    ready = (automatic or {}).get("ready", True)
+    # The saved request's run is still preparing it; that run activates it.
+    pending = bool(
+        automatic
+        and not ready
+        and pending_request is not None
+        and automatic.get("request_id") == pending_request
+    )
     return {
         "id": row["id"],
         "label": row["label"],
         "revision": row["revision"],
         "automatic": automatic is not None,
-        "ready": (automatic or {}).get("ready", True),
+        "ready": ready,
+        "pending": pending,
         "created_at": row.get("created_at"),
         "servers": servers,
         "autoscaling": autoscaling,
-        "removable": not servers and not autoscaling,
+        "removable": not servers and not autoscaling and not pending,
         "control_plane": control_plane_leftovers(row),
     }
 
@@ -272,17 +290,30 @@ class ComputeCommands:
         autoscaling = set(await self.repository.list_reserved_deployment_profiles())
         policy = (await self.repository.get_cloudlab_autoscaling())["policy"]
         autoscaling.update(policy.get("deployment_profiles") or [])
+        request = (await self.repository.provider_defaults("automatic_setup")).get("request")
+        kinds, states = _DEPLOYING
+        deploying = {
+            operation["allocation_id"]
+            for operation in await self.repository.list_operations()
+            if operation["kind"] in kinds and operation["state"] in states
+        }
         servers: dict[str, list[dict[str, Any]]] = {}
         for allocation in await self.repository.list_allocations():
             profile_id = (allocation.get("deployment_profile") or {}).get("id")
-            if profile_id and allocation.get("observed_state") not in {"terminated", "absent"}:
+            ended = allocation.get("observed_state") in {"terminated", "absent"}
+            if profile_id and (not ended or allocation["id"] in deploying):
                 servers.setdefault(profile_id, []).append(
                     {"id": allocation["id"], "name": allocation["name"]}
                 )
         return {
             "setups": [
                 setup_view(
-                    row, servers=servers.get(row["id"], []), autoscaling=row["id"] in autoscaling
+                    row,
+                    servers=servers.get(row["id"], []),
+                    autoscaling=row["id"] in autoscaling,
+                    pending_request=(
+                        request.get("request_id") if isinstance(request, dict) else None
+                    ),
                 )
                 for row in rows
             ]

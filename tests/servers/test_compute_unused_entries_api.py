@@ -45,6 +45,8 @@ def _removable(repo) -> None:
             for server in repo.allocations.values()
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER)
+        if not row["configuration"].get("automatic_setup", {}).get("ready", True):
+            raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_PENDING)
         del repo.profiles[profile_id]
         return {k: v for k, v in row.items() if k not in {"source_bundle", "secret_ciphertext"}}
 
@@ -52,7 +54,9 @@ def _removable(repo) -> None:
     repo.remove_deployment_profile = remove_deployment_profile
 
 
-def _automatic(repo, profile_id: str, *, model_port: int | None) -> None:
+def _automatic(
+    repo, profile_id: str, *, model_port: int | None, ready: bool = True, request: str = "old"
+) -> None:
     repo.profiles[profile_id] = {
         "id": profile_id,
         "label": "Automatic Cloud Agent server 1",
@@ -62,7 +66,11 @@ def _automatic(repo, profile_id: str, *, model_port: int | None) -> None:
         "configuration": {
             "deployment_sha": "d" * 40,
             "deploy_root": f"/opt/cloud-agent-{profile_id}",
-            "automatic_setup": {"ready": True, "endpoint": {"model_port": model_port}},
+            "automatic_setup": {
+                "request_id": request,
+                "ready": ready,
+                "endpoint": {"model_port": model_port},
+            },
         },
         "revision": 2,
         "created_at": datetime(2026, 12, 1, tzinfo=UTC),
@@ -147,7 +155,10 @@ async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_ap
     client, repo, _app = compute_api
     _automatic(repo, "auto-unused", model_port=8002)
     _automatic(repo, "auto-autoscaled", model_port=None)
+    _automatic(repo, "auto-preparing", model_port=8002, ready=False, request="current")
+    _automatic(repo, "auto-abandoned", model_port=8002, ready=False, request="earlier")
     repo.autoscaling["policy"]["deployment_profiles"] = ["auto-autoscaled"]
+    await repo.set_provider_defaults("automatic_setup", {"request": {"request_id": "current"}})
     await allocation(client)
 
     setups = await _setups(client)
@@ -160,6 +171,44 @@ async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_ap
     assert (unused["removable"], unused["automatic"], unused["ready"]) == (True, True, True)
     assert unused["revision"] == 2
     assert unused["control_plane"] == tunnel_leftovers("auto-unused", model=True)
+    # The saved request's run is still preparing one; an earlier run left the other.
+    preparing, abandoned = setups["auto-preparing"], setups["auto-abandoned"]
+    assert (preparing["pending"], preparing["removable"]) == (True, False)
+    assert (abandoned["pending"], abandoned["removable"]) == (False, True)
+    assert not unused["pending"] and not abandoned["ready"]
+
+
+async def test_a_server_observed_gone_keeps_its_setup_while_it_still_deploys(compute_api):
+    client, repo, _app = compute_api
+    _body, operation = await allocation(client)
+    repo.allocations[operation["allocation_id"]]["observed_state"] = "terminated"
+
+    deploying = (await _setups(client))["kata"]
+    repo.operations[operation["id"]]["state"] = "failed"
+    settled = (await _setups(client))["kata"]
+
+    assert [server["id"] for server in deploying["servers"]] == [operation["allocation_id"]]
+    assert not deploying["removable"]
+    assert (settled["servers"], settled["removable"]) == ([], True)
+
+
+async def test_a_setup_still_being_prepared_is_kept_and_the_reason_given(compute_api):
+    client, repo, _app = compute_api
+    _removable(repo)
+    _automatic(repo, "auto-preparing", model_port=8002, ready=False, request="current")
+
+    response = await client.request(
+        "DELETE",
+        "/admin/agent/compute-deployment-profiles/auto-preparing",
+        headers=ADMIN,
+        json={"expected_revision": 2},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "deployment_profile_pending"
+    assert "start a new setup" in response.json()["detail"]["message"]
+    assert "auto-preparing" in repo.profiles
+    assert not _removals(repo)
 
 
 async def test_removing_an_automatic_setup_names_the_accounts_it_left(compute_api):

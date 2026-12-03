@@ -28,7 +28,12 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ),
     ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER: (
         409,
-        "A server that has not ended still uses this setup; release it first.",
+        "A server that has not ended, or is still being deployed, uses this setup; "
+        "release it first.",
+    ),
+    ConflictCode.DEPLOYMENT_PROFILE_PENDING: (
+        409,
+        "This setup is still being prepared; finish it, or start a new setup, first.",
     ),
     ConflictCode.DEPLOYMENT_PROFILE_REMOVED: (
         409,

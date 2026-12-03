@@ -39,6 +39,7 @@ class ConflictCode(StrEnum):
     DEPLOYMENT_PROFILE_EXISTS = "deployment_profile_exists"
     DEPLOYMENT_PROFILE_HAS_SERVER = "deployment_profile_has_server"
     DEPLOYMENT_PROFILE_IN_USE = "deployment_profile_in_use"
+    DEPLOYMENT_PROFILE_PENDING = "deployment_profile_pending"
     DEPLOYMENT_PROFILE_REMOVED = "deployment_profile_removed"
     DEPLOYMENT_PROFILE_RESERVED = "deployment_profile_reserved"
     ENROLLMENT_TOKEN_REMOVED = "enrollment_token_removed"

@@ -115,8 +115,17 @@ class ComputeRepositoryBase:
             profile["id"],
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_IN_USE)
-        # A stored setup deploys from its row. The caller read it before this
-        # fence, and removal (``remove_deployment_profile``) takes the fence too.
+        await self._require_stored_profile(conn, profile)
+
+    async def _require_stored_profile(self, conn: Any, profile: dict[str, Any]) -> None:
+        """Refuse a snapshot of a stored setup whose row is gone.
+
+        A stored setup deploys from its row: its bundle, inputs and keys. The
+        caller read it before taking the compute fence, which removal
+        (``remove_deployment_profile``) takes too, so this sees any removal
+        that committed in between.
+        """
+        profile_id = profile.get("id")
         if (
             profile_id
             and profile.get("source_bundle") == f"stored-profile:{profile_id}:bundle"
