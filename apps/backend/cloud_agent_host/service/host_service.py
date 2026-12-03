@@ -52,6 +52,7 @@ from cloud_agent_host.service.host_capabilities import (
     claim_attestation,
 )
 from cloud_agent_host.service.host_control import (
+    WorkWait,
     claim_payload,
     release_turn,
     wait_for_work,
@@ -125,6 +126,9 @@ class _WorkWaiter:
     interval, so what the control plane cannot signal is found at the next
     claim. Sleeps instead when a wait fails. Each wait and each such sleep
     lasts a random half to all of the interval (:func:`_jittered`).
+
+    :attr:`answer` is the last wait's answer, which also says which environment
+    run is announced; ``None`` before the first and after one that failed.
     """
 
     def __init__(
@@ -133,7 +137,7 @@ class _WorkWaiter:
         self._base_url = base_url
         self._interval_s = interval_s
         self._client = client
-        self._token: str | None = None
+        self.answer: WorkWait | None = None
 
     def wait(self, host_credential: str) -> None:
         """Return when the host should claim again."""
@@ -142,15 +146,15 @@ class _WorkWaiter:
             return
         interval_s = _jittered(self._interval_s)
         try:
-            self._token = wait_for_work(
+            self.answer = wait_for_work(
                 base_url=self._base_url,
                 host_credential=host_credential,
-                since=self._token,
+                since=None if self.answer is None else self.answer.token,
                 timeout_s=interval_s,
                 client=self._client,
             )
         except Exception as exc:
-            self._token = None
+            self.answer = None
             logger.warning(
                 "agent_work_wait_failed",
                 extra={"event": "agent_work_wait_failed", "error": str(exc)[:300]},
@@ -1026,7 +1030,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
                 # the poll must not spend a slot.
                 operation_profiling.discard(measurement)
                 if environment_tests is not None:
-                    environment_tests.poll(pool.credential, attestation)
+                    environment_tests.poll(pool.credential, attestation, work.answer)
                 work.wait(pool.credential)
                 continue
 

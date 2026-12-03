@@ -19,6 +19,7 @@ from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
 from cloud_agent.storage.repositories.environments import retire_changed_snapshots
 from cloud_agent.storage.repositories.environments.installations import (
     lock_environment_snapshots,
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     import asyncpg
+
+    from cloud_agent.ports.change_wakes import ChangeWakes
 
 #: What a runner reports after it was handed a snapshot for a new workspace.
 SNAPSHOT_OUTCOMES = frozenset(
@@ -103,9 +106,14 @@ def _ref(row: Mapping[str, Any]) -> dict[str, Any]:
 class PostgresEnvironmentSnapshotRepository:
     """Snapshot matching, build queueing, receipts and cleanup over one pool."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Reuse the assembled persistence pool."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes | None = None) -> None:
+        """Reuse the assembled persistence pool.
+
+        ``wakes`` is told of each build this queues once it has committed;
+        without one, each is notified at once (``PostgresChangeWakes``).
+        """
         self._pool = pool
+        self._wakes: ChangeWakes = wakes if wakes is not None else PostgresChangeWakes(pool)
         # The last owner maintenance checked for changed installations; the
         # next pass goes on after them.
         self._checked_owner = ""
@@ -238,7 +246,9 @@ class PostgresEnvironmentSnapshotRepository:
                 snapshot_id,
                 run_id,
             )
-            return snapshot_id
+        # Committed: the idle hosts that would claim it hear of it now.
+        await self._wakes.committed(environment_runs=(run_id,))
+        return snapshot_id
 
     async def capture_target(self, run: Mapping[str, Any], host: str) -> dict[str, Any] | None:
         """What a host that just claimed ``run`` should save, if anything.

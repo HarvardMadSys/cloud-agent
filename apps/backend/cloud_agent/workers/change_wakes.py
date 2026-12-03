@@ -25,7 +25,12 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.change_wakes import JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL
+from cloud_agent.ports.change_wakes import (
+    JOB_EVENTS_CHANNEL,
+    OWNER_CHANGES_CHANNEL,
+    WORK_CHANNEL,
+    environment_run_payload,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -33,6 +38,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.change_wakes import OwnerChange
     from cloud_agent.workers.job_event_signal import JobEventSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+    from cloud_agent.workers.work_signal import WorkSignal
 
 logger = get_logger(__name__)
 
@@ -105,19 +111,26 @@ class ProcessWakes:
         self.outbox = outbox
         self._job_events: JobEventSignal | None = None
         self._owner_changes: OwnerChangeSignal | None = None
+        self._work: WorkSignal | None = None
 
     def serve(
         self,
         *,
         job_events: JobEventSignal | None = None,
         owner_changes: OwnerChangeSignal | None = None,
+        work: WorkSignal | None = None,
     ) -> None:
         """Wake the waiters of this process's own signals at once, from now on."""
         self._job_events = job_events
         self._owner_changes = owner_changes
+        self._work = work
 
     async def committed(
-        self, *, job_events: Iterable[str] = (), owner_changes: Iterable[OwnerChange] = ()
+        self,
+        *,
+        job_events: Iterable[str] = (),
+        owner_changes: Iterable[OwnerChange] = (),
+        environment_runs: Iterable[str] = (),
     ) -> None:
         """Wake this process's streams of these changes now, and hold them for the others."""
         for job_id in job_events:
@@ -128,3 +141,8 @@ class ProcessWakes:
             if self._owner_changes is not None:
                 self._owner_changes.changed(change.user_id, change.kind, change.row_id)
             self.outbox.add(OWNER_CHANGES_CHANNEL, change.payload())
+        for run_id in environment_runs:
+            payload = environment_run_payload(run_id)
+            if self._work is not None:
+                self._work.notified(payload)
+            self.outbox.add(WORK_CHANNEL, payload)

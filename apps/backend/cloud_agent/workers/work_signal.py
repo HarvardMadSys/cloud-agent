@@ -40,6 +40,21 @@ leave the earlier change with nobody to pass it on.
 The token a host passes back is this process's own, so it assumes what the
 lifespan already does: one main API process. Its reaper and maintenance loops
 run once per process, and a second one would renew every grant twice.
+
+An environment run, a test or a prebuild, is announced on the same channel by
+the writer that queued it, once its transaction has committed (``!`` and the
+run's id, ``cloud_agent.ports.change_wakes``). Every wait's answer says which
+announced run no claim has taken yet (:meth:`WorkSignal.environment_token`),
+and an idle host asks for an environment run when one was announced after its
+own last claim that found none, and otherwise once a minute
+(``cloud_agent_host.environment_tests``), where every idle host asked every
+five seconds before. The announcement also wakes one waiting host that claims
+environment runs and runs none, the one whose wait ends soonest; when that host
+cannot take the run, the others find it announced in their next answers. Each
+environment claim's answer comes back here
+(:meth:`WorkSignal.environment_claim_answered`): the run it took is announced no
+more, and the host that took it is not woken for another until its next claim,
+which it sends only when that run is over.
 """
 
 from __future__ import annotations
@@ -51,7 +66,9 @@ import secrets
 import time
 from collections import deque
 
-CHANNEL = "agent_work_available"
+from cloud_agent.ports.change_wakes import ENVIRONMENT_RUN_PREFIX, WORK_CHANNEL
+
+CHANNEL = WORK_CHANNEL
 
 #: Hosts woken at once for a change any host may take. When the woken host can
 #: take the work, its claim is the only one the change costs; when it cannot,
@@ -68,6 +85,14 @@ CLAIM_ANSWER_S = 1.0
 #: What starts a payload that names a turn rather than a host (``0129``). No host
 #: name can start with it (``HOST_NAME_PATTERN``).
 TURN_PREFIX = ":"
+
+#: The most environment runs kept announced at once. Past this the one
+#: announced longest ago is forgotten, and left to the hosts' minute.
+ENVIRONMENT_RUNS = 4096
+
+#: The most hosts known to claim environment runs. Past this the one heard
+#: from longest ago is forgotten until its next environment claim.
+ENVIRONMENT_HOSTS = 4096
 
 #: The most changes kept open at once. A change is open until a claim takes its
 #: turn or every waiting host has tried; past this the oldest is forgotten, and
@@ -122,6 +147,15 @@ class WorkSignal:
         #: first: by generation, the turn each announced, or ``None`` for a
         #: notification that named none.
         self._open: dict[int, str | None] = {}
+        #: Environment runs announced that no claim has taken yet, oldest
+        #: first: by run id, the number of the announcement. ``None`` stands
+        #: for whatever was queued while nothing here listened (a start, a
+        #: listener lost), which every host looks for once.
+        self._environment_generation = 1
+        self._environment_runs: dict[str | None, int] = {None: 1}
+        #: Hosts that claim environment runs, and whether each may take one
+        #: now: not from a claim that took one until its next claim.
+        self._environment_hosts: dict[str, bool] = {}
 
     def token_for(self, host: str | None) -> str:
         """The token ``host`` passes back to wait for a newer one."""
@@ -226,9 +260,64 @@ class WorkSignal:
                 self._woken[host] = (generation, time.monotonic())
         self._expire()
 
+    def environment_token(self) -> str | None:
+        """What a wait's answer says about environment runs.
+
+        ``None`` when no run announced waits for a claim. Otherwise this
+        process and the number of the newest announcement no claim has taken:
+        a host whose last environment claim that found nothing was sent with
+        that number or a later one has looked for it already.
+        """
+        if not self._environment_runs:
+            return None
+        return f"{self._instance}:{max(self._environment_runs.values())}"
+
+    def environment_notified(self, run_id: str | None) -> None:
+        """An environment run was queued: announce it, and wake one host that may take it.
+
+        The host woken is the one whose wait ends soonest among those that
+        claim environment runs and run none. Its wait's answer carries the
+        announcement, and so does every other host's next one.
+        """
+        self._expire()
+        self._environment_generation += 1
+        self._environment_runs.pop(run_id, None)
+        self._environment_runs[run_id] = self._environment_generation
+        while len(self._environment_runs) > ENVIRONMENT_RUNS:
+            del self._environment_runs[next(iter(self._environment_runs))]
+        candidates = [
+            parked
+            for host, waits in self._waits.items()
+            if host is not None and self._environment_hosts.get(host) and host not in self._woken
+            for parked in waits
+            if not parked.woken.is_set()
+        ]
+        if candidates:
+            min(candidates, key=lambda parked: parked.deadline).woken.set()
+
+    def environment_claim_answered(self, host: str, *, claimed: str | None) -> None:
+        """An environment claim by ``host`` answered, with the run it took or with nothing.
+
+        The run taken is announced no more. A host that took one is not woken
+        for the next until a claim of its finds nothing: it claims again only
+        once its run is over.
+        """
+        self._expire()
+        self._environment_hosts.pop(host, None)
+        self._environment_hosts[host] = claimed is None
+        while len(self._environment_hosts) > ENVIRONMENT_HOSTS:
+            del self._environment_hosts[next(iter(self._environment_hosts))]
+        if claimed is not None:
+            self._environment_runs.pop(claimed, None)
+
     def notified(self, payload: str) -> None:
-        """Work may have appeared: for the host the payload names, or the turn any host may take."""
-        if payload.startswith(TURN_PREFIX):
+        """Work may have appeared: for the host the payload names, or the turn any host may take.
+
+        Or an environment run was queued (``!`` and its id).
+        """
+        if payload.startswith(ENVIRONMENT_RUN_PREFIX):
+            self.environment_notified(payload.removeprefix(ENVIRONMENT_RUN_PREFIX) or None)
+        elif payload.startswith(TURN_PREFIX):
             self.notify(turn=payload.removeprefix(TURN_PREFIX) or None)
         else:
             self.notify(payload or None)
@@ -247,6 +336,10 @@ class WorkSignal:
         self._spares.clear()
         for key in list(self._waits):
             self._release(key)
+        # An environment run queued meanwhile went unannounced too: every host
+        # looks once.
+        self._environment_generation += 1
+        self._environment_runs = {None: self._environment_generation}
 
     def _seen(self, since: str | None, host: str | None) -> int | None:
         """The host-less generation ``since`` names, when that is all it is behind on."""

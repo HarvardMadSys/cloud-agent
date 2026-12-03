@@ -53,6 +53,12 @@ EVENT_WRITERS = {
     "repositories/attempt_commands/reaper.py": "test_job_event_notify.py",
     "repositories/sandbox_incidents.py": "test_sandbox_incidents_store.py",
 }
+#: Every module that queues an environment run, announcing it once its
+#: transaction has committed, and the dbtest module that shows it does.
+ENVIRONMENT_RUN_WRITERS = {
+    "repositories/environments/__init__.py": "test_environment_run_announcements.py",
+    "repositories/environment_snapshots.py": "test_environment_run_announcements.py",
+}
 
 
 class Clock:
@@ -183,6 +189,24 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
             assert "self._wakes.committed(" in text, f"{relative} stores events and wakes nobody"
     assert inserts == {"_sql/events.py"}, "an event row is written only by insert_event"
     assert writers == set(EVENT_WRITERS)
+
+
+def test_every_module_that_queues_an_environment_run_announces_it():
+    """Idle hosts claim one when it is announced, and otherwise once a minute.
+
+    A new place that queues one belongs in ``ENVIRONMENT_RUN_WRITERS`` once it
+    announces the run after its commit, with a test that shows it does.
+    """
+    writers = set()
+    for path in STORAGE.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "INSERT INTO agent_environment_runs" in text:
+            relative = path.relative_to(STORAGE).as_posix()
+            writers.add(relative)
+            assert "self._wakes.committed(environment_runs=" in text, f"{relative} announces none"
+    assert writers == set(ENVIRONMENT_RUN_WRITERS)
+    for module in set(ENVIRONMENT_RUN_WRITERS.values()):
+        assert (STORAGE.parents[3] / "tests/integration/storage" / module).is_file()
 
 
 class _JoblessConnection:

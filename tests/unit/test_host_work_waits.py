@@ -35,9 +35,13 @@ def _draws(monkeypatch: pytest.MonkeyPatch, values: list[float]) -> list[tuple[f
 def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
     sleeps: list[float] = []
     asked: list[tuple[str | None, float]] = []
-    answers: list[Any] = ["token-1", claimed_job.ClaimUnreachable("connection reset"), "token-2"]
+    answers: list[Any] = [
+        host_service.WorkWait("token-1"),
+        claimed_job.ClaimUnreachable("connection reset"),
+        host_service.WorkWait("token-2"),
+    ]
 
-    def wait(**kwargs: Any) -> str:
+    def wait(**kwargs: Any) -> host_service.WorkWait:
         asked.append((kwargs["since"], kwargs["timeout_s"]))
         answer = answers.pop(0)
         if isinstance(answer, Exception):
@@ -48,9 +52,13 @@ def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
     monkeypatch.setattr(host_service, "wait_for_work", wait)
     drawn = _draws(monkeypatch, [1.0, 0.6, 0.9])
     waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0)
+    held: list[host_service.WorkWait | None] = []
 
     for _ in range(3):
         waiter.wait("cred")
+        held.append(waiter.answer)
+    # The last answer is what the environment poll reads; a failure leaves none.
+    assert held == [host_service.WorkWait("token-1"), None, host_service.WorkWait("token-2")]
     # The token is dropped with the failure: a control plane that restarted
     # meanwhile answers a missing one at once rather than waiting it out.
     assert asked == [(None, 5.0), ("token-1", 3.0), (None, 4.5)]

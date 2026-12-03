@@ -100,7 +100,10 @@ async def test_work_any_host_may_take_wakes_one_host_and_its_empty_claim_the_nex
 
     assert [claim["host"] for claim in store.claims] == ["runner-a"]
     response = await asyncio.wait_for(parked["runner-b"], 5)
-    assert response.json() == {"token": signal.token_for("runner-b")}
+    assert response.json() == {
+        "token": signal.token_for("runner-b"),
+        "environment": signal.environment_token(),
+    }
 
 
 async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_client, claims):
@@ -146,5 +149,8 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
     await _claim(async_client, headers, "runner-a")
 
     response = await asyncio.wait_for(parked["runner-b"], 5)
-    assert response.json() == {"token": signal.token_for("runner-b")}
+    assert response.json() == {
+        "token": signal.token_for("runner-b"),
+        "environment": signal.environment_token(),
+    }
     assert open_changes(signal) == 1, "the restore is still open"

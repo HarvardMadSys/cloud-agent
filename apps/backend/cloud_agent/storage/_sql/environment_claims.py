@@ -4,9 +4,11 @@ Extracted from ``environments.py``, which the module-size ratchet (#771) does
 not let grow, so the claim path lives in its own module and that one keeps the
 headroom it needs for the rest of the repository.
 
-Every idle environment-capable host claims at least every five seconds, and
-the maintenance pass repeats the queued scan every thirty. The empty-queue case
-is therefore the common one, and it must cost one round trip and take no lock:
+Every idle environment-capable host claims when a run it has not looked for is
+announced (``cloud_agent.workers.work_signal``) and at least once a minute, or
+every five seconds while it has no wait's answer to say what was announced,
+and the maintenance pass repeats the queued scan every thirty. The empty-queue case is
+therefore the common one, and it must cost one round trip and take no lock:
 migration ``0091`` adds the partial index the scan reads, and the pre-check
 below answers an empty queue before the transaction that locks the host row,
 which conflicts with that same host's heartbeat (issue #775). The locked path

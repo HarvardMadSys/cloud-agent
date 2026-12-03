@@ -22,13 +22,20 @@ class RecordedWakes:
     def __init__(self) -> None:
         self.job_events: list[str] = []
         self.owner_changes: list[OwnerChange] = []
+        self.environment_runs: list[str] = []
 
     async def committed(
-        self, *, job_events: Iterable[str] = (), owner_changes: Iterable[OwnerChange] = ()
+        self,
+        *,
+        job_events: Iterable[str] = (),
+        owner_changes: Iterable[OwnerChange] = (),
+        environment_runs: Iterable[str] = (),
     ) -> None:
         self.job_events.extend(job_events)
         self.owner_changes.extend(owner_changes)
+        self.environment_runs.extend(environment_runs)
 
     def clear(self) -> None:
         self.job_events.clear()
         self.owner_changes.clear()
+        self.environment_runs.clear()

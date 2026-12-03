@@ -780,9 +780,9 @@ def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
     app.dependency_overrides[host_profiling.authenticate_host] = _authenticate
     original = host_profiling.build_policy_for_host
 
-    async def _spy(*, host: Any, reported: Any, store: Any) -> dict[str, Any]:
+    async def _spy(*, host: Any, **kwargs: Any) -> dict[str, Any]:
         seen.append(str(host.get("host")))
-        return await original(host=host, reported=reported, store=store)
+        return await original(host=host, **kwargs)
 
     host_profiling.read_host_profiling_policy.__globals__["build_policy_for_host"] = _spy
     try:
