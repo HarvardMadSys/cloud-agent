@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 #: Characters an owner's note to the agent may hold.
@@ -27,6 +28,38 @@ CheckError = Literal[
     "auth_failed",
     "failed",
 ]
+#: A host name as DNS writes one: labels of letters, digits and inner hyphens.
+_HOST_NAME = re.compile(
+    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+)
+#: A last label that makes a name no host name: all digits, or ``0x`` and at
+#: least one hex digit. Every name ``inet_aton`` reads as an IPv4 address
+#: (``127.1``, ``0177.0.0.1``, ``0x7f.1``) ends in one, and so do some it
+#: refuses (``127.08``, ``example.127``, a number too large for its place):
+#: those are refused too, since no top-level domain is a number. A bare
+#: ``0x`` is not one: glibc's ``inet_aton`` refuses it, so ``127.0x`` is a
+#: name to resolve.
+_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]+")
+
+
+def require_host_name(name: str) -> str:
+    """Return ``name`` if a check may resolve it as a host name, or refuse it.
+
+    ``name`` comes lowercased and without its trailing dot. Saving an address
+    and checking a server apply this one rule, so a check never resolves a
+    name a save would refuse: one saved before the rule, such as ``8.8``,
+    which a resolver reads as 8.0.0.8, would otherwise be pinned to an
+    address its owner never wrote as one.
+    """
+    if not _HOST_NAME.fullmatch(name):
+        raise ValueError("Enter a host name or an IPv4 address")
+    if _NUMBER.fullmatch(name.rpartition(".")[2]):
+        # No example address: the documentation ranges are ones this field refuses.
+        raise ValueError(
+            "Write an IPv4 address as four decimal numbers from 0 to 255 with no "
+            "leading zeros; a host name cannot end in a number"
+        )
+    return name
 
 
 class SshServerConflict(Exception):
@@ -50,4 +83,5 @@ __all__ = [
     "CheckError",
     "SshServerConflict",
     "SshServerUnavailable",
+    "require_host_name",
 ]

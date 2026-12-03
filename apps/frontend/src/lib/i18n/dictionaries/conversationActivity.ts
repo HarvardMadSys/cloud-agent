@@ -82,7 +82,8 @@ export const conversationActivityEn = {
   'activityWindow.subagentsOverview': 'Subagents overview',
   'activityWindow.subagents': 'Subagents',
   'activityWindow.current': 'Current',
-  'activityWindow.switch': 'Switch subagent: {title}',
+  // Starts with `subagent.switch`, the words the transcript's switch shows.
+  'activityWindow.switch': 'Switch to subagent: {title}',
   'activityWindow.switchTitle': 'Switch to this subagent',
   'activityWindow.stateNotRecorded': 'Agent state not recorded',
   'activityWindow.move': 'Move tasks and subagents',

@@ -16,7 +16,9 @@ the composer offering none -- and the rules that replaced it:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -480,6 +482,128 @@ async def test_a_listing_that_fails_is_unknown_and_never_raises():
     assert _statuses(read.facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
 
 
+async def test_a_listing_nested_deeper_than_the_parser_goes_is_unreadable_and_never_raises():
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "anthropic-version" in request.headers:
+            # Well under the read bound, and deeper than the JSON parser recurses.
+            return httpx.Response(200, content=b"[" * 200_000)
+        return httpx.Response(200, json=_gateway("openai"))
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    read = await efforts_io.read_effort_facts(
+        base_url="https://provider.example/v1",
+        api_key="k",
+        models=[MAPPED],
+        resolve=resolve,
+        transport=httpx.MockTransport(answer),
+    )
+
+    assert (read.openai_failure, read.anthropic_failure) == ("", "invalid_response")
+    efforts = read.facts[MAPPED]["efforts"]
+    assert _status(efforts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
+    # The other listing's read stands.
+    assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": {"message": "upstream busy"}},
+        {"code": 503, "msg": "busy"},
+        {"data": None},
+        [],
+        None,
+    ],
+    ids=["error-object", "status-object", "data-not-a-list", "array", "null"],
+)
+async def test_a_200_that_is_not_a_model_list_reads_nothing_and_keeps_what_was_declared(body):
+    """A 200 whose body is not a model list says nothing about any model."""
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(*, openai: Any) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            listing = body if "anthropic-version" in request.headers else openai
+            return httpx.Response(200, content=json.dumps(listing).encode())
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
+
+    one = await read(openai=_gateway("openai"))
+    assert (one.openai_failure, one.anthropic_failure) == ("", "invalid_response")
+    assert one.anthropic_status == 200
+    assert _status(one.facts[MAPPED]["efforts"]["anthropic_messages"]) == (
+        "unknown",
+        [],
+        "listing_unavailable",
+    )
+    # Not "not listed": a refresh keeps what that listing declared before.
+    refreshed = efforts_io.refreshed_efforts(checks, one.facts)
+    assert refreshed is not None
+    assert refreshed.checks[MAPPED]["efforts"]["anthropic_messages"] == declared
+    assert refreshed.kept_previous
+
+    # Neither answer is a model list: there is nothing to write.
+    neither = await read(openai=body)
+    assert (neither.openai_failure, neither.anthropic_failure) == (
+        "invalid_response",
+        "invalid_response",
+    )
+    assert efforts_io.refreshed_efforts(checks, neither.facts) is None
+
+
+async def test_a_listing_still_answering_at_the_deadline_leaves_the_others_read(monkeypatch):
+    monkeypatch.setattr(efforts_io, "READ_TIMEOUT_S", 0.3)
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if "anthropic-version" in request.headers:
+            # Connected, and still answering when the read's time runs out.
+            await asyncio.sleep(30)
+            return httpx.Response(200, json=_gateway("anthropic"))
+        return httpx.Response(200, json=_gateway("openai"))
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    started = time.monotonic()
+    read = await efforts_io.read_effort_facts(
+        base_url="https://provider.example/v1",
+        api_key="k",
+        models=[MAPPED],
+        resolve=resolve,
+        transport=httpx.MockTransport(answer),
+    )
+
+    # The read still ends at its deadline, not when the slow listing does.
+    assert time.monotonic() - started < 10
+    assert (read.openai_failure, read.anthropic_failure) == ("", "unreachable")
+    efforts = read.facts[MAPPED]["efforts"]
+    assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+    assert _status(efforts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
+    # So a refresh writes what the listing that answered declared.
+    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
+    refreshed = efforts_io.refreshed_efforts(checks, read.facts)
+    assert refreshed is not None
+    assert refreshed.checks[MAPPED]["efforts"]["chat_completions"]["levels"] == [
+        "low",
+        "high",
+        "max",
+    ]
+    assert refreshed.checks[MAPPED]["efforts"]["anthropic_messages"] == declared
+
+
 async def test_a_blocked_address_reads_nothing():
     calls: list[httpx.Request] = []
 
@@ -551,6 +675,48 @@ async def test_a_read_says_the_key_was_refused_only_when_no_retry_with_it_can_he
     assert (answered.openai_failure, answered.anthropic_failure) == ("", "auth")
     assert (answered.openai_status, answered.anthropic_status) == (None, 401)
     assert not answered.key_refused(both)
+
+
+async def test_a_read_says_whether_reading_again_would_fail_the_same_way():
+    async def public(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(
+        openai: int | dict[str, Any], anthropic: int | dict[str, Any], resolve: Any = public
+    ) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            outcome = anthropic if "anthropic-version" in request.headers else openai
+            if isinstance(outcome, dict):
+                return httpx.Response(200, json=outcome)
+            return httpx.Response(outcome, json=_gateway("openai"))
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    async def private(host: str, port: int) -> list[str]:
+        return ["10.0.0.5"]
+
+    # No model list, a refusal, a redirect, a rejected request, an address a
+    # read may not use: the same key at the same Base URL gets the same again.
+    assert (await read(404, 404)).lasting()
+    assert (await read(401, 404)).lasting()
+    assert (await read(302, 400)).lasting()
+    assert (await read(200, 200, resolve=private)).lasting()
+    # A list failing for a while may answer the next read, beside anything.
+    assert not (await read(503, 404)).lasting()
+    assert not (await read(429, 401)).lasting()
+    # So may one answering a status no category covers, or an answer that is
+    # not a model list: some gateways send their errors with a 200, a passing
+    # one like this too.
+    assert not (await read(408, 404)).lasting()
+    assert not (await read({"error": {"message": "busy"}}, 404)).lasting()
+    # A list that was read did not fail.
+    assert not (await read(200, 404)).lasting()
 
 
 def _read_now(

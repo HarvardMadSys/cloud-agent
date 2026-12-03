@@ -15,11 +15,19 @@ and is serving a running, leased, unstopped turn on an enrolled host
 a rotated residency or a removed host take effect on the next request, with
 nothing to revoke.
 
-**The owner's token is used only for the conversation's own repository.**
-GitHub cannot narrow a user token to one repository, so
-:mod:`cloud_agent.source_control.github_relay_policy` does: a request about any other
-repository, or any other page, goes to GitHub with no credential at all, and
-the repository's administration, secrets, tags and branch deletion are refused.
+**The owner's token is used only for the conversation's own repository**, and
+for the reads of ``/user`` and ``/rate_limit`` that ``gh`` makes first. GitHub
+cannot narrow a user token to one repository, so
+:mod:`cloud_agent.source_control.github_relay_policy` does: a request about any
+other repository, or any other page, goes to GitHub with no credential at all.
+The policy refuses GraphQL, which can name any repository, and in the
+conversation's repository what a session may not do there: deleting a branch
+or a tag, pushing or creating any ref but a branch, an API write it does not
+list, reading the repository's administration and secrets or its security
+alerts and advisories, an API path with an empty segment or a backslash, and
+anything but git's smart HTTP protocol at its Git address. Before any
+credential is looked at, a path with a dot segment, or with an escape in the
+segments that name a repository, is refused here (:func:`_unsafe_path`).
 
 **Name resolution is a convenience, not the boundary.** A sandbox may reach
 GitHub's real addresses over the public egress, but it holds no GitHub
@@ -102,7 +110,9 @@ _HOP_HEADERS = frozenset(
 )
 
 #: Never forwarded to GitHub: each asks a server to treat the request as
-#: another method than the one the policy decided on.
+#: another method than the one the policy decided on. A name is compared with
+#: each ``_`` read as ``-``, since Rack and other CGI-style servers file
+#: ``X_HTTP_Method_Override`` and ``X-HTTP-Method-Override`` under one key.
 _METHOD_OVERRIDE_HEADERS = frozenset(
     {"x-http-method-override", "x-http-method", "x-method-override"}
 )
@@ -233,7 +243,7 @@ def _upstream_headers(request: Request, *, authorization: str | None) -> dict[st
         name: value
         for name, value in request.headers.items()
         if name.lower() not in _HOP_HEADERS
-        and name.lower() not in _METHOD_OVERRIDE_HEADERS
+        and name.lower().replace("_", "-") not in _METHOD_OVERRIDE_HEADERS
         and name.lower() != "authorization"
     }
     if authorization is not None:
