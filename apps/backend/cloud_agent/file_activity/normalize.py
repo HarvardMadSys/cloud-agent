@@ -684,13 +684,15 @@ def _codex_item(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     return item
 
 
-def _codex_status(method: str, item_status: Any) -> OperationStatus | None:
-    """What one notification proves about the item's outcome."""
+#: The notifications that announce an item: each proves something of its outcome.
+_CODEX_ITEM_METHODS = ("item/started", "item/updated", "item/completed")
+
+
+def _codex_status(method: str, item_status: Any) -> OperationStatus:
+    """What one of :data:`_CODEX_ITEM_METHODS` proves about the item's outcome."""
     if method.endswith("item/completed"):
         return "failed" if item_status in {"failed", "declined"} else "succeeded"
-    if method.endswith(("item/started", "item/updated")):
-        return "pending"
-    return None
+    return "pending"
 
 
 def _codex_item_id(item: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
@@ -706,43 +708,64 @@ def _codex_item_id(item: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
     return f"event:{payload['id']}"
 
 
-def codex_changes(payload: Mapping[str, Any]) -> tuple[str, str, CodexChange] | None:
-    """The native item a raw row records: its id, method, and this row's state.
+@dataclass(frozen=True, slots=True)
+class CodexNotification:
+    """One raw row's ``fileChange`` notification, its body decoded at most once.
 
-    ``None`` when the row is not a ``fileChange`` notification. The item's id,
-    status and type come from the projection's own small fields, so a
-    notification whose change body was clipped still keeps one identity and an
-    honest outcome. ``clipped`` on the returned record says the change list is
-    incomplete rather than empty.
+    The item's id, status and type come from the projection's own small
+    fields, so a notification whose change body was clipped still keeps one
+    identity and an honest outcome — and telling an item's notifications apart
+    decodes nothing. The bounded body is decoded only for the change list, or
+    for the item's id when the projection carries none; that decode is kept on
+    this row and read again by :meth:`change`, never repeated.
     """
-    method = str(payload.get("file_change_method") or "")
-    if _codex_status(method, None) is None:
-        return None
-    native_id, native_status, native_type = _codex_native(payload)
-    if native_type is not None and native_type != "fileChange":
-        return None
-    item = _codex_item(payload)
-    status = _codex_status(method, native_status or (item or {}).get("status"))
-    if status is None:
-        return None
-    item_id = native_id or _codex_item_id(item or {}, payload)
-    changes: list[Any] = []
-    if item is not None:
-        raw_changes = item.get("changes")
-        changes = raw_changes if isinstance(raw_changes, list) else []
-    return (
-        item_id,
-        method,
-        CodexChange(
-            item_id=item_id,
-            event_id=int(payload["id"]),
-            seq=int(payload.get("seq") or 0),
-            at=payload.get("created_at"),
+
+    payload: Mapping[str, Any]
+    method: str
+    item_id: str
+    native_status: str | None
+    #: The decoded body, when finding the item's id already needed it.
+    item: dict[str, Any] | None = None
+    decoded: bool = False
+
+    @classmethod
+    def read(cls, payload: Mapping[str, Any]) -> CodexNotification | None:
+        """The notification a raw row records; ``None`` when it is not a ``fileChange``."""
+        method = str(payload.get("file_change_method") or "")
+        if not method.endswith(_CODEX_ITEM_METHODS):
+            return None
+        native_id, native_status, native_type = _codex_native(payload)
+        if native_type is not None and native_type != "fileChange":
+            return None
+        if native_id is not None:
+            return cls(payload, method, native_id, native_status)
+        # The projection names no item, so its id is the body's own.
+        item = _codex_item(payload)
+        return cls(
+            payload, method, _codex_item_id(item or {}, payload), native_status, item, decoded=True
+        )
+
+    def change(self) -> CodexChange:
+        """This row's state of the item; ``clipped`` says its change list is incomplete."""
+        item = self.item if self.decoded else _codex_item(self.payload)
+        status = _codex_status(self.method, self.native_status or (item or {}).get("status"))
+        changes: list[Any] = []
+        if item is not None:
+            raw_changes = item.get("changes")
+            changes = raw_changes if isinstance(raw_changes, list) else []
+        return CodexChange(
+            item_id=self.item_id,
+            event_id=int(self.payload["id"]),
+            seq=int(self.payload.get("seq") or 0),
+            at=self.payload.get("created_at"),
             status=status,
             changes=changes,
-            clipped=bool(payload.get("file_change_clipped")),
-        ),
-    )
+            clipped=bool(self.payload.get("file_change_clipped")),
+        )
+
+    def operations(self, cwd: str | None) -> list[FileOperation]:
+        """The file changes this notification proves; see :func:`codex_operations`."""
+        return _codex_change_operations(self.payload, self.change(), cwd)
 
 
 def _change_without_diff(
@@ -768,10 +791,14 @@ def codex_operations(payload: Mapping[str, Any], cwd: str | None) -> list[FileOp
     A missing ``diff`` stays unknown: only a diff the notification really
     carried — including an explicitly empty one — is counted as zero.
     """
-    parsed = codex_changes(payload)
-    if parsed is None:
-        return []
-    _item_id, _method, record = parsed
+    notification = CodexNotification.read(payload)
+    return [] if notification is None else notification.operations(cwd)
+
+
+def _codex_change_operations(
+    payload: Mapping[str, Any], record: CodexChange, cwd: str | None
+) -> list[FileOperation]:
+    """The operations one notification's record of its item proves."""
     if not record.changes and record.clipped:
         # The notification was clipped: its item is known, its files are not.
         return [
