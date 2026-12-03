@@ -8,21 +8,21 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_sandbox_restore_store import (
-    _ARCHIVE_HOST,
-    _RESTORE_HOST,
-    _claim,
-    _covered,
-    _enable_archives,
-    _fence,
-    _host,
-    _receipt,
-    _reserve,
-    _settled_stopped_group,
-    _state,
-)
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    ARCHIVE_HOST as _ARCHIVE_HOST,
+    RESTORE_HOST as _RESTORE_HOST,
+    claim_on_host as _claim,
+    covered as _covered,
+    enable_archives as _enable_archives,
+    enrol_host as _host,
+    receipt as _receipt,
+    reserve as _reserve,
+    sandbox_fence as _fence,
+    settled_stopped_group as _settled_stopped_group,
+    state as _state,
+)
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError

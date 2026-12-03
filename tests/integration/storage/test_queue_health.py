@@ -7,13 +7,14 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _SHARED_HOST_CAPABILITIES,
-    _create_job,
-    _reserve_shared_chat,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+    shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.follow_ups import append_follow_up
+from tests.support.queue_health import enrol_host as _host, owned_host as _owned_host
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import number_setting
@@ -32,79 +33,6 @@ _SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 async def _age(pool):
     await pool.execute("UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '11 minutes'")
-
-
-async def _host(
-    store,
-    *,
-    host: str = "runner-a",
-    slots: int = 3,
-    capabilities: list[str] | None = None,
-    sandbox_runtime: str | None = KATA_RUNTIME,
-) -> None:
-    credential_hash = "test" if host == "runner-a" else f"{host}-credential"
-    await store.host_pool.register_host(
-        host=host,
-        credential_hash=credential_hash,
-        slots_total=slots,
-    )
-    await store.host_pool.record_host_heartbeat(
-        host=host,
-        capabilities=_SHARED_HOST_CAPABILITIES if capabilities is None else capabilities,
-        sandbox_runtime=sandbox_runtime,
-    )
-
-
-async def _owned_host(
-    pool,
-    store,
-    *,
-    host: str = "autoscaled-a",
-    slots: int = 2,
-    capabilities: list[str] | None = None,
-    sandbox_runtime: str | None = KATA_RUNTIME,
-) -> str:
-    allocation_id = f"allocation-{host}"
-    node_id = f"node-{host}"
-    await _host(
-        store,
-        host=host,
-        slots=slots,
-        capabilities=capabilities,
-        sandbox_runtime=sandbox_runtime,
-    )
-    await pool.execute(
-        """INSERT INTO agent_compute_allocations
-               (id,name,provider_id,mode,management_mode,configuration,
-                deployment_profile,policy,observed_state,scope_complete,observed_at)
-           VALUES ($1,$2,'cloudlab','provision','manage','{}'::jsonb,
-                   $3::jsonb,'{}'::jsonb,'ready',TRUE,NOW())""",
-        allocation_id,
-        f"Autoscaled {host}",
-        f'{{"id":"profile-{host}"}}',
-    )
-    await pool.execute(
-        """INSERT INTO agent_compute_nodes
-               (id,allocation_id,provider_node_id,instance_identity,name)
-           VALUES ($1,$2,$3,$3,$4)""",
-        node_id,
-        allocation_id,
-        f"provider-{host}",
-        host,
-    )
-    await pool.execute(
-        "UPDATE agent_runner_hosts SET compute_node_id=$2 WHERE host=$1",
-        host,
-        node_id,
-    )
-    await pool.execute(
-        """INSERT INTO agent_cloudlab_autoscaling_members
-               (allocation_id,deployment_profile,state)
-           VALUES ($1,$2,'active')""",
-        allocation_id,
-        f"profile-{host}",
-    )
-    return allocation_id
 
 
 class _PauseAfterAutoscalingJobsConnection:

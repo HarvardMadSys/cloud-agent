@@ -9,7 +9,6 @@ consulting the old service. These tests do not claim provider or sandbox E2E.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 
 import asyncpg
 import httpx
@@ -17,6 +16,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import db_config, reset_agent_tables
+from tests.support.independent_accounts import ADMIN as _ADMIN, mail_token as _mail_token
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.app import create_app
@@ -27,7 +27,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _EMAIL = "independent-owner@example.edu"
 _PASSWORD = "PrivateExample73!"
-_ADMIN = "test-only-independent-account-admin"
 
 
 @pytest_asyncio.fixture
@@ -69,13 +68,6 @@ async def acceptance(monkeypatch):
             yield SimpleNamespace(client=client, mails=mails, pool=pool, app=app)
     finally:
         await pool.close()
-
-
-def _mail_token(mail):
-    parsed = urlsplit(mail.link)
-    assert parsed.scheme == "https" and parsed.netloc == "agents.example"
-    assert not parsed.query
-    return parse_qs(parsed.fragment)["token"][0]
 
 
 async def _verified_login(state):

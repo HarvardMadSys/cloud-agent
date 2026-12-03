@@ -21,10 +21,22 @@ from typing import Any
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_admin_sandbox_queries import seed
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_sandbox_checkpoint_receipts import _checkpoint
+from tests.support.admin_sandboxes import seed
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import waiting_on as _waiting_on
+from tests.support.host_heartbeats import (
+    CREDENTIAL,
+    HOST,
+    beat as _beat,
+    enrolled as _enrolled,
+    hot as _hot,
+    member as _member,
+    membership as _membership,
+    observed as _observed,
+    reported as _reported,
+    retained_group as _retained,
+)
+from tests.support.sandbox_checkpoints import checkpoint as _checkpoint
 
 from cloud_agent.api import hosts
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S
@@ -39,47 +51,6 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyErro
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-HOST = "runner-one"
-CREDENTIAL = "runner-one-credential-hash"
-
-
-async def _member(db, sandbox_id: str, job: dict, *, slot: int = 0, **columns: Any) -> None:
-    """A member of ``sandbox_id``: settled, stopped, its residency released."""
-    values: dict[str, Any] = {
-        "resident_state": "stopped",
-        "native_state": "ready",
-        "context_status": "live",
-        "activation_generation": 1,
-        "process_generation": 1,
-        "residency_generation": 1,
-        "residency_status": "none",
-        "residency_lease_expires_at": None,
-        **columns,
-    }
-    names = ", ".join(values)
-    placeholders = ", ".join(f"${index}" for index in range(5, 5 + len(values)))
-    async with db.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_thread_sandbox_memberships "
-            f"(thread_id, user_id, sandbox_id, resident_slot_id, {names}) "
-            f"VALUES ($1, $2, $3, $4, {placeholders})",
-            job["thread_id"],
-            job["user_id"],
-            sandbox_id,
-            slot,
-            *values.values(),
-        )
-
-
-def _hot(*, lease_s: float = 60, **columns: Any) -> dict[str, Any]:
-    """A live member whose residency is held, for ``lease_s`` more seconds."""
-    return {
-        "resident_state": "live",
-        "residency_status": "hot",
-        "residency_lease_expires_at": datetime.now(UTC) + timedelta(seconds=lease_s),
-        **columns,
-    }
-
 
 async def _stopped_group(db, store, sandbox_id: str) -> dict:
     """A group already recorded as stopped, with its origin member released."""
@@ -90,49 +61,6 @@ async def _stopped_group(db, store, sandbox_id: str) -> dict:
         )
     await _member(db, sandbox_id, job)
     return job
-
-
-def _reported(thread_id: str, **changes: Any) -> dict[str, Any]:
-    """A member as the host lists it: stopped, at the generations ``_member`` writes."""
-    return {
-        "thread_id": thread_id,
-        "native_state": "ready",
-        "context_status": "live",
-        "activation_generation": 1,
-        "process_generation": 1,
-        "residency_generation": 1,
-        "resident_state": "stopped",
-        **changes,
-    }
-
-
-def _observed(job: dict, sandbox_id: str, *, running: bool, **changes: Any) -> dict[str, Any]:
-    """One listed group, as the heartbeat hands it to the store."""
-    return {
-        "thread_id": job["thread_id"],
-        "sandbox_id": sandbox_id,
-        "container_id": f"container-{sandbox_id}",
-        "sandbox_generation": 1,
-        "running": running,
-        "activity_active": True if running else None,
-        "idle_remaining_seconds": None,
-        "members": [_reported(job["thread_id"], resident_state="live" if running else "stopped")],
-        **changes,
-    }
-
-
-def _retained(job: dict, sandbox_id: str, *, running: bool, **changes: Any) -> dict[str, Any]:
-    """One listed group, as the host sends it."""
-    return {
-        "thread_id": job["thread_id"],
-        "sandbox_id": sandbox_id,
-        "container_id": f"container-{sandbox_id}",
-        "generation": 1,
-        "activation_generation": 1,
-        "running": running,
-        "members": [_reported(job["thread_id"], resident_state="live" if running else "stopped")],
-        **changes,
-    }
 
 
 async def _versions(db, sandbox_id: str) -> tuple[str, dict[str, str]]:
@@ -159,17 +87,6 @@ async def _group(db, sandbox_id: str) -> dict[str, Any]:
     return dict(row)
 
 
-async def _membership(db, thread_id: str) -> dict[str, Any]:
-    async with db.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT *, xmin::text AS version FROM agent_thread_sandbox_memberships "
-            "WHERE thread_id = $1",
-            thread_id,
-        )
-    assert row is not None
-    return dict(row)
-
-
 def _no_fenced_path(monkeypatch, store) -> None:
     """Fail the test if any observation takes the fenced, locking path."""
 
@@ -177,21 +94,6 @@ def _no_fenced_path(monkeypatch, store) -> None:
         raise AssertionError("an observation that changes nothing took the fenced path")
 
     monkeypatch.setattr(store.sandbox, "reconcile_thread_sandbox_observation", fenced)
-
-
-async def _enrolled(store) -> None:
-    await store.host_pool.register_host(
-        host=HOST, credential_hash=CREDENTIAL, capabilities=[], slots_total=4
-    )
-
-
-async def _beat(store, retained: list[dict[str, Any]], **body: Any) -> Any:
-    """One heartbeat through the real handler and the real store."""
-    return await hosts.heartbeat_host(
-        HostHeartbeatRequest.model_validate({"retained_sandboxes": retained, **body}),
-        host={"host": HOST, "credential_hash": CREDENTIAL},
-        store=store,
-    )
 
 
 # -- observations that change nothing ------------------------------------------

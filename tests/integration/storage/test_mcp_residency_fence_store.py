@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 from tests.support.mcp_connections import (
     connect as _connect,
     permission_binding as _permission_binding,

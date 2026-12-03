@@ -8,8 +8,9 @@ from datetime import timedelta
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt
+from tests.support.admin_observability import safe_title as _safe_title
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.usage import END, START, job_usage_inputs
 
 from cloud_agent.api import admin_runs
@@ -32,15 +33,6 @@ async def _event(db, store, job, attempt_id, seq, event_type="message", payload=
             seq,
             event_type,
             json.dumps(payload or {}),
-        )
-
-
-async def _safe_title(db, store, job, title="Example task"):
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_threads SET title = $2, title_source = 'generated' WHERE id = $1",
-            job["thread_id"],
-            title,
         )
 
 

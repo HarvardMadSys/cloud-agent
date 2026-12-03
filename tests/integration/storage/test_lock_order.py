@@ -18,23 +18,21 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _reserve_shared_chat,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.integration.storage.test_environment_snapshot_store import (
-    _claim as _claim_environment_run,
-    _ready_snapshot,
-    _receipt,
+from tests.support.db import close_a_cycle as _close_a_cycle, settle_task as _settle
+from tests.support.environment_snapshots import (
+    claim as _claim_environment_run,
+    ready_snapshot as _ready_snapshot,
+    receipt as _receipt,
 )
-from tests.integration.storage.test_environment_store import _save as _save_environment
-from tests.integration.storage.test_sandbox_restore_store import (
-    _covered,
-    _state as _restore_state,
-)
+from tests.support.environments import save as _save_environment
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import covered as _covered, state as _restore_state
 
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
@@ -113,27 +111,9 @@ async def _waiting_on(pool, pid: int) -> int:
             await asyncio.sleep(0.01)
 
 
-async def _settle(task: asyncio.Task | None) -> None:
-    """Do not leave a call behind when an assertion ends the test early."""
-    if task is not None and not task.done():
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-
-
 async def _first_try_only(write: str, transaction):
     """Run a write once: the lock order alone has to keep it out of a cycle."""
     return await transaction()
-
-
-async def _close_a_cycle(rival, statement: str, *args) -> None:
-    """Wait for a row the waiting writer holds, which makes it a deadlock's victim.
-
-    The writer is already waiting for a row ``rival`` holds. This side checks
-    for a cycle only after a minute, so Postgres finds it from the writer's side
-    and aborts the writer; this statement then gets its row.
-    """
-    await rival.execute("SET LOCAL deadlock_timeout = '60s'")
-    await asyncio.wait_for(rival.execute(statement, *args), timeout=10)
 
 
 async def test_an_event_append_picked_as_a_deadlock_victim_is_tried_again(

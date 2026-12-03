@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.follow_ups import append_follow_up
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

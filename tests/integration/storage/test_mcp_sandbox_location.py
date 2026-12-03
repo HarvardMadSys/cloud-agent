@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_credential_queries_store import _OWNER, _live
+from tests.support.credential_queries import OWNER as _OWNER, live as _live
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 

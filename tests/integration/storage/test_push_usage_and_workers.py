@@ -10,15 +10,14 @@ sent afterwards is the next one heard, nothing was sent before it.
 
 from __future__ import annotations
 
-import asyncio
 import json
 
-import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim, _create_job
+from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.db import db_config
 from tests.support.mcp_connections import connect as _connect, invocation as _invocation
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.pg_listen import listen as _listen
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
 from cloud_agent.workers.mcp_decision_signal import CHANNEL as DECISIONS
@@ -26,39 +25,9 @@ from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_SENTINEL = "sentinel"
 #: The channel ``0032``'s triggers woke the control plane's background workers
 #: on, until ``0133`` dropped them with the workers.
 BACKGROUND = "agent_background_work"
-
-
-class Heard:
-    """A connection listening on one channel, and what it has heard so far."""
-
-    def __init__(self, connection: asyncpg.Connection, channel: str) -> None:
-        self.connection = connection
-        self.channel = channel
-        self.payloads: asyncio.Queue[str] = asyncio.Queue()
-
-    async def next(self) -> str:
-        return await asyncio.wait_for(self.payloads.get(), 5)
-
-    async def until_quiet(self, pool) -> list[str]:
-        """Everything heard before a sentinel sent now, in order."""
-        async with pool.acquire() as conn:
-            await conn.execute("SELECT pg_notify($1, $2)", self.channel, _SENTINEL)
-        heard = []
-        while (payload := await self.next()) != _SENTINEL:
-            heard.append(payload)
-        return heard
-
-
-async def _listen(channel: str) -> Heard:
-    heard = Heard(await asyncpg.connect(**db_config()), channel)
-    await heard.connection.add_listener(
-        channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
-    )
-    return heard
 
 
 def _owner_hints(payloads: list[str], kind: str) -> list[tuple[str, str]]:

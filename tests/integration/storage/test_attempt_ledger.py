@@ -12,10 +12,10 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _create_job,
-    _reserve_shared_chat,
+from tests.support.agent_jobs import (
+    reserve_shared_chat as _reserve_shared_chat,
 )
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.follow_ups import append_follow_up
 from tests.support.usage import job_usage_inputs
 
@@ -51,37 +51,6 @@ async def _record(store: Storage, job: dict, claim: dict, sandbox: dict, residen
         sandbox_id=sandbox["sandbox_id"],
         residency_generation=residency["generation"],
     )
-
-
-async def _seed_attempt(
-    db,
-    store: Storage,
-    *,
-    job: dict | None = None,
-    attempt_no: int = 1,
-    started_at: datetime | None = None,
-    finished_at: datetime | None = None,
-) -> tuple[dict, int]:
-    """Seed an attempt of ``job`` (a new job when none is given)."""
-    job = await _create_job(store) if job is None else job
-    started_at = started_at or datetime.now(UTC) - timedelta(seconds=10)
-    async with db.acquire() as conn:
-        attempt_id = await conn.fetchval(
-            """
-            INSERT INTO agent_attempts (
-                job_id, thread_id, attempt_no, lease_owner, lease_generation,
-                lease_expires_at, started_at, finished_at, status
-            ) VALUES ($1, $6, $2, 'ledger-test', $2::integer, NOW() + INTERVAL '1 hour', $3, $4, $5)
-            RETURNING id
-            """,
-            job["id"],
-            attempt_no,
-            started_at,
-            finished_at,
-            "running" if finished_at is None else "finished",
-            job["thread_id"],
-        )
-    return job, attempt_id
 
 
 async def test_a_stale_residency_generation_is_refused_at_record(ledger_store):

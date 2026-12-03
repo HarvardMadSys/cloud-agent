@@ -9,13 +9,12 @@ forward, and every refusal decided inside the transaction that would commit.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-from datetime import timedelta
 
 import asyncpg
 import pytest
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.teams import DAY, expire_invitations, invite, join, new_team, token_hash
 
 from cloud_agent.domain.teams import (
     MAX_OPEN_INVITATIONS,
@@ -27,31 +26,6 @@ from cloud_agent.domain.teams import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-DAY = timedelta(hours=24)
-
-
-def token_hash(label: str) -> bytes:
-    return hashlib.sha256(label.encode()).digest()
-
-
-async def new_team(store, owner="alice", name="Platform", key="create-1"):
-    return await store.teams.create_team(owner, name=name, request_key=key)
-
-
-async def invite(store, team_id, owner="alice", label="link-1"):
-    invitation, created = await store.teams.create_invitation(
-        owner, team_id, request_key=label, token_hash=token_hash(label), ttl=DAY
-    )
-    assert created
-    return invitation
-
-
-async def join(store, team_id, user, *, owner="alice", label=None):
-    label = label or f"link-{user}"
-    await invite(store, team_id, owner, label)
-    request = await store.teams.claim_invitation(user, token_hash=token_hash(label))
-    return await store.teams.decide_join_request(owner, team_id, request.id, approve=True)
-
 
 async def generation(pool, team_id, user):
     async with pool.acquire() as conn:
@@ -60,15 +34,6 @@ async def generation(pool, team_id, user):
             "WHERE team_id = $1 AND user_id = $2",
             team_id,
             user,
-        )
-
-
-async def expire_invitations(pool, team_id):
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_team_invitations SET created_at = NOW() - INTERVAL '2 days', "
-            "expires_at = NOW() - INTERVAL '1 day' WHERE team_id = $1",
-            team_id,
         )
 
 

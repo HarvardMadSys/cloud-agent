@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from tests.integration.storage.test_credential_queries_store import _live
+from tests.support.credential_queries import live as _live
 
 from cloud_agent.storage.assembly import Storage
 

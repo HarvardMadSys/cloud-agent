@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 
 from cloud_agent.context.command_executions import SLOW_COMMAND_MS
 

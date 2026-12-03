@@ -10,7 +10,11 @@ refuses to go back while such a conversation exists.
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim, _create_job, _reserve_shared_chat
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+)
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
 

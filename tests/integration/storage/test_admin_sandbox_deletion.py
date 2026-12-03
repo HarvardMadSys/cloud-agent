@@ -4,16 +4,17 @@ import asyncio
 import json
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import archive_request, member, seed
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _reserve_shared_chat,
-    _shared_claim_attestation,
+from tests.support.admin_sandboxes import archive_request, member, seed
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    reserve_shared_chat as _reserve_shared_chat,
+    shared_claim_attestation as _shared_claim_attestation,
 )
-from tests.integration.storage.test_sandbox_restore_store import _RESTORE_HOST, _host
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.sandbox_deletions import request_delete, worker_fence
+from tests.support.sandbox_restores import RESTORE_HOST as _RESTORE_HOST, enrol_host as _host
 from tests.support.usage import START
 
 from cloud_agent.storage.repositories.sandbox.admin_deletion import _DELETION_RETRY_EXHAUSTION_BATCH
@@ -23,25 +24,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 ARCHIVE_URI = "s3://sandbox-archive-bucket/archives/exact-request.tar"
 DIGEST = "a" * 64
-
-
-async def request_delete(store, sandbox_id, **overrides):
-    """Queue the exact stopped sandbox reviewed by an administrator."""
-    detail = await store.admin_sandboxes.detail(sandbox_id)
-    assert detail is not None
-    return await store.sandbox.request_admin_delete(
-        **(
-            {
-                "sandbox_id": sandbox_id,
-                "generation": detail.sandbox.generation,
-                "container_id": detail.sandbox.container_id,
-                "last_activity_at": detail.sandbox.last_activity_at,
-                "actor_id": "admin:operator",
-                "admin_ip": "127.0.0.1",
-            }
-            | overrides
-        )
-    )
 
 
 async def final_result(conn, sandbox_request="agent.sandbox.delete.requested"):
@@ -55,17 +37,6 @@ async def final_result(conn, sandbox_request="agent.sandbox.delete.requested"):
     if row is None:
         return None
     return row["outcome"], row["reported_by"], json.loads(row["details"])
-
-
-def worker_fence(claim):
-    """Bind every checkpoint to the immutable request and its current claim."""
-    return {
-        "sandbox_id": claim["id"],
-        "request_id": claim["deletion_request_id"],
-        "claim_token": claim["deletion_claim_token"],
-        "generation": claim["generation"],
-        "container_id": claim["container_id"],
-    }
 
 
 async def checkpoint_archive(store, claim, **overrides):

@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _reserve_shared_chat,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+    shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.follow_ups import append_follow_up
 

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_local_account_parity_store import _stopped
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     act,
+    finish_termination as _stopped,
     make_account,
     pool as pool,
     storage as storage,

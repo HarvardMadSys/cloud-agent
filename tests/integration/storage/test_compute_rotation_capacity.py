@@ -17,11 +17,11 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from tests.integration.storage.test_compute_rotation_workflow import (
+from tests.support.compute_rotation import (
     HOST_KEY,
     FakeCloud,
     FakeNodes,
-    _profile,
+    deployment_profile as _profile,
     rotation_of,
     successor_of,
 )

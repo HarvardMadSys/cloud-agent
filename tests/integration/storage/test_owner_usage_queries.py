@@ -7,8 +7,8 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import observation, seed
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.admin_sandboxes import observation, seed
+from tests.support.agent_jobs import create_job as _create_job
 from tests.unit.test_sandbox_resource_protocol import sample
 
 from cloud_agent.domain.cursors import decode_cursor

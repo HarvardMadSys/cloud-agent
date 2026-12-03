@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from tests.integration.storage.test_file_activity_queries import OTHER, OWNER, conversation
+from tests.support.file_activity import OTHER, OWNER, conversation
 
 from cloud_agent.file_activity.models import FILTERS, SORTS
 from cloud_agent.storage._sql.file_activity import (

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import member, seed
+from tests.support.admin_sandboxes import member, seed
 from tests.support.compute_resources import (
     autoscale_acquisition,
     fence,
@@ -1276,7 +1276,7 @@ async def test_admin_resolution_keeps_operation_identity_and_does_not_claim_reso
 
 
 async def test_retirement_freezes_fork_membership_at_source_group(host_pool_store, hosts):
-    from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+    from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="shared-runner")

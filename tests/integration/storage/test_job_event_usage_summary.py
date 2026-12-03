@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim, _create_job
+from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.usage import job_usage_inputs
 
 from cloud_agent.storage._sql.ledger import USAGE_SUMMARY_VERSION

@@ -24,14 +24,14 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.storage.test_context_queries import (
+from tests.support.context_queries import (
     BASE,
     OTHER,
     OWNER,
-    _bulk_history,
-    _claude,
-    _events,
-    _thread,
+    bulk_history as _bulk_history,
+    claude as _claude,
+    events as _events,
+    thread as _thread,
 )
 
 from cloud_agent.context.context_insights import (

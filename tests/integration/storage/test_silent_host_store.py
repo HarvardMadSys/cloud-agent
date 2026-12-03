@@ -5,19 +5,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_sandbox_restore_store import (
-    _ARCHIVE_HOST,
-    _BASE,
-    _RESTORE_HOST,
-    _ROW_NOT_SHARED_LIVE,
-    _claim,
-    _covered,
-    _host,
-    _settled_stopped_group,
-    _shared_claim_attestation,
-    _state,
-)
+from tests.support.agent_jobs import shared_claim_attestation as _shared_claim_attestation
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    ARCHIVE_HOST as _ARCHIVE_HOST,
+    BASE as _BASE,
+    RESTORE_HOST as _RESTORE_HOST,
+    ROW_NOT_SHARED_LIVE as _ROW_NOT_SHARED_LIVE,
+    claim_on_host as _claim,
+    covered as _covered,
+    enrol_host as _host,
+    settled_stopped_group as _settled_stopped_group,
+    state as _state,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
