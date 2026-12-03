@@ -227,7 +227,7 @@ function RichToolActivity({
             onToggle={(event) => setDetailsExpanded(event.currentTarget.open)}
           >
             <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">
-              Call details
+              {t('transcript.callDetails')}
             </summary>
             {detailsExpanded ? (
               <>
@@ -270,14 +270,14 @@ function ToolActivityBody({
     `tools:${tools[0]?.blockKey ?? detailsId}`,
     presentation,
   );
-  const label = tools.length === 1 ? 'tool call' : 'tool calls';
+  const calls = tools.length === 1 ? 'one' : 'other';
 
   return (
     <div className={`my-1 min-w-0 ${tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
       <div className="flex min-w-0 items-center gap-2 py-1 text-xs text-gray-500 dark:text-gray-400">
         <ul
           role="list"
-          aria-label="Tool calls"
+          aria-label={t('transcript.calls')}
           tabIndex={0}
           className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-md focus-visible:outline-crimson"
         >
@@ -294,10 +294,10 @@ function ToolActivityBody({
                 <ToolIcon tool={event.tool} />
                 {event.parentToolUseId ? (
                   <span
-                    title={`Delegated by ${event.parentToolUseId}`}
+                    title={t('transcript.delegatedBy', { id: event.parentToolUseId })}
                     className="text-[10px] text-gray-600 dark:text-gray-400"
                   >
-                    Subagent tool
+                    {t('transcript.subagentTool')}
                   </span>
                 ) : null}
                 {onInspectEvent && jobId ? (
@@ -341,7 +341,7 @@ function ToolActivityBody({
           className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
           <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          {expanded ? `Hide ${label}` : `Show ${label}`}
+          {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
         </button>
       </div>
       <div
@@ -364,28 +364,26 @@ function ToolActivityBody({
               >
                 <p className="flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300">
                   <ToolIcon tool={event.tool} />
-                  <span>
-                    {event.tool} · Call {index + 1}
-                  </span>
+                  <span>{t('transcript.callNumber', { tool: event.tool, number: index + 1 })}</span>
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Tool call</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.call')}</p>
                 <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-100 px-3 py-2.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-900 dark:text-gray-300">
                   {call}
                 </pre>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Result</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.result')}</p>
                 {event.output !== undefined ? (
                   <pre
                     className={`max-h-72 overflow-auto whitespace-pre-wrap rounded-md px-3 py-2.5 font-mono text-xs leading-relaxed ${
                       event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'
                     }`}
                   >
-                    {event.output.join('\n') || 'No output text recorded.'}
+                    {event.output.join('\n') || t('transcript.noOutputText')}
                   </pre>
                 ) : (
                   <p className="text-xs text-muted">
                     {event.resultState && event.resultState !== 'waiting'
                       ? toolResultLabel(event, t)
-                      : 'Waiting for the tool result…'}
+                      : t('transcript.waitingResult')}
                   </p>
                 )}
               </section>

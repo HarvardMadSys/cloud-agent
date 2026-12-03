@@ -105,5 +105,55 @@ describe('a recorded task or delegation in Chinese', () => {
     });
     const card = screen.getByRole('region', { name: '任务活动' });
     expect(within(card).getByText('任务')).toBeInTheDocument();
+    expect(within(card).getByText('调用详情')).toBeInTheDocument();
+  });
+});
+
+describe('a recorded call in Chinese', () => {
+  /** One ordinary call, as the transcript shows it in its standard presentation. */
+  function renderCall(event: Extract<AgentEvent, { kind: 'tool_use' }>) {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <EventRow event={event} jobId="history" presentation="standard" />
+      </LocaleProvider>,
+    );
+  }
+
+  it('says its row, the way to open it and what it recorded in Chinese', () => {
+    renderCall({
+      kind: 'tool_use',
+      tool: 'Bash',
+      detail: 'pytest -q',
+      input: { command: 'pytest -q' },
+      output: [''],
+      resultState: 'received',
+      parentToolUseId: 'toolu_lead',
+    });
+    const calls = screen.getByRole('list', { name: '工具调用' });
+    expect(within(calls).getByText('子 Agent 工具')).toHaveAttribute('title', '委派自 toolu_lead');
+
+    fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
+    expect(screen.getByRole('button', { name: '收起工具调用' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByText('Bash · 第 1 次调用')).toBeInTheDocument();
+    expect(screen.getByText('工具调用')).toBeInTheDocument();
+    expect(screen.getByText('结果')).toBeInTheDocument();
+    expect(screen.getByText('没有记录输出文本。')).toBeInTheDocument();
+  });
+
+  it('says a call still waits for its result in Chinese', () => {
+    renderCall({
+      kind: 'tool_use',
+      tool: 'Read',
+      detail: 'README.md',
+      input: { file_path: 'README.md' },
+      resultState: 'waiting',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
+    expect(screen.getByText('正在等待工具结果…')).toBeInTheDocument();
   });
 });

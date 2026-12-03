@@ -56,6 +56,22 @@ export const taskPageEn = {
   'transcript.callUnknown': 'Pairing unknown',
   'transcript.callInterrupted': 'Call interrupted',
   'transcript.callFailed': 'Call failed',
+  // A recorded task or delegation card's disclosure of the call as recorded.
+  'transcript.callDetails': 'Call details',
+  // A run of ordinary calls: its list, the toggle that shows each call's input
+  // and result, and the mark on a call a subagent made.
+  'transcript.calls': 'Tool calls',
+  'transcript.showCalls.one': 'Show tool call',
+  'transcript.showCalls.other': 'Show tool calls',
+  'transcript.hideCalls.one': 'Hide tool call',
+  'transcript.hideCalls.other': 'Hide tool calls',
+  'transcript.subagentTool': 'Subagent tool',
+  'transcript.delegatedBy': 'Delegated by {id}',
+  'transcript.callNumber': '{tool} · Call {number}',
+  'transcript.call': 'Tool call',
+  'transcript.result': 'Result',
+  'transcript.noOutputText': 'No output text recorded.',
+  'transcript.waitingResult': 'Waiting for the tool result…',
   'turnResults.region': 'Recorded turn results',
   'turnResults.title': 'Recorded changes',
   'turnResults.files': '{count} changed files',
