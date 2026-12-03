@@ -91,6 +91,23 @@ it('checks the current server upload limit before reading a skill document', asy
   expect(read).not.toHaveBeenCalled();
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
+it('bounds an upload by the largest skill the API takes while the limits are unknown', async () => {
+  // /config has not answered (or could not): the file was read whole and sent,
+  // and the API refused it with a pattern instead of this reason.
+  vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+  render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
+  const file = new File([new Uint8Array(64 * 1024 + 1)], 'SKILL.md', { type: 'text/markdown' });
+  const read = vi.fn().mockResolvedValue(new ArrayBuffer(0));
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
+  fireEvent.change(screen.getByLabelText(/^Skill file/), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'SKILL.md must be no larger than 64 KB.',
+  );
+  expect(read).not.toHaveBeenCalled();
+  expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
 /** Choose a SKILL.md of exactly these bytes, and ask for its preview. */
 async function previewUpload(bytes: number[]) {
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
@@ -113,6 +130,21 @@ it.each([
     'SKILL.md must be UTF-8 text without NUL characters.',
   );
   expect(api.previewSkillImport).not.toHaveBeenCalled();
+});
+it('says why a SKILL.md could not be read when the reason is not its encoding', async () => {
+  // Only a TypeError is the decoder refusing the bytes; anything else (a string
+  // too long for the engine, say) was reported as a file that is not UTF-8.
+  const decode = vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(() => {
+    throw new RangeError('Invalid string length');
+  });
+  try {
+    await previewUpload([...utf8('---\nname: Review\n---\n')]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid string length');
+    expect(screen.queryByText(/must be UTF-8 text/)).not.toBeInTheDocument();
+    expect(api.previewSkillImport).not.toHaveBeenCalled();
+  } finally {
+    decode.mockRestore();
+  }
 });
 it.each([
   ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],

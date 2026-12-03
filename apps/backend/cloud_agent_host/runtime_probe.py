@@ -35,6 +35,7 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes.events import MESSAGE, RAW
 from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import reports_version
 
@@ -72,6 +73,30 @@ class ProbeResult:
     detail: str = ""
 
 
+@dataclass(frozen=True)
+class ContainerBounds:
+    """What a container running a package's own code may use, as ``docker create`` takes it.
+
+    A sandbox's limits, not the host's: the code is a registry package's.
+    """
+
+    memory: str
+    cpus: str
+
+
+def sandbox_bounds(memory_mib: int, millicores: int) -> ContainerBounds:
+    """A sandbox's memory and CPU, written as its own container's are."""
+    return ContainerBounds(memory=f"{memory_mib}m", cpus=f"{millicores / 1000:g}")
+
+
+#: A new sandbox's limits at the settings' defaults: what the probe gets when
+#: its caller does not say what a sandbox gets on this host.
+DEFAULT_SANDBOX_BOUNDS = sandbox_bounds(
+    HOST_SETTINGS_BY_KEY["sandbox_memory_mib"].default,
+    HOST_SETTINGS_BY_KEY["sandbox_cpu_millicores"].default,
+)
+
+
 def _model_source() -> str:
     return (Path(__file__).with_name("runtime_probe_model.py")).read_text(encoding="utf-8")
 
@@ -79,7 +104,14 @@ def _model_source() -> str:
 class _Container:
     """One networkless probe container, removed on close."""
 
-    def __init__(self, docker: str, image: str, label: str, runtime: str | None = None) -> None:
+    def __init__(
+        self,
+        docker: str,
+        image: str,
+        label: str,
+        runtime: str | None = None,
+        bounds: ContainerBounds = DEFAULT_SANDBOX_BOUNDS,
+    ) -> None:
         self.docker = docker
         created = subprocess.run(
             [
@@ -96,13 +128,14 @@ class _Container:
                 "no-new-privileges",
                 "--pids-limit",
                 "1024",
+                # The install containers' bounds (``runtime_downloads``), and
+                # no swap beyond the memory limit.
                 "--memory",
-                "4g",
-                # The install containers' bounds (``runtime_downloads``).
+                bounds.memory,
                 "--memory-swap",
-                "4g",
+                bounds.memory,
                 "--cpus",
-                "2",
+                bounds.cpus,
                 "--label",
                 label,
                 "--entrypoint",
@@ -287,16 +320,17 @@ def probe_runtime(
     label: str,
     timeout_s: float = PROBE_TIMEOUT_S,
     container_runtime: str | None = None,
+    bounds: ContainerBounds = DEFAULT_SANDBOX_BOUNDS,
 ) -> ProbeResult:
     """Run one turn of ``runtime_id`` ``version`` from ``image``; never raises.
 
     ``label`` (``key=value``) marks the probe container so a runner restarted
     mid-probe can find and remove what it left behind. ``container_runtime``
     is the Docker runtime the host's sandboxes use (``kata``), or ``None`` for
-    Docker's default.
+    Docker's default; ``bounds`` is what one of those sandboxes may use.
     """
     try:
-        box = _Container(docker, image, label, container_runtime)
+        box = _Container(docker, image, label, container_runtime, bounds)
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         return ProbeResult(False, str(exc))
     outcome: list[ProbeResult] = []

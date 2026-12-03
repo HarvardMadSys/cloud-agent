@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -13,9 +14,11 @@ from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.profile.user_avatar import generate_user_avatar
 from cloud_agent.profile.user_profile import (
     MAX_PROFILE_REQUEST_BYTES,
+    PROFILE_IMAGE_CHOICE,
     ProfileConflict,
     ProfileResponse,
     UpdateProfile,
@@ -28,11 +31,25 @@ if TYPE_CHECKING:
     from cloud_agent.ports.user_profile import UserProfileRepository
     from cloud_agent.schemas.user_profile import ProfileView
 
+#: The type of the 422 that refuses the picture, and nothing else. A name the
+#: server refuses is a 422 too, so this is how a client tells the two apart.
+IMAGE_REFUSED = "invalid_profile_image"
+
 
 class _ProfileRoute(SensitiveRoute):
     """Bound uploads before parsing and keep submitted personal data out of errors."""
 
     def validation_response(self, exc: Exception) -> JSONResponse:
+        errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+        if {tuple(error["loc"][:2]) for error in errors} == {("body", "image_data_url")}:
+            # A picture over the bound is refused here, before it is sanitized,
+            # and carries the same type as a picture that sanitizing refuses.
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": {"error": {"type": IMAGE_REFUSED, "message": PROFILE_IMAGE_CHOICE}}
+                },
+            )
         return JSONResponse(
             status_code=422,
             content={"detail": "Check the profile fields and image size."},
@@ -92,7 +109,16 @@ async def read_profile(
     return _response(saved, user_id=user["user_id"], email=email)
 
 
-@router.patch("", response_model=ProfileResponse)
+@router.patch(
+    "",
+    response_model=ProfileResponse,
+    responses={
+        422: {
+            "description": f"The picture was refused (`{IMAGE_REFUSED}`), or another "
+            "field is not valid. Nothing was saved."
+        }
+    },
+)
 async def save_profile(
     body: UpdateProfile,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -105,7 +131,7 @@ async def save_profile(
         try:
             image = await run_in_threadpool(sanitize_profile_image, image)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
+            raise typed_error(422, IMAGE_REFUSED, str(exc)) from None
     # Resolve the read-only field before writing, so an upstream failure cannot
     # report a failed save after having committed the owner's draft.
     email = await _email(owners, user["user_id"])

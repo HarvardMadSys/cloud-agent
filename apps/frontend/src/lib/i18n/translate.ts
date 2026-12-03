@@ -1,3 +1,4 @@
+import { noAnswer, ownWords } from '@/lib/utils/errors';
 import { en, type TranslationKey } from './dictionaries/en';
 import type { Locale } from './locales';
 
@@ -85,11 +86,17 @@ export type Message = { key: TranslationKey; vars?: TranslationVars } | { text: 
 
 /**
  * What a failed request says: its error's own words, or else `key`'s. An error
- * with no words of its own, such as `jsonOrThrow`'s for an error body without
- * a message, says `key`'s too: an empty message would be shown as nothing.
+ * with no words of its own (`ownWords`) says `key`'s too: `jsonOrThrow`'s for an
+ * error body without a message, whose empty message would be shown as nothing,
+ * and one whose words the client wrote itself, in English in every language:
+ * the status line of a 5xx, 429 or timeout page that is not JSON, or
+ * `safeFetch`'s for a request that got no answer. That last one says it got no
+ * answer (`noAnswer`), in the reader's language: they can check their connection.
  */
 export function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
-  return cause instanceof Error && cause.message.trim() ? { text: cause.message } : { key, vars };
+  const text = ownWords(cause);
+  if (text !== null) return { text };
+  return noAnswer(cause) ? { key: 'common.networkError' } : { key, vars };
 }
 
 /** `message` in the language `t` translates into. */

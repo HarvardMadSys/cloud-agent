@@ -109,6 +109,30 @@ function pool(): AgentRunnerHostPool {
         maximum: 16777216,
         scope: 'runner',
       },
+      {
+        key: 'sandbox_memory_mib',
+        env: 'AGENT_SANDBOX_MEMORY_MIB',
+        label: 'Container memory',
+        description: 'Memory limit for new sandboxes.',
+        unit: 'MiB',
+        default: 4096,
+        minimum: 256,
+        maximum: 16777216,
+        scope: 'runner',
+      },
+    ],
+  };
+}
+
+/** A pool whose server has a newer Claude Code than the one it runs by default. */
+function versionsPool(): AgentRunnerHostPool {
+  return {
+    ...pool(),
+    hosts: [
+      host({
+        runtime_versions: { 'claude-code': '2.1.220' },
+        runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
+      }),
     ],
   };
 }
@@ -137,6 +161,21 @@ async function refuseSave() {
   return input;
 }
 
+const VERSION_SAVED =
+  'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.';
+
+/** On Agent versions, have new Claude Code sandboxes use 2.1.235, and wait for the answer. */
+async function saveClaudeCodeVersion() {
+  vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());
+  fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+  const select = await screen.findByLabelText('Claude Code');
+  chooseOption(select, '2.1.235');
+  submit(select);
+  await waitFor(() =>
+    expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
+  );
+}
+
 /** Watch for the page's 30-second reads; what this returns runs them now. */
 function watchReads() {
   const timers = vi.spyOn(globalThis, 'setInterval');
@@ -160,6 +199,16 @@ beforeEach(() => {
   vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
+  // Module mocks keep what a test gave them: restoreAllMocks only restores spies.
+  vi.mocked(setAgentRuntimeVersion).mockReset();
+  vi.mocked(getRuntimeVersions)
+    .mockReset()
+    .mockImplementation(async (runtime) => ({
+      runtime,
+      versions: [],
+      deprecated: null,
+      error: null,
+    }));
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 });
 afterEach(() => {
@@ -208,36 +257,51 @@ describe('a refused Sandbox save', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
+  it('stays through a save of another setting on its tab', async () => {
+    openSandbox();
+    const disk = await refuseSave();
+
+    setLimit.mockResolvedValueOnce(pool());
+    const memory = screen.getByLabelText('Container memory for all servers');
+    fireEvent.change(memory, { target: { value: '8' } });
+    submit(memory);
+    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_memory_mib: 8192 }));
+    await waitFor(() => expect(memory).toBeEnabled());
+    // Container disk still holds the value the server refused, and the tab still says why.
+    expect(disk).toHaveValue(0);
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+
+    // Its own next save answers it.
+    setLimit.mockResolvedValueOnce(pool());
+    submit(disk);
+    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_disk_mib: 0 }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('stays through a save on Agent versions, which is not its tab', async () => {
-    const versions = {
-      ...pool(),
-      hosts: [
-        host({
-          runtime_versions: { 'claude-code': '2.1.220' },
-          runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
-        }),
-      ],
-    };
-    list.mockReset().mockResolvedValue(versions);
-    vi.mocked(getRuntimeVersions).mockImplementation(async (runtime) => ({
-      runtime,
-      versions: [],
-      deprecated: null,
-      error: null,
-    }));
-    vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versions);
+    list.mockReset().mockResolvedValue(versionsPool());
     openSandbox();
     await refuseSave();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
-    const select = await screen.findByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    submit(select);
-    await waitFor(() =>
-      expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
-    );
+    await saveClaudeCodeVersion();
     fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+  });
+
+  it('is not said beside the notice of a save on Agent versions, which that tab keeps', async () => {
+    list.mockReset().mockResolvedValue(versionsPool());
+    openSandbox();
+    await refuseSave();
+
+    await saveClaudeCodeVersion();
+    expect(setAgentRuntimeVersion).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('status')).toHaveTextContent(VERSION_SAVED);
+    fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+    expect(screen.getByRole('status')).toHaveTextContent(VERSION_SAVED);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('still offers Retry when reading the settings failed', async () => {

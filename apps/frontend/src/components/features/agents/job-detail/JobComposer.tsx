@@ -5,6 +5,7 @@ import { useApplePlatform } from '@/components/features/settings/keyboardShortcu
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
+import { failureText } from '@/lib/utils/errors';
 import { Suspense, useId, useState, type FormEvent, type RefObject } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
@@ -308,9 +309,7 @@ export function JobComposer({
                 void filesFromDataTransfer(event.dataTransfer)
                   .then(attachments.add)
                   .catch((cause: unknown) => {
-                    setActionError(
-                      cause instanceof Error ? cause.message : 'Could not read dropped files',
-                    );
+                    setActionError(failureText(cause, 'Could not read dropped files'));
                   })
                   .finally(() => setReadingFiles(false));
               }}

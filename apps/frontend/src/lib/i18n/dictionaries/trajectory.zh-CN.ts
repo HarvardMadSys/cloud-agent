@@ -111,6 +111,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.recordedAt': '记录时间',
   'stepDetails.seq': '序号',
   'stepDetails.attempt': '运行',
+  'stepDetails.attemptId': '运行 ID',
   'stepDetails.notRecorded': '未记录',
   'stepDetails.state.completed': '已完成',
   'stepDetails.state.failed': '失败',
