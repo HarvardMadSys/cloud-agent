@@ -147,6 +147,10 @@ export const taskPageEn = {
   'taskActions.pinFailed': 'Could not update this pin',
   'taskActions.downloadLogFailed': 'Could not download the session log',
 
+  // The seam between two panes, here and beside the task list and settings:
+  // its name, which the caller gives, and how to put the width back.
+  'paneResizer.title': '{label} (double-click to reset)',
+
   'workspaceTabs.views': 'Workspace views',
   'workspaceTabs.back': 'Back to conversation',
 

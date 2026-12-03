@@ -167,7 +167,10 @@ describe('the trajectory’s details in Chinese', () => {
     fireEvent.click(await screen.findByText('Bash'));
     const step = screen.getByRole('region', { name: '步骤详情' });
     await within(step).findByRole('button', { name: '关闭详情' });
-    expect(screen.getByRole('separator', { name: '调整步骤详情宽度' })).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: '调整步骤详情宽度' })).toHaveAttribute(
+      'title',
+      '调整步骤详情宽度（双击复位）',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: '运行详情 ›' }));
     expect(screen.getByRole('region', { name: '运行详情' })).toBe(step);
