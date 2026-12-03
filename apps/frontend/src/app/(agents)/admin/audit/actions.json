@@ -265,12 +265,22 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.profile.remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.connection.create",
     "category": "servers",
     "kind": "change"
   },
   {
     "action": "agent.compute.connection.update",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
+    "action": "agent.compute.connection.remove",
     "category": "servers",
     "kind": "change"
   },
