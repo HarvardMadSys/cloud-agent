@@ -12,9 +12,12 @@ import { onAgentRecordsChanged, overlayPushed } from './agentPush';
  * The stream reports this conversation's title, and any turn of it changing.
  * What it sends is patched in at once; the turn's own row is then read for the
  * fields a push does not carry (detail, goal, attempt). A stored answer only
- * moves the conversation's activity time, and is not read for. Unless the
- * conversation has a goal: pausing or clearing it elsewhere moves that time
- * too, and the push leaves the goal out.
+ * moves the conversation's activity time, and is not read for.
+ *
+ * Nothing else this view shows changes that way. A goal write moves the
+ * activity time too, but also the goal's revision, which the push carries.
+ * The rounds a goal has used change only when one of its turns is claimed or
+ * handed back, and each is pushed as a change to that turn.
  */
 export function usePushedJobReads({
   active,
@@ -33,7 +36,6 @@ export function usePushedJobReads({
   generation: MutableRefObject<number>;
 }): void {
   const threadId = api?.id === jobId ? api.thread_id : undefined;
-  const skipsActivity = api?.id === jobId && !api.goal;
   useEffect(() => {
     if (!active || !jobId) return undefined;
     let cancelled = false;
@@ -45,8 +47,7 @@ export function usePushedJobReads({
           (job) => job.id === jobId || (threadId !== undefined && job.thread_id === threadId),
         ) ||
         change.threads.some(
-          (thread) =>
-            thread.id === threadId && !(skipsActivity && change.activityOnly.includes(thread.id)),
+          (thread) => thread.id === threadId && !change.activityOnly.includes(thread.id),
         );
       if (!touched) return;
       setApi((current) => (current?.id === jobId ? overlayPushed(current) : current));
@@ -67,5 +68,5 @@ export function usePushedJobReads({
       cancelled = true;
       unsubscribe();
     };
-  }, [active, applyRow, generation, jobId, setApi, skipsActivity, threadId]);
+  }, [active, applyRow, generation, jobId, setApi, threadId]);
 }

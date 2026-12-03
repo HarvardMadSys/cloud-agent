@@ -127,6 +127,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
         "archived_at": None,
         "deleted_at": None,
         "updated_at": datetime(2026, 10, 10, tzinfo=UTC),
+        "goal_revision": 2,
     }
     signal = _listening()
     stream = await _open(queries, signal)
@@ -149,6 +150,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
             "archived_at": None,
             "deleted_at": None,
             "updated_at": "2026-10-10T00:00:00+00:00",
+            "goal_revision": 2,
         },
     )
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == (

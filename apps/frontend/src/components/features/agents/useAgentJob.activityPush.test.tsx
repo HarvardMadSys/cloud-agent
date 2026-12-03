@@ -85,8 +85,11 @@ async function show(fields: Partial<AgentJobApi> = {}): Promise<number> {
   return vi.mocked(getAgentJob).mock.calls.length;
 }
 
-/** The conversation's push, with its activity time at `second`. */
-async function push(revision: number, second: number) {
+/**
+ * The conversation's push, with its activity time at `second` and its goal at
+ * `goalRevision`, which the server moves on every goal write.
+ */
+async function push(revision: number, second: number, goalRevision = 0) {
   await act(async () => {
     receiveThreadChange({
       id: 'live-thread',
@@ -97,6 +100,7 @@ async function push(revision: number, second: number) {
       archived_at: null,
       deleted_at: null,
       updated_at: `2026-12-03T10:00:${String(second).padStart(2, '0')}Z`,
+      goal_revision: goalRevision,
     });
     await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
   });
@@ -115,10 +119,24 @@ it('reads the turn for a change to its conversation, not for an answer stored in
   expect(getAgentJob).toHaveBeenCalledTimes(reads + 2);
 });
 
-it('reads the turn for every push while its conversation has a goal', async () => {
-  // Pausing or clearing the goal elsewhere moves the activity time as an answer does.
-  const reads = await show({ goal });
+it('reads the turn for a first goal set in another tab while it runs', async () => {
+  const reads = await show();
   await push(2, 0);
-  for (let answer = 1; answer <= 10; answer += 1) await push(2 + answer, answer);
-  expect(getAgentJob).toHaveBeenCalledTimes(reads + 11);
+  await push(3, 1);
+  expect(getAgentJob).toHaveBeenCalledTimes(reads + 1);
+  // The goal write moves the activity time as an answer does, and the goal's revision.
+  await push(4, 2, 1);
+  expect(getAgentJob).toHaveBeenCalledTimes(reads + 2);
+});
+
+it('reads the turn for a goal written elsewhere, not for an answer, while it has a goal', async () => {
+  const reads = await show({ goal });
+  await push(2, 0, 2);
+  // Ten answers, under a goal that does not move.
+  for (let answer = 1; answer <= 10; answer += 1) await push(2 + answer, answer, 2);
+  expect(getAgentJob).toHaveBeenCalledTimes(reads + 1);
+  // Paused, then cleared, in another tab.
+  await push(13, 11, 3);
+  await push(14, 12, 4);
+  expect(getAgentJob).toHaveBeenCalledTimes(reads + 3);
 });

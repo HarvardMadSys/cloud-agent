@@ -45,6 +45,13 @@ export interface AgentThreadChangeApi {
   archived_at?: string | null;
   deleted_at?: string | null;
   updated_at?: string | null;
+  /**
+   * The goal's revision, which every write of its goal moves (set, edit,
+   * pause, resume, clear); 0 for a conversation that never had one. A goal
+   * write moves `updated_at` as a stored answer does, and this is how a push
+   * tells the two apart.
+   */
+  goal_revision?: number;
 }
 
 /**

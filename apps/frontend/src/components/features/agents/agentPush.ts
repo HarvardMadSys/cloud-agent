@@ -33,10 +33,9 @@ export interface AgentRecordsChange {
    * activity time, as each stored answer does: a page that reads a
    * conversation's rows for what a push leaves out can skip these.
    *
-   * A goal paused or cleared elsewhere moves the activity time too, and what
-   * else it changed is left out of the push. The first push for a
-   * conversation, and the first after a gap, is never one: there is nothing
-   * to compare it with.
+   * A goal written elsewhere moves the activity time too, but also the goal's
+   * revision, so it is never one. Nor is the first push for a conversation,
+   * or the first after a gap: there is nothing to compare it with.
    */
   activityOnly: string[];
   /** Jobs whose usage changed. */

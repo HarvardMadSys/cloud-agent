@@ -175,6 +175,36 @@ describe('pushed records', () => {
     receiveThreadChange({ id: 'athr_1', deleted: true });
     expect(activityOnly()).toEqual([]);
   });
+
+  it('names no conversation whose goal was written, though its activity time moved', () => {
+    const seen = collect();
+    const push = (revision: number, second: number, goalRevision: number) =>
+      receiveThreadChange({
+        id: 'athr_1',
+        revision,
+        title: 'Title',
+        title_source: 'generated',
+        pinned_at: null,
+        archived_at: null,
+        deleted_at: null,
+        updated_at: `2026-12-03T10:00:${String(second).padStart(2, '0')}Z`,
+        goal_revision: goalRevision,
+      });
+    const activityOnly = () => {
+      vi.advanceTimersByTime(PUSH_BATCH_MS);
+      return seen.at(-1)!.activityOnly;
+    };
+
+    push(1, 0, 0);
+    expect(activityOnly()).toEqual([]);
+    push(2, 1, 0);
+    expect(activityOnly()).toEqual(['athr_1']);
+    // Setting, pausing or clearing a goal moves the activity time as an answer does.
+    push(3, 2, 1);
+    expect(activityOnly()).toEqual([]);
+    push(4, 3, 1);
+    expect(activityOnly()).toEqual(['athr_1']);
+  });
 });
 
 describe('overlayPushed', () => {
