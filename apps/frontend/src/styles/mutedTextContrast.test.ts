@@ -17,11 +17,14 @@ import config from '../../tailwind.config';
  * A placeholder with no class of its own gets the same ink from globals.css,
  * where Tailwind's preflight would give it gray-400.
  *
- * Nothing about writing these warns you, so this walks the source for a base
- * `text-gray-400` or `placeholder:text-gray-400`, one class expression at a
- * time: a class list that `cn()` or Prettier spreads over lines is still one
- * list, and two lists on one line are still two. Nothing in `src` sets either
- * any more, so this fails on any that does.
+ * Nothing about writing these warns you, so this walks the source for text or
+ * a placeholder in a gray under AA on white, one class expression at a time:
+ * a class list that `cn()` or Prettier spreads over lines is still one list,
+ * and two lists on one line are still two. The contrast is computed from the
+ * palette, and every gray lighter than 500 is under AA: stepping 400 down to
+ * 300 only makes it fainter. A list that paints its own dark fill, as a code
+ * well does, is exempt, since its light ink is meant for that fill; so are
+ * the decorative marks `DECORATIVE` names, which AA does not cover.
  */
 
 const SRC = resolve(__dirname, '..');
@@ -74,6 +77,12 @@ function themeColor(theme: Theme, name: string): Rgb {
   return color as Rgb;
 }
 
+/** The ground text sits on in each theme, unless its own class list paints another. */
+const SURFACE: Record<Theme, Rgb> = {
+  light: themeColor('light', 'surface'),
+  dark: themeColor('dark', 'surface'),
+};
+
 /** globals.css as the build compiles it: Tailwind's preflight, then the base layer. */
 async function compiledGlobals(): Promise<Root> {
   // One class to emit, so that Tailwind does not warn of a content with none.
@@ -98,9 +107,30 @@ function fieldGrounds(theme: Theme): Rgb[] {
   return [...surfaces, hex(GRAY[theme === 'light' ? '50' : '950'])];
 }
 
-/** The classes under AA in light mode, for text and for a placeholder. */
-const LIGHT = ['text-gray-400', 'placeholder:text-gray-400'];
 const PAIR = ['text-gray-400', 'dark:text-gray-500'];
+/** Text or a placeholder in the app's gray in light mode, by its step. */
+const GRAY_INK = /^(?:placeholder:)?text-gray-(\d+)$/;
+/** A fill dark enough for any light gray, which a class list may paint itself in light mode. */
+const DARK_FILL = /^bg-(?:black|gray-(?:800|900|950))$/;
+
+/**
+ * Decoration, which AA does not cover (WCAG 1.4.3): marks hidden from
+ * assistive technology that add nothing to the text beside them. Each is
+ * named by its file and its whole class list, so that a change to either ends
+ * its exemption.
+ */
+const DECORATIVE = [
+  {
+    path: 'components/features/agents/conversation/ThreadStatsBar.tsx',
+    classes: 'text-gray-300 dark:text-gray-600',
+    mark: 'the bar between two of the thread stats',
+  },
+  {
+    path: 'components/features/agents/sidebar/ArchivedTasksView.tsx',
+    classes: 'mx-auto mb-4 h-7 w-7 text-gray-300 dark:text-gray-600',
+    mark: "the empty archive's icon, above the heading that says so",
+  },
+];
 
 /** A quoted string on one line, or a template literal with its `${...}` holes. */
 const LITERAL = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
@@ -144,7 +174,10 @@ function classLines(source: string, match: (classes: string[]) => boolean): numb
   }
   const lines = new Set<number>();
   for (const [start, end] of spans) {
-    const classes = code.slice(start, end).split(/[\s'"`]+/);
+    const classes = code
+      .slice(start, end)
+      .split(/[\s'"`]+/)
+      .filter(Boolean);
     if (match(classes)) lines.add(code.slice(0, start).split('\n').length);
   }
   return [...lines].sort((a, b) => a - b);
@@ -152,15 +185,27 @@ function classLines(source: string, match: (classes: string[]) => boolean): numb
 
 /**
  * The line of each class expression in `source` that sets both classes of the
- * pair. `lightLines` finds every one of these, so only the scanner's tests use
- * it, as a match that needs two classes in one list.
+ * pair. Its `text-gray-400` alone is under AA on white, which `lightLines`
+ * finds, so only the scanner's tests use this, as a match that needs two
+ * classes in one list.
  */
 const pairedLines = (source: string) =>
   classLines(source, (classes) => PAIR.every((name) => classes.includes(name)));
 
-/** The line of each class expression in `source` that sets a class of `LIGHT`. */
-const lightLines = (source: string) =>
-  classLines(source, (classes) => LIGHT.some((name) => classes.includes(name)));
+/**
+ * Whether `classes` set light-mode text or a placeholder in a gray under AA
+ * on the light theme's surface, unless they paint their own dark fill.
+ */
+function underAAInLight(classes: string[]): boolean {
+  if (classes.some((name) => DARK_FILL.test(name))) return false;
+  return classes.some((name) => {
+    const step = GRAY_INK.exec(name)?.[1];
+    return step !== undefined && step in GRAY && contrast(hex(GRAY[step]), SURFACE.light) < AA;
+  });
+}
+
+/** The line of each class expression in `source` with light-mode gray ink under AA. */
+const lightLines = (source: string) => classLines(source, underAAInLight);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -170,16 +215,24 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Where in `src` the class expressions `lines` finds are, as `path:line`. */
-function offenders(lines: (source: string) => number[]): string[] {
-  return sources(SRC).flatMap((path) =>
-    lines(readFileSync(path, 'utf8')).map((line) => `${relative(SRC, path)}:${line}`),
-  );
+/** Whether `classes`, in the file at `path` in `src`, are a mark `DECORATIVE` names. */
+const isDecorative = (path: string, classes: string[]) =>
+  DECORATIVE.some((mark) => mark.path === path && mark.classes === classes.join(' '));
+
+/** Where in `src` a class expression that `match`es is, as `path:line`, but for decoration. */
+function offenders(match: (classes: string[]) => boolean): string[] {
+  return sources(SRC).flatMap((path) => {
+    const name = relative(SRC, path);
+    return classLines(
+      readFileSync(path, 'utf8'),
+      (classes) => match(classes) && !isDecorative(name, classes),
+    ).map((line) => `${name}:${line}`);
+  });
 }
 
 describe('muted text contrast', () => {
-  it('uses no base text-gray-400, for text or a placeholder, whatever its dark half', () => {
-    expect(offenders(lightLines)).toEqual([]);
+  it('sets no text or placeholder in a gray under AA on white, whatever its dark half', () => {
+    expect(offenders(underAAInLight)).toEqual([]);
   });
 
   it('finds a base text-gray-400 whatever its dark half, or with none', () => {
@@ -203,6 +256,40 @@ describe('muted text contrast', () => {
     expect(lightLines("'placeholder:text-muted'")).toEqual([]);
     // Dark mode's own placeholder is a variant, and reads at AA there.
     expect(lightLines("'dark:placeholder:text-gray-400'")).toEqual([]);
+  });
+
+  it('finds every gray lighter than 500, for text or a placeholder', () => {
+    // The workspace preview's line numbers as they were: 1.5:1 on white.
+    const lineNumber =
+      '<span className="pr-4 text-right text-gray-300 dark:text-gray-600">1</span>';
+    expect(lightLines(lineNumber)).toEqual([1]);
+    for (const step of ['50', '100', '200', '300', '400']) {
+      expect(lightLines(`'text-gray-${step}'`), step).toEqual([1]);
+      expect(lightLines(`'placeholder:text-gray-${step}'`), step).toEqual([1]);
+    }
+    // From 500 on, a gray reads at AA on white: 4.8:1, and more as it darkens.
+    for (const step of ['500', '600', '700', '800', '900', '950']) {
+      expect(lightLines(`'text-gray-${step} placeholder:text-gray-${step}'`), step).toEqual([]);
+    }
+  });
+
+  it('leaves light ink to a dark fill of its own, not to a translucent or hovered one', () => {
+    // A tool call's output: light on gray-950 in both themes.
+    expect(lightLines("'bg-gray-950 p-3 font-mono text-xs text-gray-200'")).toEqual([]);
+    // A backdrop's quarter of gray-900 leaves the ground light.
+    expect(lightLines("'bg-gray-900/25 text-gray-300'")).toEqual([1]);
+    expect(lightLines("'hover:bg-gray-900 text-gray-300'")).toEqual([1]);
+  });
+
+  it('exempts only the decorative marks it names, each still in place and under AA', () => {
+    for (const { path, classes, mark } of DECORATIVE) {
+      const source = readFileSync(join(SRC, path), 'utf8');
+      expect(
+        classLines(source, (found) => found.join(' ') === classes),
+        mark,
+      ).toHaveLength(1);
+      expect(lightLines(`'${classes}'`), mark).toEqual([1]);
+    }
   });
 
   it('gives a placeholder with no class the muted ink, at AA on every field ground', async () => {

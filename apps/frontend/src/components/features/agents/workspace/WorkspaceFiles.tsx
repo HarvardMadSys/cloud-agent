@@ -437,10 +437,7 @@ function CodeView({ path, content }: { path: string; content: string }) {
       {shown.map(({ tokens, breakAnywhere }, index) => (
         // The line number *is* the identity here, so the index is a valid key.
         <div key={index} className="flex hover:bg-gray-50 dark:hover:bg-white/5">
-          <span
-            aria-hidden="true"
-            className="w-12 shrink-0 select-none pr-4 text-right text-gray-300 dark:text-gray-600"
-          >
+          <span aria-hidden="true" className="w-12 shrink-0 select-none pr-4 text-right text-muted">
             {index + 1}
           </span>
           {/* Wrapped continuations hang under the line, as an editor would. */}
