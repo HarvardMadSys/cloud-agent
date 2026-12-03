@@ -2791,10 +2791,13 @@ accepted risks.
 - **Checks dial out from the control plane.** A check resolves the address and
   refuses it if any answer is private, reserved or protected, reads the host
   keys with `ssh-keyscan`, and, after the owner confirms a fingerprint, logs in
-  once with the platform key and runs `true`. The control plane needs outbound
-  TCP to owners' SSH ports; set `AGENT_EGRESS_PROTECTED_CIDRS` on it to the
-  hosts' value so that checks refuse the same blocks. Each owner may run 20
-  checks an hour, and a check reads at most 64 KB of each output stream.
+  once with the platform key and runs `true`. A stored name that a save would
+  now refuse, such as one ending in a number (`8.8`, which a resolver reads as
+  8.0.0.8), is refused as unresolvable without being resolved, until its owner
+  saves the address again. The control plane needs outbound TCP to owners' SSH
+  ports; set `AGENT_EGRESS_PROTECTED_CIDRS` on it to the hosts' value so that
+  checks refuse the same blocks. Each owner may run 20 checks an hour, and a
+  check reads at most 64 KB of each output stream.
 - **Owner firewalls.** A server that limits who may connect must allow the
   control plane (for checks) and every host its chats may run on.
 
