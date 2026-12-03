@@ -100,6 +100,36 @@ class ConnectionsMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return _row(row)
 
+    async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
+        """Delete an account or SSH key nothing names, and its encrypted credential with it.
+
+        A server names its accounts until its records are removed, whether or
+        not it has ended, and the CloudLab autoscaling policy names its two
+        whether or not it is enabled. Either keeps the account. The fence is
+        the one new servers and autoscaling changes take to name an account.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            revision = await conn.fetchval(
+                "SELECT revision FROM agent_compute_connections WHERE id=$1 FOR UPDATE",
+                connection_id,
+            )
+            if revision is None:
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            if revision != expected_revision:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_compute_allocations
+                   WHERE connection_id=$1 OR ssh_connection_id=$1
+                   UNION ALL
+                   SELECT 1 FROM agent_cloudlab_autoscaling_policy
+                   WHERE connection_id=$1 OR ssh_connection_id=$1
+                   LIMIT 1""",
+                connection_id,
+            ):
+                raise StorageConflict(ConflictCode.CONNECTION_IN_USE)
+            await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)
+
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
         """Record that the provider refused the credential saved at ``revision``.
 

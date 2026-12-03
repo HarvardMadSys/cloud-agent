@@ -26,6 +26,19 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         409,
         "A deployment profile with this ID already exists.",
     ),
+    ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER: (
+        409,
+        "A server that has not ended still uses this setup; release it first.",
+    ),
+    ConflictCode.DEPLOYMENT_PROFILE_REMOVED: (
+        409,
+        "This server setup was removed; choose another one.",
+    ),
+    ConflictCode.CONNECTION_IN_USE: (
+        409,
+        "A server or CloudLab autoscaling still uses this account; remove the server, "
+        "or choose another account for autoscaling, first.",
+    ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: (
         409,
         "This resource already belongs to a managed allocation.",

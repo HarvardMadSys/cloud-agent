@@ -65,6 +65,50 @@ class ProfilesMixin(ComputeRepositoryBase):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_EXISTS)
         return _row(row)
 
+    async def remove_deployment_profile(
+        self, *, profile_id: str, expected_revision: int
+    ) -> dict[str, Any]:
+        """Delete a setup no server or autoscaling uses; return its metadata.
+
+        A server keeps its own copy of the setup it was deployed from, so one
+        that has ended no longer needs the row. One that has not may still
+        deploy from it, by a retry, an upgrade or a replacement node. The fence
+        is the one that admits a new server to a setup
+        (``_check_profile_available``), so none can take it meanwhile.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            row = await conn.fetchrow(
+                """SELECT id,label,configuration,source_sha256,revision,created_at,updated_at
+                   FROM agent_compute_deployment_profiles WHERE id=$1 FOR UPDATE""",
+                profile_id,
+            )
+            if row is None:
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            if row["revision"] != expected_revision:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_cloudlab_autoscaling_profile_reservations
+                   WHERE deployment_profile=$1
+                   UNION ALL
+                   SELECT 1 FROM agent_cloudlab_autoscaling_policy
+                   WHERE $1=ANY(deployment_profiles)
+                   LIMIT 1""",
+                profile_id,
+            ):
+                raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_RESERVED)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_compute_allocations
+                   WHERE deployment_profile->>'id'=$1
+                     AND observed_state NOT IN ('terminated','absent') LIMIT 1""",
+                profile_id,
+            ):
+                raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER)
+            await conn.execute(
+                "DELETE FROM agent_compute_deployment_profiles WHERE id=$1", profile_id
+            )
+        return _row(row)
+
     async def advance_host_release(
         self,
         *,

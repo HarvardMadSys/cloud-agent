@@ -37,6 +37,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
+from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
 
 if TYPE_CHECKING:
@@ -63,6 +64,34 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
+
+
+def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
+    """The tunnel accounts automatic setup made for this setup; ``None`` for a manual one."""
+    automatic = row["configuration"].get("automatic_setup")
+    if automatic is None:
+        return None
+    endpoint = automatic.get("endpoint") or {}
+    return tunnel_leftovers(row["id"], model=endpoint.get("model_port") is not None)
+
+
+def setup_view(
+    row: dict[str, Any], *, servers: list[dict[str, Any]], autoscaling: bool
+) -> dict[str, Any]:
+    """One saved setup, and whether a server that has not ended or autoscaling keeps it."""
+    automatic = row["configuration"].get("automatic_setup")
+    return {
+        "id": row["id"],
+        "label": row["label"],
+        "revision": row["revision"],
+        "automatic": automatic is not None,
+        "ready": (automatic or {}).get("ready", True),
+        "created_at": row.get("created_at"),
+        "servers": servers,
+        "autoscaling": autoscaling,
+        "removable": not servers and not autoscaling,
+        "control_plane": control_plane_leftovers(row),
+    }
 
 
 class ComputeCommands:
@@ -233,6 +262,42 @@ class ComputeCommands:
             timeout_seconds=config.get("timeout_seconds", 3600),
             data_mount=config.get("data_mount"),
         )
+
+    async def setups(self) -> dict[str, Any]:
+        """Every saved setup, ready or not, with whatever still keeps it.
+
+        Metadata only: never a bundle, an input or a key.
+        """
+        rows = await self.repository.list_deployment_profiles()
+        autoscaling = set(await self.repository.list_reserved_deployment_profiles())
+        policy = (await self.repository.get_cloudlab_autoscaling())["policy"]
+        autoscaling.update(policy.get("deployment_profiles") or [])
+        servers: dict[str, list[dict[str, Any]]] = {}
+        for allocation in await self.repository.list_allocations():
+            profile_id = (allocation.get("deployment_profile") or {}).get("id")
+            if profile_id and allocation.get("observed_state") not in {"terminated", "absent"}:
+                servers.setdefault(profile_id, []).append(
+                    {"id": allocation["id"], "name": allocation["name"]}
+                )
+        return {
+            "setups": [
+                setup_view(
+                    row, servers=servers.get(row["id"], []), autoscaling=row["id"] in autoscaling
+                )
+                for row in rows
+            ]
+        }
+
+    async def remove_setup(self, profile_id: str, *, expected_revision: int) -> dict[str, Any]:
+        """Forget an unused setup; name what it left on the control-plane machine.
+
+        Nothing here reaches that machine: removing the accounts is the
+        administrator's, with the names this returns.
+        """
+        row = await self.repository.remove_deployment_profile(
+            profile_id=profile_id, expected_revision=expected_revision
+        )
+        return {"removed": True, "control_plane": control_plane_leftovers(row)}
 
     async def cloudlab_defaults(self) -> dict[str, Any]:
         """Return validated effective defaults for the configured CloudLab adapter."""
@@ -491,6 +556,12 @@ class ComputeCommands:
                 "compute_account_refusal_not_recorded",
                 extra={"connection_id": connection_id, "error_type": type(exc).__name__},
             )
+
+    async def remove_connection(self, connection_id: str, *, expected_revision: int) -> None:
+        """Forget an unused account or SSH key together with its encrypted credential."""
+        await self.repository.remove_connection(
+            connection_id=connection_id, expected_revision=expected_revision
+        )
 
     async def add_server(self, request: AddServerRequest, *, actor: str) -> dict[str, Any]:
         """Record one attachment or acquisition before any external side effect."""

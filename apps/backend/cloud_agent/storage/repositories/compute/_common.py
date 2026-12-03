@@ -115,6 +115,16 @@ class ComputeRepositoryBase:
             profile["id"],
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_IN_USE)
+        # A stored setup deploys from its row. The caller read it before this
+        # fence, and removal (``remove_deployment_profile``) takes the fence too.
+        if (
+            profile_id
+            and profile.get("source_bundle") == f"stored-profile:{profile_id}:bundle"
+            and not await conn.fetchval(
+                "SELECT 1 FROM agent_compute_deployment_profiles WHERE id=$1", profile_id
+            )
+        ):
+            raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_REMOVED)
 
     async def _allocation(self, conn: Any, allocation_id: str) -> dict[str, Any] | None:
         # The provider account's status and revision say whether a credential

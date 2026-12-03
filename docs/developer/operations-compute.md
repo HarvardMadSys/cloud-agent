@@ -223,7 +223,7 @@ images or use manual setup.
 revision and installation directory, the Host environment, the two tunnel keys
 and verified known-hosts files. The control plane validates the archive and
 encrypts every environment and credential value in Postgres; profile read APIs
-expose only IDs and labels. Create a new profile to change tunnel credentials,
+expose IDs, labels and status, never settings. Create a new profile to change tunnel credentials,
 the install directory or the Host environment.
 
 Start the Host environment from
@@ -265,6 +265,34 @@ for your network; the sample range is only an example. Keep the release's
 per-group nftables policy. Environment values are single-line dotenv data,
 never sourced as shell. The supported substitutions are `{deploy_root}`,
 `{host}`, `{node_id}` and `{allocation_id}`.
+
+### Removing an unused setup or account
+
+`GET /admin/agent/compute-deployment-profiles` lists every saved setup, ready or
+not, with its `revision`, the servers that have not ended and use it, and
+whether CloudLab autoscaling lists or reserves it; never its settings. The
+Servers form picks the oldest free setup, so remove one whose tunnels no longer
+work. `DELETE /admin/agent/compute-deployment-profiles/{profile_id}` with
+`{"expected_revision": N}` removes a setup marked `removable`. A server that has
+not ended keeps its setup (`deployment_profile_has_server`), and so does
+autoscaling while it lists or reserves it (`deployment_profile_reserved`). A
+server that has ended keeps its own copy. A server being added with a setup
+removed meanwhile is refused (`deployment_profile_removed`).
+
+Removing an automatic setup leaves the control-plane machine as it is. The
+answer's `control_plane` names the tunnel accounts the setup created there and
+their sshd policy files, and the list shows the same names beforehand. A machine
+holding the setup's tunnel keys can use those accounts until you delete them:
+end their sessions (`sudo pkill -KILL -u <account>`), run
+`sudo userdel --remove <account>`, delete the files, then
+`sudo sshd -t && sudo systemctl reload ssh`.
+
+`DELETE /admin/agent/compute-connections/{connection_id}`, with the revision
+from `GET /admin/agent/compute-connections`, removes an account or SSH key and
+its encrypted credential. It is refused (`connection_in_use`) while a server's
+records name it, even after the server has ended, and while the autoscaling
+policy names it, even when paused: remove the server, or choose another account
+for autoscaling, first. Both removals are audited by ID.
 
 ### Two tunnels and the sandbox manager route
 
