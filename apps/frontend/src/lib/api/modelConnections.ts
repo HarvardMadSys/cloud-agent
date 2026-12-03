@@ -76,7 +76,8 @@ export interface ModelConnection {
 export interface RefreshedConnection extends ModelConnection {
   /**
    * A model list the provider answered at an earlier read could not be read
-   * this time, so the levels it declared then were kept. Optional in the API.
+   * this time, so what it said then was kept: the levels it declared, or that
+   * it declared none or did not list the model. Optional in the API.
    */
   kept_previous_efforts?: boolean;
 }

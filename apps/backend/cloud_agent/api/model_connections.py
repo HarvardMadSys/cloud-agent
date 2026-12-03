@@ -299,9 +299,10 @@ class RefreshedConnectionView(ModelConnectionView):
     """A connection as a refresh of its reasoning levels left it.
 
     ``kept_previous_efforts`` is true when a model listing the provider
-    answered at an earlier read could not be read this time, so the levels it
-    declared then were kept for its APIs; false when every listing was read,
-    or when the one that failed could not be read before either.
+    answered at an earlier read could not be read this time, so what it said
+    then was kept for its APIs: the levels it declared, or that it declared
+    none or did not list the model. False when every listing was read, or
+    when the one that failed could not be read before either.
     """
 
     kept_previous_efforts: bool = False

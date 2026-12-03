@@ -637,10 +637,46 @@ describe('reasoning levels', () => {
     );
     // Not "the same": one list was not read, and what it declared before stands.
     expect(await within(region()).findByRole('status')).toHaveTextContent(
-      "One of the provider's model lists could not be read; the reasoning levels it declared before were kept.",
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
     );
     expect(
       within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  it('says what was kept without claiming levels a list never declared', async () => {
+    // At the save, the Anthropic list did not list the model and the
+    // OpenAI-style one declared nothing for it: no level was declared.
+    const silent: api.ModelStatus = {
+      ...ready('shared-model'),
+      efforts: {
+        chat_completions: { status: 'unknown', levels: [], reason: 'not_declared' },
+        responses: { status: 'unknown', levels: [], reason: 'not_declared' },
+        anthropic_messages: { status: 'unknown', levels: [], reason: 'not_listed' },
+      },
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [silent] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [silent],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
+    );
+    expect(status).not.toHaveTextContent('reasoning levels');
+    expect(
+      within(region()).getByText(
+        'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
+      ),
     ).toBeVisible();
   });
 
@@ -734,7 +770,7 @@ describe('reasoning levels', () => {
       renderSettings('zh-CN');
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
-        '服务商的其中一份模型列表无法读取，已保留它之前声明的推理强度。',
+        '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
       );
     });
 

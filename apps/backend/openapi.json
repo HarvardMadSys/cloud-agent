@@ -20267,7 +20267,7 @@
         "type": "object"
       },
       "RefreshedConnectionView": {
-        "description": "A connection as a refresh of its reasoning levels left it.\n\n``kept_previous_efforts`` is true when a model listing the provider\nanswered at an earlier read could not be read this time, so the levels it\ndeclared then were kept for its APIs; false when every listing was read,\nor when the one that failed could not be read before either.",
+        "description": "A connection as a refresh of its reasoning levels left it.\n\n``kept_previous_efforts`` is true when a model listing the provider\nanswered at an earlier read could not be read this time, so what it said\nthen was kept for its APIs: the levels it declared, or that it declared\nnone or did not list the model. False when every listing was read, or\nwhen the one that failed could not be read before either.",
         "properties": {
           "base_url": {
             "title": "Base Url",

@@ -59,8 +59,8 @@ export interface Refreshed {
 
 /**
  * What a refresh says it found. When a model list the provider answered
- * before could not be read, its levels were kept: "updated" or "the same"
- * would speak for a list that was not read.
+ * before could not be read, what was last read from it was kept, levels or
+ * none: "updated" or "the same" would speak for a list that was not read.
  */
 function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
   if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
