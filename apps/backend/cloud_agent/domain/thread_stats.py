@@ -87,8 +87,13 @@ _CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
 #: Reasoning tokens, which only Codex reports. They are part of output, kept
 #: beside it and never added to it.
 _REASONING_KEYS = (REASONING_KEY,)
+#: Runtimes that report uncached input, cache reads and cache writes as
+#: disjoint counters: their cache-inclusive input is the sum of the three.
+DISJOINT_INPUT_RUNTIMES = frozenset({"claude-code", "pi"})
+#: Runtimes whose input counter already includes cache hits.
+INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex"})
 #: Runtimes whose input counters establish cache-inclusive input.
-_NORMALIZED_INPUT_RUNTIMES = frozenset({"claude-code", "pi", "codex"})
+_NORMALIZED_INPUT_RUNTIMES = DISJOINT_INPUT_RUNTIMES | INCLUSIVE_INPUT_RUNTIMES
 TOKEN_KEY_GROUPS = (
     _INPUT_KEYS,
     _OUTPUT_KEYS,
@@ -570,8 +575,9 @@ def rollup_normalized_input_tokens(
     """
     if runtime not in _NORMALIZED_INPUT_RUNTIMES:
         return None
+    disjoint = runtime in DISJOINT_INPUT_RUNTIMES
     values = [
-        rollup.disjoint_input_tokens if runtime != "codex" else rollup.inclusive_input_tokens
+        rollup.disjoint_input_tokens if disjoint else rollup.inclusive_input_tokens
         for rollup in rollups
         if rollup.saw_usage
     ]
@@ -768,7 +774,10 @@ def reported_usage(
     Both read the same calls, so the events are ordered and deduplicated once.
     """
     usages = _reported_usages(events)
-    return _token_totals(usages), _normalized_input_tokens(runtime, usages)
+    normalized = (
+        _normalized_input_tokens(runtime, usages) if runtime in _NORMALIZED_INPUT_RUNTIMES else None
+    )
+    return _token_totals(usages), normalized
 
 
 def _reported_usages(events: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -792,11 +801,12 @@ def _token_totals(usages: Iterable[Mapping[str, Any]]) -> dict[str, int | None]:
 def _normalized_input_tokens(
     runtime: str | None, usages: Sequence[Mapping[str, Any]]
 ) -> int | None:
-    if runtime not in _NORMALIZED_INPUT_RUNTIMES or not usages:
+    """Cache-inclusive input for a runtime its callers found in ``_NORMALIZED_INPUT_RUNTIMES``."""
+    if not usages:
         return None
     keys = (
         (_INPUT_KEYS, _CACHE_READ_KEYS, _CACHE_WRITE_KEYS)
-        if runtime in {"claude-code", "pi"}
+        if runtime in DISJOINT_INPUT_RUNTIMES
         else (_INPUT_KEYS,)
     )
     total = 0
