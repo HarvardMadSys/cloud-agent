@@ -3564,7 +3564,7 @@ describe('JobDetail', () => {
             events={[...stored, ...(kind === 'native' ? owned : [])]}
           />,
         );
-        const actions = screen.getAllByRole('button', { name: /^Switch subagent: / });
+        const actions = screen.getAllByRole('button', { name: /^Switch to subagent: / });
         expect(renderingWork.trajectory).not.toHaveBeenCalled();
         fireEvent.click(actions.at(-1)!);
         const view = screen.getByRole('region', { name: /^Subagent: / });
@@ -3629,7 +3629,7 @@ describe('JobDetail', () => {
       expect(view).not.toHaveTextContent('The main agent’s own reply');
       expect(card).toHaveAttribute('aria-current', 'true');
       expect(card).toHaveTextContent('Current');
-      expect(within(card).queryByRole('button', { name: /^Switch subagent: / })).toBeNull();
+      expect(within(card).queryByRole('button', { name: /^Switch to subagent: / })).toBeNull();
       expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: '← Back to conversation' }));
@@ -3637,7 +3637,7 @@ describe('JobDetail', () => {
       expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeInTheDocument();
 
       // The subagent stays selected across tabs: Chat comes back to its conversation.
-      fireEvent.click(within(panel).getByRole('button', { name: /^Switch subagent: / }));
+      fireEvent.click(within(panel).getByRole('button', { name: /^Switch to subagent: / }));
       fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
       fireEvent.click(screen.getByRole('button', { name: 'chat' }));
       expect(
@@ -3724,7 +3724,7 @@ describe('JobDetail', () => {
       );
 
       // The earlier turn is not the panel's turn; its call is the way in.
-      fireEvent.click(screen.getByRole('button', { name: 'Switch subagent: Audit old code' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to subagent: Audit old code' }));
       const view = screen.getByRole('region', { name: 'Subagent: Audit old code' });
       expect(view).toHaveTextContent('Look for dead code.');
       expect(view).toHaveTextContent('Unused helpers remain in src/dead.ts.');
@@ -3849,7 +3849,7 @@ describe('JobDetail', () => {
     });
     const events = [...historicalEvents, source];
     const { rerender } = render(<JobDetail job={job} events={events} threadJobs={threadJobs} />);
-    await screen.findAllByRole('button', { name: /^Switch subagent: / });
+    await screen.findAllByRole('button', { name: /^Switch to subagent: / });
     expect(renderingWork.trajectory).not.toHaveBeenCalled();
     expect(renderingWork.history).toHaveBeenCalledTimes(1);
     expect(renderingWork.current).toHaveBeenCalledTimes(1);
@@ -3866,7 +3866,7 @@ describe('JobDetail', () => {
     // projection, whether it is opened from the panel or from the call.
     fireEvent.click(
       within(screen.getByRole('list', { name: 'Tool calls' })).getByRole('button', {
-        name: 'Switch subagent: Review scaling',
+        name: 'Switch to subagent: Review scaling',
       }),
     );
     expect(screen.getByRole('region', { name: 'Subagent: Review scaling' })).toBeInTheDocument();

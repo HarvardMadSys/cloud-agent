@@ -341,6 +341,44 @@ describe('RunDetails', () => {
     expect(navigation.push).toHaveBeenCalledWith('/ajob_new');
   });
 
+  it('keeps the restart button, and focus on it, while a restart is on its way and after it fails', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    let refuse!: (cause: Error) => void;
+    vi.mocked(createAgentJob).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    const restart = screen.getByRole('button', { name: 'Restart in a new session' });
+    restart.focus();
+    fireEvent.click(restart);
+    expect(restart).toBeInTheDocument();
+    expect(restart).toHaveTextContent('Restarting…');
+    expect(restart).toHaveAttribute('aria-disabled', 'true');
+    expect(restart).toHaveFocus();
+    // It says it is busy, and a second press starts nothing.
+    fireEvent.click(restart);
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
+
+    await act(async () => refuse(new Error('Repository not found')));
+    expect(screen.getByText('Repository not found')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart in a new session' })).toBe(restart);
+    expect(restart).not.toHaveAttribute('aria-disabled');
+    expect(restart).toHaveFocus();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
   it('does not offer to restart in a new session for a run that is not failed', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(
@@ -547,6 +585,73 @@ describe('RunDetails', () => {
     );
 
     expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
+  /** The Raw tab of turn 2, `ajob_0`, with the page's own turn loaded beside it. */
+  function renderRaw(job: AgentJobApi | undefined, loaded: AgentJob, attemptIds: number[]) {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={job}
+        fallback={loaded}
+        events={attemptIds.map((attemptId, index) =>
+          event({ id: index + 1, attempt_id: attemptId }),
+        )}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+  }
+
+  it('numbers the attempts of the turn the page has loaded while its row is not in hand', () => {
+    renderRaw(
+      undefined,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 48213, no: 1, status: 'finished' }] },
+      [48213],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers an attempt that started after the turn’s row was read', () => {
+    // The row lists attempt 4; the page has since seen attempt 9 start.
+    const loaded: AgentJob = {
+      ...CURRENT_JOB,
+      id: 'ajob_0',
+      attempts: [
+        { id: 4, no: 1, status: 'superseded' },
+        { id: 9, no: 2, status: 'live' },
+      ],
+    };
+    renderRaw(HISTORY_JOB, loaded, [4, 9]);
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt 2 · 1 event')).toBeInTheDocument();
+  });
+
+  it('never gives two attempts one number', () => {
+    // The page saw no event of attempt 4, which the row numbers 1, so it numbers 9 as 1 too.
+    renderRaw(
+      HISTORY_JOB,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [4, 9],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers no attempt from a loaded turn that is another one', () => {
+    // A row from the thread's read, which lists no attempts.
+    renderRaw(
+      { ...HISTORY_JOB, attempt_telemetry: [] },
+      { ...CURRENT_JOB, attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [9],
+    );
+
     expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 

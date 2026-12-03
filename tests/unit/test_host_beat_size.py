@@ -17,7 +17,7 @@ import json
 import secrets
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -33,7 +33,17 @@ from cloud_agent_shared.shared_protocol import (
     HOST_REQUEST_BODY_MAX_BYTES,
 )
 
+if TYPE_CHECKING:
+    import logging
+
 HOST = "runner-a"
+#: What every heartbeat answer carries, for a test that answers the beat itself.
+_ANSWERED: dict[str, Any] = {
+    "status": "online",
+    "runtime_downloads": [],
+    "runtime_registry_url": "",
+    "sandbox_archive_settings": {"enabled": False},
+}
 
 
 @pytest.fixture(autouse=True)
@@ -325,15 +335,113 @@ def test_more_groups_than_one_beat_may_list_go_on_the_next(monkeypatch, control_
 
 
 def test_a_row_no_beat_could_carry_does_not_hold_up_the_rest() -> None:
+    """The rest fit without it, so the beat lists them as before, and nothing rotates."""
     rows = [{"sandbox_id": f"asbx_{index}", "pad": "x" * 100} for index in range(4)]
     rows[1]["pad"] = "x" * 10_000
     room = 3 * len(enrollment._encode(rows[0])) + 3
 
-    carried, resume = enrollment._fit_retained(rows, room=room, resume_after=None)
-    assert [row["sandbox_id"] for row in carried] == ["asbx_0", "asbx_2", "asbx_3"]
-    assert resume == "asbx_3"
-    carried, resume = enrollment._fit_retained(rows, room=room, resume_after=resume)
-    assert [row["sandbox_id"] for row in carried] == ["asbx_0", "asbx_2", "asbx_3"]
+    fit = enrollment._fit_retained(rows, room=room, resume_after=None, running_resume_after=None)
+
+    assert [row["sandbox_id"] for row in fit.rows] == ["asbx_0", "asbx_2", "asbx_3"]
+    assert (fit.resume_after, fit.running_resume_after) == (None, None)
+    assert fit.oversized == [("asbx_1", len(enrollment._encode(rows[1])) + 1)]
+
+
+def _events(caplog: pytest.LogCaptureFixture, event: str) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if getattr(record, "event", None) == event]
+
+
+def test_a_row_too_large_for_any_beat_is_logged_on_every_beat(monkeypatch, caplog):
+    rows = [{"sandbox_id": f"asbx_{index}", "running": False} for index in range(3)]
+    rows.insert(1, {"sandbox_id": "asbx_huge", "pad": "x" * (HOST_REQUEST_BODY_MAX_BYTES + 1)})
+    sent: list[list[str]] = []
+
+    def answer(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
+        sent.append([row["sandbox_id"] for row in body["retained_sandboxes"]])
+        return dict(_ANSWERED)
+
+    monkeypatch.setattr(enrollment, "_post", answer)
+    identity = enrollment.HostIdentity(host=HOST, credential="c")
+    for _ in range(2):
+        enrollment.heartbeat(base_url="http://cp", identity=identity, retained_sandboxes=rows)
+
+    assert sent == [["asbx_0", "asbx_1", "asbx_2"]] * 2
+    assert identity.retained_resume_after is None
+    logged = _events(caplog, "agent_host_heartbeat_row_too_large")
+    assert [(record.sandbox_id, record.bytes) for record in logged] == [  # type: ignore[attr-defined]
+        ("asbx_huge", len(enrollment._encode(rows[1])) + 1)
+    ] * 2
+    assert not _events(caplog, "agent_host_heartbeat_split")
+
+
+# -- running groups first ------------------------------------------------------------
+
+
+def test_every_beat_carries_each_running_group_however_many_stopped_groups_wait(
+    monkeypatch, control_plane
+):
+    """A live member's residency is renewed only by a beat that carries its group.
+
+    Three beats' worth of stopped groups by count alone, and every beat still
+    carries, and renews, each live group.
+    """
+    store, _forward, identity = control_plane
+    stopped = 3 * HEARTBEAT_RETAINED_MAX_ITEMS
+    listing = [_listed(index) for index in range(stopped)]
+    listing += [_listed(stopped + index, running=True) for index in range(16)]
+    rows = _beat_rows(monkeypatch, listing)
+    live = {
+        (member["thread_id"], member["residency_generation"])
+        for row in rows
+        if row["running"]
+        for member in row["members"]
+    }
+    running = {row["sandbox_id"] for row in rows if row["running"]}
+
+    seen = 0
+    for beat in range(4):
+        _beat(identity, rows)
+        carried = _observed(store)[seen:]
+        seen = len(store.sandbox_observations)
+        assert running <= set(carried), f"beat {beat} left a running group out"
+        assert len(carried) == HEARTBEAT_RETAINED_MAX_ITEMS
+        assert set(store.beat_batches[beat]) == live
+    assert set(_observed(store)) == {group["sandbox_id"] for group in listing}
+    assert identity.running_resume_after is None
+
+
+def test_running_groups_take_turns_only_when_they_alone_overflow_a_beat(monkeypatch, caplog):
+    running = [
+        {"sandbox_id": f"asbx_r{index:05d}", "running": True}
+        for index in range(HEARTBEAT_RETAINED_MAX_ITEMS + 10)
+    ]
+    stopped = [{"sandbox_id": f"asbx_s{index}", "running": False} for index in range(5)]
+    sent: list[list[str]] = []
+
+    def answer(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
+        sent.append([row["sandbox_id"] for row in body["retained_sandboxes"]])
+        return dict(_ANSWERED)
+
+    monkeypatch.setattr(enrollment, "_post", answer)
+    identity = enrollment.HostIdentity(host=HOST, credential="c")
+    for _ in range(2):
+        enrollment.heartbeat(
+            base_url="http://cp", identity=identity, retained_sandboxes=running + stopped
+        )
+
+    # Running groups only, in turn, and between the two beats every one of them.
+    assert all(len(beat) == HEARTBEAT_RETAINED_MAX_ITEMS for beat in sent)
+    assert not {row["sandbox_id"] for row in stopped} & set(sent[0] + sent[1])
+    assert set(sent[0]) | set(sent[1]) == {row["sandbox_id"] for row in running}
+    assert len(_events(caplog, "agent_host_heartbeat_running_split")) == 1
+    assert identity.running_resume_after is not None
+    # Once they fit again, every running group goes on every beat, and the
+    # stopped ones in the room left.
+    enrollment.heartbeat(
+        base_url="http://cp", identity=identity, retained_sandboxes=running[:100] + stopped
+    )
+    assert sent[-1] == [row["sandbox_id"] for row in running[:100] + stopped]
+    assert identity.running_resume_after is None
 
 
 # -- incidents -----------------------------------------------------------------------
@@ -378,6 +486,40 @@ def test_a_groups_incidents_are_confirmed_only_by_the_beat_that_carried_them(mon
             for sandbox_id in carried
         }
     ]
+
+
+def test_an_answer_confirms_no_incident_an_unanswered_beat_carried(monkeypatch):
+    """A beat that got no answer, then a listing that failed before confirming.
+
+    The next beat lists no groups; its ``accepted`` must not confirm the rows
+    the unanswered beat carried, which the control plane never stored.
+    """
+    rows = [{"sandbox_id": "asbx_1", "incidents": [{"incident_id": "inc-1"}]}]
+    answers: list[Any] = [
+        enrollment.EnrollmentError("connection reset"),
+        {**_ANSWERED, "incidents": INCIDENTS_ACCEPTED},
+        {**_ANSWERED, "incidents": INCIDENTS_ACCEPTED},
+    ]
+
+    def answer(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
+        reply = answers.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(enrollment, "_post", answer)
+    identity = enrollment.HostIdentity(host=HOST, credential="c")
+    sandbox_manager = _SandboxManager()
+    with pytest.raises(enrollment.EnrollmentError):
+        enrollment.heartbeat(base_url="http://cp", identity=identity, retained_sandboxes=rows)
+    enrollment.heartbeat(base_url="http://cp", identity=identity, retained_sandboxes=None)
+    incident_relay.confirm(sandbox_manager)  # type: ignore[arg-type]
+    assert sandbox_manager.calls == []
+
+    # Carried again and answered, they are confirmed.
+    enrollment.heartbeat(base_url="http://cp", identity=identity, retained_sandboxes=rows)
+    incident_relay.confirm(sandbox_manager)  # type: ignore[arg-type]
+    assert sandbox_manager.calls == [{"asbx_1": ["inc-1"]}]
 
 
 # -- what each row carries -----------------------------------------------------------

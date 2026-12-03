@@ -326,6 +326,71 @@ describe('reading while the conversation grows', () => {
   });
 });
 
+describe('following the live end', () => {
+  it('measures no turn or row while the output grows', async () => {
+    const region = renderConversation(['t1', 't2', 't3'], true);
+    await settle();
+    let measured = 0;
+    for (const element of region.querySelectorAll<HTMLElement>(
+      '[data-turn-key], [data-block-key]',
+    )) {
+      const read = element.getBoundingClientRect.bind(element);
+      Object.defineProperty(element, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => {
+          measured += 1;
+          return read();
+        },
+      });
+    }
+
+    // Every streamed piece makes the page taller. Following the end needs no
+    // row's position, so none is read for any of them.
+    for (let piece = 0; piece < 3; piece += 1) {
+      layout = { ...layout, contentHeight: layout.contentHeight + 100 };
+      FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+      await settle();
+    }
+
+    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(screen.getByTestId('active')).toHaveTextContent('t3');
+    expect(measured).toBe(0);
+  });
+
+  it('measures the turns where they are once the reader scrolls away', async () => {
+    const region = renderConversation();
+    await settle();
+    // While the view follows, output above moves turns 2 and 3 down, unmeasured.
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 300,
+      turnTops: { ...layout.turnTops, t2: 700, t3: 1500 },
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    // The reading line lands at 1150 + 96: below where turn 3 used to start,
+    // above where it starts now.
+    region.scrollTop = 1150;
+    fireEvent.wheel(region);
+    fireEvent.scroll(region);
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    expect(screen.getByTestId('active')).toHaveTextContent('t2');
+
+    // That measurement is what holds the reader's place when output above grows.
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 120,
+      turnTops: { ...layout.turnTops, t2: 820, t3: 1620 },
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(region.scrollTop).toBe(1150 + 120);
+  });
+});
+
 describe('the hook and the reader together', () => {
   it('does not read its own compensation as the reader returning to the end', async () => {
     const region = renderConversation();

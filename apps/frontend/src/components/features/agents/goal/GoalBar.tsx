@@ -5,6 +5,7 @@ import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal } from '@/lib/api/agent
 import type { AgentGoal } from '../types';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
+import { say, type Message } from '@/lib/i18n/translate';
 import { GoalIcon } from '../composer/ComposerPlusMenu';
 import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
@@ -250,7 +251,7 @@ export function GoalBar({
       ) : null}
       {error && !editing ? (
         <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-          {error}
+          {say(t, error)}
         </p>
       ) : null}
     </section>
@@ -278,7 +279,7 @@ function GoalEditor({
   initial: string;
   limits: GoalLimitsApi | undefined;
   busy: boolean;
-  error: string | null;
+  error: Message | null;
   onSave: (objective: string) => void;
   onCancel: () => void;
 }) {
@@ -361,7 +362,7 @@ function GoalEditor({
         ) : null}
         {error ? (
           <span role="alert" className="w-full text-xs text-red-600 dark:text-red-400">
-            {error}
+            {say(t, error)}
           </span>
         ) : null}
       </div>

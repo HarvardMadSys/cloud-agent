@@ -571,6 +571,16 @@ async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
         {"route": "fallback", "models": ["model-1", "model-9"]},
         {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
         {"content_policy_fallbacks": [{"model-1": ["model-9"]}]},
+        {"router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}},
+        # LiteLLM's proxy builds a router of the request's own from it, whose
+        # ``model-1`` can be any model at all.
+        {
+            "user_config": {
+                "model_list": [
+                    {"model_name": "model-1", "litellm_params": {"model": "openai/model-9"}}
+                ]
+            }
+        },
     ],
     ids=[
         "openrouter-models",
@@ -578,6 +588,8 @@ async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
         "openrouter-route",
         "litellm-context-window-fallbacks",
         "litellm-content-policy-fallbacks",
+        "litellm-router-settings-override",
+        "litellm-user-config",
     ],
 )
 async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
@@ -587,6 +599,72 @@ async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "model_not_allowed"
     assert provider.requests == [] and store.charges == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"model": "model-1", "Model": "model-9"}',
+        b'{"model": "model-1", "MODEL": "model-9"}',
+        b'{"model": "model-1", "Models": ["model-9"]}',
+        b'{"model": "model-1", "Fallbacks": ["model-9"]}',
+        # A long s folds to ``s`` there too: this key fills ``models``.
+        b'{"model": "model-1", "model\\u017f": ["model-9"]}',
+    ],
+    ids=["model", "model-upper-case", "models", "fallbacks", "models-long-s"],
+)
+async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
+    """The relay reads the exact name and forwards the body's bytes unchanged.
+
+    Go's ``encoding/json`` fills a field from any letter case of its name, so
+    a gateway built on it would serve ``model-9``.
+    """
+    store, provider = _Store(), _Provider()
+    response = await _send(
+        store, provider, content=body, headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_not_allowed"
+    assert provider.requests == [] and store.charges == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"model": "model-9", "model": "model-1"}',
+        b'{"\\u006dodel": "model-9", "model": "model-1"}',
+        b'{"model": "model-1", "messages": [], "messages": []}',
+    ],
+    ids=["model", "model-escaped", "another-field"],
+)
+async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
+    """The relay keeps the last of repeated keys; a gateway may keep the first.
+
+    Then the relay admits ``model-1`` and the gateway serves ``model-9``.
+    """
+    store, provider = _Store(), _Provider()
+    response = await _send(
+        store, provider, content=body, headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert provider.requests == [] and store.charges == []
+
+
+async def test_names_below_the_top_level_do_not_choose_the_model() -> None:
+    """A tool's schema may well have a ``model`` or ``Model`` of its own."""
+    schema = {
+        "type": "object",
+        "properties": {"model": {}, "Model": {}, "fallbacks": {}},
+    }
+    tool = {"type": "function", "function": {"name": "pick", "parameters": schema}}
+    body = json.dumps({"model": "model-1", "messages": [], "tools": [tool]}).encode()
+    store, provider = _Store(), _Provider()
+    response = await _send(
+        store, provider, content=body, headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 200
+    assert provider.bodies == [body]
 
 
 @pytest.mark.parametrize(

@@ -11,8 +11,10 @@ reads ``FROM`` lines only, so an image used by ``COPY --from`` is a named stage.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -66,3 +68,59 @@ def test_dependabot_proposes_the_new_digests():
         for directory in update.get("directories", [update.get("directory")])
     }
     assert {f"/{path.parent.relative_to(REPO_ROOT).as_posix()}" for path in DOCKERFILES} <= docker
+
+
+def _base_images() -> set[str]:
+    """The name Dependabot knows each image by that a Dockerfile builds from."""
+    names: set[str] = set()
+    for path in DOCKERFILES:
+        stages: set[str] = set()
+        for line in _instructions(path):
+            if match := _FROM.match(line):
+                if match["image"] not in stages:
+                    names.add(match["image"].split("@", 1)[0].rsplit(":", 1)[0])
+                if match["stage"]:
+                    stages.add(match["stage"])
+    return names
+
+
+def _ignored(update: dict[str, Any], name: str) -> set[str]:
+    """What Dependabot ignores for ``name``: every rule whose name pattern matches it."""
+    every = [
+        "version-update:semver-major",
+        "version-update:semver-minor",
+        "version-update:semver-patch",
+    ]
+    return {
+        kind
+        for rule in update.get("ignore", [])
+        if fnmatch.fnmatchcase(name, rule["dependency-name"])
+        for kind in rule.get("update-types", every)
+    }
+
+
+def test_node_minor_releases_come_through_in_a_pull_request_of_their_own():
+    """Node publishes security releases on its newest minor only.
+
+    With its minors ignored, Dependabot proposes nothing once Node 22 has a
+    newer minor, and the web server and the sandbox stay on the old one
+    without Node's fixes, which the floating ``node:22-*`` tags they replaced
+    picked up at the next build. A new major stays a decision (CI pins Node's
+    beside Dockerfile.web), and so does a new minor of every other image.
+    """
+    config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    (update,) = (u for u in config["updates"] if u["package-ecosystem"] == "docker")
+    images = _base_images()
+    assert "node" in images, "guards the guard: the web server and the sandbox run Node"
+    for name in images:
+        ignored = _ignored(update, name)
+        assert "version-update:semver-major" in ignored, name
+        assert ("version-update:semver-minor" in ignored) == (name != "node"), name
+        assert "version-update:semver-patch" not in ignored, name
+    # A dependency joins the first group it matches: Node's minors must reach
+    # their own before the catch-all, where one would hold every refresh back.
+    groups = list(update["groups"].values())
+    (node,) = (group for group in groups if group.get("update-types") == ["minor"])
+    assert node["patterns"] == ["node"]
+    (refreshes,) = (group for group in groups if group["patterns"] == ["*"])
+    assert groups.index(node) < groups.index(refreshes)

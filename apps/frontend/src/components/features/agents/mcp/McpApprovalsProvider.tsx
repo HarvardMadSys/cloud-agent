@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { decideMcpInvocation, listMcpInvocations, type McpInvocationApi } from '@/lib/api/mcp';
+import { failureText } from '@/lib/utils/errors';
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 
 interface Approvals {
@@ -115,7 +116,7 @@ function OwnerApprovals({ children }: { children: React.ReactNode }) {
       setError(null);
     } catch (cause) {
       if (mounted.current) {
-        setError(cause instanceof Error ? cause.message : 'Could not load tool approvals.');
+        setError(failureText(cause, 'Could not load tool approvals.'));
       }
     } finally {
       reading.current = false;
@@ -193,7 +194,7 @@ function OwnerApprovals({ children }: { children: React.ReactNode }) {
       if (!mounted.current) return;
       setDecisionErrors((current) => ({
         ...current,
-        [invocation.id]: cause instanceof Error ? cause.message : 'Could not record the decision.',
+        [invocation.id]: failureText(cause, 'Could not record the decision.'),
       }));
       // Another tab or the deadline may have won; re-read the conditional result.
       void refresh();

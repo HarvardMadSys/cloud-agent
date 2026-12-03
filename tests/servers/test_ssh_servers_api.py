@@ -330,6 +330,15 @@ async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_sa
     assert "Only public IPv4 addresses can be reached from a sandbox" in response.text
 
 
+#: What an owner is told for an address that ends in a number but is not
+#: written as an IPv4 address is. It names no example address: 203.0.113.7,
+#: like every documentation address, is one this field refuses.
+_HOW_TO_WRITE_AN_ADDRESS = (
+    "Value error, Write an IPv4 address as four decimal numbers from 0 to 255 with no "
+    "leading zeros; a host name cannot end in a number"
+)
+
+
 @pytest.mark.parametrize(
     "address",
     [
@@ -347,6 +356,14 @@ async def test_an_address_in_the_deployments_protected_ranges_is_refused_when_sa
         # All digits, though inet_aton refuses an 8 in octal: no top-level
         # domain is a number either.
         "127.08",
+        # Four numbers, one with a leading zero, which a resolver reads as
+        # octal (010.0.0.5 is 8.0.0.5), or past 255: told the same as the
+        # others, however wide the part.
+        "010.0.0.5",
+        "127.0.0.01",
+        "1.2.3.256",
+        "1.2.3.1000",
+        "999.1.1.1",
     ],
 )
 async def test_an_ipv4_address_not_written_as_four_numbers_is_refused(app, address):
@@ -368,9 +385,22 @@ async def test_an_ipv4_address_not_written_as_four_numbers_is_refused(app, addre
         [refusal] = response.json()["detail"]
         assert refusal["loc"] == ["body", "address"]
         assert refusal["type"] == "value_error"
-        assert refusal["msg"] == (
-            "Value error, Write an IPv4 address as four decimal numbers, such as 203.0.113.7"
+        assert refusal["msg"] == _HOW_TO_WRITE_AN_ADDRESS
+
+
+@pytest.mark.parametrize("address", ["example.127", "build.2024", "1.2.3.4.5"])
+async def test_a_name_that_ends_in_a_number_is_told_what_a_host_name_cannot_do(app, address):
+    # No resolver reads these as an address, so the words must also fit a
+    # mistyped host name, not only an address written in shorthand.
+    async with client(app) as http:
+        response = await http.post(
+            PATH, json={"name": "gpu", "address": address, "username": "u"}, headers=headers()
         )
+    assert response.status_code == 422, response.text
+    [refusal] = response.json()["detail"]
+    assert refusal["loc"] == ["body", "address"]
+    assert refusal["type"] == "value_error"
+    assert refusal["msg"] == _HOW_TO_WRITE_AN_ADDRESS
 
 
 async def test_a_public_address_and_a_host_name_still_save(app):

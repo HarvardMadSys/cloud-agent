@@ -9,11 +9,23 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
-import { curveSource, curveSourceHosts, hostStatusLabel } from './format';
+import { curveSource, curveSourceHosts, everyInterval, hostStatusLabel } from './format';
 
 function host(name: string, status = 'online'): AgentRunnerHost {
   return { host: name, status, labels: {} } as unknown as AgentRunnerHost;
 }
+
+describe('check interval', () => {
+  it('names an interval in its largest whole unit', () => {
+    expect(everyInterval(75)).toBe('every 75 seconds');
+    expect(everyInterval(60)).toBe('every minute');
+    expect(everyInterval(120)).toBe('every 2 minutes');
+    expect(everyInterval(5400)).toBe('every 90 minutes');
+    // A server whose account the provider rejected is read hourly.
+    expect(everyInterval(3600)).toBe('every hour');
+    expect(everyInterval(7200)).toBe('every 2 hours');
+  });
+});
 
 describe('host status label', () => {
   it('names a drain by what it leads to, never as draining', () => {

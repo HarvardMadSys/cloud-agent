@@ -155,8 +155,8 @@ export function WorkspaceTabBar({
           {onBack ? (
             <button
               type="button"
-              aria-label="Close sidebar"
-              title="Close sidebar"
+              aria-label={t('workspaceTabs.close')}
+              title={t('workspaceTabs.close')}
               onClick={onBack}
               className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
             >

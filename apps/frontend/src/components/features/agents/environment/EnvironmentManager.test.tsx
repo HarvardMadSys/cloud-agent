@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
+import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
@@ -98,6 +99,13 @@ it('groups environments by repository with their default and test state', async 
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
   expect(screen.getByText('org/api').parentElement).toHaveTextContent('Base');
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
+});
+
+it('says a failed read that came with no words of its own, instead of loading for ever', async () => {
+  // An error body without a message: shown as its text, the page stayed on Loading.
+  vi.mocked(listEnvironments).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+  render(<EnvironmentManager />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.failed');
 });
 
 it('opens the shared editor for global variables, an environment, or a new one', async () => {
