@@ -8,6 +8,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
+import { LanguageMenu } from '@/test/locale';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -338,15 +339,29 @@ describe('mail to accounts', () => {
     expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
-  /** A message previewed for two accounts, to go at `when`; returns the Send at field. */
-  async function previewScheduled(when: string) {
+  /**
+   * A message previewed for two accounts, to go at `when`; returns the Send at
+   * field. `switchable` renders it in a language the account menu changes in
+   * place, as the admin pages do.
+   */
+  async function previewScheduled(when: string, { switchable = false } = {}) {
     vi.mocked(admin.previewMail).mockResolvedValue({
       recipient_count: 2,
       subject: 'S',
       html: '<p>x</p>',
       text: 'x',
     });
-    render(<MailComposer onSent={vi.fn()} />);
+    const composer = <MailComposer onSent={vi.fn()} />;
+    render(
+      switchable ? (
+        <LocaleProvider>
+          <LanguageMenu />
+          {composer}
+        </LocaleProvider>
+      ) : (
+        composer
+      ),
+    );
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
     const field = screen.getByLabelText('Send at (leave empty to send now)');
@@ -515,5 +530,46 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={vi.fn()} />);
     expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
+  });
+  describe('through a change of language', () => {
+    // The language menu stores the choice, which the next test would open in.
+    afterEach(() => localStorage.clear());
+    it.each([
+      [
+        '9999-12-31T23:00',
+        /later than the server can store/,
+        '这个时间太晚，服务器无法保存。请选择更早的时间。',
+      ],
+      [
+        '2020-01-01T10:00',
+        /That time has passed/,
+        '这个时间已经过去。请选择将来的时间，或把发送时间留空以立即发送。',
+      ],
+    ])(
+      'says why Send at %s is refused in the new language, until it changes',
+      async (time, said, zh) => {
+        const when = await previewScheduled(time, { switchable: true });
+        fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+        expect(screen.getByText(said)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+        expect(await screen.findByText(zh)).toBeInTheDocument();
+        expect(screen.queryByText(said)).not.toBeInTheDocument();
+        // Choosing another time answers it, whatever language it was said in.
+        fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
+        expect(screen.queryByText(zh)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '定时发送' }));
+        expect(screen.getByText(/把这封邮件发给 2 个账号？/)).toBeInTheDocument();
+        expect(admin.createMail).not.toHaveBeenCalled();
+      },
+    );
+    it('says a notice already on screen again in the new language', async () => {
+      vi.mocked(admin.createMail).mockResolvedValue({ recipient_count: 2 } as never);
+      await previewScheduled('2999-01-01T10:00', { switchable: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+      expect(await screen.findByText('Queued for 2 accounts.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      expect(await screen.findByText('已排队，将发给 2 个账号。')).toBeInTheDocument();
+    });
   });
 });

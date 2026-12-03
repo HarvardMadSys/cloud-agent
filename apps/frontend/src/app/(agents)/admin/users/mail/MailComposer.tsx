@@ -18,6 +18,7 @@ import {
   type MailMessage,
   type MailPreview,
 } from '@/lib/api/accountAdmin';
+import { say, type Message } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 // A deleted account is never mailed, so it is no audience.
@@ -67,6 +68,11 @@ function isTooLate(scheduledAt: Date | null): boolean {
   // A year past 9999, which a picker may take, may not parse at all (NaN): refused too.
   return scheduledAt !== null && !(scheduledAt.getTime() <= new Date(LATEST).getTime());
 }
+
+// Send at's own refusals, which choosing another time answers. Send at knows
+// them as these objects, not by their words, which change with the language.
+const WHEN_PAST: Message = { key: 'adminAccounts.mail.whenPast' };
+const WHEN_LATE: Message = { key: 'adminAccounts.mail.whenLate' };
 
 function Choices<T extends string>({
   legend,
@@ -306,17 +312,16 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
   // A preview, and the exact message and audience it showed.
   const [shown, setShown] = useState<{ preview: MailPreview; key: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Said in the language on screen as they are shown, not when they are set.
+  const [error, setError] = useState<Message | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
-  const whenPast = t('adminAccounts.mail.whenPast');
-  const whenLate = t('adminAccounts.mail.whenLate');
   // Send at has passed: say so in place of a confirmation the server would refuse.
   const refusePast = () => {
     setConfirming(false);
-    setError(whenPast);
+    setError(WHEN_PAST);
   };
-  async function run(action: () => Promise<string | null>) {
+  async function run(action: () => Promise<Message | null>) {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -324,7 +329,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
       setNotice(await action());
     } catch (cause) {
       if (cause instanceof APIError && cause.code === 'scheduled_in_past') refusePast();
-      else setError(getErrorMessage(cause));
+      else setError({ text: getErrorMessage(cause) });
     } finally {
       setBusy(false);
     }
@@ -364,12 +369,12 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
           // or "later than the server can store".
           setConfirming(false);
           setError((previous) =>
-            previous === whenPast || previous === whenLate ? null : previous,
+            previous === WHEN_PAST || previous === WHEN_LATE ? null : previous,
           );
         }}
       />
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      {notice && <AccountNotice>{notice}</AccountNotice>}
+      {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
+      {notice && <AccountNotice>{say(t, notice)}</AccountNotice>}
       <ComposerActions
         busy={busy}
         ready={ready}
@@ -386,16 +391,16 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         onTest={() =>
           void run(async () => {
             await testMail(message);
-            return t('adminAccounts.mail.testSent');
+            return { key: 'adminAccounts.mail.testSent' };
           })
         }
         onSend={() => {
           // A time already past would go at the next pass, not when the
           // confirmation says, and the server may not read one past LATEST.
           const refusal = hasPassed(scheduledAt)
-            ? whenPast
+            ? WHEN_PAST
             : isTooLate(scheduledAt)
-              ? whenLate
+              ? WHEN_LATE
               : null;
           setError(refusal);
           setConfirming(refusal === null);
@@ -417,7 +422,7 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
               setConfirming(false);
               setShown(null);
               onSent();
-              return t('adminAccounts.mail.queued', { count: created.recipient_count });
+              return { key: 'adminAccounts.mail.queued', vars: { count: created.recipient_count } };
             });
           }}
         />
