@@ -69,7 +69,7 @@ from cloud_agent_host.runtime_probe import (
     probe_runtime,
     sandbox_bounds,
 )
-from cloud_agent_host.service.local_settings import _sandbox_resource_setting
+from cloud_agent_host.service.local_settings import sandbox_resource_setting
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
@@ -476,8 +476,8 @@ class RuntimeDownloads:
         """
         settings = {} if self._sandbox_settings is None else self._sandbox_settings()
         try:
-            memory_mib = _sandbox_resource_setting("sandbox_memory_mib", settings)
-            millicores = _sandbox_resource_setting("sandbox_cpu_millicores", settings)
+            memory_mib = sandbox_resource_setting("sandbox_memory_mib", settings)
+            millicores = sandbox_resource_setting("sandbox_cpu_millicores", settings)
         except ValueError as exc:
             raise _StepError(str(exc)) from exc
         # A daemon that cannot say leaves the size as set, and answers for

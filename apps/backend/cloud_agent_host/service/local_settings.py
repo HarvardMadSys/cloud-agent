@@ -78,7 +78,7 @@ def _chat_idle_timeout_s() -> float:
     return _env_float("AGENT_CHAT_IDLE_TIMEOUT_S", DEFAULT_CHAT_IDLE_TIMEOUT_S)
 
 
-def _sandbox_resource_setting(key: str, settings: Mapping[str, float]) -> int:
+def sandbox_resource_setting(key: str, settings: Mapping[str, float]) -> int:
     """Read a bounded whole-number resource policy, preserving a zero disk quota."""
     setting = HOST_SETTINGS_BY_KEY[key]
     value = settings.get(key)
@@ -156,7 +156,7 @@ def _runner_local_settings(
         ),
         "shared_resident_capacity": local_shared_resident_capacity(),
         **{
-            key: _sandbox_resource_setting(key, {})
+            key: sandbox_resource_setting(key, {})
             for key in ("sandbox_cpu_millicores", "sandbox_memory_mib", "sandbox_disk_mib")
         },
     }
