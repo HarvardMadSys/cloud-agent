@@ -8,7 +8,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import type { AgentEvent } from '../types';
-import { EventRow, HistoryTurn, SubagentLinks } from './ChatMessages';
+import { EventRow, HistoryTurn } from './ChatMessages';
+import { SubagentLinks } from './SubagentSwitch';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
 beforeAll(async () => {
@@ -65,7 +66,9 @@ describe('a recorded task or delegation in Chinese', () => {
     const open = vi.fn();
     render(
       <LocaleProvider>
-        <SubagentLinks.Provider value={() => ({ title: 'Review', open })}>
+        <SubagentLinks.Provider
+          value={() => ({ activity: { description: 'Review', title: 'Delegate task' }, open })}
+        >
           <EventRow event={event} jobId="history" presentation={presentation} />
         </SubagentLinks.Provider>
       </LocaleProvider>,

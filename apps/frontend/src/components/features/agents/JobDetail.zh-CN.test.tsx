@@ -120,6 +120,28 @@ const EVENTS: AgentThreadEventApi[] = [
   },
 ];
 
+// Two delegations: one the model described, and one it only asked for.
+const DELEGATIONS: AgentEvent[] = [
+  {
+    kind: 'tool_use',
+    tool: 'Agent',
+    id: 'toolu_audit',
+    detail: 'Audit old code',
+    input: { description: 'Audit old code', prompt: 'Look for dead code.' },
+    attemptNo: 1,
+    sourceEventId: 501,
+  },
+  {
+    kind: 'tool_use',
+    tool: 'spawn_agent',
+    id: 'spawn_tests',
+    detail: '',
+    input: { prompt: 'Check the tests.' },
+    attemptNo: 1,
+    sourceEventId: 502,
+  },
+];
+
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -153,30 +175,9 @@ describe('the trajectory’s details in Chinese', () => {
   });
 
   it('names the agents its steps can come from in Chinese', async () => {
-    // Two delegations: one the model described, and one it only asked for.
-    const delegations: AgentEvent[] = [
-      {
-        kind: 'tool_use',
-        tool: 'Agent',
-        id: 'toolu_audit',
-        detail: 'Audit old code',
-        input: { description: 'Audit old code', prompt: 'Look for dead code.' },
-        attemptNo: 1,
-        sourceEventId: 501,
-      },
-      {
-        kind: 'tool_use',
-        tool: 'spawn_agent',
-        id: 'spawn_tests',
-        detail: '',
-        input: { prompt: 'Check the tests.' },
-        attemptNo: 1,
-        sourceEventId: 502,
-      },
-    ];
     render(
       <LocaleProvider>
-        <JobDetail job={{ ...JOB, events: delegations }} events={EVENTS} threadJobs={[]} />
+        <JobDetail job={{ ...JOB, events: DELEGATIONS }} events={EVENTS} threadJobs={[]} />
       </LocaleProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: '轨迹' }));
@@ -187,5 +188,29 @@ describe('the trajectory’s details in Chinese', () => {
       '第 1 轮 · Audit old code',
       '第 1 轮 · 启动子 Agent',
     ]);
+  });
+});
+
+describe('the chat in Chinese', () => {
+  it('names the subagent each delegation switches to as the subagents window does', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail job={{ ...JOB, events: DELEGATIONS }} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+
+    const names = (buttons: HTMLElement[]) =>
+      buttons.map((button) => button.getAttribute('aria-label'));
+    const switches = await screen.findAllByRole('button', { name: /^切换到子 Agent：/ });
+    const panel = screen.getByRole('region', { name: '任务和子 Agent' });
+    const calls = switches.filter((button) => !panel.contains(button));
+    // By the task the model gave it, or else by what the call does.
+    expect(names(calls)).toEqual([
+      '切换到子 Agent：Audit old code',
+      '切换到子 Agent：启动子 Agent',
+    ]);
+    expect(names(within(panel).getAllByRole('button', { name: /^切换到子 Agent：/ }))).toEqual(
+      names(calls),
+    );
   });
 });

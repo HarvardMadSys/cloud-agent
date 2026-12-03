@@ -22,7 +22,7 @@ import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/a
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { ActivityWindow } from './conversation/ActivityWindow';
 import { ownedBySubagent, subagentDisplayEvents } from './adapt/events';
-import { SubagentLinks, type SubagentOfCall } from './conversation/ChatMessages';
+import { SubagentLinks, type SubagentOfCall } from './conversation/SubagentSwitch';
 import { composerOverrides } from './composer/ConversationComposer';
 import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
 import { LedgerUsage, useLedgerUsage } from './conversation/LedgerUsage';
@@ -487,7 +487,7 @@ export function JobDetail({
       const agent = turn && subagentStartedBy(turnActivityOverview(turn.events), event);
       if (!agent) return undefined;
       return {
-        title: agent.activity.description ?? agent.activity.title,
+        activity: agent.activity,
         open: () => {
           setTab('chat');
           setSubagent({ jobId, key: agent.key });

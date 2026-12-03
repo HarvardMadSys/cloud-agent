@@ -26,6 +26,7 @@ import {
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
 import type { AgentEvent } from '../types';
+import { SubagentSwitch } from './SubagentSwitch';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { Chevron, ToolIcon } from './activityIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
@@ -33,46 +34,6 @@ import { toolNeedsAttention, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
-
-/** The subagent a delegating call started, when its own conversation can be shown. */
-export type SubagentOfCall = (
-  jobId: string,
-  event: Extract<AgentEvent, { kind: 'tool_use' }>,
-) => { title: string; open: () => void } | undefined;
-
-/**
- * Supplied by the page around the main conversation, so a delegating call can
- * switch to the subagent it started. Absent elsewhere, including inside a
- * subagent's own conversation.
- */
-export const SubagentLinks = createContext<SubagentOfCall | null>(null);
-
-function SubagentSwitch({
-  event,
-  jobId,
-  compact = false,
-}: {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  jobId?: string;
-  compact?: boolean;
-}) {
-  const t = useT();
-  const subagentOf = useContext(SubagentLinks);
-  const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
-  if (!subagent) return null;
-  return (
-    <button
-      type="button"
-      onClick={subagent.open}
-      aria-label={t('activityWindow.switch', { title: subagent.title })}
-      title={t('activityWindow.switchTitle')}
-      className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
-    >
-      {compact ? null : t('subagent.switch')}
-      <Chevron />
-    </button>
-  );
-}
 
 // What a first run's milestones mean, said once: on the first turn of the
 // owner's first conversation, and never again. The rest need no gloss.
