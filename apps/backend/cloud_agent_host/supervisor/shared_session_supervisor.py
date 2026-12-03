@@ -317,8 +317,9 @@ class SharedChatSessionSupervisor:
         The background sweep hands each stop's final archive to the archive
         worker, which uploads it under the stop that stopped the group, so it
         stops every expired group without waiting for an upload; it returns
-        the stops. A direct call uploads each group's final before it stops
-        the next, and returns once all are done.
+        the stops. A final the worker cannot take, its stop uploads itself. A
+        direct call uploads each group's final before it stops the next, and
+        returns once all are done.
         """
         now = self._state.clock()
         with self._state.lock:
@@ -330,7 +331,7 @@ class SharedChatSessionSupervisor:
                 and group.idle_deadline <= now
                 and group.lifecycle.is_quiescent()
             ]
-        hand_off = self._finals.hand_off if background else None
+        hand_off = self._hand_off_final if background else None
         stopped: builtins.list[SharedSessionDescriptor] = []
         for thread_id, generation in candidates:
             try:
@@ -355,6 +356,21 @@ class SharedChatSessionSupervisor:
         A stream gets ``LOST_TURN_GRACE_S`` to close its turn first.
         """
         self._sessions.close_lost_turns()
+
+    def _hand_off_final(self, final: StoppedFinal) -> None:
+        """Give the archive worker one final the sweep's stop owes; log why it could not take it.
+
+        The error goes on, and the stop uploads the final itself. That stop
+        succeeds, so only the worker's failure is logged: a thread that could
+        not start, under its own event.
+        """
+        try:
+            self._finals.hand_off(final)
+        except Exception as exc:
+            _log_final_worker_start_failure(
+                final.requested.thread_id, final.check.spec.generation, exc
+            )
+            raise
 
     def _finish_final(self, final: StoppedFinal) -> None:
         """Upload one final the sweep handed on, on the archive worker's thread."""
@@ -784,6 +800,23 @@ def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> N
         "idle shared sandbox could not be stopped",
         extra={
             "event": "shared_chat_idle_stop_failed",
+            "thread_id": thread_id,
+            "generation": generation,
+            "error_type": _safe_error_type(exc),
+        },
+    )
+
+
+def _log_final_worker_start_failure(thread_id: str, generation: int, exc: Exception) -> None:
+    """Log an archive worker whose thread could not start for an idle stop's final; by type only.
+
+    The stop uploads that final itself: it is not a stop that failed. A
+    failed upload is logged as one, with its own error type.
+    """
+    logger.error(
+        "final archive worker could not start; the idle stop uploads its final itself",
+        extra={
+            "event": "shared_chat_final_archive_worker_start_failed",
             "thread_id": thread_id,
             "generation": generation,
             "error_type": _safe_error_type(exc),

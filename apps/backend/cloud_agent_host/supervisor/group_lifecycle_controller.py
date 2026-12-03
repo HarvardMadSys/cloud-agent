@@ -634,6 +634,10 @@ class GroupLifecycleController:
         final goes to ``hand_off`` as a :class:`StoppedFinal` still holding
         this stop and its lifecycle check, and :meth:`finish_stopped_final`
         must then run on it; the descriptor returned shows the group stopping.
+        A ``hand_off`` that raises an ``Exception`` has not taken the final:
+        this call uploads it, as a stop that hands nothing on does, and
+        returns the group stopped. The receiver reports why it could not take
+        it, so a stop that succeeded is not reported as one that failed.
         """
         with self._state.lock:
             group, requested = self._state.member(thread_id)
@@ -680,19 +684,33 @@ class GroupLifecycleController:
             assert hand_off is not None
             with self._state.lock:
                 result = self._state.descriptor(group, requested)
-            try:
-                # The final, and the stop and check it holds, are the receiver's now.
-                hand_off(stopped)
-            except BaseException:
-                # Not taken, so they are still this call's: upload the final
-                # here, as a stop that hands nothing on does, which ends both,
-                # and let the caller see why the hand-off failed.
-                self.finish_stopped_final(stopped)
-                raise
-            return result
+            if self._handed_off(stopped, hand_off):
+                return result
+            # Not taken, so the final, and the stop and check it holds, are
+            # still this call's: upload it here, as a stop that hands nothing
+            # on does, which ends both.
+            return self.finish_stopped_final(stopped)
         with self._state.lock:
             self._state.end_lifecycle_check_locked(check)
             return replace(stopped, group_busy=not group.lifecycle.is_quiescent())
+
+    def _handed_off(self, final: StoppedFinal, hand_off: Callable[[StoppedFinal], None]) -> bool:
+        """Give ``final`` to ``hand_off``; whether it took it. One that raises has not.
+
+        Its ``Exception`` ends here, so an upload of ``final`` that fails next
+        does not carry it as its context, which that failure's log would name.
+        """
+        try:
+            # The final, and the stop and check it holds, are the receiver's now.
+            hand_off(final)
+        except Exception:
+            return False
+        except BaseException:
+            # Not taken either: upload it here, which ends both, and let the
+            # error go on.
+            self.finish_stopped_final(final)
+            raise
+        return True
 
     def _stop_checked_group(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         self,

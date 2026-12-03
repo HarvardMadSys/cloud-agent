@@ -3,8 +3,8 @@
 The network guard and the lost-turn pass keep their cadence while a final
 uploads, groups that expire together all stop before the first final is
 stored, and a handed final keeps its group stopping until it is stored, once,
-whether it fails, the worker cannot take it, the host rules fail meanwhile,
-the supervisor quiesces, or the sandbox manager restarts.
+whether it fails, the worker cannot take it, its thread dies, the host rules
+fail meanwhile, the supervisor quiesces, or the sandbox manager restarts.
 """
 
 from __future__ import annotations
@@ -28,6 +28,9 @@ _INTERVAL_S = 0.01
 _WAIT_S = 10.0
 _GUARD_THREAD = "shared-chat-sandbox-network-guard"
 _WORKER_THREAD = "shared-sandbox-final-archive"
+#: Why the worker could not take a final: logged as its own event, not as a stop that failed.
+_START_FAILED = "shared_chat_final_archive_worker_start_failed"
+_STOP_FAILED = "shared_chat_idle_stop_failed"
 
 
 def _wait_until(condition) -> bool:
@@ -37,6 +40,47 @@ def _wait_until(condition) -> bool:
             return False
         time.sleep(0.005)
     return True
+
+
+def _thread_deaths(monkeypatch) -> list[tuple[str, type[BaseException]]]:
+    """Record each thread an exception ends, by its name and the exception's type.
+
+    In place of pytest's warning: a test that kills a thread on purpose checks
+    which one died, and of what.
+    """
+    deaths: list[tuple[str, type[BaseException]]] = []
+
+    def record(args: threading.ExceptHookArgs) -> None:
+        deaths.append((getattr(args.thread, "name", ""), args.exc_type))
+
+    monkeypatch.setattr(threading, "excepthook", record)
+    return deaths
+
+
+def _refuse_worker_start(
+    monkeypatch, *, error: str = "can't start new thread"
+) -> list[threading.Thread]:
+    """Fail the next archive worker thread's start, as thread exhaustion does; later ones start."""
+    start = threading.Thread.start
+    refused: list[threading.Thread] = []
+
+    def start_once(thread: threading.Thread) -> None:
+        if thread.name == _WORKER_THREAD and not refused:
+            refused.append(thread)
+            raise RuntimeError(error)
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start_once)
+    return refused
+
+
+def _events(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str | None]]:
+    """Each logged event of the supervisor's, with the error type it carries."""
+    return [
+        (record.event, getattr(record, "error_type", None))
+        for record in caplog.records
+        if str(getattr(record, "event", "")).startswith("shared_chat_")
+    ]
 
 
 class _GuardedManager(_Manager):
@@ -429,7 +473,10 @@ def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
     """A hand-off that raises leaves the final, its stop and its check with the stop.
 
     The stop uploads the final itself, as one that hands nothing on does, so
-    the group is not left stopping, and the sweep logs why the hand-off failed.
+    the group is not left stopping, and the sweep counts it among its stops.
+    Why the worker could not take the final is logged under its own event:
+    the sweep logged it as a stop that failed, although the group was stopped
+    and its final stored.
     """
     manager = _Manager()
     now = [100.0]
@@ -444,20 +491,24 @@ def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
     monkeypatch.setattr(supervisor._finals, "hand_off", refuse)
     now[0] = 1000.0
     with caplog.at_level(logging.ERROR):
-        assert supervisor.sweep(background=True) == []
+        [row] = supervisor.sweep(background=True)
 
     group = supervisor.state.groups[spec.sandbox_id]
+    assert row.thread_id == spec.thread_id
+    assert row.running is False
+    assert row.group_busy is False
     assert stored == [spec.sandbox_id]
     assert manager.items[spec.container_name].running is False
     assert manager.items[spec.container_name].networks == ()
     assert group.life.final_archive_pending is False
     assert group.life.stop is None
     assert group.life.check is None
-    assert any(
-        getattr(record, "event", None) == "shared_chat_idle_stop_failed"
-        and getattr(record, "error_type", None) == "RuntimeError"
-        for record in caplog.records
-    )
+    assert _events(caplog) == [(_START_FAILED, "RuntimeError")]
+    [record] = [
+        record for record in caplog.records if getattr(record, "event", None) == _START_FAILED
+    ]
+    assert (record.thread_id, record.generation) == (spec.thread_id, spec.generation)
+    assert "interpreter shutdown" not in caplog.text
     supervisor.close()
 
 
@@ -614,7 +665,8 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
 
     The worker kept the queue and thread it built before ``start`` raised, so
     every later final waited in a queue no thread ran, holding its group, and
-    quiescing failed joining a thread that never started.
+    quiescing failed joining a thread that never started. The stop succeeded,
+    so the sweep returns it and logs only the worker's failure, by its type.
     """
     manager = _Manager()
     now = [100.0]
@@ -622,19 +674,10 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     supervisor = _sweeping(manager, lambda spec, *_args: stored.append(spec.sandbox_id), now)
     first, second = _groups(2)
     _idle_groups(manager, supervisor, [first])
-    start = threading.Thread.start
-    refused: list[threading.Thread] = []
-
-    def start_once(thread: threading.Thread) -> None:
-        if thread.name == _WORKER_THREAD and not refused:
-            refused.append(thread)
-            raise RuntimeError("can't start new thread")
-        start(thread)
-
-    monkeypatch.setattr(threading.Thread, "start", start_once)
+    refused = _refuse_worker_start(monkeypatch)
     now[0] = 1000.0
     with caplog.at_level(logging.ERROR):
-        assert supervisor.sweep(background=True) == []
+        assert [row.thread_id for row in supervisor.sweep(background=True)] == [first.thread_id]
 
     group = supervisor.state.groups[first.sandbox_id]
     assert len(refused) == 1
@@ -643,13 +686,13 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     assert group.life.final_archive_pending is False
     assert group.life.stop is None
     assert group.life.check is None
-    assert any(
-        getattr(record, "event", None) == "shared_chat_idle_stop_failed"
-        and getattr(record, "error_type", None) == "RuntimeError"
-        for record in caplog.records
-    )
+    assert _events(caplog) == [(_START_FAILED, "RuntimeError")]
+    # Nothing was kept for quiesce to join, so it returns before any second final.
+    supervisor.quiesce()
 
     # The next final starts a thread, which runs it before quiesce returns.
+    # (The worker takes finals again, as the supervisor's start has it do.)
+    supervisor._finals.start()
     _idle_groups(manager, supervisor, [second])
     now[0] = 2000.0
     assert [row.thread_id for row in supervisor.sweep(background=True)] == [second.thread_id]
@@ -658,3 +701,184 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     assert manager.items[second.container_name].networks == ()
     assert supervisor.state.groups[second.sandbox_id].life.stop is None
     supervisor.close()
+
+
+def test_a_failed_worker_start_keeps_its_type_when_the_final_its_stop_stores_fails_too(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each failure is logged under its own event, by its type, and neither message.
+
+    The upload's error replaced the start error, which then reached no log:
+    only the upload's type was logged, as a stop that failed. And the upload
+    ran in the start error's handler, so its own failure log, which follows
+    an error's context, named the start error's type for the upload's.
+    """
+    unsafe = "https://bucket.invalid/final?credential=final-secret"
+    manager = _Manager()
+    now = [100.0]
+    attempts: list[str] = []
+
+    def upload(spec, inspection, _members) -> None:
+        assert inspection.running is False
+        attempts.append(spec.sandbox_id)
+        raise ConnectionError(f"final upload failed: {unsafe}")
+
+    supervisor = _sweeping(manager, upload, now)
+    (spec,) = _groups(1)
+    _idle_groups(manager, supervisor, [spec])
+    _refuse_worker_start(monkeypatch, error=f"can't start new thread: {unsafe}")
+    now[0] = 1000.0
+    with caplog.at_level(logging.ERROR):
+        assert supervisor.sweep(background=True) == []
+
+    assert attempts == [spec.sandbox_id]
+    assert _events(caplog) == [(_START_FAILED, "RuntimeError"), (_STOP_FAILED, "ConnectionError")]
+    for record in caplog.records:
+        if getattr(record, "event", None) in {_START_FAILED, _STOP_FAILED}:
+            assert (record.thread_id, record.generation) == (spec.thread_id, spec.generation)
+    assert [
+        record.error
+        for record in caplog.records
+        if getattr(record, "event", None) == "sandbox_final_archive_failed"
+    ] == ["ConnectionError"]
+    assert unsafe not in caplog.text
+    # The stop still ended, its final owed with the bridge kept, for a retry.
+    group = supervisor.state.groups[spec.sandbox_id]
+    assert manager.items[spec.container_name].running is False
+    assert manager.items[spec.container_name].networks == ("agent-net",)
+    assert group.life.final_archive_pending is True
+    assert group.life.stop is None
+    assert group.life.check is None
+    supervisor.close()
+
+
+def test_a_worker_thread_a_base_exception_ends_is_replaced_and_what_it_left_stored_once(
+    monkeypatch,
+) -> None:
+    """The next hand-off starts a thread, which stores the finals the dead one left first.
+
+    The thread catches only ``Exception``, so a ``SystemExit`` or
+    ``KeyboardInterrupt`` that a library raised during an upload ended it with
+    its queue still kept. The final queued behind, and every final handed
+    after, then waited there with nothing to run it, each holding its group
+    stopping, and quiesce returned without them.
+    """
+    deaths = _thread_deaths(monkeypatch)
+    manager = _Manager()
+    now = [100.0]
+    stored: list[str] = []
+    release = threading.Event()
+    fatal, behind, later = _groups(3)
+
+    def upload(spec, inspection, _members) -> None:
+        assert inspection.running is False
+        if spec.sandbox_id == fatal.sandbox_id:
+            assert release.wait(timeout=_WAIT_S)
+            raise SystemExit("a library exited during the upload")
+        stored.append(spec.sandbox_id)
+
+    supervisor = _sweeping(manager, upload, now)
+    _idle_groups(manager, supervisor, [fatal, behind])
+    now[0] = 1000.0
+    try:
+        # Both groups stop: the first one's final holds the worker, the
+        # second one's waits behind it.
+        stopped = supervisor.sweep(background=True)
+        assert [row.thread_id for row in stopped] == [fatal.thread_id, behind.thread_id]
+        killed = supervisor._finals._thread
+        assert killed is not None
+    finally:
+        release.set()
+    killed.join(timeout=_WAIT_S)
+    assert not killed.is_alive()
+    assert deaths == [(_WORKER_THREAD, SystemExit)]
+    # The final that ended the thread still ended its stop and check, and stays
+    # owed with its bridge, as a failed upload does.
+    killer = supervisor.state.groups[fatal.sandbox_id]
+    assert killer.life.stop is None
+    assert killer.life.check is None
+    assert killer.life.final_archive_pending is True
+    assert manager.items[fatal.container_name].networks == ("agent-net",)
+    # The one behind it still holds its group, with no thread to run it.
+    assert supervisor.state.groups[behind.sandbox_id].life.stop is not None
+    assert stored == []
+
+    _idle_groups(manager, supervisor, [later])
+    now[0] = 2000.0
+    assert [row.thread_id for row in supervisor.sweep(background=True)] == [later.thread_id]
+    supervisor.quiesce()
+
+    assert stored == [behind.sandbox_id, later.sandbox_id]
+    for spec in (behind, later):
+        group = supervisor.state.groups[spec.sandbox_id]
+        assert group.life.stop is None
+        assert group.life.check is None
+        assert group.life.final_archive_pending is False
+        assert manager.items[spec.container_name].networks == ()
+    # Only the one thread died: its replacement ran to quiesce's end.
+    assert deaths == [(_WORKER_THREAD, SystemExit)]
+    supervisor.close()
+
+
+def _worker_killed_with_a_final_left(deaths, ran: list[tuple[str, str]]) -> FinalArchiveWorker:
+    """A worker whose thread a ``KeyboardInterrupt`` ended mid-final, with ``left`` queued behind."""
+    release = threading.Event()
+
+    def finish(final) -> None:
+        if final == "fatal":
+            assert release.wait(timeout=_WAIT_S)
+            raise KeyboardInterrupt
+        ran.append((final, threading.current_thread().name))
+
+    worker = FinalArchiveWorker(finish)
+    worker.hand_off("fatal")
+    worker.hand_off("left")
+    killed = worker._thread
+    assert killed is not None
+    release.set()
+    killed.join(timeout=_WAIT_S)
+    assert not killed.is_alive()
+    assert deaths == [(_WORKER_THREAD, KeyboardInterrupt)]
+    assert ran == []
+    return worker
+
+
+def test_quiesce_finishes_the_finals_a_dead_worker_thread_left(monkeypatch) -> None:
+    """With no hand-off after the thread died, quiesce still finishes every final handed.
+
+    It joined the dead thread, which returned at once, and returned itself with
+    the finals that thread never reached still queued, each holding its group.
+    """
+    deaths = _thread_deaths(monkeypatch)
+    ran: list[tuple[str, str]] = []
+    worker = _worker_killed_with_a_final_left(deaths, ran)
+
+    worker.quiesce()
+    assert ran == [("left", threading.current_thread().name)]
+
+
+def test_a_hand_off_whose_thread_cannot_start_finishes_the_finals_a_dead_thread_left(
+    monkeypatch,
+) -> None:
+    """No final a dead thread left waits for a thread that cannot start.
+
+    The hand-off raises, so its caller finishes its own final, as under any
+    failed start; the finals the dead thread left are finished on the
+    caller's thread first. Nothing is kept: the next hand-off starts a thread.
+    """
+    deaths = _thread_deaths(monkeypatch)
+    ran: list[tuple[str, str]] = []
+    worker = _worker_killed_with_a_final_left(deaths, ran)
+    refused = _refuse_worker_start(monkeypatch)
+    caller = threading.current_thread().name
+
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        worker.hand_off("refused")
+    assert len(refused) == 1
+    assert ran == [("left", caller)]
+    assert (worker._thread, worker._queue) == (None, None)
+
+    worker.hand_off("next")
+    worker.quiesce()
+    assert ran == [("left", caller), ("next", _WORKER_THREAD)]
+    assert deaths == [(_WORKER_THREAD, KeyboardInterrupt)]
