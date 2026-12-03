@@ -27,7 +27,7 @@ import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { projectKey } from '@/lib/temporaryWorkspace';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
@@ -94,7 +94,7 @@ export function useAgentProjects(
       })
       .catch((cause: unknown) => {
         if (!cancelled && requestGeneration === generation.current)
-          setError(cause instanceof Error ? cause.message : 'could not load projects');
+          setError(failureText(cause, 'could not load projects'));
       })
       .finally(() => {
         if (!cancelled && requestGeneration === generation.current) setLoading(false);
@@ -318,7 +318,7 @@ export function useAgentJob(
       })
       .catch((cause: unknown) => {
         if (!cancelled && requestGeneration === generation.current)
-          setError(cause instanceof Error ? cause.message : 'could not load the job');
+          setError(failureText(cause, 'could not load the job'));
       })
       .finally(() => {
         if (historyRead.current === read) historyRead.current = null;
@@ -708,8 +708,7 @@ interface WorkspaceFilesState {
   reload: () => void;
 }
 
-const filesError = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : 'Could not load workspace files';
+const filesError = (cause: unknown): string => failureText(cause, 'Could not load workspace files');
 
 /**
  * Browse the workspace as a lazily expanded tree, only while the tab is active.

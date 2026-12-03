@@ -40,6 +40,7 @@ from cloud_agent.domain.ssh_servers import (
     MAX_DESCRIPTION_CHARS,
     SshServerConflict,
     SshServerUnavailable,
+    require_host_name,
 )
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
@@ -54,18 +55,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent/ssh-servers", tags=["ssh-servers"])
 
-_HOSTNAME = re.compile(
-    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-)
-_IPV4 = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
-#: A last label that makes a name no host name: all digits, or ``0x`` and at
-#: least one hex digit. Every name ``inet_aton`` reads as an IPv4 address
-#: (``127.1``, ``0177.0.0.1``, ``0x7f.1``) ends in one, and so do some it
-#: refuses (``127.08``, ``example.127``, a number too large for its place):
-#: those are refused too, since no top-level domain is a number. A bare
-#: ``0x`` is not one: glibc's ``inet_aton`` refuses it, so ``127.0x`` is a
-#: name to resolve.
-_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
     "not_public": "Only public IPv4 servers can be reached from a sandbox.",
@@ -102,34 +91,31 @@ def _refused(status: int, kind: str, message: str) -> HTTPException:
 def _address(value: str) -> str:
     """A host name as written, or a public IPv4 address.
 
-    A literal is checked now, against the ranges the first check refuses: the
-    built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
-    So one no sandbox can reach (private, loopback, link-local, protected here,
-    or not an address at all, such as ``999.1.1.1`` or the octal ``010.0.0.5``)
-    is refused when it is saved rather than at that check. A literal is four
-    decimal numbers: a resolver also reads a name that ends in a number as
-    one (``127.1``, ``0x7f.0.0.1``, ``2130706433``), so such a name is refused
-    too. A host name is resolved by that check instead, since what it points
-    to can change.
+    An address is checked now, against the ranges the first check refuses:
+    the built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
+    So one no sandbox can reach (private, loopback, link-local or protected
+    here) is refused when it is saved rather than at that check. An address
+    is four decimal numbers from 0 to 255 with no leading zeros, and anything
+    else whose last label is a number is refused with how to write one: a
+    resolver reads some such names as IPv4 addresses (``127.1``,
+    ``010.0.0.5``, ``0x7f.0.0.1``, ``2130706433``), and the others
+    (``1.2.3.256``, ``example.127``) are no host names either, since no
+    top-level domain is a number. A host name is resolved by that check
+    instead, since what it points to can change.
     """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
         raise ValueError("Only IPv4 addresses and host names are supported")
-    if _IPV4.fullmatch(address):
+    try:
+        literal = ipaddress.IPv4Address(address)
+    except ValueError:
+        literal = None
+    if literal is not None:
         try:
-            canonical = str(ipaddress.IPv4Address(address))
-        except ValueError:
-            raise ValueError("Enter a host name or an IPv4 address") from None
-        try:
-            return require_public_ipv4(canonical, extra_protected())
+            return require_public_ipv4(str(literal), extra_protected())
         except SshAccessError as exc:
             raise ValueError(str(exc)) from None
-    if not _HOSTNAME.fullmatch(address):
-        raise ValueError("Enter a host name or an IPv4 address")
-    if _NUMBER.fullmatch(address.rpartition(".")[2]):
-        # Whoever typed 127.1 or 2130706433 did enter an IPv4 address.
-        raise ValueError("Write an IPv4 address as four decimal numbers, such as 203.0.113.7")
-    return address
+    return require_host_name(address)
 
 
 def _description(value: str) -> str:

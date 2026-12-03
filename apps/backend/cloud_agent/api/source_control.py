@@ -27,6 +27,7 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.schemas import (
@@ -749,7 +750,7 @@ async def disconnect_github_account(
 
 @router.get("/branches", response_model=RepoBranchesResponse)
 async def list_repo_branches(
-    repo: str = Query(..., description="owner/name"),
+    repo: str = Query(..., description="owner/name", pattern=REPO_PATTERN, max_length=140),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _SourceControlStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),

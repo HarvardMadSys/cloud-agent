@@ -251,6 +251,23 @@ or accept that for the length of the deployment. The table's lock is waited
 for at most five seconds, as above. The downgrade puts the column back, every
 group `quiescent`, and records its changes again.
 
+### Only the host handed a snapshot deletion may confirm it
+
+`0137_snapshot_deletion_host` adds a nullable `deletion_host` column to
+`agent_environment_snapshots`. It rewrites no row and holds the table's lock
+only for the catalog change. A retired environment snapshot waits in `deleting`
+until a host deletes its stored object and confirms. Until now any enrolled
+host's confirmation closed it, even for a deletion that host was never handed,
+which left the object stored and never tried again. Handing a deletion out now
+names the host and leases the deletion to it for 15 minutes, so no other host is
+handed it meanwhile, and only the named host's confirmation closes it; any other
+is answered 409 `snapshot_deletion_not_held`. A row already in `deleting` names
+no host, so a confirmation of it is answered 409 until a host is handed it
+again, and that host's confirmation closes it. The control plane being replaced
+neither reads nor writes the column and keeps serving; until its replacement
+serves, a confirmation it receives still closes a deletion, whichever host sends
+it. The downgrade drops the column, and any host may confirm again.
+
 ### Rows only an earlier release wrote are settled
 
 `0138_settle_older_release_rows` settles what only an earlier release left:

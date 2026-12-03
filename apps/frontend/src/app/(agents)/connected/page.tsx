@@ -11,6 +11,7 @@ import {
 import { connectGitHub, connectGitLab } from '@/lib/api/agents';
 import type { AgentIntegrationProvider } from '@/lib/api/agents';
 import { describeProviderAuthorizationFailure } from '@/lib/authorizationOutcome';
+import { failureText } from '@/lib/utils/errors';
 
 function ConnectedInner() {
   const router = useRouter();
@@ -87,7 +88,7 @@ function ConnectedInner() {
     }
 
     void completeConnection(code, state).catch((cause: unknown) =>
-      setError(cause instanceof Error ? cause.message : 'could not complete the connection'),
+      setError(failureText(cause, 'could not complete the connection')),
     );
   }, [code, oauthErrorMessage, provider, providerName, router, state]);
 

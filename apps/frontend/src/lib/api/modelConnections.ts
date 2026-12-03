@@ -76,7 +76,8 @@ export interface ModelConnection {
 export interface RefreshedConnection extends ModelConnection {
   /**
    * A model list the provider answered at an earlier read could not be read
-   * this time, so the levels it declared then were kept. Optional in the API.
+   * this time, so what it said then was kept: the levels it declared, or that
+   * it declared none or did not list the model. Optional in the API.
    */
   kept_previous_efforts?: boolean;
 }
@@ -118,10 +119,21 @@ export interface ModelSignInResult {
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
 
-/** A refresh that could read neither of the provider's model listings: nothing was written. */
+/**
+ * A refresh that could read neither of the provider's model listings, one of
+ * them for a reason that may pass (a timeout, a 5xx, a rate limit, an answer
+ * that is not a model list): nothing was written; a later retry may help.
+ */
 export const LISTING_UNAVAILABLE = 'model_connection_listing_unavailable';
 
-/** A refresh whose key both listings refused (401/403): nothing was written; a new key helps. */
+/**
+ * A refresh that could read neither listing, each for a reason a retry
+ * repeats (no listing at this Base URL, a refusal, a redirect, an answer too
+ * large): nothing was written, and trying again will not help.
+ */
+export const LISTING_UNUSABLE = 'model_connection_listing_unusable';
+
+/** A refresh whose key the provider refused: nothing was written; a new key helps. */
 export const KEY_REFUSED = 'model_connection_key_refused';
 
 /** Each verified model's result, from a refused save; `null` for any other failure. */
@@ -226,8 +238,9 @@ export async function updateModelConnection(
  * connection's models: one hourly check, no inference, nothing else changes.
  * A listing that cannot be read keeps the levels last read from it, and the
  * answer says so (`kept_previous_efforts`) when that listing was read before;
- * when neither can be read, it is refused with `KEY_REFUSED` if both refused
- * the key, and with `LISTING_UNAVAILABLE` otherwise.
+ * when neither can be read, it is refused with `KEY_REFUSED` if the provider
+ * refused the key, with `LISTING_UNUSABLE` if a retry would fail the same way,
+ * and with `LISTING_UNAVAILABLE` otherwise.
  */
 export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
   return connectionJson(

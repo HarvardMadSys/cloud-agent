@@ -7,6 +7,7 @@ import { loadTerminalRuntime } from './terminalRuntime';
 
 import { useT, useTheme } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
+import { failureText } from '@/lib/utils/errors';
 import type { ResolvedTheme } from '@/lib/theme';
 import {
   resizeAgentTerminal,
@@ -377,8 +378,7 @@ export function TerminalPane({
           } catch (cause: unknown) {
             pendingInput = [];
             if (!disposed) {
-              const message =
-                cause instanceof Error ? cause.message : 'Could not send terminal input';
+              const message = failureText(cause, 'Could not send terminal input');
               xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
             }
           } finally {
@@ -453,13 +453,13 @@ export function TerminalPane({
           // The stream will not come back (the terminal is gone), so neither
           // will any reply to input.
           end();
-          const message = cause instanceof Error ? cause.message : 'Terminal stream disconnected';
+          const message = failureText(cause, 'Terminal stream disconnected');
           xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
         });
       })
       .catch((cause: unknown) => {
         if (!disposed) {
-          mount.textContent = cause instanceof Error ? cause.message : 'Could not load terminal';
+          mount.textContent = failureText(cause, 'Could not load terminal');
         }
       });
 

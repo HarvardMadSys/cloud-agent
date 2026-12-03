@@ -19,9 +19,9 @@ owner's "refresh" reads them for a saved connection for one hourly check. A
 listing that fails reads as ``unknown``, never "unsupported", and never fails
 a save. A refresh reads the endpoint and key its facts came from, so a listing
 it cannot read keeps the facts last read from it (``refreshed_efforts``), and
-one that can read neither tells a refused key from a failure a retry may cure
-(``EffortRead.key_refused``). How the answers are read is
-``domain.model_efforts``.
+one that can read neither tells a refused key (``EffortRead.key_refused``) and
+failures a retry repeats (``EffortRead.lasting``) from one a retry may cure.
+How the answers are read is ``domain.model_efforts``.
 """
 
 from __future__ import annotations
@@ -54,8 +54,26 @@ if TYPE_CHECKING:
 
 #: The Anthropic Models API pages at 20 by default and allows up to 1000.
 ANTHROPIC_LISTING_QUERY = "?limit=1000"
-#: The longest one read waits for both listings together.
+#: The longest one read waits for both listings together. A listing still
+#: answering then is unread; the other one's read stands.
 READ_TIMEOUT_S = 70.0
+#: The failures that reading a listing again, with the same key at the same
+#: Base URL, meets again: an address a read may not use, a redirect, a
+#: refusal, no listing there (404), a rejected request, or an answer too
+#: large. Not a timeout, a 5xx or a rate limit, which pass, nor a status no
+#: category covers (``unexpected_status``) or an answer that is not a model
+#: list (``invalid_response``), which may: some gateways answer an error of
+#: their own with a 200, a passing one such as "busy" too.
+_LASTING_FAILURES = frozenset(
+    {
+        "blocked_address",
+        "redirected",
+        "auth",
+        "endpoint_missing",
+        "request_rejected",
+        "too_large",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -98,18 +116,38 @@ class EffortRead:
             self.anthropic_status == 401 and _answered(stored, ANTHROPIC_LISTING_PROTOCOLS)
         )
 
+    def lasting(self) -> bool:
+        """Whether reading again with this key at this Base URL fails the same way.
+
+        Both listings failed, each in a way that does not pass by itself
+        (``_LASTING_FAILURES``). One that failed for a while, a timeout, a 5xx
+        or a rate limit, may answer the next read whatever the other did.
+        """
+        return {self.openai_failure, self.anthropic_failure} <= _LASTING_FAILURES
+
 
 async def _listing(
-    url: str, headers: dict[str, str], transport: httpx.AsyncBaseTransport | None
+    url: str, headers: dict[str, str], transport: httpx.AsyncBaseTransport | None, deadline: float
 ) -> ListingRead:
+    """One listing's outcome, read by ``deadline`` (the event loop's clock) at the latest."""
     try:
-        body = await bounded_get(client_transport=transport, url=url, headers=headers)
+        async with asyncio.timeout_at(deadline):
+            body = await bounded_get(client_transport=transport, url=url, headers=headers)
     except CheckStop as stop:
         return ListingRead(failure=stop.category, status=stop.http_status)
+    except TimeoutError:
+        return ListingRead(failure="unreachable")
     try:
-        return ListingRead(body=json.loads(body))
-    except (ValueError, UnicodeDecodeError):
-        return ListingRead(failure="invalid_response")
+        listing = json.loads(body)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        # Not JSON, or nested deeper than the parser recurses: no model list.
+        listing = None
+    if not isinstance(listing, dict) or not isinstance(listing.get("data"), list):
+        # An error object in a 200, or anything else that is not a model list,
+        # says nothing about any model (``discover_listing`` reads it the same
+        # way): the APIs it describes are unread, not "not listed".
+        return ListingRead(failure="invalid_response", status=200)
+    return ListingRead(body=listing)
 
 
 async def read_effort_facts(
@@ -126,22 +164,28 @@ async def read_effort_facts(
     a refused listing is an ``unknown`` fact with its reason, and its
     listing's failure category.
     """
-    failed = ListingRead(failure="unreachable")
+    # One deadline for the whole read, which each listing meets on its own, so
+    # one still answering when it passes does not take the other's read along.
+    deadline = asyncio.get_running_loop().time() + READ_TIMEOUT_S
     try:
-        async with asyncio.timeout(READ_TIMEOUT_S):
+        async with asyncio.timeout_at(deadline):
             await guard_base_url(base_url, resolve=resolve)
-            openai, anthropic = await asyncio.gather(
-                _listing(base_url + "/models", {"authorization": f"Bearer {api_key}"}, transport),
-                _listing(
-                    models_url(base_url) + ANTHROPIC_LISTING_QUERY,
-                    anthropic_headers(api_key),
-                    transport,
-                ),
-            )
     except CheckStop as stop:
         openai = anthropic = ListingRead(failure=stop.category)
     except TimeoutError:
-        openai = anthropic = failed
+        openai = anthropic = ListingRead(failure="unreachable")
+    else:
+        openai, anthropic = await asyncio.gather(
+            _listing(
+                base_url + "/models", {"authorization": f"Bearer {api_key}"}, transport, deadline
+            ),
+            _listing(
+                models_url(base_url) + ANTHROPIC_LISTING_QUERY,
+                anthropic_headers(api_key),
+                transport,
+                deadline,
+            ),
+        )
     checked_at = datetime.now(UTC).isoformat()
     facts = effort_facts(models, anthropic=anthropic, openai=openai)
     return EffortRead(

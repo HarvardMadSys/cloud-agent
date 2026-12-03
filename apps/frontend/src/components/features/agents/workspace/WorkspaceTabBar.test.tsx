@@ -114,5 +114,10 @@ describe('in Chinese', () => {
 
     expect(screen.getByRole('tablist', { name: '工作区视图' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '返回对话' })).toBeInTheDocument();
+    // Shown at every width, where the way back is only on narrow screens.
+    expect(screen.getByRole('button', { name: '关闭侧边栏' })).toHaveAttribute(
+      'title',
+      '关闭侧边栏',
+    );
   });
 });
