@@ -18,13 +18,17 @@ import config from '../../tailwind.config';
  * where Tailwind's preflight would give it gray-400.
  *
  * Nothing about writing these warns you, so this walks the source for text or
- * a placeholder in a gray under AA on white, one class expression at a time:
- * a class list that `cn()` or Prettier spreads over lines is still one list,
- * and two lists on one line are still two. The contrast is computed from the
- * palette, and every gray lighter than 500 is under AA: stepping 400 down to
- * 300 only makes it fainter. A list that paints its own dark fill, as a code
- * well does, is exempt, since its light ink is meant for that fill; so are
- * the decorative marks `DECORATIVE` names, which AA does not cover.
+ * a placeholder in a gray under AA on its theme's surface, one class
+ * expression at a time: a class list that `cn()` or Prettier spreads over
+ * lines is still one list, and two lists on one line are still two. The
+ * contrast is computed from the palette and the theme's variables. On white,
+ * every gray lighter than 500 is under AA: stepping 400 down to 300 only
+ * makes it fainter. On the dark surface, a `dark:` gray of 500 or darker is,
+ * and beside `text-muted` or `placeholder:text-muted` such a half outranks
+ * the token in dark mode. A list that paints its own fill against its theme,
+ * dark in light mode as a code well does or light in dark mode as the
+ * inverted button does, is exempt, since its ink is meant for that fill; so
+ * are the decorative marks `DECORATIVE` names, which AA does not cover.
  */
 
 const SRC = resolve(__dirname, '..');
@@ -108,10 +112,17 @@ function fieldGrounds(theme: Theme): Rgb[] {
 }
 
 const PAIR = ['text-gray-400', 'dark:text-gray-500'];
-/** Text or a placeholder in the app's gray in light mode, by its step. */
-const GRAY_INK = /^(?:placeholder:)?text-gray-(\d+)$/;
-/** A fill dark enough for any light gray, which a class list may paint itself in light mode. */
-const DARK_FILL = /^bg-(?:black|gray-(?:800|900|950))$/;
+/** Text or a placeholder in the app's gray, `dark:` for dark mode's, by its step. */
+const GRAY_INK = /^(dark:)?(?:placeholder:)?text-gray-(\d+)$/;
+/**
+ * A fill a class list may paint itself against its theme: one dark enough for
+ * any light gray in light mode, and one light enough for any dark gray in
+ * dark mode. A translucent fill is none: it leaves the ground as it was.
+ */
+const OWN_FILL: Record<Theme, RegExp> = {
+  light: /^bg-(?:black|gray-(?:800|900|950))$/,
+  dark: /^dark:bg-(?:white|crimson-light|(?!opacity-)[a-z]+-(?:50|100|200|300|400))$/,
+};
 
 /**
  * Decoration, which AA does not cover (WCAG 1.4.3): marks hidden from
@@ -193,19 +204,25 @@ const pairedLines = (source: string) =>
   classLines(source, (classes) => PAIR.every((name) => classes.includes(name)));
 
 /**
- * Whether `classes` set light-mode text or a placeholder in a gray under AA
- * on the light theme's surface, unless they paint their own dark fill.
+ * Whether `classes` set text or a placeholder in a gray under AA on `theme`'s
+ * surface, unless they paint their own fill against that theme.
  */
-function underAAInLight(classes: string[]): boolean {
-  if (classes.some((name) => DARK_FILL.test(name))) return false;
+function underAA(classes: string[], theme: Theme): boolean {
+  if (classes.some((name) => OWN_FILL[theme].test(name))) return false;
   return classes.some((name) => {
-    const step = GRAY_INK.exec(name)?.[1];
-    return step !== undefined && step in GRAY && contrast(hex(GRAY[step]), SURFACE.light) < AA;
+    const [, dark, step] = GRAY_INK.exec(name) ?? [];
+    if ((dark ? 'dark' : 'light') !== theme || step === undefined || !(step in GRAY)) return false;
+    return contrast(hex(GRAY[step]), SURFACE[theme]) < AA;
   });
 }
 
+const inLight = (classes: string[]) => underAA(classes, 'light');
+const inDark = (classes: string[]) => underAA(classes, 'dark');
+
 /** The line of each class expression in `source` with light-mode gray ink under AA. */
-const lightLines = (source: string) => classLines(source, underAAInLight);
+const lightLines = (source: string) => classLines(source, inLight);
+/** The line of each class expression in `source` with dark-mode gray ink under AA. */
+const darkLines = (source: string) => classLines(source, inDark);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -232,7 +249,11 @@ function offenders(match: (classes: string[]) => boolean): string[] {
 
 describe('muted text contrast', () => {
   it('sets no text or placeholder in a gray under AA on white, whatever its dark half', () => {
-    expect(offenders(underAAInLight)).toEqual([]);
+    expect(offenders(inLight)).toEqual([]);
+  });
+
+  it('sets no dark-mode text or placeholder in a gray under AA on the dark surface', () => {
+    expect(offenders(inDark)).toEqual([]);
   });
 
   it('finds a base text-gray-400 whatever its dark half, or with none', () => {
@@ -279,6 +300,35 @@ describe('muted text contrast', () => {
     // A backdrop's quarter of gray-900 leaves the ground light.
     expect(lightLines("'bg-gray-900/25 text-gray-300'")).toEqual([1]);
     expect(lightLines("'hover:bg-gray-900 text-gray-300'")).toEqual([1]);
+  });
+
+  it('finds a dark half under AA on the dark surface, beside the muted token or not', () => {
+    // The turn footer's dash with its old dark half back: 2.3:1.
+    expect(darkLines("'text-muted dark:text-gray-600'")).toEqual([1]);
+    // An older field's dark placeholder, which outranks the token there: 3.7:1.
+    expect(darkLines("'placeholder:text-muted dark:placeholder:text-gray-500'")).toEqual([1]);
+    for (const step of ['500', '600', '700', '800', '900', '950']) {
+      expect(darkLines(`'dark:text-gray-${step}'`), step).toEqual([1]);
+      expect(darkLines(`'dark:placeholder:text-gray-${step}'`), step).toEqual([1]);
+    }
+    // Up to 400, a gray reads at AA there: 6.9:1, and more as it lightens.
+    for (const step of ['50', '100', '200', '300', '400']) {
+      const half = `'dark:text-gray-${step} dark:placeholder:text-gray-${step}'`;
+      expect(darkLines(half), step).toEqual([]);
+    }
+    // Light mode's classes, and dark mode's other states, are not its halves.
+    expect(darkLines("'text-gray-600 dark:hover:text-gray-600'")).toEqual([]);
+  });
+
+  it('leaves dark ink to a light fill of its own in dark mode, not to a translucent one', () => {
+    // The inverted button: gray-900 on gray-100 in dark mode.
+    const button = "'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'";
+    expect(darkLines(button)).toEqual([]);
+    expect(darkLines("'dark:bg-crimson-light dark:text-gray-950'")).toEqual([]);
+    // A hover's 5% of white leaves the ground dark, and so, at rest, does a
+    // fill that only the pointer brings.
+    expect(darkLines("'dark:bg-white/5 dark:text-gray-600'")).toEqual([1]);
+    expect(darkLines("'dark:hover:bg-white dark:text-gray-600'")).toEqual([1]);
   });
 
   it('exempts only the decorative marks it names, each still in place and under AA', () => {
