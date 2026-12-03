@@ -193,6 +193,33 @@ def test_cancelled_question_claim_is_not_written_after_the_turn_closes():
     assert writes == []
 
 
+def test_cancelled_native_question_claim_is_not_written_after_question_withdrawal():
+    writes = []
+    process = SimpleNamespace(poll=lambda: 0, write_line=lambda line: writes.append(line))
+    turn = HarnessTurn(SimpleNamespace(runtime=object()), process)
+    turn.remember_question(
+        "native-question",
+        [
+            {
+                "id": "q",
+                "question": "Pick one",
+                "header": "Answer",
+                "multiple": False,
+                "options": [],
+                "allow_custom": True,
+            }
+        ],
+        lambda answers, reject: writes.append((answers, reject)),
+    )
+    request_id = turn.pending_questions()[0]["request_id"]
+    claim = turn.claim_question_answer(request_id, {"q": ["accepted"]})
+    assert not isinstance(claim, InputOutcome)
+
+    turn.forget_question("native-question")
+    assert turn.deliver_question_answer(claim) == InputOutcome(False, INPUT_REFUSED)
+    assert writes == []
+
+
 def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_it():
     child = subprocess.Popen(
         [sys.executable, "-c", "pass"],

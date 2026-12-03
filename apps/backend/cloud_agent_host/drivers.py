@@ -480,6 +480,9 @@ class HarnessTurn(Generic[_RuntimeT]):
                 or self._result is not None
             ):
                 return InputOutcome(False, INPUT_TURN_ENDED)
+            if self._question_records.get(claim.native_key) is not claim.pending:
+                self._answer_claims.remove(claim.token)
+                return InputOutcome(False, INPUT_REFUSED)
             self._answer_claims.remove(claim.token)
         try:
             claim.pending.respond(claim.answers, claim.reject)
