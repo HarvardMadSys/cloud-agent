@@ -353,3 +353,126 @@ async def test_an_expired_or_deleted_residency_resolves_nothing(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
     assert await credentials.resolve_residency_attempt(**lookup) is None
+
+
+_SANDBOX_LAUNCH = {
+    "command": "npx",
+    "args": ["-y", "@playwright/mcp@0.0.83"],
+    "env": {},
+    "cwd": None,
+    "mounts": [],
+}
+
+
+async def _mcp_connection(store: Storage, label: str, *, location: str = "remote") -> dict:
+    remote = location == "remote"
+    return await store.mcp.create_mcp_connection(
+        user_id=_OWNER,
+        label=label,
+        transport="streamable-http" if remote else "stdio",
+        location=location,
+        url=f"https://{label}.example.com/mcp" if remote else None,
+        launch_spec=None if remote else dict(_SANDBOX_LAUNCH),
+        auth_kind="none",
+        auth_config={},
+    )
+
+
+async def _kept_by_its_own_read(
+    credentials: PostgresCredentialQueries, attempt: tuple[str, int, int]
+) -> set[int]:
+    """What the session reaper kept for one attempt, from that attempt's own read."""
+    job_id, attempt_id, lease_generation = attempt
+    identity = await credentials.resolve_model_credential(
+        job_id=job_id, attempt_id=attempt_id, lease_generation=lease_generation
+    )
+    if identity is None:
+        return set()
+    return {
+        row["connection_id"]
+        for row in identity["mcp_bindings"]
+        if row.get("enabled", True)
+        and row.get("deleted_at") is None
+        and row.get("owner_id") == identity["user_id"]
+        and row.get("connection_status") != "disabled"
+    }
+
+
+async def test_one_read_names_each_attempts_live_connections_as_its_own_read_did(
+    db, store: Storage, credentials: PostgresCredentialQueries
+) -> None:
+    """The session reaper's one read agrees, attempt by attempt, with the reads it replaced.
+
+    Each predicate of the fence refuses one attempt, and each binding check
+    drops one connection, while two attempts stay live with bindings of their
+    own: one read for all of them still answers each for itself.
+    """
+    turns = {}
+    for name in ("live", "narrowed", "stale", "superseded", "expired", "stopped", "settled"):
+        turns[name] = await _live(store)
+    removed = await _create_job(store, user_id=_OWNER)
+    turns["removed"] = (
+        removed,
+        await _claim(store, worker_id="w2", lease_ttl_seconds=60, host="runner-b"),
+    )
+    assert turns["removed"][1] is not None
+    docs, wiki, gone, down, theirs, browser = [
+        await _mcp_connection(store, label) for label in ("docs", "wiki", "gone", "down", "theirs")
+    ] + [await _mcp_connection(store, "browser", location="sandbox")]
+    for job, _claimed in turns.values():
+        # Binds each of the owner's connections to the conversation, as a turn does.
+        await store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_mcp_thread_bindings SET enabled = FALSE "
+            "WHERE thread_id = $1 AND connection_id = $2",
+            turns["narrowed"][0]["thread_id"],
+            wiki["id"],
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET deleted_at = NOW() WHERE id = $1", gone["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET status = 'disabled' WHERE id = $1", down["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET user_id = 'user-2' WHERE id = $1", theirs["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1",
+            turns["superseded"][0]["id"],
+        )
+    await _expire_attempt(db, store, turns["expired"][1]["attempt_id"])
+    assert await store.attempt_commands.request_cancel(job_id=turns["stopped"][0]["id"]) == (
+        "running"
+    )
+    settled, settled_claim = turns["settled"]
+    await _settled(db, store, settled["id"])
+    await store.attempt_commands.transition(
+        job_id=settled["id"],
+        attempt_id=settled_claim["attempt_id"],
+        lease_generation=settled_claim["lease_generation"],
+        from_states=("running",),
+        to_state="succeeded",
+    )
+    assert await store.host_pool.set_host_status(host="runner-b", status="disabled") == "ok"
+    attempts = {
+        name: (
+            job["id"],
+            claimed["attempt_id"],
+            claimed["lease_generation"] + (1 if name == "stale" else 0),
+        )
+        for name, (job, claimed) in turns.items()
+    }
+
+    kept = {
+        attempt: await _kept_by_its_own_read(credentials, attempt) for attempt in attempts.values()
+    }
+    assert kept[attempts["live"]] == {docs["id"], wiki["id"]}
+    assert kept[attempts["narrowed"]] == {docs["id"]}
+    assert not any(kept[attempts[name]] for name in attempts if name not in {"live", "narrowed"})
+    assert browser["id"] not in kept[attempts["live"]]
+
+    answered = await credentials.live_mcp_connections(set(attempts.values()))
+    assert answered == {attempt: ids for attempt, ids in kept.items() if ids}
+    assert await credentials.live_mcp_connections(set()) == {}
