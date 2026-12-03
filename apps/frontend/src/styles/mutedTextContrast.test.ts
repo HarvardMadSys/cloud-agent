@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import postcss, { type Root } from 'postcss';
 import tailwindcss from 'tailwindcss';
+import colors from 'tailwindcss/colors';
 import { describe, expect, it } from 'vitest';
 import config from '../../tailwind.config';
 
@@ -23,12 +24,19 @@ import config from '../../tailwind.config';
  * lines is still one list, and two lists on one line are still two. The
  * contrast is computed from the palette and the theme's variables. On white,
  * every gray lighter than 500 is under AA: stepping 400 down to 300 only
- * makes it fainter. On the dark surface, a `dark:` gray of 500 or darker is,
- * and beside `text-muted` or `placeholder:text-muted` such a half outranks
- * the token in dark mode. A list that paints its own fill against its theme,
- * dark in light mode as a code well does or light in dark mode as the
- * inverted button does, is exempt, since its ink is meant for that fill; so
- * are the decorative marks `DECORATIVE` names, which AA does not cover.
+ * makes it fainter. On the dark surface, every `dark:` gray of 500 or darker
+ * is under AA too, and beside `text-muted` or `placeholder:text-muted` such
+ * a half outranks the token in dark mode. A list that paints its own fill
+ * against its theme, dark in light mode as a code well does or light in dark
+ * mode as the inverted button does, is exempt, since its ink is meant for
+ * that fill; so are the decorative marks `DECORATIVE` names, which AA does
+ * not cover.
+ *
+ * A class is read as Tailwind reads it. Neither the `!` modifier nor a
+ * breakpoint or media query changes its color or ground, `zinc` is the
+ * config's `gray` under its own name, an opacity fades the gray onto the
+ * ground, and Tailwind 3's `placeholder-gray-400` is a placeholder color too.
+ * A stylesheet's `@apply` is a class list like any other.
  */
 
 const SRC = resolve(__dirname, '..');
@@ -58,6 +66,10 @@ function contrast(one: Rgb, other: Rgb): number {
   const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a);
   return (lighter + 0.05) / (darker + 0.05);
 }
+
+/** `color` at `opacity` over `ground`, as the browser blends them. */
+const over = (color: Rgb, opacity: number, ground: Rgb): Rgb =>
+  color.map((value, index) => value * opacity + ground[index] * (1 - opacity)) as Rgb;
 
 /** A `#rrggbb` color as RGB. */
 const hex = (value: string): Rgb =>
@@ -112,15 +124,23 @@ function fieldGrounds(theme: Theme): Rgb[] {
 }
 
 const PAIR = ['text-gray-400', 'dark:text-gray-500'];
-/** Text or a placeholder in the app's gray, `dark:` for dark mode's, by its step. */
-const GRAY_INK = /^(dark:)?(?:placeholder:)?text-gray-(\d+)$/;
+/** The app's neutral palette under both its names: the config maps `gray` to zinc. */
+const NEUTRAL: Record<string, Record<string, string>> = { gray: GRAY, zinc: colors.zinc };
+/**
+ * A neutral text or placeholder color, the utility of a class once its
+ * variants are gone: its palette, its step, and any opacity, as a percentage
+ * or as an arbitrary fraction or percentage.
+ */
+const NEUTRAL_INK = /^(?:text|placeholder)-(gray|zinc)-(\d+)(?:\/(\d+)|\/\[(\d*\.?\d+)(%?)\])?$/;
+/** A breakpoint or a media query: under either, the theme and its ground stay as they are. */
+const SCREEN = /^(?:(?:max-)?(?:sm|md|lg|xl|2xl)|(?:min|max)-\[[^\]]+\]|\[@media[^\]]*\])$/;
 /**
  * A fill a class list may paint itself against its theme: one dark enough for
  * any light gray in light mode, and one light enough for any dark gray in
  * dark mode. A translucent fill is none: it leaves the ground as it was.
  */
 const OWN_FILL: Record<Theme, RegExp> = {
-  light: /^bg-(?:black|gray-(?:800|900|950))$/,
+  light: /^bg-(?:black|(?:gray|zinc)-(?:800|900|950))$/,
   dark: /^dark:bg-(?:white|crimson-light|(?!opacity-)[a-z]+-(?:50|100|200|300|400))$/,
 };
 
@@ -203,16 +223,42 @@ function classLines(source: string, match: (classes: string[]) => boolean): numb
 const pairedLines = (source: string) =>
   classLines(source, (classes) => PAIR.every((name) => classes.includes(name)));
 
+/** The neutral a class sets text or a placeholder in, the theme it shows in, and its opacity. */
+interface Ink {
+  theme: Theme;
+  color: Rgb;
+  opacity: number;
+}
+
+/**
+ * The ink `name` sets, read as Tailwind reads the class: its variants, split
+ * at colons outside brackets, then its utility. `placeholder:`, a breakpoint
+ * and a media query leave the theme as it is, and `dark:` alone picks dark
+ * mode; any other variant is a state, which this does not read.
+ */
+function inkOf(name: string): Ink | null {
+  const parts = name.match(/(?:\[[^\]]*\]|[^:])+/g) ?? [];
+  const utility = (parts.pop() ?? '').replace(/^!/, '');
+  const variants = parts.filter((part) => part !== 'placeholder' && !SCREEN.test(part)).join(':');
+  const theme = variants === '' ? 'light' : variants === 'dark' ? 'dark' : null;
+  const [, palette, step, percent, fraction, unit] = NEUTRAL_INK.exec(utility) ?? [];
+  const value = palette === undefined ? undefined : NEUTRAL[palette][step];
+  if (theme === null || value === undefined) return null;
+  // `/60` and `/[60%]` are percentages, `/[0.6]` a fraction; as in CSS, past 1 is 1.
+  const opacity = percent ? Number(percent) / 100 : Number(fraction ?? 1) / (unit ? 100 : 1);
+  return { theme, color: hex(value), opacity: Math.min(opacity, 1) };
+}
+
 /**
  * Whether `classes` set text or a placeholder in a gray under AA on `theme`'s
  * surface, unless they paint their own fill against that theme.
  */
 function underAA(classes: string[], theme: Theme): boolean {
   if (classes.some((name) => OWN_FILL[theme].test(name))) return false;
+  const ground = SURFACE[theme];
   return classes.some((name) => {
-    const [, dark, step] = GRAY_INK.exec(name) ?? [];
-    if ((dark ? 'dark' : 'light') !== theme || step === undefined || !(step in GRAY)) return false;
-    return contrast(hex(GRAY[step]), SURFACE[theme]) < AA;
+    const ink = inkOf(name);
+    return ink?.theme === theme && contrast(over(ink.color, ink.opacity, ground), ground) < AA;
   });
 }
 
@@ -224,11 +270,21 @@ const lightLines = (source: string) => classLines(source, inLight);
 /** The line of each class expression in `source` with dark-mode gray ink under AA. */
 const darkLines = (source: string) => classLines(source, inDark);
 
+/** The line of each `@apply` in the stylesheet `css` whose classes `match`; comments are none. */
+function appliedLines(css: string, match: (classes: string[]) => boolean): number[] {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, blank);
+  const lines = [...code.matchAll(/@apply\s([^;}]*)/g)]
+    .filter((found) => match(found[1].split(/\s+/).filter(Boolean)))
+    .map((found) => code.slice(0, found.index).split('\n').length);
+  return [...new Set(lines)];
+}
+
+/** The source files in `dir` that can set a class: code and stylesheets, but not tests. */
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sources(path);
-    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+    return /\.(?:tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 }
 
@@ -236,14 +292,14 @@ function sources(dir: string): string[] {
 const isDecorative = (path: string, classes: string[]) =>
   DECORATIVE.some((mark) => mark.path === path && mark.classes === classes.join(' '));
 
-/** Where in `src` a class expression that `match`es is, as `path:line`, but for decoration. */
+/** Where in `src` a class list that `match`es is, as `path:line`, but for decoration. */
 function offenders(match: (classes: string[]) => boolean): string[] {
   return sources(SRC).flatMap((path) => {
     const name = relative(SRC, path);
-    return classLines(
-      readFileSync(path, 'utf8'),
-      (classes) => match(classes) && !isDecorative(name, classes),
-    ).map((line) => `${name}:${line}`);
+    const found = (classes: string[]) => match(classes) && !isDecorative(name, classes);
+    const source = readFileSync(path, 'utf8');
+    const lines = path.endsWith('.css') ? appliedLines(source, found) : classLines(source, found);
+    return lines.map((line) => `${name}:${line}`);
   });
 }
 
@@ -329,6 +385,62 @@ describe('muted text contrast', () => {
     // fill that only the pointer brings.
     expect(darkLines("'dark:bg-white/5 dark:text-gray-600'")).toEqual([1]);
     expect(darkLines("'dark:hover:bg-white dark:text-gray-600'")).toEqual([1]);
+  });
+
+  it('finds a gray however the class spells it', () => {
+    const light = [
+      '!text-gray-400',
+      'md:!text-gray-400',
+      'max-md:text-gray-400',
+      'min-[1101px]:text-gray-400',
+      '[@media(pointer:coarse)]:text-gray-400',
+      'text-zinc-400',
+      'placeholder:text-zinc-300',
+      'placeholder-gray-400',
+      'sm:placeholder-zinc-400',
+    ];
+    for (const name of light) expect(lightLines(`'${name}'`), name).toEqual([1]);
+    const dark = [
+      'dark:!text-gray-600',
+      'dark:md:text-gray-600',
+      'md:dark:text-gray-600',
+      'dark:text-zinc-500',
+      'dark:placeholder:text-zinc-600',
+      'dark:placeholder-gray-500',
+    ];
+    for (const name of dark) expect(darkLines(`'${name}'`), name).toEqual([1]);
+    // The turn's attempt footer, in zinc: 4.8:1 on white and 6.9:1 on the dark surface.
+    expect(lightLines("'text-xs text-zinc-500 dark:text-zinc-400'")).toEqual([]);
+    expect(darkLines("'text-xs text-zinc-500 dark:text-zinc-400'")).toEqual([]);
+    // A state is still not the class at rest, however it is spelled.
+    expect(lightLines("'md:hover:!text-gray-400 group-hover:text-zinc-400'")).toEqual([]);
+  });
+
+  it('fades a gray onto the ground by its opacity', () => {
+    // A step that reads alone can fail faded: 500 at 90% is 4.0:1 on white.
+    for (const name of [
+      'text-gray-400/60',
+      'text-gray-500/90',
+      'text-gray-600/[0.5]',
+      'placeholder:text-gray-700/[40%]',
+    ]) {
+      expect(lightLines(`'${name}'`), name).toEqual([1]);
+    }
+    expect(lightLines("'text-gray-600/90 text-gray-700/[0.8]'")).toEqual([]);
+    expect(darkLines("'dark:text-gray-400/60'")).toEqual([1]);
+    expect(darkLines("'dark:text-gray-400/90 dark:text-gray-300/60'")).toEqual([]);
+  });
+
+  it("reads a stylesheet's @apply as a class list, and its comments as none", () => {
+    const css = [
+      '.hint {',
+      '  @apply text-xs text-gray-400;',
+      '}',
+      '/* It was @apply text-gray-400; */',
+      '.dash { @apply text-muted dark:text-gray-600 !important; }',
+    ].join('\n');
+    expect(appliedLines(css, inLight)).toEqual([2]);
+    expect(appliedLines(css, inDark)).toEqual([5]);
   });
 
   it('exempts only the decorative marks it names, each still in place and under AA', () => {
