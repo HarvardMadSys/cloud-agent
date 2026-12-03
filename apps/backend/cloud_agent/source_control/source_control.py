@@ -28,12 +28,15 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipher,
     CredentialCipherError,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, settings_environment
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
     from cloud_agent.ports.source_control import GitLabAccountSession
     from cloud_agent.source_control.github_app import GitHubAppCredentials
+
+logger = get_logger(__name__)
 
 GITLAB_ORIGIN = "https://gitlab.com"
 OAUTH_STATE_TTL = timedelta(minutes=10)
@@ -46,6 +49,11 @@ _GITLAB_REFRESH_WAIT_INTERVAL_S = 0.3
 _GITLAB_LOCK_POLL_INTERVAL_S = 0.1
 #: What a rotation's wait for the account lock is measured on.
 _clock = time.monotonic
+#: What GitLab's token endpoint answers, with 400, when the refresh token
+#: itself is finished: expired, revoked, or already spent. The OAuth standard's
+#: code, as GitHub's renewal reads it. Any other refusal, such as a 401 for the
+#: application's own credentials, says nothing about the user's grant.
+_REFUSED_GRANT = "invalid_grant"
 
 
 def _refresh_lease_seconds(request_timeout_s: float) -> int:
@@ -81,6 +89,18 @@ class GitLabTokenUnavailable(SourceControlError):
     """
 
 
+class GitLabAuthorizationRevoked(SourceControlError):
+    """GitLab refused the refresh token itself: the user has to connect again.
+
+    Settled, like GitHub's
+    :class:`~cloud_agent.source_control.github_app.UserAuthorizationRevoked`:
+    the grant expired or was revoked, or its refresh token was spent. Retrying
+    cannot change it, so the callers that joined the rotation get it too,
+    rather than starting another. Every other failure of a refresh stays a
+    plain :class:`SourceControlError`.
+    """
+
+
 class _Lost(enum.Enum):
     """The rotation was not this caller's to make, or the fence refused its write."""
 
@@ -88,7 +108,8 @@ class _Lost(enum.Enum):
 
 
 #: This process's rotation in flight, per user. The callers that need one while
-#: it runs await it, rather than each waiting on the account lock.
+#: it runs await it, rather than each waiting on the account lock. Shutdown
+#: waits for them (:func:`drain_gitlab_rotations`) before the pool closes.
 _gitlab_rotations: dict[str, asyncio.Task[str]] = {}
 
 
@@ -117,6 +138,27 @@ def _forget_rotation(user_id: str, rotation: asyncio.Task[str]) -> None:
     if not rotation.cancelled():
         # Retrieved here too: every caller may have gone before it ended.
         rotation.exception()
+
+
+async def drain_gitlab_rotations(*, timeout_s: float) -> tuple[int, int]:
+    """Wait up to ``timeout_s`` for this process's rotations still in flight.
+
+    For shutdown, while the pool their writes need is still open. Only waits:
+    a rotation still running when the time is up is left as it is.
+
+    Returns:
+        How many rotations finished in time, and how many were left running.
+    """
+    loop = asyncio.get_running_loop()
+    pending = [
+        rotation
+        for rotation in _gitlab_rotations.values()
+        if not rotation.done() and rotation.get_loop() is loop
+    ]
+    if not pending:
+        return 0, 0
+    finished, running = await asyncio.wait(pending, timeout=max(timeout_s, 0.0))
+    return len(finished), len(running)
 
 
 #: Domain separator for source-control credentials. Any other kind of
@@ -340,6 +382,17 @@ class GitLabOAuthClient:
         return number_setting("gitlab_request_timeout_s")
 
     @staticmethod
+    def _refused_grant(response: httpx.Response) -> bool:
+        """Whether the token endpoint refused the refresh token, not the request."""
+        if response.status_code != 400:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return isinstance(body, dict) and body.get("error") == _REFUSED_GRANT
+
+    @staticmethod
     def _require_success(response: httpx.Response, operation: str) -> dict[str, Any]:
         if response.status_code >= 400:
             raise SourceControlError(f"GitLab {operation} failed ({response.status_code})")
@@ -392,6 +445,8 @@ class GitLabOAuthClient:
                 )
         except httpx.HTTPError as exc:
             raise SourceControlError("GitLab token refresh request failed") from exc
+        if self._refused_grant(response):
+            raise GitLabAuthorizationRevoked(f"GitLab refused the refresh token: {_REFUSED_GRANT}")
         body = self._require_success(response, "token refresh")
         if not isinstance(body.get("access_token"), str) or not isinstance(
             body.get("refresh_token"), str
@@ -509,7 +564,18 @@ class GitLabOAuthClient:
         Every caller due a rotation in this process shares one, and none of
         them holds a pooled connection while it waits for the rotation in
         flight (see :meth:`_rotate_when_unlocked`). The caller that started a
-        rotation sees its failure; the others take part in the next one.
+        rotation sees its failure. The others share a refused grant
+        (:class:`GitLabAuthorizationRevoked`) or a retryable
+        :class:`GitLabTokenUnavailable`, and take part in the next rotation
+        after any other failure.
+
+        ``store`` must be the pool-backed repository. The rotation outlives
+        this call: it keeps the store of the caller that started it, and the
+        callers that join it rely on that store too. An account session bound
+        to one connection hands that connection back to the pool when its
+        holder's block ends. The types already refuse one: a bound session
+        leaves storage only as a :class:`GitLabAccountSession`, which is not a
+        :class:`SourceControlRepository`.
         """
         expires_at = connection["expires_at"]
         if expires_at.tzinfo is None:
@@ -521,11 +587,19 @@ class GitLabOAuthClient:
         rotation, started = self._join_rotation(store, user_id=user_id, connection_id=connection_id)
         try:
             return await _shared_rotation(rotation)
-        except GitLabTokenUnavailable:
+        except (GitLabTokenUnavailable, GitLabAuthorizationRevoked):
             raise
-        except Exception:
+        except Exception as exc:
             if started:
                 raise
+            logger.debug(
+                "agent_gitlab_token_rotation_rejoined",
+                exc_info=exc,
+                extra={
+                    "event": "agent_gitlab_token_rotation_rejoined",
+                    "error_type": type(exc).__name__,
+                },
+            )
         # The rotation this caller joined failed, perhaps while another session
         # held the lock. The next one decides under the lock, and its outcome
         # is this caller's answer.
@@ -626,7 +700,11 @@ class GitLabOAuthClient:
     async def projects_for_connection(
         self, store: SourceControlRepository, connection: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """List projects with the connection's live or refreshed token."""
+        """List projects with the connection's live or refreshed token.
+
+        ``store`` must be the pool-backed repository, as for
+        :meth:`access_token_for_connection`.
+        """
         token = await self.access_token_for_connection(store, connection)
         return await self.list_projects(token)
 
@@ -648,6 +726,7 @@ class GitLabOAuthClient:
 
 __all__ = [
     "SOURCE_CONTROL_DOMAIN",
+    "GitLabAuthorizationRevoked",
     "GitLabOAuthClient",
     "GitLabOAuthConfig",
     "GitLabTokenUnavailable",
@@ -655,6 +734,7 @@ __all__ = [
     "SourceControlCipher",
     "SourceControlError",
     "consume_oauth_state",
+    "drain_gitlab_rotations",
     "github_authorization_url",
     "issue_oauth_state",
 ]

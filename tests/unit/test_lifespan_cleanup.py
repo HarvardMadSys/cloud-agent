@@ -22,7 +22,12 @@ from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
-from cloud_agent.settings import reset_settings
+from cloud_agent.settings import number_setting, reset_settings
+from cloud_agent.source_control import (
+    github_user_token,
+    source_control as gitlab_oauth,
+    source_control_runtime,
+)
 from cloud_agent.source_control.source_control_runtime import SourceControlRuntime
 
 _EXPECTED_SHUTDOWN_TASKS = (
@@ -565,6 +570,75 @@ async def test_successful_shutdown_keeps_its_order(
         "cloud agent control plane started" if background else "cloud agent relay listener started"
     )
     assert started in caplog.text
+
+
+@pytest.mark.parametrize("providers_answer", [True, False], ids=["answered", "hung"])
+async def test_shutdown_waits_for_token_rotations_before_closing_their_client_and_pool(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, providers_answer: bool
+) -> None:
+    """A rotation in flight may have spent its single-use refresh token: its write needs the pool.
+
+    The wait is bounded by the providers' request timeouts. A rotation still
+    running then is left to be cancelled as before, and shutdown goes on.
+    """
+    caplog.set_level("INFO", logger="cloud_agent.app")
+    prepared = _prepare(monkeypatch)
+    events = prepared.events
+    bound_s = 5.0 if providers_answer else 0.05
+    monkeypatch.setattr(
+        source_control_runtime,
+        "number_setting",
+        lambda name: bound_s if name.endswith("_request_timeout_s") else number_setting(name),
+    )
+    answered = asyncio.Event()
+
+    async def rotation(label: str) -> None:
+        await answered.wait()
+        await asyncio.sleep(0)  # its fenced write: a round trip after the provider answers
+        events.append(label)
+
+    async def close_sandbox_managers() -> None:
+        events.append("sandbox_managers")
+        if providers_answer:
+            answered.set()  # only once shutdown has begun
+
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing.close_sandbox_manager_clients",
+        close_sandbox_managers,
+    )
+
+    async with lifespan(prepared.app, background=True):
+        rotations = [
+            asyncio.create_task(rotation("gitlab_rotation")),
+            asyncio.create_task(rotation("github_renewal")),
+        ]
+        monkeypatch.setitem(gitlab_oauth._gitlab_rotations, "user-gitlab", rotations[0])
+        monkeypatch.setitem(github_user_token._renewals, "user-github", rotations[1])
+
+    drained = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "source_control_token_rotations_drained"
+    ]
+    if providers_answer:
+        # Both finished while shutdown waited: after it began, before anything closed.
+        assert events.index("sandbox_managers") < events.index("gitlab_rotation")
+        finished = max(events.index("gitlab_rotation"), events.index("github_renewal"))
+        assert finished < events.index("source")
+        [summary] = drained
+        assert summary.levelname == "INFO"
+        assert (summary.gitlab_drained, summary.github_drained) == (1, 1)
+    else:
+        left_running = [task for task in rotations if not task.done()]
+        for task in rotations:
+            task.cancel()
+        await asyncio.gather(*rotations, return_exceptions=True)
+        assert left_running == rotations
+        [summary] = drained
+        assert summary.levelname == "WARNING"
+        assert (summary.gitlab_abandoned, summary.github_abandoned) == (1, 1)
+    assert events.index("source") < events.index("http") < events.index("pool")
+    assert prepared.pool.closes == 1
 
 
 async def test_pool_close_failure_does_not_mask_settings_startup(

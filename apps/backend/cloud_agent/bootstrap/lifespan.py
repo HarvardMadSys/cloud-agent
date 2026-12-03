@@ -344,6 +344,10 @@ async def _shutdown_lifespan(
     await _invoke(close_sandbox_manager_clients, errors)
     source_control = getattr(app.state, "source_control", None)
     if source_control is not None:
+        # A token rotation in flight may have spent its single-use refresh
+        # token, and needs the App's client and the pool to keep the new one.
+        # The loops that start them have stopped; the wait is bounded.
+        await _invoke(source_control.drain_token_rotations, errors)
         await _invoke(source_control.aclose, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
