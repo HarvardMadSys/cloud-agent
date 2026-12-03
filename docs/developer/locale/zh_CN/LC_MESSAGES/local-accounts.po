@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 03:05+0000\n"
+"POT-Creation-Date: 2026-12-03 03:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -1390,22 +1390,20 @@ msgid ""
 "that reading again with the same key at the same Base URL repeats: no "
 "listing there (404, 405 or 501), a refusal (401/403) not counted as the "
 "key's, a redirect, an address a read may not use, a rejected request "
-"(400, 413 or 422), or an answer over the 1 MiB bound or not a model list."
-" The card says trying again will not help."
-msgstr ""
-"`model_connection_listing_unusable`：两份列表失败的原因，都是用同一个密钥在同一个 Base URL "
-"再读一次也会重现的：那里没有列表（404、405 或 "
-"501）；拒绝（401/403），但不算作密钥被拒；重定向；读取时不允许使用的地址；请求被拒（400、413 或 422）；或者返回的内容超过 1"
-" MiB 上限，或不是模型列表。卡片会说明重试也无济于事。"
+"(400, 413 or 422), or an answer over the 1 MiB bound. The card says "
+"trying again will not help."
+msgstr "`model_connection_listing_unusable`：两份列表失败的原因，都是用同一个密钥在同一个 Base URL 再读一次也会重现的：那里没有列表（404、405 或 501）；拒绝（401/403），但不算作密钥被拒；重定向；读取时不允许使用的地址；请求被拒（400、413 或 422）；或者返回的内容超过 1 MiB 上限。卡片会说明重试也无济于事。"
 
 #: ../developer/local-accounts.md:491
 msgid ""
 "`model_connection_listing_unavailable` when a listing failed in a way "
-"that may pass, such as a timeout, a 5xx, a rate limit (429) or an "
-"unexpected status. The card says to try again later."
-msgstr "`model_connection_listing_unavailable`：某份列表的失败可能是暂时的，比如超时、5xx、限流（429）或意料之外的状态码。卡片会提示稍后重试。"
+"that may pass, such as a timeout, a 5xx, a rate limit (429), an "
+"unexpected status or an answer that is not a model list, since some "
+"gateways send a passing error with a 200 status too. The card says to try"
+" again later."
+msgstr "`model_connection_listing_unavailable`：某份列表的失败可能是暂时的，比如超时、5xx、限流（429）、意料之外的状态码，或者返回的内容不是模型列表，因为有些网关遇到暂时性错误时也以 200 状态码返回。卡片会提示稍后重试。"
 
-#: ../developer/local-accounts.md:495
+#: ../developer/local-accounts.md:496
 msgid ""
 "A provided connection has no refresh: a model's levels are read when it "
 "is verified, that is, when the connection is created or gets a new key or"
@@ -1414,7 +1412,7 @@ msgstr ""
 "部署提供的连接没有刷新操作：模型的级别在模型验证时读取，也就是连接创建、换了新密钥或新 Base URL 时，以及 **Read models "
 "again** 加入该模型时。"
 
-#: ../developer/local-accounts.md:499
+#: ../developer/local-accounts.md:500
 msgid ""
 "`GET /v1/agent/config` gives the composer, per model and agent, the "
 "levels it offers besides Auto (`model_efforts`, with a status and "
@@ -1441,7 +1439,7 @@ msgstr ""
 "`offered_efforts`。后续消息像继承模型一样继承上一轮的级别，并按它将要运行的级别检查；`\"auto\"` "
 "会清除继承来的级别。控制平面从不重命名级别，不会把它就近换成别的级别，也不会丢弃它。"
 
-#: ../developer/local-accounts.md:512
+#: ../developer/local-accounts.md:513
 msgid ""
 "Auto adds nothing to the launch, and each CLI then sends its own default:"
 " none, except Claude Code, which sends `output_config.effort: high`. A "
@@ -1467,7 +1465,7 @@ msgstr ""
 "`reasoning_effort` 发送。它从不转发 CLI 自己的字段，所以选 Auto "
 "时服务商收不到任何级别。级别是成员进程启动标识的一部分，所以换了级别的轮次会启动新的成员进程。"
 
-#: ../developer/local-accounts.md:524
+#: ../developer/local-accounts.md:525
 msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
@@ -1480,11 +1478,11 @@ msgstr ""
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 
-#: ../developer/local-accounts.md:528
+#: ../developer/local-accounts.md:529
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:530
+#: ../developer/local-accounts.md:531
 msgid ""
 "The account tables are `agent_local_*`: `0108_local_accounts` creates "
 "them, and `0109_local_account_parity` splits sign-in identities from "
@@ -1496,7 +1494,7 @@ msgstr ""
 "创建，`0109_local_account_parity` 把登录标识和密码拆开，并添加其余的表。账号 ID 是一个永不改变的 "
 "ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
-#: ../developer/local-accounts.md:536
+#: ../developer/local-accounts.md:537
 msgid ""
 "The rules, credentials, mail and parity features have unit tests "
 "(`tests/unit/test_local_account_*.py`, "
@@ -1514,11 +1512,11 @@ msgstr ""
 "Postgres 运行（`make test-db-local`）；其中的模型测试使用假的服务商并禁止其他外部调用，所以不算真实服务商或 Kata"
 " 验收。Web 应用的 `Account*.test.tsx` 文件用模拟的 API 响应覆盖这些页面。"
 
-#: ../developer/local-accounts.md:546
+#: ../developer/local-accounts.md:547
 msgid "Reused code"
 msgstr "复用代码"
 
-#: ../developer/local-accounts.md:548
+#: ../developer/local-accounts.md:549
 msgid ""
 "The password hashing and policy, the sign-up, sign-in, verification and "
 "recovery behavior, the mail templates and the abuse limits are adapted "
@@ -1536,7 +1534,7 @@ msgstr ""
 " Harvard SEAS，与本仓库的许可证和版权方相同）。每个改编的模块都注明了来源文件。没有任何代码导入 `serving.*`，也不共享 "
 "HybridInference 的数据库、会话、密钥或令牌。"
 
-#: ../developer/local-accounts.md:557
+#: ../developer/local-accounts.md:558
 msgid ""
 "Where Cloud Agent differs: a pending account can sign in; signing up with"
 " a registered address changes nothing; a used link is refused; abuse "

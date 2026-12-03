@@ -486,11 +486,12 @@ and otherwise 422:
   reading again with the same key at the same Base URL repeats: no listing
   there (404, 405 or 501), a refusal (401/403) not counted as the key's, a
   redirect, an address a read may not use, a rejected request (400, 413 or
-  422), or an answer over the 1 MiB bound or not a model list. The card says
-  trying again will not help.
+  422), or an answer over the 1 MiB bound. The card says trying again will not
+  help.
 - `model_connection_listing_unavailable` when a listing failed in a way that
-  may pass, such as a timeout, a 5xx, a rate limit (429) or an unexpected
-  status. The card says to try again later.
+  may pass, such as a timeout, a 5xx, a rate limit (429), an unexpected status
+  or an answer that is not a model list, since some gateways send a passing
+  error with a 200 status too. The card says to try again later.
 
 A provided connection has no refresh: a model's levels are read when it is
 verified, that is, when the connection is created or gets a new key or Base

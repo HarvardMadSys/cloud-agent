@@ -121,15 +121,15 @@ export const VERIFICATION_FAILED = 'model_connection_verification_failed';
 
 /**
  * A refresh that could read neither of the provider's model listings, one of
- * them for a reason that may pass (a timeout, a 5xx, a rate limit): nothing
- * was written; a later retry may help.
+ * them for a reason that may pass (a timeout, a 5xx, a rate limit, an answer
+ * that is not a model list): nothing was written; a later retry may help.
  */
 export const LISTING_UNAVAILABLE = 'model_connection_listing_unavailable';
 
 /**
  * A refresh that could read neither listing, each for a reason a retry
- * repeats (no listing at this Base URL, a refusal, a redirect, an answer that
- * is not a model list): nothing was written, and trying again will not help.
+ * repeats (no listing at this Base URL, a refusal, a redirect, an answer too
+ * large): nothing was written, and trying again will not help.
  */
 export const LISTING_UNUSABLE = 'model_connection_listing_unusable';
 

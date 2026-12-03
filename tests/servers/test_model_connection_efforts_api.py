@@ -380,17 +380,20 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
         # ... or redirects elsewhere.
         (_BOTH_READ, (302, 302), _UNUSABLE),
         # Both lists answer with something a read cannot use: larger than it
-        # reads, not a model list, or a rejected request.
+        # reads, or a rejected request.
         (_BOTH_READ, ("too_large", "too_large"), _UNUSABLE),
-        (_BOTH_READ, ("invalid_response", "invalid_response"), _UNUSABLE),
         (_BOTH_READ, (400, 422), _UNUSABLE),
         # One list failing for a while may answer the next read, whatever the
         # other did: a 5xx, a rate limit or no answer in time.
         (_OPENAI_READ, (503, 404), _UNAVAILABLE),
         (_BOTH_READ, ("too_large", 429), _UNAVAILABLE),
         (_BOTH_READ, ("unreachable", "endpoint_missing"), _UNAVAILABLE),
-        # So may one answering a status no category covers, such as 408.
+        # So may one answering a status no category covers, such as 408, or
+        # with something that is not a model list: some gateways send their
+        # errors with a 200, passing ones too.
         (_BOTH_READ, (408, 404), _UNAVAILABLE),
+        (_BOTH_READ, ("invalid_response", "invalid_response"), _UNAVAILABLE),
+        (_OPENAI_READ, ("invalid_response", "endpoint_missing"), _UNAVAILABLE),
     ],
     ids=[
         "no-listing-at-all",
@@ -398,12 +401,13 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
         "blocked-address",
         "redirected",
         "too-large",
-        "not-a-model-list",
         "request-rejected",
         "503-beside-404",
         "429-beside-too-large",
         "unreachable-beside-404",
         "unexpected-status-beside-404",
+        "not-a-model-list",
+        "not-a-model-list-beside-404",
     ],
 )
 async def test_a_refresh_that_reads_no_listing_says_whether_trying_again_can_help(

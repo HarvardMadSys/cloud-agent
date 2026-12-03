@@ -820,10 +820,11 @@ async def refresh_efforts(
     which a new key fixes and a retry does not;
     ``model_connection_listing_unusable`` when each listing failed in a way a
     retry repeats (no listing, a refusal, a redirect, an address that cannot
-    be used, a rejected request, an answer too large or not a model list);
+    be used, a rejected request, an answer too large);
     and ``model_connection_listing_unavailable`` when one failed in a way
-    that may pass (a timeout, a 5xx, a rate limit, an unexpected status),
-    which a later retry may cure. Nothing else changes and no running process
+    that may pass (a timeout, a 5xx, a rate limit, an unexpected status, or
+    an answer that is not a model list, as some gateways send a passing error
+    with a 200), which a later retry may cure. Nothing else changes and no running process
     is closed: a turn re-checks its level when it is claimed.
     """
     _require_enabled()

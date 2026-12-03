@@ -701,19 +701,20 @@ async def test_a_read_says_whether_reading_again_would_fail_the_same_way():
     async def private(host: str, port: int) -> list[str]:
         return ["10.0.0.5"]
 
-    # No model list, a refusal, a redirect, a rejected request, an answer that
-    # is not a model list, an address a read may not use: the same key at the
-    # same Base URL gets the same again.
+    # No model list, a refusal, a redirect, a rejected request, an address a
+    # read may not use: the same key at the same Base URL gets the same again.
     assert (await read(404, 404)).lasting()
     assert (await read(401, 404)).lasting()
     assert (await read(302, 400)).lasting()
-    assert (await read({"error": {"message": "busy"}}, 404)).lasting()
     assert (await read(200, 200, resolve=private)).lasting()
     # A list failing for a while may answer the next read, beside anything.
     assert not (await read(503, 404)).lasting()
     assert not (await read(429, 401)).lasting()
-    # So may one answering a status no category covers.
+    # So may one answering a status no category covers, or an answer that is
+    # not a model list: some gateways send their errors with a 200, a passing
+    # one like this too.
     assert not (await read(408, 404)).lasting()
+    assert not (await read({"error": {"message": "busy"}}, 404)).lasting()
     # A list that was read did not fail.
     assert not (await read(200, 404)).lasting()
 

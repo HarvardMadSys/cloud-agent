@@ -59,9 +59,11 @@ ANTHROPIC_LISTING_QUERY = "?limit=1000"
 READ_TIMEOUT_S = 70.0
 #: The failures that reading a listing again, with the same key at the same
 #: Base URL, meets again: an address a read may not use, a redirect, a
-#: refusal, no listing there (404), a rejected request, or an answer too large
-#: or not a model list. Not a timeout, a 5xx or a rate limit, which pass, nor a
-#: status no category covers (``unexpected_status``), which may.
+#: refusal, no listing there (404), a rejected request, or an answer too
+#: large. Not a timeout, a 5xx or a rate limit, which pass, nor a status no
+#: category covers (``unexpected_status``) or an answer that is not a model
+#: list (``invalid_response``), which may: some gateways answer an error of
+#: their own with a 200, a passing one such as "busy" too.
 _LASTING_FAILURES = frozenset(
     {
         "blocked_address",
@@ -70,7 +72,6 @@ _LASTING_FAILURES = frozenset(
         "endpoint_missing",
         "request_rejected",
         "too_large",
-        "invalid_response",
     }
 )
 
