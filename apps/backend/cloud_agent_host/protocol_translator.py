@@ -134,9 +134,10 @@ MAX_IDLE_CONNECTIONS = 4
 #: lets an idle connection go: a request sent just as the server closes its
 #: connection is lost with it, and it is not sent again.
 MAX_IDLE_S = 4.0
-#: How long the rest of a kept stream may take after ``[DONE]``: its closing
-#: chunk, which a server sends right behind it. Past this the connection is
-#: closed instead of kept, and the CLI's answer ends without waiting longer.
+#: How long the rest of a kept stream may take after ``[DONE]``, in all: its
+#: closing chunk, which a server sends right behind it. Past this the exchange
+#: is cancelled and its connection closed instead of kept, and the CLI's answer
+#: ends without waiting longer, however the provider spaces what it still sends.
 DRAIN_TIMEOUT_S = 0.1
 #: The most that may follow ``[DONE]`` in a stream whose connection is kept.
 MAX_DRAIN_BYTES = 4096
@@ -654,6 +655,9 @@ class _UpstreamPool:
         #: ``(kept at, connection)``, oldest first.
         self._idle: list[tuple[float, http.client.HTTPConnection]] = []
         self._lock = threading.Lock()
+        #: ``(due, cancel)`` for each drain begun, in the order they began.
+        self._drains: queue.SimpleQueue[tuple[float, Callable[[], None]]] = queue.SimpleQueue()
+        self._cutter: threading.Thread | None = None
 
     def take(self) -> http.client.HTTPConnection:
         """A kept connection still fit to use, else a new one, which connects when it sends."""
@@ -681,6 +685,40 @@ class _UpstreamPool:
                 evicted.append(self._idle.pop(0)[1])
         _close_all(evicted)
 
+    def bound_drain(self, cancel: Callable[[], None]) -> None:
+        """Call ``cancel`` ``DRAIN_TIMEOUT_S`` from now, whether or not the drain has ended.
+
+        The socket's timeout bounds each read, not the drain: a provider that
+        sends a byte every so often after ``[DONE]`` would hold the CLI's answer
+        open for as long as it keeps on. One thread serves every drain, since
+        each gets the same time and so they fall due in the order they begin; a
+        timer of its own would start a thread for each request. ``cancel``
+        changes nothing once its exchange is settled.
+        """
+        with self._lock:
+            self._drains.put((time.monotonic() + DRAIN_TIMEOUT_S, cancel))
+            if self._cutter is None:
+                self._cutter = threading.Thread(
+                    target=self._cut_off_drains, name="drain-cutoff", daemon=True
+                )
+                self._cutter.start()
+
+    def _cut_off_drains(self) -> None:
+        while True:
+            try:
+                due, cancel = self._drains.get(timeout=MAX_IDLE_S)
+            except queue.Empty:
+                # Idle as long as a kept connection may be, the cutter leaves, and
+                # the next drain starts another. Drains are queued under the lock,
+                # so none begun meanwhile is left without one.
+                with self._lock:
+                    if self._drains.empty():
+                        self._cutter = None
+                        return
+                continue
+            time.sleep(max(0.0, due - time.monotonic()))
+            cancel()
+
     def _open(self) -> http.client.HTTPConnection:
         binding = self._binding
         if binding.tls:
@@ -700,7 +738,8 @@ class _Exchange:
     """One model request on an upstream connection, from its send until it is settled.
 
     From the send on, the CLI's close cancels it: the upstream socket is shut
-    down at once, not at the provider's next byte. It is settled either kept
+    down at once, not at the provider's next byte. So does a drain still under
+    way ``DRAIN_TIMEOUT_S`` after it began. It is settled either kept
     -- its whole answer read before the CLI left, so the connection goes back
     to the service's pool -- or closed, when the provider sees it end at once.
     """
@@ -760,16 +799,23 @@ class _Exchange:
             shutdown_socket(self._socket)
 
     def _read_to_end(self) -> bool:
-        """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended."""
+        """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended.
+
+        A whole answer has been read to its end already. The rest of a stream
+        gets ``DRAIN_TIMEOUT_S`` in all, after which the pool cancels the
+        exchange, so that it is not kept.
+        """
         response = self._response
         if response is None or response.will_close or self._socket is None:
             # A close-delimited answer ends with its connection.
             return False
-        try:
-            self._socket.settimeout(DRAIN_TIMEOUT_S)
-            response.read(MAX_DRAIN_BYTES)
-        except (OSError, http.client.HTTPException, ValueError):
-            return False
+        if not response.isclosed():
+            self._pool.bound_drain(self._cancel)
+            try:
+                self._socket.settimeout(DRAIN_TIMEOUT_S)
+                response.read(MAX_DRAIN_BYTES)
+            except (OSError, http.client.HTTPException, ValueError):
+                return False
         return response.isclosed() and not response.length
 
 

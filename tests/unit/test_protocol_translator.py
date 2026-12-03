@@ -565,6 +565,105 @@ def test_a_stream_left_unfinished_after_done_is_not_kept(service, upstream, kept
     assert upstream.ports()[2] != first
 
 
+def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
+    """Stream ``data`` as one chunk, then one byte every 20 ms until the client closes.
+
+    After 5 s the answer is ended, so a client that waited that long could keep
+    the connection. ``cut_off`` records when the client closed it first.
+    """
+    handler.send_response(200)
+    handler.send_header("content-type", "text/event-stream")
+    handler.send_header("transfer-encoding", "chunked")
+    handler.end_headers()
+    handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+    handler.wfile.flush()
+    connection = handler.connection
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([connection], [], [], 0.02)
+            if readable and not connection.recv(1, socket.MSG_PEEK):
+                break
+            handler.wfile.write(b"1\r\n:\r\n")
+            handler.wfile.flush()
+        else:
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+            return
+    except OSError:
+        pass
+    cut_off.append(time.monotonic())
+
+
+def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    cut_off: list[float] = []
+    # ``[DONE]``, then a byte every 20 ms: every read finds one within the socket's timeout.
+    upstream.respond = lambda handler, body: _trickle_after_done(
+        handler, _sse(_chunk("hi"), _chunk(None, "stop")), cut_off
+    )
+    started = time.monotonic()
+    assert _completed(binding) in _answered(port, binding)
+    answered = time.monotonic() - started
+    upstream.wait_until(lambda: first in upstream.ended)
+    # The service ended the stream long before the provider would have.
+    assert cut_off
+    assert answered < 2.0
+    upstream.respond = _kept
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_a_cut_off_falling_due_after_the_connection_was_kept_changes_nothing(
+    service, upstream, kept
+):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+
+    def slow(handler, body):
+        # The first drain's cut-off falls due while this request waits here.
+        del body
+        time.sleep(compat_server.DRAIN_TIMEOUT_S * 3)
+        _Upstream.keep(handler)
+
+    upstream.respond = slow
+    assert _completed(binding) in _answered(port, binding)
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    assert upstream.ports() == [first] * 3
+    assert upstream.ended == []
+
+
+def test_the_drain_cutoff_leaves_when_idle_and_the_next_drain_starts_it(upstream, monkeypatch):
+    monkeypatch.setattr(compat_server, "MAX_IDLE_S", 0.2)
+    binding = _binding("responses")
+    server, port = _serve(binding)
+    try:
+        upstream.respond = _kept
+        _answered(port, binding)
+        pool = server.upstream
+        deadline = time.monotonic() + 10
+        while pool._cutter is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert pool._cutter is None
+        cut_off: list[float] = []
+        upstream.respond = lambda handler, body: _trickle_after_done(
+            handler, _sse(_chunk("hi"), _chunk(None, "stop")), cut_off
+        )
+        assert _completed(binding) in _answered(port, binding)
+        upstream.wait_until(lambda: len(upstream.ended) == 2)
+        assert cut_off
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_a_connection_the_provider_closed_while_idle_is_not_used(service, upstream, kept):
     binding, port = service
     upstream.respond = _kept
