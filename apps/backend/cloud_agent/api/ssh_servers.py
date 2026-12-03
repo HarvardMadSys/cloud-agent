@@ -40,6 +40,7 @@ from cloud_agent.domain.ssh_servers import (
     MAX_DESCRIPTION_CHARS,
     SshServerConflict,
     SshServerUnavailable,
+    require_host_name,
 )
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
@@ -54,17 +55,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent/ssh-servers", tags=["ssh-servers"])
 
-_HOSTNAME = re.compile(
-    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-)
-#: A last label that makes a name no host name: all digits, or ``0x`` and at
-#: least one hex digit. Every name ``inet_aton`` reads as an IPv4 address
-#: (``127.1``, ``0177.0.0.1``, ``0x7f.1``) ends in one, and so do some it
-#: refuses (``127.08``, ``example.127``, a number too large for its place):
-#: those are refused too, since no top-level domain is a number. A bare
-#: ``0x`` is not one: glibc's ``inet_aton`` refuses it, so ``127.0x`` is a
-#: name to resolve.
-_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
     "not_public": "Only public IPv4 servers can be reached from a sandbox.",
@@ -125,15 +115,7 @@ def _address(value: str) -> str:
             return require_public_ipv4(str(literal), extra_protected())
         except SshAccessError as exc:
             raise ValueError(str(exc)) from None
-    if not _HOSTNAME.fullmatch(address):
-        raise ValueError("Enter a host name or an IPv4 address")
-    if _NUMBER.fullmatch(address.rpartition(".")[2]):
-        # No example address: the documentation ranges are ones this field refuses.
-        raise ValueError(
-            "Write an IPv4 address as four decimal numbers from 0 to 255 with no "
-            "leading zeros; a host name cannot end in a number"
-        )
-    return address
+    return require_host_name(address)
 
 
 def _description(value: str) -> str:
