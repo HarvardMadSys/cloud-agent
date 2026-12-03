@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -263,19 +264,82 @@ async def test_a_member_that_names_no_attempt_is_kept_and_left_out_of_the_read(m
     await built.aclose()
 
 
-async def test_a_failed_read_reaps_nothing_and_the_next_check_asks_again(monkeypatch):
-    """A failed authority lookup is not evidence of revocation; the next check reads afresh.
+async def test_after_a_failed_read_the_pass_reads_no_more_and_reaps_nothing(monkeypatch, caplog):
+    """A failed authority lookup is not evidence of revocation, and one is enough for a pass.
 
-    Both attempts are refused by the second read, yet only the session whose
-    check it answered is closed: the other's check met the failure.
+    Every later check that needs a read fails at once, in the first batch and
+    in the second, so each session is kept and its failed check logged, with
+    no wait for the pass's deadline. The next pass reads afresh, for all.
     """
-    built, sessions = await _opened(monkeypatch, "job-a:1", "job-b:1")
+    built, sessions = await _opened(monkeypatch, *(f"job-{index}:1" for index in range(9)))
     read = AsyncMock(side_effect=[RuntimeError("database restarting"), {}])
     store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
+    with caplog.at_level(logging.WARNING, logger=host.logger.name):
+        await mcp_runtime.reap_host_sessions(store)
+    read.assert_awaited_once()
+    assert not any(item.transport.closed for item in sessions)
+    logged = [record.getMessage() for record in caplog.records]
+    assert logged.count("agent_mcp_session_reap_failed") == len(sessions)
+    assert "agent_mcp_session_reap_timed_out" not in logged
     await mcp_runtime.reap_host_sessions(store)
+    read.assert_awaited_with({(f"job-{index}", 1, 0) for index in range(9)})
     assert read.await_count == 2
-    assert sorted(item.transport.closed for item in sessions) == [False, True]
+    assert all(item.transport.closed for item in sessions)
+    await built.aclose()
+
+
+async def test_a_check_the_pass_answered_before_its_read_failed_is_still_decided(monkeypatch):
+    """A failed read stops the pass's reads, not the answers it already has.
+
+    The first read answers for two attempts. The read for the third, which
+    the first did not cover, fails. That attempt's other session then fails
+    at once, with no third read, while the answered attempts' sessions are
+    still decided by the first answer, a refusal included.
+    """
+    built = host.McpHost()
+    _sessions_of(built, attempts=3, per_attempt=2)
+    everything = list(built._sessions.values())
+    covered = [key for key in built.session_keys() if key.member != "job-1:2"]
+    monkeypatch.setattr(built, "session_keys", lambda: covered)
+    answer = {("job-0", 1, 3): {0, 1}, ("job-2", 3, 3): {0}}
+    read = AsyncMock(side_effect=[answer, RuntimeError("database restarting"), {}])
+    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
+    await mcp_runtime.reap_host_sessions(store)
+    assert [call.args[0] for call in read.await_args_list] == [
+        {("job-0", 1, 3), ("job-2", 3, 3)},
+        {("job-1", 2, 3)},
+    ]
+    closed = {
+        (item.key.member, item.key.connection_id) for item in everything if item.transport.closed
+    }
+    assert closed == {("job-2:3", "1")}
+    await built.aclose()
+
+
+async def test_a_read_its_checks_timeout_cancels_fails_the_pass_as_one_that_raised(monkeypatch):
+    """Cancelled by its check's timeout, the read answered nothing, and no later check reads.
+
+    The checks queued behind it in its batch, and the one in the next batch,
+    are kept without a second read, which would have refused them all.
+    """
+    built, sessions = await _opened(monkeypatch, *(f"job-{index}:1" for index in range(9)))
+    monkeypatch.setattr(host, "SESSION_CHECK_TIMEOUT_S", 0.02)
+    reads = 0
+
+    async def read(attempts):
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            await asyncio.Event().wait()
+        return {}
+
+    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
+    await asyncio.wait_for(mcp_runtime.reap_host_sessions(store), timeout=1)
+    assert reads == 1
+    assert not any(item.transport.closed for item in sessions)
     await built.aclose()
 
 
