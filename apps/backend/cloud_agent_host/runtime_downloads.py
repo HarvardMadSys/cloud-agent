@@ -13,17 +13,20 @@ capability dropped, and only the first has a network:
 
 1. **Fetch.** ``npm install --ignore-scripts``: npm — part of the reviewed
    image — downloads and unpacks the package and its dependencies, checking
-   each against the registry's integrity hash, and runs nothing else. ``--before``
-   pins dependency resolution to the moment the admin asked, so every host
-   installs the same tree.
+   each against the registry's integrity hash, and runs nothing else: a script
+   npm would run all the same, as it does a git dependency's ``prepare``, fails
+   the fetch instead (``_FETCH``). With no package code in it, the fetch runs
+   on Docker's default runtime, which can use any network a host names for it.
+   ``--before`` pins dependency resolution to the moment the admin asked, so
+   every host installs the same tree.
 2. **Install scripts, offline.** ``npm rebuild`` runs the packages' own install
    scripts (Claude Code's puts its native binary in place) with no network,
-   then the binary must report exactly the version asked for. The finished
-   tree is copied onto a fresh container of the sandbox image, so the image
-   kept is one layer holding the tree once, not the fetch and the scripts'
-   changes stacked.
+   under the sandboxes' runtime, then the binary must report exactly the
+   version asked for. The finished tree is copied onto a fresh container of
+   the sandbox image, so the image kept is one layer holding the tree once,
+   not the fetch and the scripts' changes stacked.
 3. **Check.** One real turn through this release's driver against a model on
-   loopback (``runtime_probe``).
+   loopback (``runtime_probe``), under the sandboxes' runtime too.
 4. **Keep.** Only a version that passed is tagged where hosts look for it.
 
 The sandbox image's own ``docker build`` runs those install scripts as root
@@ -116,9 +119,14 @@ _PROGRESS_SCRIPTS = 55
 _PROGRESS_CHECK = 75
 _PROGRESS_DONE = 100
 
+#: ``--ignore-scripts`` skips the packages' lifecycle scripts, but npm (10, as
+#: the image ships it) still runs a git dependency's ``prepare``, both while it
+#: packs the clone and in the install it starts there. Every script npm runs
+#: goes through its script shell, so with ``/bin/false`` as that shell such a
+#: script fails the fetch rather than run in it.
 _FETCH = (
-    'set -e; npm install --global --prefix "$1" --ignore-scripts --no-audit --no-fund '
-    '--before "$2" "$3"; rm -rf /tmp/npm-cache'
+    'set -e; npm install --global --prefix "$1" --ignore-scripts --script-shell=/bin/false '
+    '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
 #: What an install container may use. Its scripts are a package's and its
@@ -451,13 +459,15 @@ class RuntimeDownloads:
         except subprocess.TimeoutExpired as exc:
             raise _StepError(f"docker {args[0]} timed out after {int(timeout)}s") from exc
 
-    def _container(self, image: str, network: str, script: str, *args: str) -> str:
+    def _container(
+        self, image: str, network: str, script: str, *args: str, runtime: str | None
+    ) -> str:
         created = self._docker_run(
             [
                 "create",
-                # The sandboxes' runtime: on a Kata host the scripts' root is
-                # a guest kernel's, not the host's.
-                *(["--runtime", self._container_runtime] if self._container_runtime else []),
+                # The sandboxes' runtime where package code runs: on a Kata
+                # host the scripts' root is a guest kernel's, not the host's.
+                *(["--runtime", runtime] if runtime else []),
                 "--network",
                 network,
                 # Root, so the tree is owned by root, but a root with nothing
@@ -516,6 +526,9 @@ class RuntimeDownloads:
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
 
+        # Docker's default runtime: the fetch runs no package code, and the
+        # network a host names for it may be the host's own, or one whose names
+        # only Docker's 127.0.0.11 resolves, neither of which a Kata guest has.
         fetch = self._container(
             self._image,
             self._network,
@@ -523,6 +536,7 @@ class RuntimeDownloads:
             prefix,
             target.before,
             f"{definition.npm_package}@{target.version}",
+            runtime=None,
         )
         try:
             fetched = self._attach(fetch, FETCH_TIMEOUT_S)
@@ -544,7 +558,14 @@ class RuntimeDownloads:
         try:
             # Inside the try: a container Docker refuses to create, as on a
             # full disk, must not strand the fetched tree below.
-            scripts = self._container(fetched_image, "none", _SCRIPTS, prefix, definition.binary)
+            scripts = self._container(
+                fetched_image,
+                "none",
+                _SCRIPTS,
+                prefix,
+                definition.binary,
+                runtime=self._container_runtime,
+            )
             ran = self._attach(scripts, SCRIPTS_TIMEOUT_S)
             if ran.returncode != 0:
                 raise _StepError(f"{name} did not install: {_tail(ran.stdout + ran.stderr)}")

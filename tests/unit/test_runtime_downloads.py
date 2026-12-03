@@ -12,6 +12,7 @@ import errno
 import json
 import logging
 import re
+import shlex
 import subprocess
 import time
 from types import SimpleNamespace
@@ -552,12 +553,52 @@ def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
 
     fetch, scripts, _clean = (call for call in docker.ran("create"))
     for step in (fetch, scripts):
-        assert step[step.index("--runtime") + 1] == "kata"
         assert step[step.index("--memory") + 1] == "4g"
         assert step[step.index("--memory-swap") + 1] == "4g"
         assert step[step.index("--cpus") + 1] == "2"
+    assert scripts[scripts.index("--runtime") + 1] == "kata"
     (checked,) = probe.calls
     assert checked["container_runtime"] == "kata"
+
+
+@pytest.mark.parametrize("network", ["bridge", "host", "registry-mirror"])
+def test_the_fetch_runs_on_docker_s_default_runtime_on_any_network(docker, network):
+    """A Kata guest has neither the host's network nor Docker's resolver on its own.
+
+    ``--network host`` is not something a Kata guest can join, and on a
+    network a host made, names resolve only through Docker's 127.0.0.11,
+    which lives in a namespace the guest does not share. The fetch runs no
+    package code (see below), so it needs no guest kernel either.
+    """
+    downloads = _downloads(container_runtime="kata", network=network)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, _scripts, _clean = (call for call in docker.ran("create"))
+    assert fetch[fetch.index("--network") + 1] == network
+    assert "--runtime" not in fetch
+    assert _reported(downloads)["state"] == "ready"
+
+
+def test_the_fetch_lets_no_package_script_run(docker):
+    """npm runs a git dependency's ``prepare`` with ``--ignore-scripts`` all the same.
+
+    npm 10, which the image ships, does so twice: as it packs the clone, and in
+    the install it starts there. Both go through npm's script shell, so the
+    fetch names ``/bin/false`` as that shell: a tree that needs such a script
+    fails to download rather than running it with a network. The scripts step,
+    which is for them, keeps npm's own shell.
+    """
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    npm = shlex.split(fetch[fetch.index("-c") + 1])
+    assert {"--ignore-scripts", "--script-shell=/bin/false"} <= set(npm)
+    assert "--script-shell" not in scripts[scripts.index("-c") + 1]
 
 
 def test_a_host_on_docker_s_default_runtime_names_none(docker):
