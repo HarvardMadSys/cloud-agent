@@ -136,20 +136,61 @@ IDLE_DEADLINE_DRIFT_S = 2.0
 #: report at most the drift later, never earlier.
 IDLE_DEADLINE_EXACT_S = 2 * HEARTBEAT_INTERVAL_S
 
-#: The idle deadline a beat reports: the host's remaining idle time ``$2``
-#: counted from the statement's one reading of the clock, ``beat.now``.
-_REPORTED_DEADLINE = "beat.now + make_interval(secs => $2)"
 
-#: What an idle beat leaves as the deadline: the stored one while it is more
-#: than :data:`IDLE_DEADLINE_EXACT_S` from due and the reported one is no later
-#: and at most :data:`IDLE_DEADLINE_DRIFT_S` earlier, else the reported one.
-_IDLE_DEADLINE = f"""CASE
-    WHEN idle_deadline > beat.now + make_interval(secs => {IDLE_DEADLINE_EXACT_S})
-     AND {_REPORTED_DEADLINE} <= idle_deadline
-     AND {_REPORTED_DEADLINE} >= idle_deadline - make_interval(secs => {IDLE_DEADLINE_DRIFT_S})
-    THEN idle_deadline
-    ELSE {_REPORTED_DEADLINE}
+def _reported_deadline_sql(remaining: str) -> str:
+    """The idle deadline a beat reports: ``remaining`` seconds from the clock's one reading.
+
+    ``beat.now`` is the statement's one reading of the clock.
+    """
+    return f"beat.now + make_interval(secs => {remaining})"
+
+
+def idle_deadline_sql(stored: str, remaining: str) -> str:
+    """What an idle beat leaves as deadline ``stored``, reporting ``remaining`` seconds left.
+
+    The stored deadline stays while it is more than
+    :data:`IDLE_DEADLINE_EXACT_S` from due and the reported one
+    (:func:`_reported_deadline_sql`) is no later and at most
+    :data:`IDLE_DEADLINE_DRIFT_S` earlier; otherwise the reported one is
+    written.
+    """
+    reported = _reported_deadline_sql(remaining)
+    return f"""CASE
+    WHEN {stored} > beat.now + make_interval(secs => {IDLE_DEADLINE_EXACT_S})
+     AND {reported} <= {stored}
+     AND {reported} >= {stored} - make_interval(secs => {IDLE_DEADLINE_DRIFT_S})
+    THEN {stored}
+    ELSE {reported}
 END"""
+
+
+def recovery_deadline_sql(stored: str, timeout: str) -> str:
+    """The deadline a container reconstructed without its monotonic clock keeps, or gets.
+
+    One already armed stays; one that was cleared gets one bounded recovery
+    window of the group's idle timeout, ``timeout``.
+    """
+    return f"COALESCE({stored}, beat.now + make_interval(secs => {timeout}))"
+
+
+#: The idle deadline one observation reports, ``$2`` seconds left, and the one
+#: its running write leaves.
+_REPORTED_DEADLINE = _reported_deadline_sql("$2")
+_IDLE_DEADLINE = idle_deadline_sql("idle_deadline", "$2")
+
+#: One UTC day's share of a container's measured usage, added to its row.
+RECORD_USAGE_DAY_SQL = """
+INSERT INTO agent_sandbox_usage_days AS d (
+    sandbox_id, user_id, day,
+    measured_seconds, cpu_core_seconds, memory_byte_seconds
+)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (sandbox_id, day) DO UPDATE SET
+    measured_seconds = d.measured_seconds + EXCLUDED.measured_seconds,
+    cpu_core_seconds = d.cpu_core_seconds + EXCLUDED.cpu_core_seconds,
+    memory_byte_seconds = d.memory_byte_seconds + EXCLUDED.memory_byte_seconds,
+    updated_at = NOW()
+"""
 
 _RESIDENT_STATES = frozenset({"stopped", "starting", "live", "restarting", "lost"})
 
@@ -290,6 +331,17 @@ def _members_move(
     )
 
 
+def members_move(
+    locked: Sequence[Mapping[str, Any]], reported: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether what a host reports of a group's members would change any of them.
+
+    ``locked`` is every membership of the group as a transaction locked it
+    (:data:`LOCK_GROUP_MEMBERS_SQL`, :data:`LOCK_CHUNK_MEMBERS_SQL`).
+    """
+    return _members_move({member["thread_id"]: member for member in locked}, reported)
+
+
 def only_lost_members(members: Sequence[Mapping[str, Any]]) -> bool:
     """Whether a group has members and every one of them is lost.
 
@@ -379,9 +431,7 @@ async def write_reported_members(
     commits. A report that would change none of them sends nothing.
     """
     reported = reported_members(members)
-    if not reported or not _members_move(
-        {member["thread_id"]: member for member in locked}, members
-    ):
+    if not reported or not members_move(locked, members):
         return
     activations, processes, residencies, states = zip(*reported.values(), strict=True)
     await conn.execute(
@@ -395,6 +445,30 @@ async def write_reported_members(
     )
 
 
+def running_deadline(
+    *, activity_active: bool | None, idle_remaining_seconds: float | None, durable_activity: bool
+) -> tuple[str, float | None]:
+    """How a running container's beat moves its idle deadline, and the remaining time it reports.
+
+    ``clear`` while the host reports activity, or the database holds a member
+    turn, an operation or a capture open (``durable_activity``), which no stale
+    host sample may re-arm a deadline under; ``idle`` with the remaining
+    seconds an idle beat reports (:func:`idle_deadline_sql`); ``recover`` for
+    a container a sandbox manager reconstructed without its old monotonic
+    clock (:func:`recovery_deadline_sql`), whose window is given once and not
+    refreshed on every beat: once a real terminal or operation closes, the
+    sandbox manager reports its concrete decreasing remainder as ``idle``;
+    ``keep`` leaves the deadline as it is.
+    """
+    if activity_active is True or durable_activity:
+        return "clear", None
+    if activity_active is False and idle_remaining_seconds is not None:
+        return "idle", idle_remaining_seconds
+    if activity_active is None:
+        return "recover", None
+    return "keep", None
+
+
 async def record_running_container(
     conn: Any,
     group: Mapping[str, Any],
@@ -405,32 +479,25 @@ async def record_running_container(
 ) -> str:
     """Record that the group's container runs, idling out as its activity says.
 
-    ``durable_activity`` is a member turn, an operation or a capture the
-    database holds open, which no stale host sample may re-arm a deadline
-    under. An idle beat writes the deadline it reports only where
-    :data:`_IDLE_DEADLINE` takes it. The answer is the group's state.
+    The deadline moves as :func:`running_deadline` decides. The answer is the
+    group's state.
     """
     if group["stop_requested_at"] is not None:
         # A heartbeat is an observation of a still-running container, not
         # cancellation of an administrator's request. Keep admission closed and
         # retry the safe host-side idle check on every subsequent heartbeat.
         return "stopping"
-    deadline_sql = "idle_deadline"
-    deadline_arg: float | None = None
-    if activity_active is True or durable_activity:
-        deadline_sql = "NULL"
-    elif activity_active is False and idle_remaining_seconds is not None:
-        deadline_sql = _IDLE_DEADLINE
-        deadline_arg = idle_remaining_seconds
-    elif activity_active is None:
-        # A sandbox manager reconstructed this running container without its old
-        # monotonic clock. Give a group whose durable deadline was cleared one
-        # bounded recovery window, but do not refresh that window on every host
-        # heartbeat. Once a real terminal/operation closes, the sandbox manager
-        # reports its concrete decreasing remainder through the branch above.
-        deadline_sql = (
-            "COALESCE(idle_deadline, beat.now + make_interval(secs => idle_timeout_seconds))"
-        )
+    mode, deadline_arg = running_deadline(
+        activity_active=activity_active,
+        idle_remaining_seconds=idle_remaining_seconds,
+        durable_activity=durable_activity,
+    )
+    deadline_sql = {
+        "clear": "NULL",
+        "idle": _IDLE_DEADLINE,
+        "recover": recovery_deadline_sql("idle_deadline", "idle_timeout_seconds"),
+        "keep": "idle_deadline",
+    }[mode]
     # A running container has moved past any checkpoint of its last stop. Paths
     # that start it fence first; this catches one that did not. The condition
     # and the write read the clock once, so they agree on the deadline.
@@ -488,3 +555,138 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
         return None
     await conn.execute(MEMBERS_STOPPED_SQL, group["id"])
     return None if group["state"] == "stopped" else str(row["state"])
+
+
+# -- a chunk of running groups ------------------------------------------------
+#
+# A beat's running groups are reconciled a chunk at a time, each chunk in one
+# transaction (``repositories/sandbox/observation_chunks.py``). These are the
+# per-group statements above over every group of a chunk, one row per group:
+# the same conditions and the same values, with each group's arguments in
+# arrays. A chunk lists a group once.
+
+#: Every member of the chunk's groups ``$1``, locked in thread order, as the
+#: storage lock order takes several memberships, before any group; each with
+#: its group and what :data:`LOCK_GROUP_MEMBERS_SQL` returns.
+LOCK_CHUNK_MEMBERS_SQL = """
+SELECT sandbox_id, thread_id, native_state, context_status, activation_generation,
+       process_generation, residency_generation, resident_state,
+       active_attempt_id IS NOT NULL AS turn_running
+FROM agent_thread_sandbox_memberships
+WHERE sandbox_id = ANY($1::text[])
+ORDER BY thread_id
+FOR UPDATE
+"""
+
+#: The chunk's groups that still are what host ``$4`` reported, locked in id
+#: order: each listed group ``$1`` with its origin ``$2`` and generation ``$3``,
+#: the fence the single observation's lock reads.
+LOCK_CHUNK_GROUPS_SQL = """
+SELECT g.*
+FROM agent_sandboxes g
+JOIN unnest($1::text[], $2::text[], $3::bigint[]) AS observed(id, origin_thread_id, generation)
+  ON observed.id = g.id
+ AND observed.origin_thread_id = g.origin_thread_id
+ AND observed.generation = g.generation
+WHERE g.host = $4
+ORDER BY g.id
+FOR UPDATE OF g
+"""
+
+#: :func:`write_observed_container` over groups ``$1``, their observed
+#: containers ``$2`` and whether each runs, ``$3``.
+ADOPT_CONTAINERS_SQL = """
+UPDATE agent_sandboxes AS g
+SET container_id = COALESCE(g.container_id, observed.container_id),
+    archived_at = CASE WHEN observed.running THEN NULL ELSE g.archived_at END,
+    updated_at = NOW()
+FROM unnest($1::text[], $2::text[], $3::boolean[]) AS observed(id, container_id, running)
+WHERE g.id = observed.id
+"""
+
+#: The terminal census of groups ``$1``, each with the count it stores, ``$2``.
+RECORD_TERMINAL_COUNTS_SQL = """
+UPDATE agent_sandboxes AS g
+SET terminal_count = observed.terminal_count,
+    terminal_count_observed_at = CASE
+        WHEN observed.terminal_count IS NULL THEN NULL ELSE NOW()
+    END
+FROM unnest($1::text[], $2::integer[]) AS observed(id, terminal_count)
+WHERE g.id = observed.id
+"""
+
+#: The resource sample of groups ``$1``: each sample's JSON ``$2``, its age in
+#: seconds ``$3`` and its id ``$4``. Only a new, later sample is stored; each
+#: stored one comes back with the time of the sample it replaced.
+RECORD_RESOURCE_SAMPLES_SQL = """
+WITH sample AS (
+    SELECT * FROM unnest($1::text[], $2::text[], $3::float8[], $4::text[])
+        AS sample(id, snapshot, age_s, sample_id)
+), previous AS (
+    SELECT g.id, g.resource_sampled_at FROM agent_sandboxes g JOIN sample ON sample.id = g.id
+)
+UPDATE agent_sandboxes AS g
+SET resource_snapshot = sample.snapshot::jsonb,
+    resource_sampled_at = NOW() - make_interval(secs => sample.age_s),
+    resource_received_at = NOW()
+FROM sample JOIN previous ON previous.id = sample.id
+WHERE g.id = sample.id
+  AND g.resource_snapshot->>'sample_id' IS DISTINCT FROM sample.sample_id
+  AND (g.resource_sampled_at IS NULL
+       OR g.resource_sampled_at < NOW() - make_interval(secs => sample.age_s))
+RETURNING g.id, g.user_id, g.resource_sampled_at,
+          previous.resource_sampled_at AS previous_sampled_at
+"""
+
+#: :data:`RECORD_USAGE_DAY_SQL` over several rows, at most one per group and day.
+RECORD_USAGE_DAYS_SQL = """
+INSERT INTO agent_sandbox_usage_days AS d (
+    sandbox_id, user_id, day,
+    measured_seconds, cpu_core_seconds, memory_byte_seconds
+)
+SELECT * FROM unnest($1::text[], $2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[])
+ON CONFLICT (sandbox_id, day) DO UPDATE SET
+    measured_seconds = d.measured_seconds + EXCLUDED.measured_seconds,
+    cpu_core_seconds = d.cpu_core_seconds + EXCLUDED.cpu_core_seconds,
+    memory_byte_seconds = d.memory_byte_seconds + EXCLUDED.memory_byte_seconds,
+    updated_at = NOW()
+"""
+
+#: :data:`_REPORTED_MEMBERS_SQL` over several groups: ``$1`` is each reported
+#: member's group, then its thread, generations and resident state.
+REPORTED_CHUNK_MEMBERS_SQL = f"""
+UPDATE agent_thread_sandbox_memberships m
+SET process_generation = {_REPORTED_PROCESS_GENERATION},
+    resident_state = {_REPORTED_RESIDENT_STATE},
+    updated_at = NOW()
+FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[], $6::text[])
+    AS reported(sandbox_id, thread_id, activation_generation, process_generation,
+                residency_generation, resident_state)
+WHERE m.thread_id = reported.thread_id AND m.sandbox_id = reported.sandbox_id
+  AND ({_REPORTED_PROCESS_GENERATION} IS DISTINCT FROM m.process_generation
+       OR {_REPORTED_RESIDENT_STATE} IS DISTINCT FROM m.resident_state)
+"""
+
+#: The deadline :func:`record_running_container` writes, per row: ``deadline``
+#: is :func:`running_deadline`'s mode and ``remaining`` an idle beat's time left.
+_CHUNK_RUNNING_DEADLINE = f"""CASE observed.deadline
+    WHEN 'clear' THEN NULL
+    WHEN 'idle' THEN {idle_deadline_sql("g.idle_deadline", "observed.remaining")}
+    WHEN 'recover' THEN {recovery_deadline_sql("g.idle_deadline", "g.idle_timeout_seconds")}
+    ELSE g.idle_deadline
+END"""
+
+#: :func:`record_running_container` over groups ``$1``, each with its
+#: deadline mode ``$2`` and remaining idle seconds ``$3``. One reading of the
+#: clock serves the condition and the write of every row.
+RECORD_RUNNING_CONTAINERS_SQL = f"""
+WITH beat AS MATERIALIZED (SELECT clock_timestamp() AS now)
+UPDATE agent_sandboxes AS g
+SET state = {GroupState.RUNNING.sql}, idle_deadline = {_CHUNK_RUNNING_DEADLINE},
+    restore_checkpoint_id = NULL, updated_at = NOW()
+FROM beat, unnest($1::text[], $2::text[], $3::float8[]) AS observed(id, deadline, remaining)
+WHERE g.id = observed.id
+  AND (g.state <> {GroupState.RUNNING.sql}
+       OR g.idle_deadline IS DISTINCT FROM {_CHUNK_RUNNING_DEADLINE}
+       OR g.restore_checkpoint_id IS NOT NULL)
+"""

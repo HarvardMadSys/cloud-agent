@@ -83,6 +83,14 @@ STATE_SITES = (
         "state",
         _m({S, R, STOPPING, STOPPED, DIRTY, LOST}, {R}),
     ),
+    # The same write over a chunk of a beat's running groups, each decided on
+    # its locked rows as the single observation decides it.
+    _site(
+        "_sql/sandbox_observations.py",
+        "RECORD_RUNNING_CONTAINERS_SQL",
+        "state",
+        _m({S, R, STOPPING, STOPPED, DIRTY, LOST}, {R}),
+    ),
     # ``WHERE state IN (stopped, stopping, stopped_dirty, lost) OR (running,
     # past its idle deadline)``.
     _site(
