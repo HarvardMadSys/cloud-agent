@@ -275,6 +275,19 @@ describe('sandbox member visibility and control', () => {
     expect(getAdminSandbox).toHaveBeenCalledTimes(3);
   });
 
+  it('skips detail polling while the page is hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    mount();
+    await screen.findByRole('link', { name: 'Main session' });
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(getAdminSandbox).toHaveBeenCalledOnce();
+    hidden.mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
   it('keeps an outstanding detail read alive when auto refresh is paused', async () => {
     let resolve!: (value: AdminSandboxDetail) => void;
     vi.mocked(getAdminSandbox).mockReturnValue(

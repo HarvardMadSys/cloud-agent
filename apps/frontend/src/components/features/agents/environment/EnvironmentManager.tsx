@@ -175,7 +175,7 @@ export function EnvironmentManager() {
   );
   useEffect(() => {
     if (!building) return;
-    const timer = setInterval(() => void load().catch(() => {}), 10_000);
+    const timer = setInterval(() => document.hidden || void load().catch(() => {}), 10_000);
     return () => clearInterval(timer);
   }, [building, load]);
   useEffect(() => {

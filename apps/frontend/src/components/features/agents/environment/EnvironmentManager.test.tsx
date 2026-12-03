@@ -153,6 +153,34 @@ it('follows a test the editor left running until it ends', async () => {
   }
 });
 
+it('follows a running test only while the page is shown', async () => {
+  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
+  const latest_test = { id: 'run', state: 'running', revision: 3, global_revision: 2 };
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals,
+    environments: [environment({ latest_test })],
+  });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    render(<EnvironmentManager />);
+    await screen.findByText('org/web');
+    const reads = vi.mocked(listEnvironments).mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(listEnvironments).toHaveBeenCalledTimes(reads);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
+  } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it('asks before removing an environment', async () => {
   vi.mocked(deleteEnvironment).mockResolvedValue(undefined);
   render(<EnvironmentManager />);

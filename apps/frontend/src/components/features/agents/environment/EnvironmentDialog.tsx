@@ -24,6 +24,7 @@ import type {
   VariableEdit,
 } from '@/lib/api/environments';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 
@@ -48,6 +49,11 @@ const SCRIPTS = [
 ] as const;
 
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+/** A run read each second, one read at a time, while it works or still holds its host. */
+const runToWatch = (run: EnvironmentRun | null) =>
+  run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
+    ? run.id
+    : null;
 
 function ArrowIcon({ up }: { up: boolean }) {
   return (
@@ -202,27 +208,18 @@ export function EnvironmentDialog({
       active = false;
     };
   }, [tab, history, value.id, global]);
+  const watchedRun = runToWatch(run);
   useEffect(() => {
-    if (
-      !run ||
-      (!ACTIVE_STATES.includes(run.state) && (run.cleanup_complete !== false || !run.host))
-    )
-      return;
-    let active = true;
-    const timer = setInterval(() => {
-      void getEnvironmentRun(run.id)
-        .then((next) => {
-          if (active) setRun(next);
-        })
-        .catch((cause) => {
-          if (active) setError(message(cause));
-        });
+    if (!watchedRun) return;
+    return pollWhileVisible(async (signal) => {
+      const next = await getEnvironmentRun(watchedRun).catch((cause) => {
+        if (!signal.aborted) setError(message(cause));
+        return null;
+      });
+      if (next && !signal.aborted) setRun(next);
+      return 1000;
     }, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [run]);
+  }, [watchedRun]);
 
   function change(next: EnvironmentConfig) {
     setValue(next);

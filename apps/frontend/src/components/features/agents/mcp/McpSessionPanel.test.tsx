@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { receiveHint } from '../agentPush';
 import { McpSessionPanel } from './McpSessionPanel';
 import type { McpBindingApi, McpInvocationApi } from '@/lib/api/mcp';
+import { setPageHidden } from '@/test/pageVisibility';
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/mcp')>();
@@ -108,6 +109,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setPageHidden(false);
   vi.useRealTimers();
   vi.resetAllMocks();
 });
@@ -655,6 +657,22 @@ describe('McpSessionPanel', () => {
     expect(await screen.findByText('Team wiki wants to call search')).toBeInTheDocument();
     await act(async () => finishHistory({ invocations: [] }));
     expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
+  });
+
+  it('reads nothing while the page is hidden, then catches up when it returns', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    });
+    const reads = mockedInvocations.mock.calls.length;
+    act(() => setPageHidden(true));
+    await act(async () => {
+      receiveHint('mcp', 'job-1');
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mockedInvocations).toHaveBeenCalledTimes(reads);
+    await act(async () => setPageHidden(false));
+    expect(mockedInvocations.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it('waits to be opened before reading anything', () => {

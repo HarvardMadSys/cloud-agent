@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { listMcpInvocations } from '@/lib/api/mcp';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 
@@ -22,37 +23,23 @@ export function McpApprovalNotice({
   useEffect(() => {
     setCount(0);
     if (!active) return;
-    let disposed = false;
-    let loading = false;
-    let again = false;
-    const refresh = async () => {
-      if (loading) {
-        again = true;
-        return;
-      }
-      loading = true;
+    const interval = pushLive ? PUSH_FALLBACK_POLL_MS : 3000;
+    // One read at a time, and none while the page is hidden.
+    const poll = pollWhileVisible(async (signal) => {
       try {
         const result = await listMcpInvocations({ jobId, pendingOnly: true });
-        if (!disposed)
+        if (!signal.aborted)
           setCount(result.invocations.filter((call) => call.status === 'pending').length);
       } catch {
         // Keep an already visible decision available during a transient poll failure.
-      } finally {
-        loading = false;
-        if (again && !disposed) {
-          again = false;
-          void refresh();
-        }
       }
-    };
-    void refresh();
-    const timer = setInterval(refresh, pushLive ? PUSH_FALLBACK_POLL_MS : 3000);
+      return interval;
+    });
     const unsubscribe = onAgentRecordsChanged((change) => {
-      if (change.resync || change.mcp.includes(jobId)) void refresh();
+      if (change.resync || change.mcp.includes(jobId)) poll.now();
     });
     return () => {
-      disposed = true;
-      clearInterval(timer);
+      poll();
       unsubscribe();
     };
   }, [active, jobId, pushLive]);
