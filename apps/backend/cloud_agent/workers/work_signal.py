@@ -31,6 +31,12 @@ claim's answer), not on a timer of its own; with hosts waiting, waits arrive
 all the time. Every host that is not woken still claims when its own wait times
 out, as before.
 
+A change that finds no host parked, every host's claim being in flight, keeps
+its wake-up for the first host to come back with a token from before it. That
+host chases that change, not the newest one, so two changes that arrive
+together each get a host of their own: one host taking the later turn does not
+leave the earlier change with nobody to pass it on.
+
 The token a host passes back is this process's own, so it assumes what the
 lifespan already does: one main API process. Its reaper and maintenance loops
 run once per process, and a second one would renew every grant twice.
@@ -43,6 +49,7 @@ import contextlib
 import heapq
 import secrets
 import time
+from collections import deque
 
 CHANNEL = "agent_work_available"
 
@@ -64,8 +71,14 @@ TURN_PREFIX = ":"
 
 #: The most changes kept open at once. A change is open until a claim takes its
 #: turn or every waiting host has tried; past this the oldest is forgotten, and
-#: its turn is left to the hosts' timeouts.
+#: its turn is left to the hosts' timeouts. Wake-ups kept for hosts whose claims
+#: were in flight are bounded the same way.
 OPEN_CHANGES = 4096
+
+#: How long a wake-up is kept for a host whose claim was in flight when its
+#: change came. Such a host comes back within its claim's own timeout (30 s on
+#: the host); one kept longer has nobody left to wake.
+SPARE_KEPT_S = 30.0
 
 
 class _Wait:
@@ -100,9 +113,11 @@ class WorkSignal:
         #: Hosts woken for a change any host may take whose claim has not
         #: answered yet: the generation they were woken for, and when.
         self._woken: dict[str, tuple[int, float]] = {}
-        #: Wake-ups a change found no parked host for. The next host that waits
-        #: with a token from before that change claims at once instead.
-        self._spare = 0
+        #: Wake-ups a change found no parked host for, oldest first: the change's
+        #: generation, whether every waiting host had already tried it, and when
+        #: it was kept. The next host that waits with a token from before that
+        #: change claims at once instead, for that change.
+        self._spares: deque[tuple[int, bool, float]] = deque(maxlen=OPEN_CHANGES)
         #: Changes any host may take whose turn no claim has taken yet, oldest
         #: first: by generation, the turn each announced, or ``None`` for a
         #: notification that named none.
@@ -135,7 +150,8 @@ class WorkSignal:
                 del self._open[next(iter(self._open))]
             self._release(None)
             woken = self._wake(self._generation, WAKE_HOSTS)
-            self._spare = min(WAKE_HOSTS, self._spare + WAKE_HOSTS - woken)
+            kept = (self._generation, False, time.monotonic())
+            self._spares.extend([kept] * (WAKE_HOSTS - woken))
             return
         for key in (host, None):
             self._host_generation[key] = self._host_generation.get(key, 0) + 1
@@ -148,8 +164,9 @@ class WorkSignal:
         earlier process, none at all, or one behind on work only this host can
         take answers at once: what changed since is unknown, or is this host's
         alone, and claiming again costs one query. One behind only on work any
-        host may take answers at once while that change has woken fewer hosts
-        than :data:`WAKE_HOSTS`; otherwise the wait parks as one whose host has
+        host may take answers at once if a change it may have missed kept a
+        wake-up no parked host took, and the host is then woken for that
+        change, the oldest such; otherwise the wait parks as one whose host has
         not claimed since the change, which the next empty claim may wake.
         """
         self._expire()
@@ -159,9 +176,9 @@ class WorkSignal:
             behind = self._seen(since, host)
             if behind is None or host is None:
                 return current
-            if self._spare:
-                self._spare -= 1
-                self._woken[host] = (self._generation, time.monotonic())
+            spare = self._spare_for(behind)
+            if spare is not None:
+                self._woken[host] = (spare, time.monotonic())
                 return current
             seen = behind
         parked = _Wait(time.monotonic() + timeout_s, seen)
@@ -227,7 +244,7 @@ class WorkSignal:
         self._instance = secrets.token_hex(6)
         self._woken.clear()
         self._open.clear()
-        self._spare = 0
+        self._spares.clear()
         for key in list(self._waits):
             self._release(key)
 
@@ -241,6 +258,25 @@ class WorkSignal:
             seen = int(generation)
             if 0 <= seen < self._generation:
                 return seen
+        return None
+
+    def _spare_for(self, behind: int) -> int | None:
+        """Take the oldest kept wake-up a host whose token names ``behind`` may use.
+
+        Its change came after ``behind``, so the host's last claim may have
+        missed it. Dropped on the way: one older than :data:`SPARE_KEPT_S`, and
+        one whose change has closed since, its turn taken, which nobody needs.
+        One kept after every waiting host had tried is used though its change
+        has closed: it is for a host whose claim was in flight then.
+        """
+        oldest = time.monotonic() - SPARE_KEPT_S
+        for spare in list(self._spares):
+            generation, tried, kept_at = spare
+            if kept_at < oldest or not (tried or generation in self._open):
+                self._spares.remove(spare)
+            elif generation > behind:
+                self._spares.remove(spare)
+                return generation
         return None
 
     def _release(self, key: str | None) -> None:
@@ -281,7 +317,7 @@ class WorkSignal:
             return
         if not self._wake(generation, 1):
             del self._open[generation]
-            self._spare = min(WAKE_HOSTS, self._spare + 1)
+            self._spares.append((generation, True, time.monotonic()))
 
     def _expire(self) -> None:
         """Count a woken host that has not answered in time as having found nothing."""
