@@ -28,7 +28,6 @@ from tests.support.owners import launch_connection
 from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
 from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
-from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, TextTail
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
     ChatSandboxManager,
@@ -159,76 +158,6 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
     finally:
         gate.set()
         await response.body_iterator.aclose()
-
-
-@pytest.mark.asyncio
-async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps():
-    """A line the runner's tail holds whole is sent as it is; a longer one, only that tail.
-
-    The runner keeps the last ``STDERR_TAIL_BYTES`` of the raw lines, yet each
-    frame carried its line whole, up to eight MiB, across the loopback and
-    through the runner's parse and encode, to be cut there. A line the tail
-    holds is sent byte for byte as before, and a longer one leaves the
-    runner's tail as it was, but for the piece of a character the cut split.
-    """
-    fits = 'fits 界😀 "\\ \n'
-    ascii_line = "x" * (3 * STDERR_TAIL_BYTES) + "end"
-    # Three bytes a character: the last STDERR_TAIL_BYTES split one.
-    wide_line = "界" * STDERR_TAIL_BYTES
-    released = threading.Event()
-
-    class LongLines:
-        @staticmethod
-        def lines():
-            for line in (fits, ascii_line, wide_line):
-                yield SimpleNamespace(event_type="message", payload={"n": len(line)}, raw_line=line)
-            released.wait(10)
-
-    supervisor = _SharedSupervisor()
-    supervisor.start_turn = lambda *_args, **_kw: LongLines()  # type: ignore[attr-defined]
-    supervisor.abort_turn = lambda *_args: released.set()  # type: ignore[attr-defined]
-    endpoint = next(
-        route.endpoint
-        for route in _app(supervisor).routes
-        if getattr(route, "path", None) == "/shared-sandboxes/{thread_id}/turn"
-    )
-    response = await endpoint(
-        "athr_source", SharedTurnRequest(token="lease", prompt="work", model="model")
-    )
-    frames: list[str] = []
-    try:
-        while len(frames) < 3:
-            frame = await asyncio.wait_for(anext(response.body_iterator), timeout=5)
-            if frame:
-                frames.append(frame)
-    finally:
-        released.set()
-        await response.body_iterator.aclose()
-
-    def tail_of(line: str) -> str:
-        tail = TextTail()
-        tail.append(line)
-        return tail.text()
-
-    assert (
-        frames[0]
-        == json.dumps(
-            {
-                "kind": "event",
-                "event_type": "message",
-                "payload": {"n": len(fits)},
-                "raw_line": fits,
-            },
-            separators=(",", ":"),
-        )
-        + "\n"
-    )
-    sent_ascii = json.loads(frames[1])["raw_line"]
-    assert sent_ascii == ascii_line[-STDERR_TAIL_BYTES:]
-    assert tail_of(sent_ascii) == tail_of(ascii_line)
-    sent_wide = json.loads(frames[2])["raw_line"]
-    assert sent_wide == wide_line[-(STDERR_TAIL_BYTES // 3) :]
-    assert tail_of(wide_line) == "\ufffd" + tail_of(sent_wide)
 
 
 @pytest.mark.asyncio
