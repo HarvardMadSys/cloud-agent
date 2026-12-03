@@ -166,12 +166,6 @@ const VERSION_SAVED =
 
 /** On Agent versions, have new Claude Code sandboxes use 2.1.235, and wait for the answer. */
 async function saveClaudeCodeVersion() {
-  vi.mocked(getRuntimeVersions).mockImplementation(async (runtime) => ({
-    runtime,
-    versions: [],
-    deprecated: null,
-    error: null,
-  }));
   vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());
   fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
   const select = await screen.findByLabelText('Claude Code');
@@ -205,6 +199,16 @@ beforeEach(() => {
   vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
+  // Module mocks keep what a test gave them: restoreAllMocks only restores spies.
+  vi.mocked(setAgentRuntimeVersion).mockReset();
+  vi.mocked(getRuntimeVersions)
+    .mockReset()
+    .mockImplementation(async (runtime) => ({
+      runtime,
+      versions: [],
+      deprecated: null,
+      error: null,
+    }));
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 });
 afterEach(() => {
@@ -290,6 +294,7 @@ describe('a refused Sandbox save', () => {
     await refuseSave();
 
     await saveClaudeCodeVersion();
+    expect(setAgentRuntimeVersion).toHaveBeenCalledOnce();
     expect(await screen.findByRole('status')).toHaveTextContent(VERSION_SAVED);
     fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
