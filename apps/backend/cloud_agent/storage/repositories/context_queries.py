@@ -11,8 +11,8 @@ is not the caller's, or is deleted, reads as absent.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, bands_for, prepare_rows
@@ -29,7 +29,7 @@ from cloud_agent.context.context_request import (
     assemble_request,
     locate_request,
 )
-from cloud_agent.context.context_view import assemble_thread_context
+from cloud_agent.context.context_view import request_points
 from cloud_agent.storage._sql.context import (
     ASCII_CLASS,
     CJK_CLASS,
@@ -39,6 +39,8 @@ from cloud_agent.storage._sql.context import (
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     import asyncpg
 
     from cloud_agent.context.context_insights import ContextInsightsCursor, ContextSort
@@ -656,7 +658,10 @@ class PostgresContextQueries:
                 )
             ]
             refreshed = await refresh_profiles(conn, stale) if stale else {}
-        return _thread_result(rows, refreshed)
+        # Decoding every stored profile grows with the conversation as well:
+        # tens of milliseconds at 50 turns of 1,000 requests, paid by each
+        # Context read. It runs on a thread, off the one event loop.
+        return await asyncio.to_thread(_thread_result, rows, refreshed)
 
     async def insights_page(
         self,
@@ -787,25 +792,16 @@ class PostgresContextQueries:
         """What the request ``event_id`` reported carried, in the caller's conversation.
 
         None when the conversation is not the caller's, is deleted, or has no
-        request reported by that event.
+        request reported by that event among those its Context view lists.
         """
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        view = assemble_thread_context(
-            thread_id=thread["thread_id"],
-            generated_at=datetime.now(UTC),
-            jobs=thread["jobs"],
-            attempts=thread["attempts"],
-        )
-        located = locate_request(
-            view_points=view.requests,
-            jobs=thread["jobs"],
-            attempts=thread["attempts"],
-            event_id=event_id,
-        )
-        if located is None:
+        jobs, attempts = thread["jobs"], thread["attempts"]
+        point = request_points(jobs=jobs, attempts=attempts).find(event_id)
+        if point is None:
             return None
+        located = locate_request(point=point, jobs=jobs, attempts=attempts)
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -831,34 +827,16 @@ class PostgresContextQueries:
     ) -> DnaBands | None:
         """The items of requests ``first``..``last`` (view indexes), from one read.
 
-        None when the conversation is not the caller's or is deleted.
+        Only the requests the Context view lists have bands. None when the
+        conversation is not the caller's or is deleted.
         """
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        view = assemble_thread_context(
-            thread_id=thread["thread_id"],
-            generated_at=datetime.now(UTC),
-            jobs=thread["jobs"],
-            attempts=thread["attempts"],
-        )
-        wanted = [
-            point
-            for point in view.requests
-            if first <= point.index <= last and point.event_id is not None
-        ][:MAX_DNA_REQUESTS]
+        points = request_points(jobs=thread["jobs"], attempts=thread["attempts"])
         located = [
-            found
-            for point in wanted
-            if (
-                found := locate_request(
-                    view_points=view.requests,
-                    jobs=thread["jobs"],
-                    attempts=thread["attempts"],
-                    event_id=int(point.event_id or 0),
-                )
-            )
-            is not None
+            locate_request(point=point, jobs=thread["jobs"], attempts=thread["attempts"])
+            for point in points.listed(first, last)[:MAX_DNA_REQUESTS]
         ]
         if not located:
             return DnaBands(requests=[])

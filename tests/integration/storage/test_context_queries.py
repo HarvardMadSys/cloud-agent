@@ -14,6 +14,7 @@ What only Postgres can settle:
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -33,8 +34,11 @@ from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.api import context as context_api, owner_usage as owner_usage_api
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.context import context_view
 from cloud_agent.context.context_insights import ContextInsightsCursor, context_cursor_scope
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
+from cloud_agent.context.context_view import assemble_thread_context
+from cloud_agent.storage.repositories import context_queries
 from cloud_agent.usage.admin_usage import MAX_USAGE_RUNS
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
@@ -117,6 +121,24 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(ledger_db, l
     async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_threads SET deleted_at = NOW() WHERE id = 'athr_ctx'")
     assert await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER) is None
+
+
+async def test_profiles_are_decoded_off_the_event_loop(ledger_db, ledger_store, monkeypatch):
+    """Every Context read decodes the conversation's profiles; not on the loop."""
+    [job] = await _thread(ledger_db, ledger_store, "athr_decoded")
+    await _events(ledger_db, job, [_claude("msg_a", 1000)])
+    threads: list[threading.Thread] = []
+    decode = context_queries._thread_result
+
+    def recorded(*args):
+        threads.append(threading.current_thread())
+        return decode(*args)
+
+    monkeypatch.setattr(context_queries, "_thread_result", recorded)
+    for _ in range(2):  # derived on the first read, stored for the second
+        result = await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
+        assert result is not None and result["attempts"][0]["profile"]["requests"]
+    assert len(threads) == 2 and threading.main_thread() not in threads
 
 
 async def test_insights_rank_page_and_report_unprofiled_attempts(ledger_db, ledger_store):
@@ -409,6 +431,74 @@ async def test_request_composition_names_the_tools_its_meter_measured(ledger_db,
     # The stored record names the tools, the largest first.
     assert [tool.label for tool in prefix.tools] == ["mcp__session__x", "Bash"]
     assert prefix.mode == "passthrough" and prefix.event_id == await _event_id(ledger_db, job, 1)
+
+
+async def test_dna_and_compositions_serve_only_the_requests_the_view_returns(
+    ledger_db, ledger_store, monkeypatch
+):
+    """The view returns its latest requests, cut here inside turn 1; reads serve only those."""
+    monkeypatch.setattr(context_view, "MAX_VIEW_POINTS", 4)
+    [first, second] = await _thread(ledger_db, ledger_store, "athr_cut", turns=2)
+    await _events(
+        ledger_db,
+        first,
+        [
+            _claude("msg_1", 1000),
+            ("tool_use", {"name": "Read", "id": "toolu_1", "input": {"file_path": "a.py"}}),
+            ("tool_result", {"tool_use_id": "toolu_1", "content": "x" * 50}),
+            _claude("msg_2", 2000),
+        ],
+    )
+    await _events(
+        ledger_db, second, [_claude("msg_3", 3000), _claude("msg_4", 4000), _claude("msg_5", 5000)]
+    )
+    queries = ledger_store.context_queries
+    thread = await queries.thread_context(job_id=first, user_id=OWNER)
+    assert thread is not None
+    view = assemble_thread_context(
+        thread_id=thread["thread_id"],
+        generated_at=BASE,
+        jobs=thread["jobs"],
+        attempts=thread["attempts"],
+    )
+    assert [p.index for p in view.requests] == [1, 2, 3, 4]
+    boundary = view.requests[0]
+    first_events = [f"e{await _event_id(ledger_db, first, seq)}" for seq in range(1, 5)]
+
+    # A window across the cut has the returned requests only, each as it reads alone.
+    bands = await queries.dna_bands(job_id=first, user_id=OWNER, first=0, last=2)
+    assert bands is not None
+    assert [(r.index, r.event_id) for r in bands.requests] == [
+        (p.index, p.event_id) for p in view.requests[:2]
+    ]
+    for request in bands.requests:
+        alone = await queries.dna_bands(
+            job_id=first, user_id=OWNER, first=request.index, last=request.index
+        )
+        assert alone is not None and alone.requests == [request]
+    assert [key for key, _, _ in bands.requests[0].items] == [f"p{first}", *first_events[:3]]
+    assert [key for key, _, _ in bands.requests[1].items] == [
+        f"p{first}",
+        f"p{second}",
+        *first_events,
+    ]
+    before = await queries.dna_bands(job_id=first, user_id=OWNER, first=0, last=0)
+    assert before is not None and before.requests == []
+
+    # The cut's first request has its composition, the point the view returns.
+    composition = await queries.request_composition(
+        job_id=first, user_id=OWNER, event_id=boundary.event_id
+    )
+    assert composition is not None and composition.request == boundary
+    assert [(e.category, e.label) for e in composition.reconstructed.entries] == [
+        ("user_messages", "prompt"),
+        ("tool_results", "Read"),
+        ("tool_calls", "Read"),
+        ("assistant", "assistant"),
+    ]
+    # The request before the cut is counted, not served.
+    outside = await _event_id(ledger_db, first, 1)
+    assert await queries.request_composition(job_id=first, user_id=OWNER, event_id=outside) is None
 
 
 async def test_event_content_is_windowed_and_owner_scoped(ledger_db, ledger_store):

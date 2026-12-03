@@ -486,15 +486,15 @@ def _boundary(
 
 def locate_request(
     *,
-    view_points: Sequence[ContextPoint],
+    point: ContextPoint,
     jobs: Sequence[Mapping[str, Any]],
     attempts: Sequence[Mapping[str, Any]],
-    event_id: int,
-) -> LocatedRequest | None:
-    """Find the request ``event_id`` reported and what surrounds it."""
-    point = next((p for p in view_points if p.event_id == event_id), None)
-    if point is None:
-        return None
+) -> LocatedRequest:
+    """What surrounds ``point``, a request the Context view lists, for the reads to come.
+
+    The view's :func:`~cloud_agent.context.context_view.request_points` finds
+    the point; only a listed request has a composition or DNA bands.
+    """
     by_job, turn_of = _attempt_ranks(jobs, attempts)
     profiles = {int(a["attempt_id"]): a.get("profile") or {} for a in attempts}
     carried: dict[int, tuple[str, int, int]] = {}
