@@ -678,23 +678,38 @@ def test_the_host_sizes_its_downloads_by_the_settings_its_turns_use(service, mon
     assert (settings["sandbox_memory_mib"], settings["sandbox_cpu_millicores"]) == (1024, 500)
 
 
-@pytest.mark.parametrize("network", ["bridge", "host", "registry-mirror"])
-def test_the_fetch_runs_on_docker_s_default_runtime_on_any_network(docker, network):
+def _runtime_of(step: list[str]) -> str | None:
+    """The ``--runtime`` a ``docker create`` names, or ``None`` for Docker's default."""
+    return step[step.index("--runtime") + 1] if "--runtime" in step else None
+
+
+@pytest.mark.parametrize(
+    ("network", "fetched_under"),
+    [("bridge", "kata"), ("host", None), ("registry-mirror", None)],
+    ids=["default-bridge", "host-network", "named-network"],
+)
+def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
+    docker, network, fetched_under
+):
     """A Kata guest has neither the host's network nor Docker's resolver on its own.
 
-    ``--network host`` is not something a Kata guest can join, and on a
-    network a host made, names resolve only through Docker's 127.0.0.11,
-    which lives in a namespace the guest does not share. The fetch runs no
-    package code (see below), so it needs no guest kernel either.
+    On Docker's default bridge the fetch keeps the sandboxes' runtime: npm's
+    own code still unpacks whatever the registry sent. ``--network host`` is
+    not something a Kata guest can join, and on a network a host made, names
+    resolve only through Docker's 127.0.0.11, which lives in a namespace the
+    guest does not share. There the fetch runs on Docker's default runtime,
+    which it can, as it runs no package code (see below). The scripts keep the
+    sandboxes' runtime on every network.
     """
     downloads = _downloads(container_runtime="kata", network=network)
     downloads.apply([_target()])
 
     assert _run_once(downloads) is not None
 
-    fetch, _scripts, _clean = (call for call in docker.ran("create"))
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
     assert fetch[fetch.index("--network") + 1] == network
-    assert "--runtime" not in fetch
+    assert _runtime_of(fetch) == fetched_under
+    assert _runtime_of(scripts) == "kata"
     assert _reported(downloads)["state"] == "ready"
 
 

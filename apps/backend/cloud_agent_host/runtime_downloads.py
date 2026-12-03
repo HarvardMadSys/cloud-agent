@@ -15,8 +15,10 @@ capability dropped, and only the first has a network:
    image — downloads and unpacks the package and its dependencies, checking
    each against the registry's integrity hash, and runs nothing else: a script
    npm would run all the same, as it does a git dependency's ``prepare``, fails
-   the fetch instead (``_FETCH``). With no package code in it, the fetch runs
-   on Docker's default runtime, which can use any network a host names for it.
+   the fetch instead (``_FETCH``). On Docker's default bridge the fetch runs
+   under the sandboxes' runtime, as the steps after it do. A network a host
+   names for it may be one a Kata guest cannot use, so on one it runs on
+   Docker's default runtime, as it can with no package code in it.
    ``--before`` pins dependency resolution to the moment the admin asked, so
    every host installs the same tree.
 2. **Install scripts, offline.** ``npm rebuild`` runs the packages' own install
@@ -92,6 +94,9 @@ logger = logging.getLogger(__name__)
 #: The Docker network the fetch step runs on: it needs the registry and
 #: nothing else. Docker's default bridge unless a host names another.
 ENV_RUNTIME_DOWNLOAD_NETWORK = "AGENT_RUNTIME_DOWNLOAD_NETWORK"
+#: Docker's default bridge, which a Kata guest can use: the one network the
+#: fetch keeps the sandboxes' runtime on.
+DEFAULT_DOWNLOAD_NETWORK = "bridge"
 #: The npm registry to download from; empty is the public one.
 ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 
@@ -178,7 +183,7 @@ class RuntimeDownloads:
         image: str,
         namespace: str,
         image_menu: Callable[[], dict[str, list[str]]],
-        network: str = "bridge",
+        network: str = DEFAULT_DOWNLOAD_NETWORK,
         registry: str | None = None,
         container_runtime: str | None = None,
         sandbox_settings: Callable[[], Mapping[str, float]] | None = None,
@@ -503,8 +508,9 @@ class RuntimeDownloads:
         created = self._docker_run(
             [
                 "create",
-                # The sandboxes' runtime where package code runs: on a Kata
-                # host the scripts' root is a guest kernel's, not the host's.
+                # The sandboxes' runtime where one is given: on a Kata host
+                # the root of the scripts, and of a fetch on the default
+                # bridge, is a guest kernel's, not the host's.
                 *(["--runtime", runtime] if runtime else []),
                 "--network",
                 network,
@@ -565,9 +571,12 @@ class RuntimeDownloads:
         )
         bounds = self._bounds()
 
-        # Docker's default runtime: the fetch runs no package code, and the
-        # network a host names for it may be the host's own, or one whose names
-        # only Docker's 127.0.0.11 resolves, neither of which a Kata guest has.
+        # The sandboxes' runtime on Docker's default bridge: npm's own code
+        # still unpacks what the registry sent. A network a host names for the
+        # fetch may be the host's own, or one whose names only Docker's
+        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
+        # fetch runs on Docker's default runtime, as it can with no package
+        # code in it.
         fetch = self._container(
             self._image,
             self._network,
@@ -575,7 +584,9 @@ class RuntimeDownloads:
             prefix,
             target.before,
             f"{definition.npm_package}@{target.version}",
-            runtime=None,
+            runtime=(
+                self._container_runtime if self._network == DEFAULT_DOWNLOAD_NETWORK else None
+            ),
             bounds=bounds,
         )
         try:

@@ -32,6 +32,7 @@ from cloud_agent_host.host_capacity import (
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.runtime_downloads import (
+    DEFAULT_DOWNLOAD_NETWORK,
     ENV_RUNTIME_DOWNLOAD_NETWORK,
     ENV_RUNTIME_REGISTRY_URL,
     RuntimeDownloads,
@@ -766,7 +767,8 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
             image=backend.image,
             namespace=backend.sandbox_namespace,
             image_menu=backend.image_menu,
-            network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip() or "bridge",
+            network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip()
+            or DEFAULT_DOWNLOAD_NETWORK,
             registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
             container_runtime=backend.runtime or None,
             # Package code there gets what this host's next sandbox would: the
