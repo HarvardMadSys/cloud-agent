@@ -8,7 +8,10 @@ A job's usage is sent when it changes (migration ``0032``), as its usage read
 returns it. The message queue and tool approvals are named as hints, and the
 tab reads that one thing again: both are lists. A pull request a turn opened
 arrives on the job itself (``published_pr_url``). Lists still
-read their own pages; what they no longer do is ask on a clock.
+read their own pages; what they no longer do is ask on a clock. The owner's
+tabs are woken by the same notification, and tabs told of the same changes
+share one read of them
+(:class:`~cloud_agent.workers.owner_change_signal.SharedReads`).
 
 The stream replays nothing. It says ``hello`` once it collects the owner's
 changes, so a tab that reads its lists after that misses none, and
@@ -42,6 +45,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.usage import job_usage_response
 from cloud_agent.workers.owner_change_signal import (
     HINT_KINDS,
+    OwnerChanges,
     OwnerChangeSignal,
 )
 
@@ -97,6 +101,26 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
         "deleted_at": _iso(row.get("deleted_at")),
         "updated_at": _iso(row.get("updated_at")),
     }
+
+
+async def _rows(
+    store: _ChangesStorage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
+) -> dict[str, list[dict[str, Any]]]:
+    """The current values of the changed jobs and threads, as the owner holds them.
+
+    Every tab the owner has open is woken by the same notifications and takes
+    the same changes, so the tabs share one read: one of exactly these rows,
+    made since the newest notification among them. A tab whose changes differ
+    (it opened later, or was still sending when one arrived) reads its own.
+    """
+    job_ids, thread_ids = sorted(changes.jobs), sorted(changes.threads)
+    return await signal.reads.read(
+        ("rows", user_id, tuple(job_ids), tuple(thread_ids)),
+        after=changes.sequence,
+        read=lambda: store.conversation_queries.owner_changes(
+            user_id=user_id, job_ids=job_ids, thread_ids=thread_ids
+        ),
+    )
 
 
 async def _usage(
@@ -170,11 +194,7 @@ async def stream_owner_changes(
                 if changes.resync:
                     yield _frame("resync", {"live": signal.listening})
                 if changes.jobs or changes.threads:
-                    rows = await job_store.conversation_queries.owner_changes(
-                        user_id=user_id,
-                        job_ids=sorted(changes.jobs),
-                        thread_ids=sorted(changes.threads),
-                    )
+                    rows = await _rows(job_store, signal, user_id, changes)
                     found_threads = {row["id"]: row for row in rows["threads"]}
                     for thread_id in sorted(changes.threads):
                         row = found_threads.get(thread_id)
