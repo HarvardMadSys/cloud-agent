@@ -605,3 +605,56 @@ def test_rules_that_fail_during_a_sweep_stop_leave_its_final_owed_with_the_bridg
     assert manager.items[spec.container_name].networks == ()
     assert group.life.final_archive_pending is False
     supervisor.close()
+
+
+def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The final whose thread fails to start is stored by its stop; the next one starts a thread.
+
+    The worker kept the queue and thread it built before ``start`` raised, so
+    every later final waited in a queue no thread ran, holding its group, and
+    quiescing failed joining a thread that never started.
+    """
+    manager = _Manager()
+    now = [100.0]
+    stored: list[str] = []
+    supervisor = _sweeping(manager, lambda spec, *_args: stored.append(spec.sandbox_id), now)
+    first, second = _groups(2)
+    _idle_groups(manager, supervisor, [first])
+    start = threading.Thread.start
+    refused: list[threading.Thread] = []
+
+    def start_once(thread: threading.Thread) -> None:
+        if thread.name == _WORKER_THREAD and not refused:
+            refused.append(thread)
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start_once)
+    now[0] = 1000.0
+    with caplog.at_level(logging.ERROR):
+        assert supervisor.sweep(background=True) == []
+
+    group = supervisor.state.groups[first.sandbox_id]
+    assert len(refused) == 1
+    assert stored == [first.sandbox_id]
+    assert manager.items[first.container_name].networks == ()
+    assert group.life.final_archive_pending is False
+    assert group.life.stop is None
+    assert group.life.check is None
+    assert any(
+        getattr(record, "event", None) == "shared_chat_idle_stop_failed"
+        and getattr(record, "error_type", None) == "RuntimeError"
+        for record in caplog.records
+    )
+
+    # The next final starts a thread, which runs it before quiesce returns.
+    _idle_groups(manager, supervisor, [second])
+    now[0] = 2000.0
+    assert [row.thread_id for row in supervisor.sweep(background=True)] == [second.thread_id]
+    supervisor.quiesce()
+    assert stored == [first.sandbox_id, second.sandbox_id]
+    assert manager.items[second.container_name].networks == ()
+    assert supervisor.state.groups[second.sandbox_id].life.stop is None
+    supervisor.close()

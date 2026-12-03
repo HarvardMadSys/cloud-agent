@@ -62,18 +62,27 @@ class FinalArchiveWorker:
             thread.join()
 
     def hand_off(self, final: StoppedFinal) -> None:
-        """Queue ``final``; a closed worker has it finished on the caller's thread instead."""
+        """Queue ``final``; a closed worker has it finished on the caller's thread instead.
+
+        A thread that cannot start raises here and leaves nothing behind: the
+        caller finishes ``final`` itself, and the next final starts a thread.
+        """
         with self._lock:
             if not self._closed:
                 if self._queue is None:
-                    self._queue = queue.SimpleQueue()
-                    self._thread = threading.Thread(
+                    finals: queue.SimpleQueue[StoppedFinal | None] = queue.SimpleQueue()
+                    thread = threading.Thread(
                         target=self._run,
-                        args=(self._queue,),
+                        args=(finals,),
                         daemon=True,
                         name="shared-sandbox-final-archive",
                     )
-                    self._thread.start()
+                    # Kept only once it runs. A queue kept for a thread that
+                    # never started would hold every later final, and its
+                    # group, with nothing to run it, and quiesce would fail
+                    # joining that thread.
+                    thread.start()
+                    self._queue, self._thread = finals, thread
                 self._queue.put(final)
                 return
         self._finish(final)
