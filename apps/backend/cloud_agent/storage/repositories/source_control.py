@@ -148,9 +148,23 @@ class PostgresSourceControlRepository:
 
         The lock spans token exchange/revocation as well as the local mutation,
         so whichever operation enters first completes before the other starts.
-        Refresh rotation takes the same lock for claim, provider I/O and store.
+        Refresh rotation takes the same lock, through
+        :meth:`try_serialize_gitlab_account`, for claim, provider I/O and store.
         """
         async with self._serialize_account(provider="gitlab", user_id=user_id) as session:
+            yield session
+
+    @asynccontextmanager
+    async def try_serialize_gitlab_account(
+        self, *, user_id: str
+    ) -> AsyncIterator[GitLabAccountSession | None]:
+        """Take the same lock as :meth:`serialize_gitlab_account` only if it is free.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a rotation waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitLab call.
+        """
+        async with self._try_serialize_account(provider="gitlab", user_id=user_id) as session:
             yield session
 
     async def connect_github_account(

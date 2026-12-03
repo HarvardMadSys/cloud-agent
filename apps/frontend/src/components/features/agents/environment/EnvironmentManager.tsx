@@ -21,6 +21,7 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { EnvironmentDialog, OwnerSelect } from './EnvironmentDialog';
 import { ACTIVE_STATES, Badge, SnapshotBadge, TeamBadge, TestBadge } from './EnvironmentStatus';
 
@@ -138,7 +139,8 @@ export function EnvironmentManager() {
   const [globals, setGlobals] = useState(emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
-  const [error, setError] = useState('');
+  // Said as it is shown: the effect that sets it needs no `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [copying, setCopying] = useState<EnvironmentConfig | null>(null);
   const [copyName, setCopyName] = useState('');
@@ -175,13 +177,13 @@ export function EnvironmentManager() {
   );
   useEffect(() => {
     if (!building) return;
-    const timer = setInterval(() => void load().catch(() => {}), 10_000);
+    const timer = setInterval(() => document.hidden || void load().catch(() => {}), 10_000);
     return () => clearInterval(timer);
   }, [building, load]);
   useEffect(() => {
     let active = true;
     void load().catch((e) => {
-      if (active) setError(e instanceof Error ? e.message : String(e));
+      if (active) setError(failure(e, 'common.failed'));
     });
     void getAgentConfig()
       .then((config) => {
@@ -200,12 +202,12 @@ export function EnvironmentManager() {
   }, [load]);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await action();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(failure(e, 'common.failed'));
     } finally {
       setBusy(false);
     }
@@ -491,7 +493,7 @@ export function EnvironmentManager() {
       ))}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-status-error">
-          {error}
+          {say(t, error)}
         </p>
       ) : null}
       {editing ? (

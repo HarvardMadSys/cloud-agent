@@ -65,6 +65,28 @@ def tunnel_username(setup_id: str, role: str) -> str:
     return "ca-" + _ROLE_TAGS[role] + "-" + hashlib.sha256(setup_id.encode()).hexdigest()[:16]
 
 
+#: Where the remote script writes each tunnel account's sshd policy (``ensure_policy``).
+TUNNEL_POLICY_DIRECTORY = "/etc/ssh/sshd_config.d"
+TUNNEL_POLICY_PREFIX = "00-cloud-agent-tunnels-"
+
+
+def tunnel_leftovers(setup_id: str, *, model: bool) -> dict[str, list[str]]:
+    """What automatic setup created on the control-plane machine for one setup.
+
+    The accounts, and one sshd policy file for each. ``model`` says whether
+    the setup was given the model relay's tunnel, and with it a third account.
+    """
+    roles = ("control", "mcp", "model") if model else ("control", "mcp")
+    accounts = [tunnel_username(setup_id, role) for role in roles]
+    return {
+        "accounts": accounts,
+        "ssh_policy_files": [
+            f"{TUNNEL_POLICY_DIRECTORY}/{TUNNEL_POLICY_PREFIX}{account}.conf"
+            for account in accounts
+        ],
+    }
+
+
 def generate_tunnel_key() -> TunnelKey:
     """Create a distinct Ed25519 key without invoking a shell or writing files."""
     key = Ed25519PrivateKey.generate()

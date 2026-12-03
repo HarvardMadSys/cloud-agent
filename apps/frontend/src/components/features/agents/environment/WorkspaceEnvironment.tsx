@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -21,9 +22,8 @@ import type {
   EnvironmentConfig,
   EnvironmentVariable,
 } from '@/lib/api/environments';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { EnvironmentDialog } from './EnvironmentDialog';
-import { pollWhileVisible } from './visiblePolling';
 import { emptyEnvironment } from './EnvironmentManager';
 import {
   ACTIVE_STATES,
@@ -115,10 +115,11 @@ export function WorkspaceEnvironment({
   const phase = usePhaseLabel();
   const temporary = isTemporaryWorkspace(repo);
   const [bound, setBound] = useState<EnvironmentBinding | null>(null);
-  const [error, setError] = useState('');
+  // Both said as they are shown: the polls that set them need no `t`.
+  const [error, setError] = useState<Message | null>(null);
   // A failed read of the workspace's environment lasts until the next read
   // succeeds; an action's failure stays until the owner acts again.
-  const [loadError, setLoadError] = useState('');
+  const [loadError, setLoadError] = useState<Message | null>(null);
   const [runs, setRuns] = useState<Record<string, ActionRun>>({});
   // Run identity changes synchronously fence list/detail responses that began
   // before a local start or a newer cross-tab run was observed.
@@ -192,7 +193,7 @@ export function WorkspaceEnvironment({
         const value = await getWorkspaceEnvironment(jobId, signal);
         if (!active || signal.aborted) return 5000;
         setBound(value);
-        setLoadError('');
+        setLoadError(null);
         await adoptRuns(value.action_runs ?? [], signal, observedVersions);
         const unsettled =
           ['pending', 'preparing'].includes(status(value)) ||
@@ -201,7 +202,7 @@ export function WorkspaceEnvironment({
         // restart or a change from another tab invalidates previous readiness.
         return unsettled ? 5000 : 30000;
       } catch (e) {
-        if (active && !signal.aborted) setLoadError(e instanceof Error ? e.message : String(e));
+        if (active && !signal.aborted) setLoadError(failure(e, 'common.failed'));
         return 5000;
       }
     });
@@ -221,7 +222,7 @@ export function WorkspaceEnvironment({
             return [actionId, run.id, await getEnvironmentActionRun(run.id, signal)] as const;
           } catch (e) {
             if (!signal.aborted && runIds.current.get(actionId) === run.id)
-              setError(e instanceof Error ? e.message : String(e));
+              setError(failure(e, 'common.failed'));
             return [actionId, run.id, null] as const;
           }
         }),
@@ -254,11 +255,11 @@ export function WorkspaceEnvironment({
   }, [runs, visible]);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(failure(e, 'common.failed'));
     } finally {
       setBusy(false);
     }
@@ -276,13 +277,14 @@ export function WorkspaceEnvironment({
       const saved = result.environments.find((e) => e.id === bound?.environment_id);
       setEditing({ config: saved ?? emptyEnvironment(repo), globals: result.globals });
     });
+  const shownError = error ?? loadError;
 
   if (!bound) {
     return (
       <section className="p-4" aria-label={t('environment.workspaceTitle')}>
-        {error || loadError ? (
+        {shownError ? (
           <p role="alert" className="text-sm text-status-error">
-            {error || loadError}
+            {say(t, shownError)}
           </p>
         ) : (
           <p role="status" className="text-sm text-muted">
@@ -542,9 +544,9 @@ export function WorkspaceEnvironment({
       >
         {t(editLabel)}
       </button>
-      {error || loadError ? (
+      {shownError ? (
         <p role="alert" className="text-sm text-status-error">
-          {error || loadError}
+          {say(t, shownError)}
         </p>
       ) : null}
       {editing ? (

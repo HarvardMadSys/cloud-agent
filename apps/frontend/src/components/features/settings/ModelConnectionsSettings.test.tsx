@@ -637,10 +637,92 @@ describe('reasoning levels', () => {
     );
     // Not "the same": one list was not read, and what it declared before stands.
     expect(await within(region()).findByRole('status')).toHaveTextContent(
-      "One of the provider's model lists could not be read; the reasoning levels it declared before were kept.",
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
     );
     expect(
       within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  // Every API declared `high, max` at the save. A refresh then read only the
+  // OpenAI-style list, which now declares `high`, and kept what the Anthropic
+  // one declared: the union the model line shows does not change.
+  const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
+    chat_completions: { status: 'supported', levels },
+    responses: { status: 'supported', levels },
+    anthropic_messages: { status: 'supported', levels },
+  });
+  const savedHighMax: api.ModelStatus = {
+    ...ready('shared-model'),
+    efforts: everyApi(['high', 'max']),
+  };
+  const narrowedKept: api.ModelStatus = {
+    ...savedHighMax,
+    efforts: {
+      ...everyApi(['high']),
+      anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+    },
+  };
+  const refreshNarrowedKept = () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [savedHighMax] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [narrowedKept],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+  };
+
+  it('says the levels were updated when a refresh also kept a list it could not read', async () => {
+    refreshNarrowedKept();
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
+    );
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  it('says what was kept without claiming levels a list never declared', async () => {
+    // At the save, the Anthropic list did not list the model and the
+    // OpenAI-style one declared nothing for it: no level was declared.
+    const silent: api.ModelStatus = {
+      ...ready('shared-model'),
+      efforts: {
+        chat_completions: { status: 'unknown', levels: [], reason: 'not_declared' },
+        responses: { status: 'unknown', levels: [], reason: 'not_declared' },
+        anthropic_messages: { status: 'unknown', levels: [], reason: 'not_listed' },
+      },
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [silent] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [silent],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
+    );
+    expect(status).not.toHaveTextContent('reasoning levels');
+    expect(
+      within(region()).getByText(
+        'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
+      ),
     ).toBeVisible();
   });
 
@@ -656,12 +738,15 @@ describe('reasoning levels', () => {
   });
 
   // The server refuses a refresh that could read neither listing (a 503, a
-  // timeout), and keeps the levels it had; when both refused the key, it says
-  // so instead, since trying again later cannot help.
+  // timeout), and keeps the levels it had; when the provider refused the key,
+  // or neither list can be read at this Base URL at all, it says so instead,
+  // since trying again later cannot help.
   const unreadable = () =>
     new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
   const keyRefused = () =>
     new APIError('model_connection_key_refused', 'Nothing was changed.', 422);
+  const unusable = () =>
+    new APIError('model_connection_listing_unusable', 'Nothing was changed.', 422);
 
   it("says plainly when the provider's model list could not be read", async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
@@ -695,6 +780,19 @@ describe('reasoning levels', () => {
     expect(alert).not.toHaveTextContent('try again later');
   });
 
+  it('says when trying again cannot help, not to try again later', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const alert = await within(region()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
+    );
+    expect(alert).not.toHaveTextContent('try again later');
+  });
+
   describe('in Chinese', () => {
     beforeAll(async () => {
       await loadDictionary('zh-CN');
@@ -718,7 +816,25 @@ describe('reasoning levels', () => {
       renderSettings('zh-CN');
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
-        '服务商的其中一份模型列表无法读取，已保留它之前声明的推理强度。',
+        '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
+      );
+    });
+
+    it('says that the model list cannot be read at this Base URL, and retrying will not help', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
+      );
+    });
+
+    it('says the levels were updated and a list it could not read was kept', async () => {
+      refreshNarrowedKept();
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('status')).toHaveTextContent(
+        '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
       );
     });
 

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import {
+  getComputeConnections,
   validateComputeConnection,
   type ComputeAllocation,
   type ComputeCatalog,
@@ -133,6 +134,14 @@ export default function ServerAccess({
                           );
                         } catch (error) {
                           setError(getErrorMessage(error));
+                          // A refused credential is recorded on the account;
+                          // show its new state without a page reload.
+                          const fresh = await getComputeConnections()
+                            .then(({ connections: all }) =>
+                              all.find((item) => item.id === connection.id),
+                            )
+                            .catch(() => undefined);
+                          if (fresh) onSaved(fresh);
                         } finally {
                           setBusy(null);
                         }

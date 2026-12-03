@@ -115,11 +115,36 @@ class ComputeRepositoryBase:
             profile["id"],
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_IN_USE)
+        await self._require_stored_profile(conn, profile)
+
+    async def _require_stored_profile(self, conn: Any, profile: dict[str, Any]) -> None:
+        """Refuse a snapshot of a stored setup whose row is gone.
+
+        A stored setup deploys from its row: its bundle, inputs and keys. The
+        caller read it before taking the compute fence, which removal
+        (``remove_deployment_profile``) takes too, so this sees any removal
+        that committed in between.
+        """
+        profile_id = profile.get("id")
+        if (
+            profile_id
+            and profile.get("source_bundle") == f"stored-profile:{profile_id}:bundle"
+            and not await conn.fetchval(
+                "SELECT 1 FROM agent_compute_deployment_profiles WHERE id=$1", profile_id
+            )
+        ):
+            raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_REMOVED)
 
     async def _allocation(self, conn: Any, allocation_id: str) -> dict[str, Any] | None:
+        # The provider account's status and revision say whether a credential
+        # refusal still applies to the saved credential.
         result = _optional_row(
             await conn.fetchrow(
-                "SELECT * FROM agent_compute_allocations WHERE id=$1", allocation_id
+                """SELECT a.*, c.status AS connection_status, c.revision AS connection_revision
+                   FROM agent_compute_allocations a
+                   LEFT JOIN agent_compute_connections c ON c.id=a.connection_id
+                   WHERE a.id=$1""",
+                allocation_id,
             )
         )
         if result is not None:

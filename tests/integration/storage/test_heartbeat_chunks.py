@@ -29,10 +29,16 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import seed
-from tests.integration.storage.test_agent_job_store import _create_job, _waiting_on
-from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
-from tests.integration.storage.test_host_heartbeat_store import HOST, _hot, _member, _observed
+from tests.support.admin_sandboxes import seed
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
+from tests.support.db import waiting_on as _waiting_on
+from tests.support.host_heartbeats import (
+    HOST,
+    hot as _hot,
+    member as _member,
+    observed as _observed,
+)
 
 from cloud_agent.storage._sql.sandbox_observations import (
     observation_changes_nothing,
@@ -546,27 +552,33 @@ def _first_running(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return firsts
 
 
-async def test_chunks_store_what_one_group_at_a_time_stores(db, store, monkeypatch):
+async def test_chunks_store_what_one_group_at_a_time_stores(ledger_db, ledger_store, monkeypatch):
     groups, listing = _population(random.Random(SEED))
     base = datetime.now(UTC)
-    one = await _materialize(db, store, "one", groups, base)
-    chunked = await _materialize(db, store, "chunked", groups, base)
+    one = await _materialize(ledger_db, ledger_store, "one", groups, base)
+    chunked = await _materialize(ledger_db, ledger_store, "chunked", groups, base)
 
-    answers_one = await _one_at_a_time(db, store, _listing(one, groups, listing, base))
+    answers_one = await _one_at_a_time(
+        ledger_db, ledger_store, _listing(one, groups, listing, base)
+    )
     monkeypatch.setattr(observation_chunks, "RECONCILE_CHUNK_GROUPS", CHUNK)
-    answers_chunked = await store.sandbox.reconcile_thread_sandbox_observations(
+    answers_chunked = await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=_listing(chunked, groups, listing, base)
     )
 
     assert answers_chunked == answers_one
-    differences = _differences("groups", await _stored(db, one), await _stored(db, chunked))
+    differences = _differences(
+        "groups", await _stored(ledger_db, one), await _stored(ledger_db, chunked)
+    )
     assert differences == []
     # The population reaches what the reconcile decides between.
     assert {"running", "stopping", None} <= set(answers_one)
     assert sum(entry.running for entry in listing) > 2 * CHUNK
 
 
-async def test_a_chunk_refuses_and_writes_exactly_what_each_fenced_reconcile_does(db, store):
+async def test_a_chunk_refuses_and_writes_exactly_what_each_fenced_reconcile_does(
+    ledger_db, ledger_store
+):
     """Past the unlocked read, which turns most refused observations away first.
 
     A group's fence can change between that read and the lock, so the chunk
@@ -576,55 +588,61 @@ async def test_a_chunk_refuses_and_writes_exactly_what_each_fenced_reconcile_doe
     """
     groups, listing = _population(random.Random(SEED))
     base = datetime.now(UTC)
-    one = await _materialize(db, store, "fenced_one", groups, base)
-    chunked = await _materialize(db, store, "fenced_chunk", groups, base)
+    one = await _materialize(ledger_db, ledger_store, "fenced_one", groups, base)
+    chunked = await _materialize(ledger_db, ledger_store, "fenced_chunk", groups, base)
 
     answers_one = [
-        await store.sandbox.reconcile_thread_sandbox_observation(host=HOST, **observation)
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(host=HOST, **observation)
         for observation in _first_running(_listing(one, groups, listing, base))
     ]
     firsts = _first_running(_listing(chunked, groups, listing, base))
     answers_chunked: list[str | None] = []
     for start in range(0, len(firsts), CHUNK):
-        answers_chunked += await store.sandbox._reconcile_running_chunk(
+        answers_chunked += await ledger_store.sandbox._reconcile_running_chunk(
             host=HOST, observations=firsts[start : start + CHUNK]
         )
 
     assert answers_chunked == answers_one
-    differences = _differences("groups", await _stored(db, one), await _stored(db, chunked))
+    differences = _differences(
+        "groups", await _stored(ledger_db, one), await _stored(ledger_db, chunked)
+    )
     assert differences == []
     assert None in answers_one
 
 
-async def test_a_running_group_listed_twice_is_written_again_after_its_chunk(db, store):
+async def test_a_running_group_listed_twice_is_written_again_after_its_chunk(
+    ledger_db, ledger_store
+):
     """A later sighting runs after the chunk holding the group's first one has committed."""
-    job = await seed(db, store, "asbx_twice_running", host=HOST)
-    await _member(db, "asbx_twice_running", job, **_hot())
+    job = await seed(ledger_db, ledger_store, "asbx_twice_running", host=HOST)
+    await _member(ledger_db, "asbx_twice_running", job, **_hot())
     first = _observed(job, "asbx_twice_running", running=True, terminal_count=1)
 
-    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+    answers = await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=[first, {**first, "terminal_count": 3}]
     )
 
     assert answers == ["running", "running"]
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         count = await conn.fetchval(
             "SELECT terminal_count FROM agent_sandboxes WHERE id = 'asbx_twice_running'"
         )
     assert count == 3
 
 
-async def test_a_chunk_takes_one_running_sighting_of_each_group(db, store):
+async def test_a_chunk_takes_one_running_sighting_of_each_group(ledger_db, ledger_store):
     """A stopped container's group keeps its own transaction, and a chunk lists a group once."""
-    job = await seed(db, store, "asbx_chunk_rows", host=HOST)
+    job = await seed(ledger_db, ledger_store, "asbx_chunk_rows", host=HOST)
     running = _observed(job, "asbx_chunk_rows", running=True)
 
     with pytest.raises(ValueError, match="running containers only"):
-        await store.sandbox._reconcile_running_chunk(
+        await ledger_store.sandbox._reconcile_running_chunk(
             host=HOST, observations=[{**running, "running": False}]
         )
     with pytest.raises(ValueError, match="each group once"):
-        await store.sandbox._reconcile_running_chunk(host=HOST, observations=[running, running])
+        await ledger_store.sandbox._reconcile_running_chunk(
+            host=HOST, observations=[running, running]
+        )
 
 
 #: Where the sandbox repositories log, the chunk and the single reconcile alike.
@@ -720,7 +738,7 @@ def _logged(caplog: pytest.LogCaptureFixture, message: str) -> list[logging.LogR
 
 @pytest.mark.parametrize("refused_by", ["postgres", "asyncpg"])
 async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
-    db, store, caplog, monkeypatch, refused_by
+    ledger_db, ledger_store, caplog, monkeypatch, refused_by
 ):
     """No census row can be refused for what a host reports: each is a count of 0 to 4096.
 
@@ -729,7 +747,7 @@ async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
     large for an integer). Every group's census is then stamped by the single
     reconcile's writer, the third group's real count included.
     """
-    groups = await _starting(db, store, f"census_{refused_by}")
+    groups = await _starting(ledger_db, ledger_store, f"census_{refused_by}")
     refused = groups[2]
     if refused_by == "postgres":
         dividing = observation_chunks.RECORD_TERMINAL_COUNTS_SQL.replace(
@@ -750,14 +768,16 @@ async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
     observations[2]["terminal_count"] = 7
     caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
 
-    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+    answers = await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=observations
     )
 
     assert answers == ["running"] * 4
     for number, group in enumerate(groups):
         count = 7 if group is refused else 2
-        _assert_measured_once(group, await _measured(db, group), number, terminal_count=count)
+        _assert_measured_once(
+            group, await _measured(ledger_db, group), number, terminal_count=count
+        )
     [retried] = _logged(caplog, "sandbox_observation_batch_retried")
     assert (vars(retried)["kind"], vars(retried)["rows"]) == ("terminal", 4)
     assert _logged(caplog, "sandbox_terminal_observation_unavailable") == []
@@ -775,10 +795,10 @@ async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
     ids=["nul", "overflow"],
 )
 async def test_a_refused_sample_batch_stores_every_other_groups_sample_and_usage_once(
-    db, store, caplog, refusal, sample
+    ledger_db, ledger_store, caplog, refusal, sample
 ):
     """The refused group keeps its last sample, as its single reconcile leaves it."""
-    groups = await _starting(db, store, f"sample_{refusal}")
+    groups = await _starting(ledger_db, ledger_store, f"sample_{refusal}")
     refused = groups[1]
     observations = [
         _running(group, number, **(sample if group is refused else {}))
@@ -786,13 +806,13 @@ async def test_a_refused_sample_batch_stores_every_other_groups_sample_and_usage
     ]
     caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
 
-    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+    answers = await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=observations
     )
 
     assert answers == ["running"] * 4
     for number, group in enumerate(groups):
-        stored = await _measured(db, group)
+        stored = await _measured(ledger_db, group)
         if group is not refused:
             _assert_measured_once(group, stored, number)
             continue
@@ -806,18 +826,20 @@ async def test_a_refused_sample_batch_stores_every_other_groups_sample_and_usage
     assert len(_logged(caplog, "sandbox_resource_snapshot_unavailable")) == 1
 
 
-async def test_a_refused_usage_day_batch_adds_every_other_groups_usage_once(db, store, caplog):
+async def test_a_refused_usage_day_batch_adds_every_other_groups_usage_once(
+    ledger_db, ledger_store, caplog
+):
     """The samples the batch before it stored stay, the refused group's too.
 
     The last group's days already hold nearly as much as a float can: adding
     its new share overflows, and Postgres refuses that row. A day either side
     of today is filled the same way, for a beat that straddles midnight.
     """
-    groups = await _starting(db, store, "usage_day")
+    groups = await _starting(ledger_db, ledger_store, "usage_day")
     refused = groups[3]
     today = datetime.now(UTC).date()
     full = [(today + timedelta(days=offset), 1.0, 1.0, 1.7e308) for offset in (-1, 0, 1)]
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.executemany(
             "INSERT INTO agent_sandbox_usage_days (sandbox_id, user_id, day, "
             "measured_seconds, cpu_core_seconds, memory_byte_seconds) "
@@ -830,14 +852,14 @@ async def test_a_refused_usage_day_batch_adds_every_other_groups_usage_once(db, 
     ]
     caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
 
-    answers = await store.sandbox.reconcile_thread_sandbox_observations(
+    answers = await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=observations
     )
 
     assert answers == ["running"] * 4
     for number, group in enumerate(groups[:3]):
-        _assert_measured_once(group, await _measured(db, group), number)
-    stored = await _measured(db, refused)
+        _assert_measured_once(group, await _measured(ledger_db, group), number)
+    stored = await _measured(ledger_db, refused)
     assert (stored["state"], stored["terminal_count"], stored["sample_id"]) == (
         "running",
         2,
@@ -859,7 +881,7 @@ async def _given_up_and_waiting(db: Any, caplog: pytest.LogCaptureFixture, holde
 
 @pytest.mark.parametrize("held", ["member", "group"])
 async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one_at_a_time(
-    db, store, caplog, held
+    ledger_db, ledger_store, caplog, held
 ):
     """A writer holding one group's row holds up that group, not the chunk's others.
 
@@ -867,7 +889,7 @@ async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one
     reconciled one at a time, in order: the first three commit while the row
     is still held, and the last, whose row it is, once the writer lets go.
     """
-    groups = await _starting(db, store, f"contended_{held}")
+    groups = await _starting(ledger_db, ledger_store, f"contended_{held}")
     contended = groups[-1]
     lock = {
         "member": (
@@ -879,18 +901,18 @@ async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one
     observations = [_running(group, number) for number, group in enumerate(groups)]
     caplog.set_level(logging.WARNING, logger=_SANDBOX_LOGGER)
 
-    async with db.acquire() as holder:
+    async with ledger_db.acquire() as holder:
         transaction = holder.transaction()
         await transaction.start()
         await holder.execute(*lock)
         beat = asyncio.create_task(
-            store.sandbox.reconcile_thread_sandbox_observations(
+            ledger_store.sandbox.reconcile_thread_sandbox_observations(
                 host=HOST, observations=observations
             )
         )
         try:
-            await _given_up_and_waiting(db, caplog, holder.get_server_pid())
-            while_held = [await _measured(db, group) for group in groups]
+            await _given_up_and_waiting(ledger_db, caplog, holder.get_server_pid())
+            while_held = [await _measured(ledger_db, group) for group in groups]
         finally:
             await transaction.rollback()
             answers = await asyncio.wait_for(beat, timeout=30)
@@ -899,7 +921,7 @@ async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one
         _assert_measured_once(group, while_held[number], number)
     assert (while_held[3]["state"], while_held[3]["sample_id"]) == ("starting", "old")
     assert answers == ["running"] * 4
-    _assert_measured_once(contended, await _measured(db, contended), 3)
+    _assert_measured_once(contended, await _measured(ledger_db, contended), 3)
     [contention] = _logged(caplog, "sandbox_observation_chunk_contended")
     assert vars(contention)["groups"] == 4
     assert isinstance(contention.exc_info[1], asyncpg.exceptions.LockNotAvailableError)

@@ -15,6 +15,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { setPageHidden } from '@/test/pageVisibility';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
@@ -497,6 +498,32 @@ describe('IntegrationsView', () => {
     }
   });
 
+  it('does not look again for GitHub while the page is hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      mockedGetIntegrations.mockResolvedValue({
+        providers: [unloadedGithub(), integrations.providers[1]],
+      });
+      await act(async () => {
+        render(<IntegrationsView />);
+      });
+      const calls = mockedGetIntegrations.mock.calls.length;
+      act(() => setPageHidden(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls);
+      act(() => setPageHidden(false));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      setPageHidden(false);
+      vi.useRealTimers();
+    }
+  });
+
   it('never lets an older re-check undo a disconnect made after it was sent', async () => {
     // A background re-check sent before a disconnect can be answered after the
     // reload that followed it. Applied in arrival order, it put the removed
@@ -711,6 +738,67 @@ describe('IntegrationsView', () => {
     expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
     expect(mockedDisconnect).not.toHaveBeenCalled();
     // One request: the answer is the page's state, not a reason to reload it.
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the skeleton of a reload that a disconnect overtook', async () => {
+    // The disconnect's answer is the page's state, so the reload sent before
+    // it is dropped when it arrives; the skeleton that reload put up must not
+    // stay on with it, hiding every action until the page is reloaded.
+    let answerReload: (value: AgentIntegrationsApi) => void = () => undefined;
+    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(
+      new Promise<AgentIntegrationsApi>((resolve) => {
+        answerReload = resolve;
+      }),
+    );
+    vi.mocked(disconnectGitHubAccount).mockResolvedValue({
+      providers: [
+        { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
+        integrations.providers[1],
+      ],
+    });
+    const view = render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    view.rerender(<IntegrationsView connectedProvider="github" />);
+    expect(screen.getByLabelText('Loading GitHub')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    await act(async () => answerReload(integrations));
+
+    expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading connection status…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
+  });
+
+  it('tries a failed disconnect again from its confirmation, not by reading the page again', async () => {
+    // "Try again" read the page again: the error went as if the disconnect
+    // had been handled, and the disconnect was never sent again.
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    vi.mocked(disconnectGitHubAccount)
+      .mockRejectedValueOnce(new Error('GitHub did not answer in time.'))
+      .mockResolvedValueOnce({
+        providers: [
+          { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
+          integrations.providers[1],
+        ],
+      });
+    render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Disconnect GitHub\?/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(disconnectGitHubAccount).toHaveBeenCalledTimes(2);
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
   });
 

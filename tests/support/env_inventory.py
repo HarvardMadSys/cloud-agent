@@ -830,7 +830,7 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
     ("apps/backend/cloud_agent_host/service/local_settings.py", "_new_sandbox_storage_error"): (
         "the storage reserve when the turn carries no settings"
     ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "_sandbox_resource_setting"): (
+    ("apps/backend/cloud_agent_host/service/local_settings.py", "sandbox_resource_setting"): (
         "a sandbox resource limit when the turn carries no settings"
     ),
     ("apps/backend/cloud_agent_host/service/local_settings.py", "local_shared_resident_capacity"): (
@@ -859,7 +859,7 @@ REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
     ): "HOST_SETTINGS",
     (
         "apps/backend/cloud_agent_host/service/local_settings.py",
-        "_sandbox_resource_setting",
+        "sandbox_resource_setting",
     ): "HOST_SETTINGS",
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "create_app"): "HOST_SETTINGS",
 }

@@ -33,29 +33,66 @@ export function httpStatusToErrorCode(status: number): string {
   return 'UNKNOWN_ERROR';
 }
 
+/**
+ * Whether `code` is one the client gives an error itself, with words of its own
+ * making: a status line for a response whose body is not JSON, or the browser's
+ * words for a request that got none. `UNKNOWN_ERROR` is not: it also carries a
+ * sentence the service sent with no type.
+ *
+ * Codes come from response bodies, so the table is read by own entry only:
+ * `__proto__` must not find Object.prototype and return it as the message.
+ */
+function clientWorded(code: unknown): code is string {
+  return (
+    typeof code === 'string' && code !== 'UNKNOWN_ERROR' && Object.hasOwn(ERROR_MESSAGES, code)
+  );
+}
+
 export function getErrorMessage(error: unknown): string {
-  // Codes come from response bodies, so the table is read by own entry only:
-  // `__proto__` must not find Object.prototype and return it as the message.
   if (error instanceof APIError) {
-    if (error.code && error.code !== 'UNKNOWN_ERROR' && Object.hasOwn(ERROR_MESSAGES, error.code)) {
-      return ERROR_MESSAGES[error.code];
-    }
+    if (clientWorded(error.code)) return ERROR_MESSAGES[error.code];
     return error.message || ERROR_MESSAGES.UNKNOWN_ERROR;
   }
 
   if (error instanceof Error) {
     const errorWithCode = error as Error & { code?: string };
-    if (
-      errorWithCode.code &&
-      errorWithCode.code !== 'UNKNOWN_ERROR' &&
-      Object.hasOwn(ERROR_MESSAGES, errorWithCode.code)
-    ) {
-      return ERROR_MESSAGES[errorWithCode.code];
-    }
+    if (clientWorded(errorWithCode.code)) return ERROR_MESSAGES[errorWithCode.code];
     return error.message || ERROR_MESSAGES.UNKNOWN_ERROR;
   }
 
   return ERROR_MESSAGES.UNKNOWN_ERROR;
+}
+
+/**
+ * An error's own words: its message, or null when it has none worth showing. A
+ * message that is empty or only spaces would be shown as nothing. Nor are the
+ * words the client made up for a code it gave the error itself (see
+ * `clientWorded`) the service's: "HTTP 502: " or "Failed to fetch" says less
+ * than the page's own message, and only in English.
+ */
+export function ownWords(cause: unknown): string | null {
+  if (!(cause instanceof Error) || !cause.message.trim()) return null;
+  return clientWorded((cause as Error & { code?: unknown }).code) ? null : cause.message;
+}
+
+/**
+ * Whether a request got no answer at all: the code `safeFetch` gives a fetch
+ * that failed before any response arrived. The reader can do something about
+ * that (check the connection), so a failure says so rather than the page's own
+ * words, as `getErrorMessage` does.
+ */
+export function noAnswer(cause: unknown): boolean {
+  return cause instanceof Error && (cause as Error & { code?: unknown }).code === 'NETWORK_ERROR';
+}
+
+/**
+ * What a failure says where the page keeps its words as text: its error's own
+ * words (`ownWords`), that the request got no answer (`noAnswer`), or else
+ * `fallback`. A page that keeps a `Message` uses `failure()` from translate.ts,
+ * which follows the same rule.
+ */
+export function failureText(cause: unknown, fallback: string): string {
+  return ownWords(cause) ?? (noAnswer(cause) ? ERROR_MESSAGES.NETWORK_ERROR : fallback);
 }
 
 export class APIError extends Error {

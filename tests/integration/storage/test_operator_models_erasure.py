@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_local_account_parity_store import (  # noqa: F401 — fixtures
-    _secret,
-    _stopped,
-    pool,
-    storage,
+from tests.support.local_accounts import (
+    LOCAL_SECRET,
+    act,
+    finish_termination as _stopped,
+    make_account,
+    pool as pool,
+    storage as storage,
 )
-from tests.support.local_accounts import act, make_account
 
+from cloud_agent.accounts import config
 from cloud_agent.domain.operator_models import ModelPrices
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -18,7 +20,13 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _ID = "oconn_" + "f" * 32
 
 
-async def test_an_erased_account_leaves_no_usage_row_of_its_own(storage, pool) -> None:  # noqa: F811
+@pytest.fixture(autouse=True)
+def _secret(monkeypatch):
+    monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
+    config._derived.cache_clear()
+
+
+async def test_an_erased_account_leaves_no_usage_row_of_its_own(storage, pool) -> None:
     models = storage.operator_models
     await models.create_operator_connection(
         values={

@@ -22,15 +22,10 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    pool as pool,
-    store as store,
-)
-from tests.integration.storage.test_execution_queries_store import (
-    _MeasuredPool,
-    _new_measurements,
+from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
+from tests.support.execution_queries import (
+    MeasuredPool as _MeasuredPool,
+    new_measurements as _new_measurements,
 )
 from tests.support.usage import job_usage_inputs
 
@@ -170,11 +165,11 @@ async def _usage_holds(measured: Storage, pool, job: dict[str, Any]) -> None:
     ) == summarize_job_usage(runtime_inputs=inputs, runtime=job["runtime"])
 
 
-async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(store, pool):
+async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(job_store, job_pool):
     rng = random.Random(20261201)
     counts = _new_measurements()
-    measured = Storage(_MeasuredPool(pool, counts))
-    job, fence = await _claimed(store)
+    measured = Storage(_MeasuredPool(job_pool, counts))
+    job, fence = await _claimed(job_store)
     turn = _Turn(rng)
     sent: list[list[tuple]] = []
     held: list[tuple] | None = None
@@ -185,19 +180,19 @@ async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(sto
         roll = rng.random()
         if roll < 0.1 and sent:
             # Its response was lost, so the runner sends the batch again whole.
-            await _appended(store, fence, rng.choice(sent))
+            await _appended(job_store, fence, rng.choice(sent))
         elif roll < 0.3:
-            stored = await _stored_events(pool, job)
+            stored = await _stored_events(job_pool, job)
             if stored > last_read_at:
                 # A read that reduced every stored event would read this many.
                 full_cost += stored
             last_read_at = stored
             if rng.random() < 0.5:
-                await _thread_stats_hold(measured, pool, job)
+                await _thread_stats_hold(measured, job_pool, job)
             else:
-                await _usage_holds(measured, pool, job)
+                await _usage_holds(measured, job_pool, job)
         elif not retried and step > 200:
-            fence = await _retry(pool, job, fence)
+            fence = await _retry(job_pool, job, fence)
             turn, sent, held, retried = _Turn(rng), [], None, True
         else:
             batch = []
@@ -210,21 +205,21 @@ async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(sto
                 # This batch arrives after the next one.
                 held = batch
                 continue
-            await _appended(store, fence, batch)
+            await _appended(job_store, fence, batch)
             sent.append(batch)
             if held is not None:
-                await _appended(store, fence, held)
+                await _appended(job_store, fence, held)
                 sent.append(held)
                 held = None
-    await _thread_stats_hold(measured, pool, job)
-    await _usage_holds(measured, pool, job)
+    await _thread_stats_hold(measured, job_pool, job)
+    await _usage_holds(measured, job_pool, job)
     assert retried
     # Each read after new events reduced what was new since the stored state:
     # far fewer rows than reducing every stored event each time. (This seed
     # reads 0.14 of them; with nothing resumed it reads 0.54, since a read
     # after the retry reduces the superseded attempt only once.)
     assert counts["event_rows"] < full_cost / 4
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         states = [
             row["state"]
             for row in await conn.fetch(
@@ -272,86 +267,88 @@ def _calls(first: int, count: int, *, client_seq: int) -> list[tuple]:
     return events
 
 
-async def test_the_push_and_thread_stats_read_only_what_is_new_since_the_stored_state(store, pool):
+async def test_the_push_and_thread_stats_read_only_what_is_new_since_the_stored_state(
+    job_store, job_pool
+):
     """One stored reduction serves both, and it is written again only now and then."""
     counts = _new_measurements()
-    measured = Storage(_MeasuredPool(pool, counts))
-    job, fence = await _claimed(store)
+    measured = Storage(_MeasuredPool(job_pool, counts))
+    job, fence = await _claimed(job_store)
     attempt_id = fence["attempt_id"]
 
     async def push() -> None:
-        await _usage_holds(measured, pool, job)
+        await _usage_holds(measured, job_pool, job)
 
     async def stats() -> None:
-        await _thread_stats_hold(measured, pool, job)
+        await _thread_stats_hold(measured, job_pool, job)
 
     # A short attempt stores no state: reducing it from its first event costs
     # no more than a resumed read may.
-    await _appended(store, fence, _calls(0, 60, client_seq=0))
+    await _appended(job_store, fence, _calls(0, 60, client_seq=0))
     assert await _rows_read(counts, push) == 180
-    assert await _stored_sequences(pool, attempt_id) == (180, None)
-    await _appended(store, fence, _calls(60, 40, client_seq=180))
+    assert await _stored_sequences(job_pool, attempt_id) == (180, None)
+    await _appended(job_store, fence, _calls(60, 40, client_seq=180))
     assert await _rows_read(counts, stats) == 300
-    assert await _stored_sequences(pool, attempt_id) == (300, 300)
+    assert await _stored_sequences(job_pool, attempt_id) == (300, 300)
     assert await _rows_read(counts, push) == 0
 
     # Five more events: thread stats resume from the state the push stored.
-    await _appended(store, fence, _calls(100, 2, client_seq=300)[:5])
+    await _appended(job_store, fence, _calls(100, 2, client_seq=300)[:5])
     assert await _rows_read(counts, stats) == 5
     # The state is written again only once it lags far enough behind.
-    assert await _stored_sequences(pool, attempt_id) == (305, 300)
+    assert await _stored_sequences(job_pool, attempt_id) == (305, 300)
     assert await _rows_read(counts, push) == 0
 
     # Now the stored state is 305 events behind, which is far enough.
-    await _appended(store, fence, _calls(102, 100, client_seq=305))
+    await _appended(job_store, fence, _calls(102, 100, client_seq=305))
     assert STATE_REWRITE_EVENTS <= 305
     assert await _rows_read(counts, push) == 305
-    assert await _stored_sequences(pool, attempt_id) == (605, 605)
+    assert await _stored_sequences(job_pool, attempt_id) == (605, 605)
 
-    await _appended(store, fence, _calls(202, 1, client_seq=605)[:2])
+    await _appended(job_store, fence, _calls(202, 1, client_seq=605)[:2])
     assert await _rows_read(counts, stats) == 2
     assert await _rows_read(counts, push) == 0
 
 
-async def test_a_folded_call_reporting_again_is_reduced_from_the_first_event(store, pool):
+async def test_a_folded_call_reporting_again_is_reduced_from_the_first_event(job_store, job_pool):
     counts = _new_measurements()
-    measured = Storage(_MeasuredPool(pool, counts))
-    job, fence = await _claimed(store)
+    measured = Storage(_MeasuredPool(job_pool, counts))
+    job, fence = await _claimed(job_store)
     # Long enough to store a state, which folds all but the newest calls.
     calls = 100
     assert 3 * calls >= STATE_REWRITE_EVENTS and calls > RECENT_RESPONSES
-    await _appended(store, fence, _calls(0, calls, client_seq=0))
-    await _usage_holds(measured, pool, job)
+    await _appended(job_store, fence, _calls(0, calls, client_seq=0))
+    await _usage_holds(measured, job_pool, job)
 
     # The first call, long folded into the stored totals, reports more output:
     # the read resumes, meets it, and reduces every event again.
     late = [("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 3 * calls + 1)]
-    await _appended(store, fence, late)
-    read = await _rows_read(counts, lambda: _usage_holds(measured, pool, job))
+    await _appended(job_store, fence, late)
+    read = await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job))
     assert read == 1 + (3 * calls + 1)
-    reads = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
+    reads = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
     assert reads is not None
     usage = summarize_job_rollups(rollups=reads["rollups"], runtime=job["runtime"])
     assert usage.runtime.output_tokens == 50 * (calls - 1) + 900
 
 
-async def test_a_reducer_version_bump_reduces_every_attempt_again(store, pool, monkeypatch):
+async def test_a_reducer_version_bump_reduces_every_attempt_again(job_store, job_pool, monkeypatch):
     counts = _new_measurements()
-    measured = Storage(_MeasuredPool(pool, counts))
-    job, fence = await _claimed(store)
+    measured = Storage(_MeasuredPool(job_pool, counts))
+    job, fence = await _claimed(job_store)
     attempt_id = fence["attempt_id"]
-    await _appended(store, fence, _calls(0, 100, client_seq=0))
-    await _thread_stats_hold(measured, pool, job)
-    assert await _stored_sequences(pool, attempt_id) == (300, 300)
-    await _appended(store, fence, _calls(100, 1, client_seq=300))
+    await _appended(job_store, fence, _calls(0, 100, client_seq=0))
+    await _thread_stats_hold(measured, job_pool, job)
+    assert await _stored_sequences(job_pool, attempt_id) == (300, 300)
+    await _appended(job_store, fence, _calls(100, 1, client_seq=300))
 
     bumped = thread_stats.ATTEMPT_ROLLUP_VERSION + 1
     monkeypatch.setattr(thread_stats, "ATTEMPT_ROLLUP_VERSION", bumped)
     monkeypatch.setattr(attempt_rollups, "ATTEMPT_ROLLUP_VERSION", bumped)
 
     # The stored state is the previous reducer's: none of it is resumed.
-    assert await _rows_read(counts, lambda: _usage_holds(measured, pool, job)) == 303
-    async with pool.acquire() as conn:
+    assert await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job)) == 303
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT reducer_version, (state->>'reducer_version')::integer AS state_version "
             "FROM agent_attempt_thread_stats WHERE attempt_id = $1",
@@ -360,21 +357,21 @@ async def test_a_reducer_version_bump_reduces_every_attempt_again(store, pool, m
     assert row is not None
     assert (row["reducer_version"], row["state_version"]) == (bumped, bumped)
 
-    await _appended(store, fence, _calls(101, 1, client_seq=303))
-    assert await _rows_read(counts, lambda: _thread_stats_hold(measured, pool, job)) == 3
+    await _appended(job_store, fence, _calls(101, 1, client_seq=303))
+    assert await _rows_read(counts, lambda: _thread_stats_hold(measured, job_pool, job)) == 3
 
 
 async def test_a_state_that_failed_is_cleared_when_the_rebuild_leaves_none(
-    store, pool, monkeypatch, caplog
+    job_store, job_pool, monkeypatch, caplog
 ):
     """Kept, the failed state would send every later read through it again."""
     counts = _new_measurements()
-    measured = Storage(_MeasuredPool(pool, counts))
-    job, fence = await _claimed(store)
+    measured = Storage(_MeasuredPool(job_pool, counts))
+    job, fence = await _claimed(job_store)
     attempt_id = fence["attempt_id"]
-    await _appended(store, fence, _calls(0, 100, client_seq=0))
-    await _usage_holds(measured, pool, job)
-    assert await _stored_sequences(pool, attempt_id) == (300, 300)
+    await _appended(job_store, fence, _calls(0, 100, client_seq=0))
+    await _usage_holds(measured, job_pool, job)
+    assert await _stored_sequences(job_pool, attempt_id) == (300, 300)
 
     # From here on a reduction with a call open stores no state, as one with
     # more calls open than a state keeps.
@@ -383,21 +380,21 @@ async def test_a_state_that_failed_is_cleared_when_the_rebuild_leaves_none(
         ("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 301),
         ("tool_use", {"id": "toolu_open"}, 302),
     ]
-    await _appended(store, fence, late)
+    await _appended(job_store, fence, late)
     with caplog.at_level(logging.DEBUG, logger=attempt_rollups.__name__):
         # The stored state resumes, meets the folded call and starts over.
-        assert await _rows_read(counts, lambda: _usage_holds(measured, pool, job)) == 2 + 302
+        assert await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job)) == 2 + 302
     assert [
         (record.cause, record.state_seq, record.event_seq)
         for record in caplog.records
         if record.getMessage() == "agent_thread_stats_rollup_rebuilt"
     ] == [("response_folded", 300, 302)]
-    assert await _stored_sequences(pool, attempt_id) == (302, None)
+    assert await _stored_sequences(job_pool, attempt_id) == (302, None)
 
     # With no state left, the next read reduces from the first event once,
     # instead of resuming into the same call and starting over again.
-    await _appended(store, fence, [("thinking", {"text": "..."}, 303)])
-    assert await _rows_read(counts, lambda: _usage_holds(measured, pool, job)) == 303
+    await _appended(job_store, fence, [("thinking", {"text": "..."}, 303)])
+    assert await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job)) == 303
 
 
 async def _stored_row(pool, attempt_id: int) -> tuple[int, int, int | None]:
@@ -431,33 +428,35 @@ async def _store(
         await attempt_rollups.store_attempt_rollups(conn, [target], [rollup])
 
 
-async def test_storing_keeps_a_state_that_covers_a_prefix_of_the_rollup(store, pool):
+async def test_storing_keeps_a_state_that_covers_a_prefix_of_the_rollup(job_store, job_pool):
     """A stored state never reaches past its row's rollup, whatever order refreshes land in."""
-    job, fence = await _claimed(store)
+    job, fence = await _claimed(job_store)
     attempt_id = fence["attempt_id"]
-    await _appended(store, fence, _calls(0, 100, client_seq=0))
-    reads = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
+    await _appended(job_store, fence, _calls(0, 100, client_seq=0))
+    reads = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
     assert reads is not None
     [rollup] = reads["rollups"]
-    assert await _stored_row(pool, attempt_id) == (300, 100, 300)
+    assert await _stored_row(job_pool, attempt_id) == (300, 100, 300)
 
     # A refresh that resumed and wrote no state keeps the stored one, at the
     # same sequence and at a higher one.
-    await _store(pool, rollup, event_seq=300, state_seq=None)
-    assert await _stored_row(pool, attempt_id) == (300, 100, 300)
-    await _store(pool, replace(rollup, tool_calls=101), event_seq=303, state_seq=None)
-    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
+    await _store(job_pool, rollup, event_seq=300, state_seq=None)
+    assert await _stored_row(job_pool, attempt_id) == (300, 100, 300)
+    await _store(job_pool, replace(rollup, tool_calls=101), event_seq=303, state_seq=None)
+    assert await _stored_row(job_pool, attempt_id) == (303, 101, 300)
 
     # A lagging refresh, from a read that began before the newer one, changes
     # neither the rollup nor the state, whether it carries a state or clears it.
-    await _store(pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=200)
-    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
-    await _store(pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=None, clear=True)
-    assert await _stored_row(pool, attempt_id) == (303, 101, 300)
+    await _store(job_pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=200)
+    assert await _stored_row(job_pool, attempt_id) == (303, 101, 300)
+    await _store(job_pool, replace(rollup, tool_calls=7), event_seq=200, state_seq=None, clear=True)
+    assert await _stored_row(job_pool, attempt_id) == (303, 101, 300)
 
     # A newer state replaces the stored one, and a refresh that could not
     # resume it replaces it even with none.
-    await _store(pool, replace(rollup, tool_calls=102), event_seq=306, state_seq=306)
-    assert await _stored_row(pool, attempt_id) == (306, 102, 306)
-    await _store(pool, replace(rollup, tool_calls=103), event_seq=306, state_seq=None, clear=True)
-    assert await _stored_row(pool, attempt_id) == (306, 103, None)
+    await _store(job_pool, replace(rollup, tool_calls=102), event_seq=306, state_seq=306)
+    assert await _stored_row(job_pool, attempt_id) == (306, 102, 306)
+    await _store(
+        job_pool, replace(rollup, tool_calls=103), event_seq=306, state_seq=None, clear=True
+    )
+    assert await _stored_row(job_pool, attempt_id) == (306, 103, None)
