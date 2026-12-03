@@ -16,7 +16,9 @@ the composer offering none -- and the rules that replaced it:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -559,6 +561,47 @@ async def test_a_200_that_is_not_a_model_list_reads_nothing_and_keeps_what_was_d
         "invalid_response",
     )
     assert efforts_io.refreshed_efforts(checks, neither.facts) is None
+
+
+async def test_a_listing_still_answering_at_the_deadline_leaves_the_others_read(monkeypatch):
+    monkeypatch.setattr(efforts_io, "READ_TIMEOUT_S", 0.3)
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if "anthropic-version" in request.headers:
+            # Connected, and still answering when the read's time runs out.
+            await asyncio.sleep(30)
+            return httpx.Response(200, json=_gateway("anthropic"))
+        return httpx.Response(200, json=_gateway("openai"))
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    started = time.monotonic()
+    read = await efforts_io.read_effort_facts(
+        base_url="https://provider.example/v1",
+        api_key="k",
+        models=[MAPPED],
+        resolve=resolve,
+        transport=httpx.MockTransport(answer),
+    )
+
+    # The read still ends at its deadline, not when the slow listing does.
+    assert time.monotonic() - started < 10
+    assert (read.openai_failure, read.anthropic_failure) == ("", "unreachable")
+    efforts = read.facts[MAPPED]["efforts"]
+    assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+    assert _status(efforts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
+    # So a refresh writes what the listing that answered declared.
+    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
+    refreshed = efforts_io.refreshed_efforts(checks, read.facts)
+    assert refreshed is not None
+    assert refreshed.checks[MAPPED]["efforts"]["chat_completions"]["levels"] == [
+        "low",
+        "high",
+        "max",
+    ]
+    assert refreshed.checks[MAPPED]["efforts"]["anthropic_messages"] == declared
 
 
 async def test_a_blocked_address_reads_nothing():

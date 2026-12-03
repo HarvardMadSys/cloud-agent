@@ -54,7 +54,8 @@ if TYPE_CHECKING:
 
 #: The Anthropic Models API pages at 20 by default and allows up to 1000.
 ANTHROPIC_LISTING_QUERY = "?limit=1000"
-#: The longest one read waits for both listings together.
+#: The longest one read waits for both listings together. A listing still
+#: answering then is unread; the other one's read stands.
 READ_TIMEOUT_S = 70.0
 
 
@@ -100,12 +101,16 @@ class EffortRead:
 
 
 async def _listing(
-    url: str, headers: dict[str, str], transport: httpx.AsyncBaseTransport | None
+    url: str, headers: dict[str, str], transport: httpx.AsyncBaseTransport | None, deadline: float
 ) -> ListingRead:
+    """One listing's outcome, read by ``deadline`` (the event loop's clock) at the latest."""
     try:
-        body = await bounded_get(client_transport=transport, url=url, headers=headers)
+        async with asyncio.timeout_at(deadline):
+            body = await bounded_get(client_transport=transport, url=url, headers=headers)
     except CheckStop as stop:
         return ListingRead(failure=stop.category, status=stop.http_status)
+    except TimeoutError:
+        return ListingRead(failure="unreachable")
     try:
         listing = json.loads(body)
     except (ValueError, UnicodeDecodeError, RecursionError):
@@ -133,22 +138,28 @@ async def read_effort_facts(
     a refused listing is an ``unknown`` fact with its reason, and its
     listing's failure category.
     """
-    failed = ListingRead(failure="unreachable")
+    # One deadline for the whole read, which each listing meets on its own, so
+    # one still answering when it passes does not take the other's read along.
+    deadline = asyncio.get_running_loop().time() + READ_TIMEOUT_S
     try:
-        async with asyncio.timeout(READ_TIMEOUT_S):
+        async with asyncio.timeout_at(deadline):
             await guard_base_url(base_url, resolve=resolve)
-            openai, anthropic = await asyncio.gather(
-                _listing(base_url + "/models", {"authorization": f"Bearer {api_key}"}, transport),
-                _listing(
-                    models_url(base_url) + ANTHROPIC_LISTING_QUERY,
-                    anthropic_headers(api_key),
-                    transport,
-                ),
-            )
     except CheckStop as stop:
         openai = anthropic = ListingRead(failure=stop.category)
     except TimeoutError:
-        openai = anthropic = failed
+        openai = anthropic = ListingRead(failure="unreachable")
+    else:
+        openai, anthropic = await asyncio.gather(
+            _listing(
+                base_url + "/models", {"authorization": f"Bearer {api_key}"}, transport, deadline
+            ),
+            _listing(
+                models_url(base_url) + ANTHROPIC_LISTING_QUERY,
+                anthropic_headers(api_key),
+                transport,
+                deadline,
+            ),
+        )
     checked_at = datetime.now(UTC).isoformat()
     facts = effort_facts(models, anthropic=anthropic, openai=openai)
     return EffortRead(
