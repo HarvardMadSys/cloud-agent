@@ -12,7 +12,9 @@ one heard, nothing was sent before it.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import asyncpg
@@ -28,10 +30,14 @@ from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.api import changes
 from cloud_agent.domain.goals import GoalAction
+from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import CHANNEL, OwnerChangeSignal
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -170,6 +176,22 @@ def _beyond_activity(shown: dict, pushed: dict) -> set[str]:
     }
 
 
+async def _running_turn(store) -> tuple[str, str, Callable[[], Awaitable[None]]]:
+    """A claimed turn's owner and conversation, and a call that stores one answer in it."""
+    job = await _create_job(store)
+    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None
+    fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
+    sequence = itertools.count(1)
+
+    async def answer() -> None:
+        assert await store.attempt_commands.append_events(
+            **fence, events=[("message", {"text": "Still working"}, next(sequence))]
+        )
+
+    return job["user_id"], job["thread_id"], answer
+
+
 async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(store, pool):
     """A tab reads nothing for a push that moved only the activity time.
 
@@ -179,17 +201,7 @@ async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(store, pool):
     one tab never reaches another tab holding the conversation: the first goal
     set on a running conversation stayed out of view until a reload.
     """
-    job = await _create_job(store)
-    user, thread = job["user_id"], job["thread_id"]
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
-    sequence = iter(range(1, 100))
-
-    async def answer() -> None:
-        assert await store.attempt_commands.append_events(
-            **fence, events=[("message", {"text": "Still working"}, next(sequence))]
-        )
+    user, thread, answer = await _running_turn(store)
 
     async def goal_revision() -> int:
         state = await store.goals.get_thread_goal_state(user_id=user, thread_id=thread)
@@ -251,6 +263,38 @@ async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(store, pool):
             assert not _beyond_activity(shown, pushed), f"{name} moves the activity time only"
         else:
             assert _beyond_activity(shown, pushed), f"{name} is pushed as a stored answer"
+
+
+async def test_the_queue_resumed_while_a_turn_runs_shows_only_in_the_revision(store, pool):
+    """Resuming the queue while a turn runs writes only the conversation's pause.
+
+    The push leaves the pause out, and no queue row is written, so no hint is
+    sent: the push is the revision moving while the activity time stays, which
+    a tab reads its queue for. An answer stored before the stream reads the
+    row goes out in the same push, which then differs from an answer's only in
+    being two revisions on, and a tab reads for that as well.
+    """
+    user, thread, answer = await _running_turn(store)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET queue_paused_reason = $2 WHERE id = $1",
+            thread,
+            QUEUE_PAUSED_STOPPED,
+        )
+    shown = await _pushed(store, user, thread)
+
+    resumed = await store.pending_messages.resume_queue(thread_id=thread, user_id=user)
+    assert resumed == {"queue_paused_reason": None}
+    alone = await _pushed(store, user, thread)
+    assert alone["revision"] == shown["revision"] + 1
+    assert alone["updated_at"] == shown["updated_at"], "a resume keeps the activity time"
+    assert not _beyond_activity(shown, alone), "a resume moves nothing else the push shows"
+
+    await answer()
+    merged = await _pushed(store, user, thread)
+    assert merged["updated_at"] != shown["updated_at"]
+    assert not _beyond_activity(shown, merged)
+    assert merged["revision"] == shown["revision"] + 2, "only the revision tells it apart"
 
 
 async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(store, pool):

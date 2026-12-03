@@ -34,8 +34,10 @@ export interface AgentRecordsChange {
    * conversation's rows for what a push leaves out can skip these.
    *
    * A goal written elsewhere moves the activity time too, but also the goal's
-   * revision, so it is never one. Nor is the first push for a conversation,
-   * or the first after a gap: there is nothing to compare it with.
+   * revision, so it is never one. Nor is a push more than one revision on from
+   * the last: it merged an answer with another write, which may have changed
+   * what the push leaves out. Nor is the first push for a conversation, or the
+   * first after a gap: there is nothing to compare it with.
    */
   activityOnly: string[];
   /** Jobs whose usage changed. */
@@ -64,8 +66,19 @@ const liveListeners = new Set<() => void>();
 const recordListeners = new Set<(change: AgentRecordsChange) => void>();
 const latestJobs = new Map<string, AgentJobChangeApi>();
 const latestThreads = new Map<string, AgentThreadChangeApi>();
+
+/** A value `===` compares whole. */
+type Flat = string | number | boolean | null | undefined;
+
+/**
+ * A conversation's push as `onlyActivityMoved` compares it: field by field,
+ * with `===`. That is enough only while every field is a flat value, and a
+ * field that is not one fails to compile here.
+ */
+type ComparedThread<T extends { [K in keyof T]: Flat } = AgentThreadChangeApi> = T;
+
 /** What each conversation's last push showed, since the last gap. */
-const shownThreads = new Map<string, AgentThreadChangeApi>();
+const shownThreads = new Map<string, ComparedThread>();
 let pending: AgentRecordsChange | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -152,18 +165,24 @@ export function receiveThreadChange(change: AgentThreadChangeApi): void {
 /** What a conversation's push says about when it was last active, and nothing else. */
 const ACTIVITY_FIELDS: ReadonlySet<string> = new Set(['revision', 'updated_at']);
 
-/** Whether `change` moved the activity time `shown` had, and showed nothing new besides. */
-function onlyActivityMoved(
-  shown: AgentThreadChangeApi | undefined,
-  change: AgentThreadChangeApi,
-): boolean {
+/**
+ * Whether `change` moved the activity time `shown` had, and showed nothing new besides.
+ *
+ * Each stored answer moves its conversation's revision by exactly one. A write
+ * that changes nothing the push shows, such as the queue resumed while a turn
+ * runs, moves it too: a push further on than one merged an answer with
+ * another write, and is not an answer's.
+ */
+function onlyActivityMoved(shown: ComparedThread | undefined, change: ComparedThread): boolean {
   if (!shown || shown.deleted || change.deleted) return false;
+  if (shown.revision === undefined || change.revision !== shown.revision + 1) return false;
   if (!change.updated_at || change.updated_at === shown.updated_at) return false;
   const fields = new Set([...Object.keys(shown), ...Object.keys(change)]);
   return [...fields].every(
     (field) =>
       ACTIVITY_FIELDS.has(field) ||
-      shown[field as keyof AgentThreadChangeApi] === change[field as keyof AgentThreadChangeApi],
+      // `===` compares each field whole: `ComparedThread` holds flat values only.
+      shown[field as keyof ComparedThread] === change[field as keyof ComparedThread],
   );
 }
 

@@ -176,7 +176,7 @@ describe('pushed records', () => {
     expect(activityOnly()).toEqual([]);
   });
 
-  it('names no conversation whose goal was written, though its activity time moved', () => {
+  it('names no conversation whose goal was written, or whose push merged an answer with more', () => {
     const seen = collect();
     const push = (revision: number, second: number, goalRevision: number) =>
       receiveThreadChange({
@@ -203,6 +203,12 @@ describe('pushed records', () => {
     push(3, 2, 1);
     expect(activityOnly()).toEqual([]);
     push(4, 3, 1);
+    expect(activityOnly()).toEqual(['athr_1']);
+    // Two revisions on: an answer and a write the push leaves out, such as the
+    // queue resumed while the turn runs, were sent as one push.
+    push(6, 4, 1);
+    expect(activityOnly()).toEqual([]);
+    push(7, 5, 1);
     expect(activityOnly()).toEqual(['athr_1']);
   });
 });

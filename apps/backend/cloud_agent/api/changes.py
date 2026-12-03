@@ -91,12 +91,18 @@ def _job(row: dict[str, Any]) -> dict[str, Any]:
 def _thread(row: dict[str, Any]) -> dict[str, Any]:
     """A conversation's push.
 
-    A tab skips its reads for a push in which only ``revision`` and
-    ``updated_at`` moved: that is a stored answer (``onlyActivityMoved`` in the
-    web app's ``agentPush.ts``). So a write that moves ``updated_at`` and
-    changes something a tab reads must change a value here too, or come with a
-    job's push or a hint. Every goal write moves ``updated_at``, and
-    ``goal_revision`` is what it changes here.
+    A tab skips its reads for a push one revision after the last it was sent
+    in which only ``revision`` and ``updated_at`` moved: that is a stored
+    answer (``onlyActivityMoved`` in the web app's ``agentPush.ts``). So a
+    write that moves ``updated_at`` and changes something a tab reads must
+    change a value here too, or come with a job's push or a hint. Every goal
+    write moves ``updated_at``, and ``goal_revision`` is what it changes here.
+    A write that leaves ``updated_at`` alone still moves ``revision``, so a
+    push that merged it with an answer is more than one revision on, and is
+    read for.
+
+    The tab compares two pushes field by field with ``===``, so each value
+    here is flat: a string, a number, a boolean or ``None``.
     """
     return {
         "id": row["id"],

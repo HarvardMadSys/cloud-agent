@@ -772,6 +772,12 @@ describe('the queue with the owner change stream', () => {
       // A pause moves the revision and nothing the push shows.
       await push(12, 10);
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 2);
+      // The queue resumed while the turn runs, and an answer, sent as one push:
+      // only its revision, two on, tells it from an answer's.
+      await push(14, 11);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 3);
+      await push(15, 12);
+      expect(getThreadQueue).toHaveBeenCalledTimes(reads + 3);
     } finally {
       vi.useRealTimers();
     }
