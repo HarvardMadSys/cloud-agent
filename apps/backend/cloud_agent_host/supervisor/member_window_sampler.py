@@ -63,7 +63,7 @@ class WindowSampler:
         """
         now = time.monotonic()
         # Each due census leaves the lock with its window's handle, sampler and
-        # number, grouped by the container it enters, so the guest exec happens
+        # number, grouped by the container it enters, so the guest request happens
         # outside it.
         due: dict[str, builtins.list[DueCensus]] = {}
         with self._state.lock:
