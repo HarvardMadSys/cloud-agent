@@ -72,6 +72,30 @@ function isRefused(draft: string | null, refused: string | null): boolean {
   return refused !== null && draft === refused;
 }
 
+type ImageError = 'type' | 'size' | 'read';
+
+/**
+ * What is wrong with the picture. `picked` is why the last pick was refused:
+ * that file never became the draft. `refused` means the draft is the picture
+ * the server refused at Save, which is why Save waits, so that is said for as
+ * long as it is true, whatever was picked since. It reads as a pick refused
+ * for its contents does, and the two are said once.
+ */
+function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: boolean }) {
+  const t = useT();
+  const alert = (reason: ImageError) => (
+    <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+      {t(`settings.profile.imageError.${reason}`)}
+    </p>
+  );
+  return (
+    <>
+      {refused && picked !== 'read' ? alert('read') : null}
+      {picked ? alert(picked) : null}
+    </>
+  );
+}
+
 export function ProfileSettings() {
   const { state } = useAuth();
   const t = useT();
@@ -100,11 +124,12 @@ function ProfileEditor({ userId }: { userId: string }) {
   const [readingImage, setReadingImage] = useState(false);
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<'load' | 'save' | 'conflict' | null>(null);
-  const [imageError, setImageError] = useState<'type' | 'size' | 'read' | null>(null);
-  // The picture the server refused at Save. Save waits while it is still the
-  // draft: another picture, or none, frees it; the same file picked again
-  // does not, and says why again. A file refused when it is picked never
-  // becomes the draft, so its error blocks nothing.
+  // Why the last pick was refused. A file refused when it is picked never
+  // becomes the draft, so this blocks nothing.
+  const [imageError, setImageError] = useState<ImageError | null>(null);
+  // The picture the server refused at Save. Save waits, and says why, while
+  // it is still the draft: another picture, or none, frees it; the same file
+  // picked again does not. A reload forgets it.
   const [refusedImage, setRefusedImage] = useState<string | null>(null);
   const imageRefused = isRefused(image, refusedImage);
   const [notice, setNotice] = useState(false);
@@ -177,11 +202,10 @@ function ProfileEditor({ userId }: { userId: string }) {
       void checked.then((ok) => {
         // Another file, or leaving the page, took over meanwhile.
         if (reader.current !== next) return;
-        if (ok) {
-          setImage(url as string);
-          // The picture the server refused, picked again: say so again.
-          if (url === refusedImage) setImageError('read');
-        } else setImageError('read');
+        // A picture the server refused, picked again, needs nothing here:
+        // its refusal is said for as long as it is the draft.
+        if (ok) setImage(url as string);
+        else setImageError('read');
         setReadingImage(false);
         reader.current = null;
       });
@@ -242,7 +266,6 @@ function ProfileEditor({ userId }: { userId: string }) {
           cause.code === IMAGE_REFUSED &&
           image !== saved.image_data_url
         ) {
-          setImageError('read');
           setRefusedImage(image);
         } else setError('save');
       }
@@ -317,11 +340,7 @@ function ProfileEditor({ userId }: { userId: string }) {
             <p>{t('settings.profile.imageHelp')}</p>
             <p>{t('settings.profile.defaultImageHelp')}</p>
           </div>
-          {imageError ? (
-            <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
-              {t(`settings.profile.imageError.${imageError}`)}
-            </p>
-          ) : null}
+          <ImageAlerts picked={imageError} refused={imageRefused} />
         </div>
       </div>
       <div className={ROW}>

@@ -278,12 +278,21 @@ describe('Profile settings', () => {
     // Another edit would send the same picture again.
     fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    // A refused pick leaves that picture the draft.
+    // A refused pick leaves that picture the draft, and its refusal is still
+    // said beside the pick's own: it is why Save waits.
+    const alerts = () => screen.getAllByRole('alert').map((alert) => alert.textContent);
     const svg = new File(['<svg/>'], 'image.svg', { type: 'image/svg+xml' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [svg] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Choose a PNG, JPEG, or WebP image.',
+    await waitFor(() =>
+      expect(alerts()).toEqual([READ_ERROR, 'Choose a PNG, JPEG, or WebP image.']),
     );
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', preview);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // A pick refused for its contents reads as the refusal does: said once.
+    const broken = new File([bytes(PNG, 'not an image')], 'broken.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [broken] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
+    expect(alerts()).toEqual([READ_ERROR]);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     // Removed, it no longer stands in the way.

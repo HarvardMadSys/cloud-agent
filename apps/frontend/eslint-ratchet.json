@@ -124,7 +124,8 @@
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/lib/api/agents/terminals.ts",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
+        "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -134,7 +135,6 @@
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
-        "src/components/features/settings/ProfileSettings.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
       ],
       "rules": {
