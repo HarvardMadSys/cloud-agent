@@ -35,7 +35,12 @@ A change that finds no host parked, every host's claim being in flight, keeps
 its wake-up for the first host to come back with a token from before it. That
 host chases that change, not the newest one, so two changes that arrive
 together each get a host of their own: one host taking the later turn does not
-leave the earlier change with nobody to pass it on.
+leave the earlier change with nobody to pass it on. A host that still answers
+for an open change claims at once when its token is behind, but takes no other
+change's wake-up, which stays for the next host to come back. A change that
+closes with every waiting host tried keeps a wake-up too, for a host whose
+claim was in flight then; only the newest :data:`WAKE_HOSTS` such are kept,
+since one claim covers every closed change before it.
 
 The token a host passes back is this process's own, so it assumes what the
 lifespan already does: one main API process. Its reaper and maintenance loops
@@ -72,12 +77,13 @@ TURN_PREFIX = ":"
 #: The most changes kept open at once. A change is open until a claim takes its
 #: turn or every waiting host has tried; past this the oldest is forgotten, and
 #: its turn is left to the hosts' timeouts. Wake-ups kept for hosts whose claims
-#: were in flight are bounded the same way.
+#: were in flight when an open change came are bounded the same way.
 OPEN_CHANGES = 4096
 
 #: How long a wake-up is kept for a host whose claim was in flight when its
-#: change came. Such a host comes back within its claim's own timeout (30 s on
-#: the host); one kept longer has nobody left to wake.
+#: change came. Such a host comes back within its claim's own timeout (30 s, in
+#: the host's ``claim_payload``; a test holds the two together); one kept
+#: longer has nobody left to wake.
 SPARE_KEPT_S = 30.0
 
 
@@ -114,10 +120,12 @@ class WorkSignal:
         #: answered yet: the generation they were woken for, and when.
         self._woken: dict[str, tuple[int, float]] = {}
         #: Wake-ups a change found no parked host for, oldest first: the change's
-        #: generation, whether every waiting host had already tried it, and when
-        #: it was kept. The next host that waits with a token from before that
-        #: change claims at once instead, for that change.
-        self._spares: deque[tuple[int, bool, float]] = deque(maxlen=OPEN_CHANGES)
+        #: generation and when it was kept. The next host that waits with a
+        #: token from before that change claims at once instead, for that change.
+        self._spares: deque[tuple[int, float]] = deque(maxlen=OPEN_CHANGES)
+        #: The same, kept when a change closed with every waiting host tried, for
+        #: a host whose claim was in flight then: the newest :data:`WAKE_HOSTS`.
+        self._tried: deque[tuple[int, float]] = deque(maxlen=WAKE_HOSTS)
         #: Changes any host may take whose turn no claim has taken yet, oldest
         #: first: by generation, the turn each announced, or ``None`` for a
         #: notification that named none.
@@ -150,7 +158,7 @@ class WorkSignal:
                 del self._open[next(iter(self._open))]
             self._release(None)
             woken = self._wake(self._generation, WAKE_HOSTS)
-            kept = (self._generation, False, time.monotonic())
+            kept = (self._generation, time.monotonic())
             self._spares.extend([kept] * (WAKE_HOSTS - woken))
             return
         for key in (host, None):
@@ -167,14 +175,18 @@ class WorkSignal:
         host may take answers at once if a change it may have missed kept a
         wake-up no parked host took, and the host is then woken for that
         change, the oldest such; otherwise the wait parks as one whose host has
-        not claimed since the change, which the next empty claim may wake.
+        not claimed since the change, which the next empty claim may wake. A
+        host that still owes an answer for an open change it was woken for
+        answers at once too, taking no wake-up: its claim gives that answer, and
+        the wake-up stays for the next host. With the current token it parks,
+        and the change is passed on after :data:`CLAIM_ANSWER_S` as before.
         """
         self._expire()
         current = self.token_for(host)
         seen = self._generation
         if since != current:
             behind = self._seen(since, host)
-            if behind is None or host is None:
+            if behind is None or host is None or self._owes(host):
                 return current
             spare = self._spare_for(behind)
             if spare is not None:
@@ -245,6 +257,7 @@ class WorkSignal:
         self._woken.clear()
         self._open.clear()
         self._spares.clear()
+        self._tried.clear()
         for key in list(self._waits):
             self._release(key)
 
@@ -260,24 +273,40 @@ class WorkSignal:
                 return seen
         return None
 
+    def _owes(self, host: str) -> bool:
+        """Whether ``host`` was woken for a change that is still open, and has not answered."""
+        woken = self._woken.get(host)
+        return woken is not None and woken[0] in self._open
+
     def _spare_for(self, behind: int) -> int | None:
         """Take the oldest kept wake-up a host whose token names ``behind`` may use.
 
         Its change came after ``behind``, so the host's last claim may have
-        missed it. Dropped on the way: one older than :data:`SPARE_KEPT_S`, and
-        one whose change has closed since, its turn taken, which nobody needs.
+        missed it. Dropped on the way: those older than :data:`SPARE_KEPT_S`,
+        from the left, as each deque is kept in time order, and in one pass
+        those whose change has closed since, its turn taken, which nobody needs.
         One kept after every waiting host had tried is used though its change
         has closed: it is for a host whose claim was in flight then.
         """
         oldest = time.monotonic() - SPARE_KEPT_S
-        for spare in list(self._spares):
-            generation, tried, kept_at = spare
-            if kept_at < oldest or not (tried or generation in self._open):
-                self._spares.remove(spare)
-            elif generation > behind:
-                self._spares.remove(spare)
-                return generation
-        return None
+        for kept in (self._spares, self._tried):
+            while kept and kept[0][1] < oldest:
+                kept.popleft()
+        tried = next((spare for spare in self._tried if spare[0] > behind), None)
+        taken: int | None = None
+        spares: deque[tuple[int, float]] = deque(maxlen=OPEN_CHANGES)
+        for generation, kept_at in self._spares:
+            if generation not in self._open:
+                continue
+            if taken is None and generation > behind and (tried is None or kept_at <= tried[1]):
+                taken = generation
+            else:
+                spares.append((generation, kept_at))
+        self._spares = spares
+        if taken is None and tried is not None:
+            self._tried.remove(tried)
+            taken = tried[0]
+        return taken
 
     def _release(self, key: str | None) -> None:
         """Release every wait parked under ``key``."""
@@ -311,13 +340,14 @@ class WorkSignal:
 
         With no waiting host left that has not claimed since, the change closes:
         its turn is left to the hosts' timeouts, and to a spare wake-up for a
-        host whose claim was in flight.
+        host whose claim was in flight. Only the newest :data:`WAKE_HOSTS` such
+        are kept: that host's claim covers every change closed before it.
         """
         if generation not in self._open:
             return
         if not self._wake(generation, 1):
             del self._open[generation]
-            self._spares.append((generation, True, time.monotonic()))
+            self._tried.append((generation, time.monotonic()))
 
     def _expire(self) -> None:
         """Count a woken host that has not answered in time as having found nothing."""
