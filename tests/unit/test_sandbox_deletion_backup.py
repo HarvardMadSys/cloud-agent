@@ -904,8 +904,119 @@ def test_an_export_in_progress_holds_one_of_the_four_archive_slots(tmp_path):
     with ThreadPoolExecutor(1) as pool:
         first = pool.submit(service.prepare, identities[0])
         assert manager.started.acquire(timeout=10)
-        with pytest.raises(SessionBusy, match="four pending"):
+        with pytest.raises(SessionBusy, match="4 pending"):
             service.prepare(identities[1])
         release.set()
         assert first.result(timeout=10)["request_id"] == "delete-0"
     assert manager.exports == 1
+
+
+class _WatchedTransfers(threading.BoundedSemaphore):
+    """The host's transfers, telling a test each time a call asks for one."""
+
+    def __init__(self, value):
+        super().__init__(value)
+        self.asked = threading.Semaphore(0)
+
+    def acquire(self, blocking=True, timeout=None):
+        self.asked.release()
+        return super().acquire(blocking, timeout)
+
+    __enter__ = acquire
+
+
+@pytest.mark.parametrize("phase", ["prepare", "upload"])
+def test_an_abort_is_not_held_behind_other_sandboxes_transfers(tmp_path, monkeypatch, phase):
+    """A prepare or upload waiting for a transfer holds no lock its abort needs.
+
+    The abort answers at once. Once a transfer is free, the waiting call reads
+    the request again, finds it aborted, and neither exports nor sends it.
+    """
+    release = threading.Event()
+
+    def export(container_id, output):
+        if container_id != "container-2":
+            assert release.wait(10)
+        output.write(container_id.encode() * 1_000)
+
+    manager, service, identities = _sandboxes(tmp_path, 3, export)
+    if phase == "upload":
+        receipt = service.prepare(identities[2])
+        assert manager.started.acquire(timeout=10)
+    watched = _WatchedTransfers(deletion_backup.MAX_CONCURRENT_TRANSFERS)
+    service._transfers = watched
+    sent = []
+    with ThreadPoolExecutor(3) as pool:
+        held = [pool.submit(service.prepare, identity) for identity in identities[:2]]
+        for _ in held:
+            assert manager.started.acquire(timeout=10)
+        if phase == "prepare":
+            waiting = pool.submit(service.prepare, identities[2])
+        else:
+            waiting = pool.submit(
+                _upload,
+                service,
+                identities[2],
+                receipt,
+                monkeypatch,
+                handler=lambda request: sent.append(request) or httpx.Response(200),
+            )
+        for _ in range(3):
+            assert watched.asked.acquire(timeout=10)
+        started = time.monotonic()
+        assert service.abort(identities[2])["aborted"]
+        assert time.monotonic() - started < 5
+        assert not waiting.done()
+        release.set()
+        with pytest.raises(SessionLeaseLost, match="aborted"):
+            waiting.result(timeout=10)
+        assert [future.result(timeout=10)["request_id"] for future in held] == [
+            "delete-0",
+            "delete-1",
+        ]
+    assert manager.exports == (3 if phase == "upload" else 2)
+    assert sent == []
+
+
+def test_a_discard_meeting_another_requests_commit_is_busy_without_probing_absence(
+    archive_setup, monkeypatch
+):
+    """An archive in progress is no proof of absence.
+
+    One lock for the whole host kept a discard's absence probe from running
+    while another request's commit removed the container. The discard is now
+    refused as busy before anything is probed.
+    """
+    manager, supervisor, service, identity, spec, _members = archive_setup
+    receipt = service.prepare(identity)
+    _upload(service, identity, receipt, monkeypatch)
+    removing = threading.Event()
+    release = threading.Event()
+    remove = manager.remove_stopped_archived
+
+    def held_removal(spec, *, container_id):
+        removing.set()
+        assert release.wait(10)
+        remove(spec, container_id=container_id)
+
+    monkeypatch.setattr(manager, "remove_stopped_archived", held_removal)
+    probes = []
+    probe = supervisor.admin_deletion_target_absent
+
+    def recorded_probe(*args, **kwargs):
+        probes.append(kwargs)
+        return probe(*args, **kwargs)
+
+    monkeypatch.setattr(supervisor, "admin_deletion_target_absent", recorded_probe)
+    discard = replace(identity, request_id="discard-1", archive_key="")
+    with ThreadPoolExecutor(1) as pool:
+        committed = pool.submit(
+            service.commit, identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"]
+        )
+        assert removing.wait(10)
+        with pytest.raises(SessionBusy, match="another sandbox archive"):
+            service.discard(discard, sandbox_id=spec.sandbox_id)
+        release.set()
+        assert committed.result(timeout=10)["deleted"]
+    assert probes == []
+    assert manager.removals == 1

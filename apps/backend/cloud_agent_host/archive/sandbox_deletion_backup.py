@@ -25,7 +25,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.upload_import import forget_deleted_container_uploads
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -86,7 +86,11 @@ class SandboxDeletionBackupService:
     one request at a time: the supervisor's archive barrier refuses another.
     Other sandboxes' requests go ahead meanwhile, with at most
     :data:`MAX_CONCURRENT_TRANSFERS` exports and uploads at once and at most
-    :data:`MAX_PENDING_ARCHIVES` archives on disk.
+    :data:`MAX_PENDING_ARCHIVES` archives on disk. A transfer is waited for
+    before a request's lock is taken, never while one is held, so the locks
+    are always taken in one order (a transfer, the request's lock, the archive
+    slots) and a request's abort, commit or discard never waits behind another
+    sandbox's transfer.
     """
 
     def __init__(
@@ -221,6 +225,11 @@ class SandboxDeletionBackupService:
                     output=output,
                     max_bytes=max(0, self._max_bytes - _HASH_CHUNK_BYTES),
                 )
+                # A docker export cannot be stopped partway, so a hash that
+                # failed early is only seen once the export ends; it is raised
+                # then, before the export is made durable for nothing.
+                if outcome and isinstance(outcome[0], BaseException):
+                    raise outcome[0]
                 # The export is part of the archive the receipt names.
                 output.flush()
                 os.fsync(output.fileno())
@@ -286,12 +295,15 @@ class SandboxDeletionBackupService:
             raise SessionLeaseLost("sandbox archive checksum or size changed")
 
     @contextlib.contextmanager
-    def _archive_slot(self, request_id: str) -> Iterator[None]:
+    def _archive_slot(self, request_id: str) -> Iterator[Callable[[Path, dict[str, Any]], None]]:
         """Hold one of the host's archive slots while a new archive is exported.
 
         A prepared archive keeps its slot, counted from its receipts, until its
         request is deleted or aborted. The exports still running count too, so
         archives prepared side by side never exceed :data:`MAX_PENDING_ARCHIVES`.
+        The receipt is written with the function this yields: the archive's
+        receipt starts counting it as its export stops, in one step, so a
+        request that is finishing is never counted twice, nor not at all.
         """
         with self._slots:
             pending = len(self._exporting) + sum(
@@ -303,36 +315,76 @@ class SandboxDeletionBackupService:
                 and not (candidate / "abort.json").exists()
             )
             if pending >= MAX_PENDING_ARCHIVES:
-                raise SessionBusy("host already has four pending sandbox archives")
+                raise SessionBusy(
+                    f"host already has {MAX_PENDING_ARCHIVES} pending sandbox archives"
+                )
             self._exporting.add(request_id)
+
+        def record(path: Path, value: dict[str, Any]) -> None:
+            with self._slots:
+                self._append(path, value)
+                self._exporting.discard(request_id)
+
         try:
-            yield
+            yield record
         finally:
             with self._slots:
                 self._exporting.discard(request_id)
 
-    def prepare(self, identity: ArchiveIdentity) -> dict[str, Any]:
-        """Export a complete filesystem and native-state bundle while stopped."""
-        with self._requests.hold(identity.request_id):
-            directory = self._directory(identity)
-            if (directory / "abort.json").exists():
-                raise SessionLeaseLost("sandbox archive request was aborted")
-            if (directory / "prepare.json").exists():
-                _directory, record = self._prepared(identity)
-                if not (directory / "deleted.json").exists():
-                    self._supervisor.begin_archive(
-                        identity.thread_id,
-                        request_id=identity.request_id,
-                        generation=identity.generation,
-                        container_id=identity.expected_container_id,
-                    )
-                return dict(record["receipt"])
-            self._state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with self._archive_slot(identity.request_id):
-                return self._prepare_new(identity, directory)
+    def _prepared_receipt(self, identity: ArchiveIdentity) -> dict[str, Any] | None:
+        """A prepared request's receipt, its barrier held again; ``None`` before prepare.
 
-    def _prepare_new(self, identity: ArchiveIdentity, directory: Path) -> dict[str, Any]:
-        """Export, seal and record a request's archive; the caller holds its slot."""
+        The caller holds the request's lock.
+        """
+        directory = self._directory(identity)
+        if (directory / "abort.json").exists():
+            raise SessionLeaseLost("sandbox archive request was aborted")
+        if not (directory / "prepare.json").exists():
+            return None
+        _directory, record = self._prepared(identity)
+        if not (directory / "deleted.json").exists():
+            self._supervisor.begin_archive(
+                identity.thread_id,
+                request_id=identity.request_id,
+                generation=identity.generation,
+                container_id=identity.expected_container_id,
+            )
+        return dict(record["receipt"])
+
+    def prepare(self, identity: ArchiveIdentity) -> dict[str, Any]:
+        """Export a complete filesystem and native-state bundle while stopped.
+
+        A new export waits for one of the host's transfers before it takes the
+        request's lock, never while holding it, so the request's abort is not
+        held behind other sandboxes' transfers. Once a transfer is free the
+        request is read again: an abort, or a retry, may have finished first.
+        The wait is not cut short with :class:`SessionBusy`: the control plane
+        does not retry a refused prepare, it aborts the request for an
+        administrator, while it waits up to 30 minutes for this call.
+        """
+        with self._requests.hold(identity.request_id):
+            receipt = self._prepared_receipt(identity)
+        if receipt is not None:
+            return receipt
+        with self._transfers, self._requests.hold(identity.request_id):
+            receipt = self._prepared_receipt(identity)
+            if receipt is not None:
+                return receipt
+            self._state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with self._archive_slot(identity.request_id) as record:
+                return self._prepare_new(identity, self._directory(identity), record)
+
+    def _prepare_new(
+        self,
+        identity: ArchiveIdentity,
+        directory: Path,
+        record: Callable[[Path, dict[str, Any]], None],
+    ) -> dict[str, Any]:
+        """Export, seal and record a request's archive.
+
+        The caller holds a transfer and the request's archive slot, whose
+        ``record`` writes the receipt.
+        """
         directory.mkdir(mode=0o700, exist_ok=True)
         spec, manifest = self._supervisor.begin_archive(
             identity.thread_id,
@@ -348,20 +400,19 @@ class SandboxDeletionBackupService:
             receipt_spec = manifest["spec"]
             manifest["spec"] = {**receipt_spec, "labels": {}}
             manifest.pop("inspection", None)
-            with self._transfers:
-                docker_metadata, rootfs_sha256 = self._export(identity, spec, rootfs)
-                manifest.update(
-                    {
-                        "format": "cloud-agent-sandbox-archive-v1",
-                        "request_id": identity.request_id,
-                        "docker_inspect": docker_metadata,
-                        "rootfs_sha256": rootfs_sha256,
-                        "rootfs_size_bytes": rootfs.stat().st_size,
-                        "credentials_tmpfs_excluded": True,
-                    }
-                )
-                payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-                sha256, size_bytes = self._seal(directory, rootfs, payload)
+            docker_metadata, rootfs_sha256 = self._export(identity, spec, rootfs)
+            manifest.update(
+                {
+                    "format": "cloud-agent-sandbox-archive-v1",
+                    "request_id": identity.request_id,
+                    "docker_inspect": docker_metadata,
+                    "rootfs_sha256": rootfs_sha256,
+                    "rootfs_size_bytes": rootfs.stat().st_size,
+                    "credentials_tmpfs_excluded": True,
+                }
+            )
+            payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+            sha256, size_bytes = self._seal(directory, rootfs, payload)
             receipt = {
                 "request_id": identity.request_id,
                 "container_id": identity.expected_container_id,
@@ -369,7 +420,7 @@ class SandboxDeletionBackupService:
                 "sha256": sha256,
                 "size_bytes": size_bytes,
             }
-            self._append(
+            record(
                 directory / "prepare.json",
                 {
                     "identity": self._identity_dict(identity),
@@ -398,8 +449,17 @@ class SandboxDeletionBackupService:
         upload_url: str,
         upload_headers: dict[str, str],
     ) -> dict[str, Any]:
-        """PUT the checksum-bound immutable object using a presigned URL only."""
+        """PUT the checksum-bound immutable object using a presigned URL only.
+
+        As in :meth:`prepare`, the upload waits for a transfer before it takes
+        the request's lock, and reads the request again once it has both.
+        """
         with self._requests.hold(identity.request_id):
+            directory, record = self._prepared(identity)
+            self._match_receipt(record, sha256, size_bytes)
+            if (directory / "upload.json").exists():
+                return {**record["receipt"], "uploaded": True}
+        with self._transfers, self._requests.hold(identity.request_id):
             directory, record = self._prepared(identity)
             self._match_receipt(record, sha256, size_bytes)
             if (directory / "upload.json").exists():
@@ -433,12 +493,9 @@ class SandboxDeletionBackupService:
             if stored_bytes != size_bytes:
                 raise SandboxError("prepared sandbox archive changed on disk")
             try:
-                with (
-                    self._transfers,
-                    httpx.Client(
-                        timeout=httpx.Timeout(600, connect=30), follow_redirects=False
-                    ) as client,
-                ):
+                with httpx.Client(
+                    timeout=httpx.Timeout(600, connect=30), follow_redirects=False
+                ) as client:
                     response = client.put(
                         upload_url, headers=upload_headers, content=_archive_chunks(*pieces)
                     )
@@ -547,6 +604,11 @@ class SandboxDeletionBackupService:
                 generation=identity.generation,
                 container_id=identity.expected_container_id,
             )
+        except SessionBusy:
+            # The group is registered and busy: another request's archive, or
+            # another lifecycle operation, holds it. That proves nothing about
+            # absence, and the probe must not race that request's commit.
+            raise
         except SandboxError:
             if not self._supervisor.admin_deletion_target_absent(
                 identity.thread_id,
