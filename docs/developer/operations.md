@@ -1345,7 +1345,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, on Docker's default runtime even on a Kata host, with package scripts off and `/bin/false` as its script shell; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -1594,10 +1594,12 @@ an existing sandbox keeps its size and capacity, and a shortened terminal
 lifetime closes terminals already past it at the next sweep.
 
 Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
-no quota) and stays with it through follow-ups, restarts, snapshots and Fork. A
-positive disk limit bounds the writable layer with `--storage-opt size=`, which
-needs `overlay2` on XFS mounted with project quotas (`pquota` or `prjquota`);
-elsewhere Docker refuses to create the container.
+no quota) and stays with it through follow-ups, restarts, snapshots and Fork.
+The CPU and memory also size an agent-version download's containers and its
+check on that server, as each download starts, with no more CPUs than Docker
+counts there. A positive disk limit bounds the writable layer with
+`--storage-opt size=`, which needs `overlay2` on XFS mounted with project quotas
+(`pquota` or `prjquota`); elsewhere Docker refuses to create the container.
 
 **Set a disk limit on servers that run untrusted work.** A Kata sandbox's
 writable layer, workspace and installed files included, shares one disk with

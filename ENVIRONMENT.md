@@ -671,15 +671,17 @@ installed binary; a dist-tag (`latest`) or range (`^2.1`) fails the build.
 be updated from the admin Settings page (_Agent versions_ → _Update to …_).
 Every host downloads that exact npm release into a local image beside the
 sandbox image, checks it with one real turn against a model on loopback, and
-reports progress on its heartbeat. Once every online host holds it, new chats
-use it and existing chats keep their version; _Roll back_ returns new chats to
-the previous one. Kilo runs only its pin, a source build carrying a reviewed
-isolation patch.
+reports progress on its heartbeat. The download's containers and the check are
+sized like the host's next sandbox, by its **Container CPU** and **Container
+memory** settings as each download starts, with no more CPUs than Docker counts
+on the host. Once every online host holds it, new chats use it and existing
+chats keep their version; _Roll back_ returns new chats to the previous one.
+Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 | Variable | Notes |
 |---|---|
 | `AGENT_RUNTIME_REGISTRY_URL` | Host side of the control-plane row above: the registry a host uses before its first heartbeat answer. Default `https://registry.npmjs.org`. |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | The Docker network the download step runs on. Default `bridge`. Only npm runs there, with install scripts disabled; the packages' own scripts and the check run later with no network. Name another network only when the host's default bridge cannot reach the registry. |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | The Docker network the download step runs on. Default `bridge`. Only npm runs there, with install scripts disabled and `/bin/false` as its script shell, so a script npm would run all the same, such as a git dependency's `prepare`, fails the download instead. With no package code in it, the step runs on Docker's default runtime even on a Kata host, so any network works. The packages' own scripts and the check run later with no network, under the sandboxes' runtime. Name another network only when the host's default bridge cannot reach the registry. |
 
 Changing a pin claims that the new version's event stream still fits its adapter
 in `cloud_agent_host/runtimes/`. `tests/external/test_runtime_stream_conformance.py`
