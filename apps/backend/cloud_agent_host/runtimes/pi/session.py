@@ -46,7 +46,11 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     ) -> None:
         request_id = self._request_id("prompt")
         turn.protocol_turn_id = request_id
-        self._write_json({"id": request_id, "type": "prompt", "message": turn_input.prompt})
+        self._write_json(
+            {"id": request_id, "type": "prompt", "message": turn_input.prompt},
+            activation=turn,
+            activate=True,
+        )
 
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[PiRuntime]
@@ -106,7 +110,11 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
 
     def interrupt_turn(self, turn: JsonResidentTurn[PiRuntime]) -> None:
         """Abort the active Pi RPC turn without closing its session process."""
-        self._write_json({"id": self._request_id("abort"), "type": "abort"})
+        self._write_json(
+            {"id": self._request_id("abort"), "type": "abort"},
+            activation=turn,
+            end_activation=True,
+        )
 
     def fork_native(
         self,

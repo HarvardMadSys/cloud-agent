@@ -185,7 +185,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "model": turn_input.model,
                     "effort": turn_input.reasoning_effort,
                 },
-            }
+            },
+            activation=turn,
+            activate=True,
         )
         response = self._read_until(lambda value: value.get("id") == request_id)
         if response.get("error") is not None:
@@ -323,7 +325,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                                 if reject
                                 else {key: {"answers": values} for key, values in answers.items()}
                             },
-                        }
+                        },
+                        activation=turn,
                     )
 
                 turn.remember_question(json.dumps(native_id), questions, respond)
@@ -335,7 +338,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                             "code": -32602,
                             "message": "Invalid or stale user question request.",
                         },
-                    }
+                    },
+                    activation=turn,
                 )
             return raw_notification
         if method == "serverRequest/resolved" and params.get("threadId") == self.runtime.session_id:
@@ -451,7 +455,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                         "expectedTurnId": turn.protocol_turn_id,
                         "input": [{"type": "text", "text": pending.text}],
                     },
-                }
+                },
+                activation=turn,
             )
         except DriverError:
             turn.forget_reply(request_id)
@@ -483,7 +488,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "threadId": self.runtime.session_id,
                     "turnId": turn.protocol_turn_id,
                 },
-            }
+            },
+            activation=turn,
+            end_activation=True,
         )
 
     def fork_native(

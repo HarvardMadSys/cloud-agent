@@ -26,10 +26,12 @@ provide the same lifecycle guarantees to the threaded host runner.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
@@ -117,6 +119,121 @@ TURN_FAILED = "turn_failed"
 
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
+
+
+class StaleActivationWrite(DriverError):
+    """A write was queued by an activation that no longer owns the process."""
+
+
+class NativeProcessInput:
+    """Serialize native protocol lines and fence them to one activation.
+
+    The lock belongs to one resident process. A successor activation changes
+    ownership while holding that lock before writing its first prompt, so an
+    old answer queued behind it is refused. If an admitted write blocks long
+    enough to prevent handoff, retire the process instead of reusing an input
+    stream whose delivery state is ambiguous.
+    """
+
+    def __init__(
+        self,
+        write_line: Callable[[str], None],
+        retire: Callable[[], None],
+        *,
+        lock_timeout_s: float = 5.0,
+    ) -> None:
+        self._write_line = write_line
+        self._retire_process = retire
+        self._lock_timeout_s = lock_timeout_s
+        self._write_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._activation: object | None = None
+        self._writing_activation: object | None = None
+        self._retired = False
+        self._kill_started = False
+
+    @property
+    def retired(self) -> bool:
+        """Whether an ambiguous or failed write made this process unusable."""
+        with self._state_lock:
+            return self._retired
+
+    def write(
+        self,
+        line: str,
+        *,
+        activation: object | None = None,
+        activate: bool = False,
+        end_activation: bool = False,
+    ) -> None:
+        """Write one complete line, admitting it only for its activation."""
+        if activate and activation is None:
+            raise ValueError("an activation is required to admit a resident turn")
+        if not self._write_lock.acquire(timeout=self._lock_timeout_s):
+            self._retire()
+            raise DriverError("resident process input stayed blocked; process was retired")
+        try:
+            with self._state_lock:
+                if self._retired:
+                    raise DriverError("resident process input is retired")
+                if activate:
+                    self._activation = activation
+                elif activation is not None and self._activation is not activation:
+                    raise StaleActivationWrite("resident activation no longer owns process input")
+                self._writing_activation = activation
+            try:
+                self._write_line(line)
+            except Exception:
+                self._retire()
+                raise
+            finally:
+                with self._state_lock:
+                    if self._writing_activation is activation:
+                        self._writing_activation = None
+                if end_activation and activation is not None:
+                    self.end_activation(activation)
+        finally:
+            self._write_lock.release()
+
+    def end_activation(self, activation: object) -> None:
+        """Fence queued writes from an activation that has ended."""
+        retire = False
+        with self._state_lock:
+            if self._activation is activation:
+                self._activation = None
+            if self._writing_activation is activation:
+                # An admitted write may still be buffered in the pipe after
+                # ownership ends, so this process cannot serve a successor.
+                retire = True
+        if retire:
+            self._retire()
+
+    def close_input(self, close_stdin: Callable[[], None]) -> None:
+        """Close stdin only after writers drain, retiring a stuck process."""
+        if not self._write_lock.acquire(timeout=self._lock_timeout_s):
+            self._retire()
+            return
+        try:
+            with self._state_lock:
+                self._retired = True
+                self._activation = None
+            try:
+                close_stdin()
+            except Exception:
+                self._retire()
+                raise
+        finally:
+            self._write_lock.release()
+
+    def _retire(self) -> None:
+        """Poison first, then kill once so no later activation can reuse input."""
+        with self._state_lock:
+            self._retired = True
+            if self._kill_started:
+                return
+            self._kill_started = True
+        with contextlib.suppress(Exception):
+            self._retire_process()
 
 
 class SessionStateUnavailable(DriverError):
@@ -374,26 +491,38 @@ class HarnessTurn(Generic[_RuntimeT]):
             self._questions[request_id] = pending
             self._question_records[native_key] = pending
 
-    def _clear_questions(self) -> None:
+    def _clear_questions(self, *, invalidate_activation: bool = True) -> None:
         with self._questions_lock:
             self._questions_closed = True
             self._questions.clear()
             self._question_records.clear()
             self._answer_claims.clear()
+        if invalidate_activation:
+            end_activation = getattr(self._session, "end_activation", None)
+            if callable(end_activation):
+                end_activation(self)
 
-    def forget_question(self, native_key: str) -> None:
+    def forget_question(self, native_key: str, *, expected: _PendingQuestion | None = None) -> None:
         """Drop the request the CLI resolved or withdrew itself."""
         with self._questions_lock:
+            if expected is not None and self._question_records.get(native_key) is not expected:
+                return
             request_id = self._question_keys.get(native_key)
             if request_id is not None:
                 self._questions.pop(request_id, None)
             self._question_records.pop(native_key, None)
 
-    def _restore_question(self, native_key: str) -> None:
+    def _restore_question(
+        self, native_key: str, *, expected: _PendingQuestion | None = None
+    ) -> None:
         """A bridge POST failed: offer a fresh token unless the CLI resolved it meanwhile."""
         with self._questions_lock:
             pending = self._question_records.get(native_key)
-            if self._questions_closed or pending is None:
+            if (
+                self._questions_closed
+                or pending is None
+                or (expected is not None and pending is not expected)
+            ):
                 return
             request_id = uuid.uuid4().hex
             restored = _PendingQuestion(
@@ -452,11 +581,17 @@ class HarnessTurn(Generic[_RuntimeT]):
                         )
                     ):
                         return InputOutcome(False, INPUT_REFUSED)
-            self._questions.pop(request_id)
             native_key = next(
                 (key for key, question in self._question_records.items() if question is pending),
-                "",
+                None,
             )
+            if (
+                not isinstance(native_key, str)
+                or not native_key
+                or self._question_keys.get(native_key) != request_id
+            ):
+                return InputOutcome(False, INPUT_REFUSED)
+            self._questions.pop(request_id)
             token = object()
             self._answer_claims.add(token)
             return _QuestionAnswerClaim(
@@ -486,6 +621,8 @@ class HarnessTurn(Generic[_RuntimeT]):
             self._answer_claims.remove(claim.token)
         try:
             claim.pending.respond(claim.answers, claim.reject)
+        except StaleActivationWrite:
+            return InputOutcome(False, INPUT_TURN_ENDED)
         except (DriverError, OSError):
             # A write can fail after the kernel accepted a prefix. Keep this
             # request consumed; automatically offering it again could deliver
@@ -590,6 +727,10 @@ class HarnessSession(Generic[_RuntimeT]):
     def turn_finished(self) -> None:
         """A settled turn leaves the live session ready for another turn."""
         return
+
+    def end_activation(self, turn: HarnessTurn[Any]) -> None:
+        """Fence future native writes from one completed activation."""
+        del turn
 
     def close(self) -> None:
         """Mark a session closed; concrete transports release their process."""
@@ -751,24 +892,29 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         # one native steer for this exact turn, including concurrent retries.
         self._input_receipts: dict[str, _InputReceipt] = {}
         self._input_receipts_lock = threading.Lock()
-        self._question_commands: dict[str, str] = {}
+        self._question_commands: dict[str, tuple[str, _PendingQuestion]] = {}
 
     def track_question_reply(self, command_id: str, native_key: str) -> None:
         """Remember a bridge command whose failure makes its question retryable."""
+        with self._questions_lock:
+            pending = self._question_records.get(native_key)
+        if pending is None:
+            return
         with self._replies_lock:
-            self._question_commands[command_id] = native_key
+            self._question_commands[command_id] = (native_key, pending)
 
     def settle_question_reply(self, value: dict[str, Any]) -> None:
         """Resolve bridge acknowledgements without waiting inside either turn lock."""
         if value.get("bridge") not in {"question_answered", "command_error"}:
             return
         with self._replies_lock:
-            native_key = self._question_commands.pop(str(value.get("id") or ""), None)
-        if native_key is not None:
+            reply = self._question_commands.pop(str(value.get("id") or ""), None)
+        if reply is not None:
+            native_key, pending = reply
             if value.get("bridge") == "command_error":
-                self._restore_question(native_key)
+                self._restore_question(native_key, expected=pending)
             else:
-                self.forget_question(native_key)
+                self.forget_question(native_key, expected=pending)
 
     def raw_lines(self) -> Iterator[str]:
         """Yield this activation's protocol lines through its settling one."""
@@ -906,8 +1052,13 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if self._cancelled:
             return
         self._cancelled = True
-        self._clear_questions()
-        self._session.interrupt_turn(self)
+        self._clear_questions(invalidate_activation=False)
+        try:
+            self._session.interrupt_turn(self)
+        finally:
+            end_activation = getattr(self._session, "end_activation", None)
+            if callable(end_activation):
+                end_activation(self)
 
     def wait(self) -> TurnResult:
         """Drain the activation to its settling line and return its result."""
@@ -953,21 +1104,38 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         # A mid-turn message is written from the sandbox manager's request thread while
         # the turn's own thread may be interrupting: one line at a time.
         self._request_lock = threading.Lock()
-        self._write_lock = threading.Lock()
+        self._input_writer: NativeProcessInput | None = None
 
     def _request_id(self, prefix: str = "req") -> str:
         with self._request_lock:
             self._request_sequence += 1
             return f"{prefix}-{self._request_sequence}"
 
-    def _write_json(self, value: dict[str, Any]) -> None:
-        if self._process is None:
+    def _write_json(
+        self,
+        value: dict[str, Any],
+        *,
+        activation: JsonResidentTurn[_LiveRuntimeT] | None = None,
+        activate: bool = False,
+        end_activation: bool = False,
+    ) -> None:
+        if self._process is None or self._input_writer is None:
             raise DriverError("resident process has not started")
         try:
-            with self._write_lock:
-                self._process.write_line(json.dumps(value, separators=(",", ":")))
+            self._input_writer.write(
+                json.dumps(value, separators=(",", ":")),
+                activation=activation,
+                activate=activate,
+                end_activation=end_activation,
+            )
         except OSError as exc:
             raise DriverError(f"resident process is gone: {exc}") from exc
+
+    def end_activation(self, turn: HarnessTurn[Any]) -> None:
+        """Fence writes queued by ``turn`` before another prompt is admitted."""
+        writer = self._input_writer
+        if writer is not None:
+            writer.end_activation(turn)
 
     def inject_input(
         self, turn: JsonResidentTurn[_LiveRuntimeT], pending: PendingInput
@@ -1044,6 +1212,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             env.update(extra_env)
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, env)
+            self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort
@@ -1071,7 +1240,11 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             reasoning_effort=turn_input.reasoning_effort,
         )
         turn = self._new_turn()
-        self._start_protocol_turn(turn_input, turn)
+        try:
+            self._start_protocol_turn(turn_input, turn)
+        except Exception:
+            self.end_activation(turn)
+            raise
         self._live_turn = turn
         return turn
 
@@ -1119,7 +1292,13 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
 
     def process_alive(self) -> bool:
         """Whether the resident process is still running and the session open."""
-        return not self._closed and self._process is not None and self._process.poll() is None
+        return (
+            not self._closed
+            and self._process is not None
+            and self._process.poll() is None
+            and self._input_writer is not None
+            and not self._input_writer.retired
+        )
 
     def stderr_text(self) -> str:
         """Return the resident process's retained stderr tail."""
@@ -1133,6 +1312,9 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         """Close the session and end its resident process."""
         self._closed = True
         if self._process is not None:
-            self._process.close_stdin()
+            if self._input_writer is not None:
+                self._input_writer.close_input(self._process.close_stdin)
+            else:
+                self._process.close_stdin()
             self._process.kill()
             self._process.wait()

@@ -66,7 +66,7 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
             stopping.join(timeout=2)
     assert not answering.is_alive() and not stopping.is_alive()
     assert errors == []
-    assert outcomes == [InputOutcome(False, "turn_ended")]
+    assert outcomes == [InputOutcome(True)]
     assert manager.stop_count == 1
     assert supervisor.pending_questions("athr_source", owner="attempt:1") == []
     assert supervisor.answer_question(

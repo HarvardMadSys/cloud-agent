@@ -23,6 +23,7 @@ from cloud_agent_host.drivers import (
     InputOutcome,
     LaunchContext,
     LiveDriver,
+    NativeProcessInput,
     PendingInput,
     TurnInput,
     TurnResult,
@@ -247,8 +248,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if self._cancelled:
             return
         self._cancelled = True
-        self._clear_questions()
-        self._session.interrupt_turn()
+        self._clear_questions(invalidate_activation=False)
+        try:
+            self._session.interrupt_turn(self)
+        finally:
+            self._session.end_activation(self)
 
     def _track_questions(self, record: dict[str, Any]) -> None:
         """Hold native questions and plan approval until the turn's owner answers."""
@@ -381,7 +385,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                         "response": response,
                     },
                 }
-            )
+            ),
+            activation=self,
         )
 
     def _track_tool_calls(self, record: dict[str, Any]) -> None:
@@ -425,7 +430,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     def _write_input(self, pending: PendingInput) -> bool:
         """Write one held message; one the CLI cannot take goes as the next turn."""
         try:
-            self._session.send_to_turn(pending.text)
+            self._session.send_to_turn(self, pending.text)
         except (OSError, DriverError):
             with self._input_lock:
                 if pending in self._written:
@@ -529,18 +534,35 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._claude_tasks = SessionTasks()
         # The turn's prompt, an interrupt and a mid-turn message can come from
         # different threads; stdin takes them one whole line at a time.
-        self._write_lock = threading.Lock()
+        self._input_writer: NativeProcessInput | None = None
 
-    def _write_line(self, line: str) -> None:
-        assert self._process is not None
-        with self._write_lock:
-            self._process.write_line(line)
+    def _write_line(
+        self,
+        line: str,
+        *,
+        activation: ClaudeCodeLiveTurn | None = None,
+        activate: bool = False,
+        end_activation: bool = False,
+    ) -> None:
+        if self._process is None or self._input_writer is None:
+            raise DriverError("Claude resident process is not started")
+        self._input_writer.write(
+            line,
+            activation=activation,
+            activate=activate,
+            end_activation=end_activation,
+        )
 
-    def send_to_turn(self, text: str) -> None:
+    def end_activation(self, turn: HarnessTurn[Any]) -> None:
+        """Fence writes queued by ``turn`` before another prompt is admitted."""
+        if self._input_writer is not None:
+            self._input_writer.end_activation(turn)
+
+    def send_to_turn(self, turn: ClaudeCodeLiveTurn, text: str) -> None:
         """Write one more user message to the running process (see ``inject``)."""
         if self._process is None or not self.process_alive():
             raise DriverError("Claude resident process is not alive")
-        self._write_line(self.runtime.user_message_line(text))
+        self._write_line(self.runtime.user_message_line(text), activation=turn)
 
     def next_line(self, timeout: float | None) -> str | None:
         """The next stdout line, ``None`` at its end; ``queue.Empty`` on timeout."""
@@ -587,7 +609,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             kind = record.get("type")
             if not interrupted and kind == "system" and record.get("subtype") == "init":
                 with contextlib.suppress(DriverError, OSError):
-                    self.interrupt_turn()
+                    self.interrupt_turn(None)
                 interrupted = True
             elif kind == "control_response":
                 acknowledged = True
@@ -640,15 +662,23 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 "(model_switch=restart)"
             )
         assert self._process is not None
+        turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
         try:
-            self._write_line(self.runtime.user_message_line(turn_input.prompt))
+            self._write_line(
+                self.runtime.user_message_line(turn_input.prompt),
+                activation=turn,
+                activate=True,
+            )
         except OSError as exc:
             # A broken pipe is the resident process having died idle. One
             # typed refusal, so the caller's fallback ladder catches it the
             # same way it catches every other driver refusal.
             raise DriverError(f"resident process is gone: {exc}") from exc
-        self._live_turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
-        return self._live_turn
+        except Exception:
+            self.end_activation(turn)
+            raise
+        self._live_turn = turn
+        return turn
 
     def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
         """Spawn and probe the resident transport without injecting a prompt."""
@@ -669,6 +699,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             )
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, env)
+            self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort
@@ -702,20 +733,22 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             # turns keep their resident process.
             self.retire_after_turn = True
 
-    def interrupt_turn(self) -> None:
+    def interrupt_turn(self, turn: ClaudeCodeLiveTurn | None) -> None:
         """Interrupt only the active query over the pinned control protocol."""
         if self._process is None or not self.process_alive():
             raise DriverError("Claude resident process is not alive")
-        self._write_line(
-            json.dumps(
-                {
-                    "type": "control_request",
-                    "request_id": f"interrupt-{id(self._live_turn)}",
-                    "request": {"subtype": "interrupt"},
-                },
-                separators=(",", ":"),
-            )
+        line = json.dumps(
+            {
+                "type": "control_request",
+                "request_id": f"interrupt-{id(turn) if turn is not None else 'unowned'}",
+                "request": {"subtype": "interrupt"},
+            },
+            separators=(",", ":"),
         )
+        if turn is None:
+            self._write_line(line)
+        else:
+            self._write_line(line, activation=turn, end_activation=True)
 
     def process_alive(self) -> bool:
         """Whether the resident process is spawned and still running.
@@ -724,7 +757,13 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         whose process died idle (or never spawned) restarts, and calling that
         restart ``hot`` would make the hit-rate lie.
         """
-        return not self._closed and self._process is not None and self._process.poll() is None
+        return (
+            not self._closed
+            and self._process is not None
+            and self._process.poll() is None
+            and self._input_writer is not None
+            and not self._input_writer.retired
+        )
 
     def close(self) -> None:
         """End the session: EOF stdin, the kill backstop, and the reap.
@@ -742,7 +781,10 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             # a full pipe does not turn the grace period into a forced kill.
             self._stdout.close(drain=True)
         if self._process is not None:
-            self._process.close_stdin()
+            if self._input_writer is not None:
+                self._input_writer.close_input(self._process.close_stdin)
+            else:
+                self._process.close_stdin()
             # A result event can precede Claude's asynchronous JSONL flush.
             # Killing immediately after EOF loses the last assistant message;
             # native resume then substitutes "No response requested.". Allow

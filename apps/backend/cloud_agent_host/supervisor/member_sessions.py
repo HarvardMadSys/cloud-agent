@@ -730,9 +730,9 @@ class MemberSessions:
         """Answer the owner's current turn; never retain replies for another turn.
 
         Claim under the lifecycle lock, then release it before native transport
-        I/O. Recheck the same turn afterward so a delayed write cannot mutate a
-        replacement activation. The turn consumes the request at claim time,
-        fencing duplicate submissions while the pipe write is blocked.
+        I/O. The process-scoped writer fences delivery against replacement; an
+        in-flight write at activation end retires the process. The turn consumes
+        the request at claim time, fencing duplicate submissions while blocked.
         """
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
@@ -741,11 +741,7 @@ class MemberSessions:
             claim = turn.claim_question_answer(request_id, answers, reject=reject)
             if isinstance(claim, InputOutcome):
                 return claim
-        outcome = turn.deliver_question_answer(claim)
-        with self._state.lock:
-            if self._question_turn(thread_id, owner) is not turn:
-                return InputOutcome(False, INPUT_TURN_ENDED)
-        return outcome
+        return turn.deliver_question_answer(claim)
 
     def abort_turn(
         self,
