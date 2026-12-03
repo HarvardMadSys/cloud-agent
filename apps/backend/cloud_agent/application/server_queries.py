@@ -93,6 +93,12 @@ class ServerQueries:
             reasons.append(
                 {"code": "provider_unavailable", "message": "Provider is not configured."}
             )
+        # Periodic checks pause while the provider refuses the account's
+        # credential. That cause comes before the stale observation it leads
+        # to, because a server's card shows its first reason.
+        rejected = row.get("connection_status") == CONNECTION_REJECTED
+        if rejected and not terminal:
+            reasons.append(dict(CREDENTIAL_REJECTED_REASON))
         if row.get("observation_error") and row.get("observed_state") not in {
             "terminated",
             "absent",
@@ -100,11 +106,6 @@ class ServerQueries:
             reasons.append(
                 {"code": "observation_stale", "message": "Resource observation needs refresh."}
             )
-        # Periodic checks pause while the provider refuses the account's
-        # credential; say so, and why, instead of only that data is stale.
-        rejected = row.get("connection_status") == CONNECTION_REJECTED
-        if rejected and not terminal:
-            reasons.append(dict(CREDENTIAL_REJECTED_REASON))
         if not terminal and caps:
             self._lifecycle_actions(
                 row, caps, actions, reasons, autoscaling_owned=autoscaling_owned

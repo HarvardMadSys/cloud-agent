@@ -202,7 +202,12 @@ def test_a_server_whose_account_is_rejected_says_so_and_promises_no_checks():
     rejected = _view(connection_status="rejected", connection_revision=3)
     verified = _view(connection_status="verified", connection_revision=3)
 
-    assert "credential_rejected" in [reason["code"] for reason in rejected["blocked_reasons"]]
+    # The cause leads, ahead of the stale observation it explains: a server's
+    # card shows only its first reason.
+    assert [reason["code"] for reason in rejected["blocked_reasons"]][:2] == [
+        "credential_rejected",
+        "observation_stale",
+    ]
     assert rejected["check_interval_seconds"] is None
     assert "credential_rejected" not in [reason["code"] for reason in verified["blocked_reasons"]]
     assert verified["check_interval_seconds"] == 120
