@@ -157,6 +157,41 @@ def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path)
 
 
 @pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/security-advisories",
+        "/repos/owner/repo/security-advisories/GHSA-xxxx-xxxx-xxxx",
+        "/repos/owner/repo/code-scanning/alerts",
+        "/repos/owner/repo/CODE-SCANNING/analyses/4",
+        "/repos/owner/repo/dependabot/alerts",
+        "/repos/owner/repo/dependabot/alerts/2",
+        "/repos/owner/repo/vulnerability-alerts",
+    ],
+)
+def test_a_security_alert_or_advisory_is_refused_as_one(path):
+    """Not as administration or secrets, which would send the agent looking elsewhere."""
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's security alerts and advisories are not relayed"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/hooks",
+        "/repos/owner/repo/dependabot/secrets",
+        "/repos/owner/repo/dependabot/secrets/TOKEN",
+        "/repos/owner/repo/secret-scanning/alerts",
+        "/repos/owner/repo/environments/prod/secrets",
+    ],
+)
+def test_a_read_of_administration_or_secrets_is_refused_as_one(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's administration and secrets are not relayed"
+
+
+@pytest.mark.parametrize(
     ("method", "path"),
     [
         # Read with ``\`` as ``/`` and dot segments resolved, these are

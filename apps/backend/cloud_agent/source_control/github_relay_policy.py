@@ -10,8 +10,8 @@ the owner's GitHub token (``CREDENTIAL``). A request that is not about that
 repository is forwarded with no credential at all (``ANONYMOUS``), so an agent
 can still read public repositories and pages, but as nobody. A request that
 targets the conversation's repository and is not allowed is refused
-(``REFUSE``): a repository's administration, its secrets and branch deletion
-stay out of reach.
+(``REFUSE``): a repository's administration, its secrets, its security alerts
+and advisories, and branch deletion stay out of reach.
 
 The repository check is the whole reason the user's token may be used here.
 GitHub cannot narrow a user token to one repository, so this module does.
@@ -106,43 +106,58 @@ _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
     )
 )
 
-#: Reads the owner's token may not make even in its own repository: they
-#: describe or reach the repository's administration and secrets.
+
+def _denied(*paths: str) -> re.Pattern[str]:
+    """A read of any of ``paths``, or of anything under one."""
+    return re.compile(rf"^/({'|'.join(paths)})(\.[^/]*)?(/|$)", re.IGNORECASE)
+
+
+#: Reads the owner's token may not make even in its own repository, each with
+#: the reason the agent is told. The first that matches gives it.
 #:
 #: The decision reads the decoded path, so a name GitHub receives as one
 #: escaped segment (an environment ``prod%2Feu``, a branch ``release%2F1.x``)
 #: arrives here as several: a name in a denied path matches ``.+``, never
 #: ``[^/]+``. A denied word also matches with a format suffix (``hooks.json``),
 #: which GitHub's router may accept, and in any letter case.
-_DENIED_READS = (
-    r"hooks",
-    r"keys",
-    r"invitations",
-    r"collaborators/.+/permission",
-    r"actions/(organization-)?(secrets|variables)",
-    r"actions/(permissions|runners|oidc)",
-    r"secrets",
-    r"variables",
-    r"environments",
-    r"dependabot",
-    r"codespaces/secrets",
-    r"secret-scanning",
-    # Unpublished vulnerability data: draft advisories and the alerts that
-    # describe what is exploitable here. No pull request's work reads them.
-    r"security-advisories",
-    r"code-scanning",
-    r"vulnerability-alerts",
-    r"branches/.+/protection",
-    r"rulesets",
-    r"rules/branches",
-    r"autolinks",
-    r"pages/deployments",
-    r"deployments/.+/statuses",
+_DENIED_READS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        # They describe or reach the repository's administration and secrets.
+        _denied(
+            r"hooks",
+            r"keys",
+            r"invitations",
+            r"collaborators/.+/permission",
+            r"actions/(organization-)?(secrets|variables)",
+            r"actions/(permissions|runners|oidc)",
+            r"secrets",
+            r"variables",
+            r"environments",
+            r"dependabot/secrets",
+            r"codespaces/secrets",
+            r"secret-scanning",
+            r"branches/.+/protection",
+            r"rulesets",
+            r"rules/branches",
+            r"autolinks",
+            r"pages/deployments",
+            r"deployments/.+/statuses",
+        ),
+        "a repository's administration and secrets are not relayed",
+    ),
+    (
+        # Unpublished vulnerability data: draft advisories and the alerts that
+        # describe what is exploitable here. No pull request's work reads them.
+        _denied(r"security-advisories", r"code-scanning", r"dependabot", r"vulnerability-alerts"),
+        "a repository's security alerts and advisories are not relayed",
+    ),
 )
-_READ_DENYLIST = re.compile(
-    rf"^/({'|'.join(_DENIED_READS)})(\.[^/]*)?(/|$)",
-    re.IGNORECASE,
-)
+
+
+def _denied_read(rest: str) -> str | None:
+    """Why a read of ``rest`` in the conversation's repository is refused; ``None`` if not."""
+    return next((reason for denied, reason in _DENIED_READS if denied.match(rest)), None)
+
 
 #: Non-repository endpoints answered with the owner's token: who am I, and how
 #: much quota is left. ``gh`` asks both before it does anything.
@@ -212,10 +227,9 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         # names cannot hold one, so this is every backslash in the path.
         return Decision(Outcome.REFUSE, "a backslash in a path is not relayed")
     if method in {"GET", "HEAD"}:
-        if _READ_DENYLIST.match(rest):
-            return Decision(
-                Outcome.REFUSE, "a repository's administration and secrets are not relayed"
-            )
+        refusal = _denied_read(rest)
+        if refusal is not None:
+            return Decision(Outcome.REFUSE, refusal)
         return Decision(Outcome.CREDENTIAL)
     for methods, pattern in _WRITE_ALLOWLIST:
         if method in methods and pattern.match(rest):
