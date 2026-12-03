@@ -12,8 +12,7 @@ import uuid
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_schema_upgrade import store as store
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -41,10 +40,12 @@ async def _child(conn, parent_id, child_id, state):
     )
 
 
-async def test_upgrade_preserves_pending_jobs_and_rollback_restores_dependency_states(store):
-    first = await _create_job(store)
-    ready_parent = await _create_job(store)
-    lost_parent = await _create_job(store)
+async def test_upgrade_preserves_pending_jobs_and_rollback_restores_dependency_states(
+    upgrade_store,
+):
+    first = await _create_job(upgrade_store)
+    ready_parent = await _create_job(upgrade_store)
+    lost_parent = await _create_job(upgrade_store)
     config = db_config()
     downgrade_to(config, "0004_residency_on_membership")
     conn = await asyncpg.connect(**config)
@@ -91,8 +92,8 @@ async def test_upgrade_preserves_pending_jobs_and_rollback_restores_dependency_s
     apply_migrations(config)
 
 
-async def test_rollback_refuses_a_queue_the_old_scheduler_could_run_out_of_order(store):
-    first = await _create_job(store)
+async def test_rollback_refuses_a_queue_the_old_scheduler_could_run_out_of_order(upgrade_store):
+    first = await _create_job(upgrade_store)
     config = db_config()
     conn = await asyncpg.connect(**config)
     try:
@@ -466,9 +467,9 @@ async def test_a_blocked_goal_with_no_message_still_says_why_it_stopped(
     assert await _goal_pause(at_0019, thread_id) == ("paused", reason, detail)
 
 
-async def test_the_upgraded_schema_has_the_wakeup_queue_and_its_partial_indexes(store):
+async def test_the_upgraded_schema_has_the_wakeup_queue_and_its_partial_indexes(upgrade_store):
     """The scheduling obligation is a row, and the two hot lookups are partial."""
-    await _create_job(store)
+    await _create_job(upgrade_store)
     config = db_config()
 
     conn = await asyncpg.connect(**config)
@@ -497,9 +498,9 @@ async def test_the_upgraded_schema_has_the_wakeup_queue_and_its_partial_indexes(
     assert "'owner'::text" in trigger_check and "'finish'::text" in trigger_check
 
 
-async def test_the_old_blocked_columns_are_gone(store):
+async def test_the_old_blocked_columns_are_gone(upgrade_store):
     """``blocked`` is a pause reason now; nothing writes a streak any more."""
-    await _create_job(store)
+    await _create_job(upgrade_store)
 
     conn = await asyncpg.connect(**db_config())
     try:
@@ -518,9 +519,9 @@ async def test_the_old_blocked_columns_are_gone(store):
     assert "goal_repairs_used" in columns
 
 
-async def test_the_previous_releases_conversation_round_trips_with_no_goal(store):
+async def test_the_previous_releases_conversation_round_trips_with_no_goal(upgrade_store):
     """A conversation the previous release wrote upgrades with no goal at all."""
-    job = await _create_job(store)
+    job = await _create_job(upgrade_store)
     config = db_config()
     try:
         await _round_trip(config, job)

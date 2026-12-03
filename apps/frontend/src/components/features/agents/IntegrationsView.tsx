@@ -372,7 +372,10 @@ export function IntegrationsView({
   );
   useEffect(() => {
     if (!githubUnavailable) return undefined;
-    const timer = window.setInterval(() => void load({ quiet: true }), SOURCE_CONTROL_RECHECK_MS);
+    const timer = window.setInterval(
+      () => document.hidden || void load({ quiet: true }),
+      SOURCE_CONTROL_RECHECK_MS,
+    );
     return () => window.clearInterval(timer);
   }, [githubUnavailable, load]);
 

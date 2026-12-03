@@ -31,12 +31,10 @@ from typing import Any
 
 import asyncpg
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.support.db import db as db, db_config
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.db import db_config
 
 from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -45,83 +43,82 @@ _OWNER = "user-1"
 _OTHER = "user-2"
 
 
-@pytest_asyncio.fixture
-async def store(db):
-    """Everything this test needs, to create a job."""
-    return Storage(db)
-
-
-@pytest_asyncio.fixture
-async def queries(db):
-    """The capability under test, on the repository that owns it."""
-    return PostgresConversationQueries(db)
-
-
 # ── Ownership ─────────────────────────────────────────────────────────
 
 
-async def test_a_job_is_only_read_by_its_owner(store, queries: PostgresConversationQueries) -> None:
+async def test_a_job_is_only_read_by_its_owner(
+    conversation_store, conversation_queries: PostgresConversationQueries
+) -> None:
     """Another user's id answers nothing, and answers it as absence."""
-    job = await _create_job(store)
+    job = await _create_job(conversation_store)
 
-    assert await queries.get_job(job["id"]) is not None
-    assert await queries.get_thread_for_job(job_id=job["id"], user_id=_OWNER) is not None
-    assert await queries.get_thread_for_job(job_id=job["id"], user_id=_OTHER) is None
+    assert await conversation_queries.get_job(job["id"]) is not None
+    assert (
+        await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OWNER) is not None
+    )
+    assert await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OTHER) is None
 
 
 async def test_ownership_is_answered_as_the_full_job_read_answers_it(
-    store, queries: PostgresConversationQueries, db
+    conversation_store, conversation_queries: PostgresConversationQueries, conversation_db
 ) -> None:
     """The narrow check refuses what the full read's fields refuse, and nothing else."""
-    job = await _create_job(store, user_id=_OWNER)
+    job = await _create_job(conversation_store, user_id=_OWNER)
 
     def owned(row: dict[str, Any] | None, user_id: str) -> bool:
         return row is not None and row["user_id"] == user_id and row.get("deleted_at") is None
 
     for user_id in (_OWNER, _OTHER):
-        assert await queries.owns_job(job_id=job["id"], user_id=user_id) == owned(
-            await queries.get_job(job["id"]), user_id
+        assert await conversation_queries.owns_job(job_id=job["id"], user_id=user_id) == owned(
+            await conversation_queries.get_job(job["id"]), user_id
         )
-    assert await queries.owns_job(job_id=job["id"], user_id=_OWNER) is True
-    assert await queries.owns_job(job_id=job["id"], user_id=_OTHER) is False
-    assert await queries.owns_job(job_id="ajob_missing", user_id=_OWNER) is False
+    assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is True
+    assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OTHER) is False
+    assert await conversation_queries.owns_job(job_id="ajob_missing", user_id=_OWNER) is False
 
-    async with db.acquire() as conn:
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
-    assert owned(await queries.get_job(job["id"]), _OWNER) is False
-    assert await queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
+    assert owned(await conversation_queries.get_job(job["id"]), _OWNER) is False
+    assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
 
 
-async def test_an_unknown_job_answers_nothing(queries: PostgresConversationQueries) -> None:
+async def test_an_unknown_job_answers_nothing(
+    conversation_queries: PostgresConversationQueries,
+) -> None:
     """Absence and refusal are the same answer, which callers rely on."""
-    assert await queries.get_job("ajob_does_not_exist") is None
-    assert await queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER) is None
+    assert await conversation_queries.get_job("ajob_does_not_exist") is None
+    assert (
+        await conversation_queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER)
+        is None
+    )
 
 
 async def test_the_job_list_is_scoped_to_its_owner(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """Two users, one page each: neither sees the other's job."""
-    mine = await _create_job(store, user_id=_OWNER, task_prompt="mine")
-    theirs = await _create_job(store, user_id=_OTHER, task_prompt="theirs")
+    mine = await _create_job(conversation_store, user_id=_OWNER, task_prompt="mine")
+    theirs = await _create_job(conversation_store, user_id=_OTHER, task_prompt="theirs")
 
-    mine_page = [row["id"] for row in await queries.list_jobs(user_id=_OWNER)]
-    theirs_page = [row["id"] for row in await queries.list_jobs(user_id=_OTHER)]
+    mine_page = [row["id"] for row in await conversation_queries.list_jobs(user_id=_OWNER)]
+    theirs_page = [row["id"] for row in await conversation_queries.list_jobs(user_id=_OTHER)]
 
     assert mine["id"] in mine_page and theirs["id"] not in mine_page
     assert theirs["id"] in theirs_page and mine["id"] not in theirs_page
 
 
 async def test_the_job_list_narrows_to_one_repo(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """``repo`` is how the sidebar pages a single project past the global window."""
-    here = await _create_job(store, repo="org/here")
-    there = await _create_job(store, repo="org/there")
+    here = await _create_job(conversation_store, repo="org/here")
+    there = await _create_job(conversation_store, repo="org/there")
 
-    page = [row["id"] for row in await queries.list_jobs(user_id=_OWNER, repo="org/here")]
+    page = [
+        row["id"] for row in await conversation_queries.list_jobs(user_id=_OWNER, repo="org/here")
+    ]
 
     assert here["id"] in page
     assert there["id"] not in page
@@ -131,44 +128,45 @@ async def test_the_job_list_narrows_to_one_repo(
 
 
 async def test_projects_group_by_repo_and_stay_scoped(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """A repo only somebody else has run in is not this user's project."""
-    await _create_job(store, user_id=_OWNER, repo="org/mine")
-    await _create_job(store, user_id=_OWNER, repo="org/mine")
-    await _create_job(store, user_id=_OTHER, repo="org/theirs")
+    await _create_job(conversation_store, user_id=_OWNER, repo="org/mine")
+    await _create_job(conversation_store, user_id=_OWNER, repo="org/mine")
+    await _create_job(conversation_store, user_id=_OTHER, repo="org/theirs")
 
-    projects = await queries.list_projects(user_id=_OWNER)
+    projects = await conversation_queries.list_projects(user_id=_OWNER)
 
     assert [row["repo"] for row in projects] == ["org/mine"]
     assert projects[0]["task_count"] == 2
 
 
 async def test_an_archived_project_leaves_the_default_list(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """The archive filter is applied to the thread, not to the jobs."""
-    job = await _create_job(store, repo="org/archived")
-    await store.conversation_commands.set_thread_archived(
+    job = await _create_job(conversation_store, repo="org/archived")
+    await conversation_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=_OWNER, archived=True
     )
 
-    assert await queries.list_projects(user_id=_OWNER) == []
-    assert [row["repo"] for row in await queries.list_projects(user_id=_OWNER, archived=True)] == [
-        "org/archived"
-    ]
+    assert await conversation_queries.list_projects(user_id=_OWNER) == []
+    assert [
+        row["repo"]
+        for row in await conversation_queries.list_projects(user_id=_OWNER, archived=True)
+    ] == ["org/archived"]
 
 
 # ── Paged reads ───────────────────────────────────────────────────────
 
 
 async def test_a_conversation_page_carries_its_own_thread(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """The page is complete conversations, keyed by the thread they belong to."""
-    job = await _create_job(store, task_prompt="a conversation")
+    job = await _create_job(conversation_store, task_prompt="a conversation")
 
-    page = await queries.list_conversations(user_id=_OWNER)
+    page = await conversation_queries.list_conversations(user_id=_OWNER)
 
     # A conversation carries its thread's identity and its latest turn.
     assert "conversations" in page and "next_cursor" in page
@@ -176,33 +174,35 @@ async def test_a_conversation_page_carries_its_own_thread(
 
 
 async def test_a_conversation_page_stays_scoped(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """Another user's conversation is not in this user's page."""
-    await _create_job(store, user_id=_OTHER, task_prompt="not mine")
+    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
 
-    page = await queries.list_conversations(user_id=_OWNER)
+    page = await conversation_queries.list_conversations(user_id=_OWNER)
 
     assert page["conversations"] == []
 
 
-async def test_a_session_page_stays_scoped(store, queries: PostgresConversationQueries) -> None:
+async def test_a_session_page_stays_scoped(
+    conversation_store, conversation_queries: PostgresConversationQueries
+) -> None:
     """The session list is the same scoping question, answered in another shape."""
-    job = await _create_job(store, task_prompt="a session")
-    await _create_job(store, user_id=_OTHER, task_prompt="not mine")
+    job = await _create_job(conversation_store, task_prompt="a session")
+    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
 
-    page = await queries.list_sessions(user_id=_OWNER)
+    page = await conversation_queries.list_sessions(user_id=_OWNER)
 
     assert [row["thread_id"] for row in page["sessions"]] == [job["thread_id"]]
 
 
 async def test_a_row_only_session_page_skips_the_history_aggregate(
-    store, queries: PostgresConversationQueries
+    conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
     """``include_summary=False`` returns null counts rather than wrong ones."""
-    await _create_job(store)
+    await _create_job(conversation_store)
 
-    page = await queries.list_sessions(user_id=_OWNER, include_summary=False)
+    page = await conversation_queries.list_sessions(user_id=_OWNER, include_summary=False)
 
     assert page["sessions"], "the page should still list the row"
     assert page["total"] is None and page["projects"] is None
@@ -279,7 +279,7 @@ async def _seed_one_heavy_owner(conn: asyncpg.Connection) -> None:
     ],
 )
 async def test_an_owners_list_is_planned_for_that_owner_on_every_read(
-    db, read: str, statement: str, statements: int, page: str | None, rows: int
+    conversation_db, read: str, statement: str, statements: int, page: str | None, rows: int
 ) -> None:
     """A connection that has served a list read five times still plans it for its owner.
 
@@ -293,7 +293,7 @@ async def test_an_owners_list_is_planned_for_that_owner_on_every_read(
     the service's pool does: every statement is planned for the owner every
     time, and nothing the read sets stays on the connection.
     """
-    async with db.acquire() as conn:
+    async with conversation_db.acquire() as conn:
         await _seed_one_heavy_owner(conn)
 
     reading_pool = await asyncpg.create_pool(
@@ -352,7 +352,7 @@ async def _seed_transcripts(conn: asyncpg.Connection, turns: list[int]) -> None:
     )
 
 
-async def test_a_turns_final_message_is_read_from_its_own_conversation(db) -> None:
+async def test_a_turns_final_message_is_read_from_its_own_conversation(conversation_db) -> None:
     """Every automatic round reads its final message as it finishes: one transcript, not all.
 
     The message table holds every conversation's transcript, and nothing
@@ -361,7 +361,7 @@ async def test_a_turns_final_message_is_read_from_its_own_conversation(db) -> No
     table gets -- so the read grew with everything anyone had been answered
     since. The plan check runs the statement the read actually sends.
     """
-    async with db.acquire() as conn:
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_threads
@@ -414,7 +414,7 @@ async def test_a_turns_final_message_is_read_from_its_own_conversation(db) -> No
     assert state == {"content": "the final answer", "truncated": True}
 
     (statement,) = [item for item in captured if "agent_thread_messages" in item.query]
-    async with db.acquire() as conn:
+    async with conversation_db.acquire() as conn:
         plan = await conn.fetchval(
             f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
         )

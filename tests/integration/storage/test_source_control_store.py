@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config
+from tests.support.db import db_config, wait_for_lock_wait as _wait_for_lock_wait
 from tests.support.migrations import apply_migrations
 
 import cloud_agent.source_control.source_control as source_control
@@ -73,28 +73,6 @@ async def pool():
 async def store(pool):
     """The capability under test, on the repository that owns it."""
     return PostgresSourceControlRepository(pool)
-
-
-async def _wait_for_lock_wait(pool, sql_fragment: str) -> None:
-    """Wait until a repository statement is genuinely blocked on a row/session lock."""
-    async with pool.acquire() as observer:
-        for _ in range(200):
-            blocked = await observer.fetchval(
-                """
-                SELECT EXISTS (
-                    SELECT 1 FROM pg_stat_activity
-                    WHERE datname = current_database()
-                      AND pid <> pg_backend_pid()
-                      AND wait_event_type = 'Lock'
-                      AND query LIKE $1
-                )
-                """,
-                f"%{sql_fragment}%",
-            )
-            if blocked:
-                return
-            await asyncio.sleep(0.01)
-    pytest.fail(f"statement never waited on its lock: {sql_fragment}")
 
 
 async def _connect_gitlab(

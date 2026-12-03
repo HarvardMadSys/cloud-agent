@@ -8,43 +8,31 @@ revision order.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import asyncpg
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from tests.integration.storage import test_agent_job_store, test_host_pool_store
-from tests.integration.storage.test_agent_job_store import (
-    _reserve_retained_chat,
-    _reserve_shared_chat,
-    pool as pool,
+from tests.support.agent_jobs import (
+    reserve_retained_chat as _reserve_retained_chat,
+    reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.integration.storage.test_host_pool_store import (
-    PostgresHostPoolRepository,
-    _enrol,
-    _resident_chat,
-    db as db,
-    hosts as hosts,
-)
-from tests.integration.storage.test_schema_upgrade import store as store
 from tests.support.db import db_config, reset_agent_tables
+from tests.support.host_pool import enrol as _enrol, resident_chat as _resident_chat
 from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.storage.assembly import Storage
 
+if TYPE_CHECKING:
+    from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
+
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-# Each test keeps the fixtures it was written against. Three of them are called
-# ``store`` where they are defined, and pytest names a fixture after the name
-# it is bound to here: ``store`` is test_schema_upgrade's, which puts the
-# database back at head after each test; ``job_store`` is
-# test_agent_job_store's, over its ``pool``; and ``host_pool_store`` is
-# test_host_pool_store's, over its ``db``.
-job_store = test_agent_job_store.store
-host_pool_store = test_host_pool_store.store
+# Each test keeps the fixtures it was written against. The storage conftest
+# says what each one sets up.
 
 
 # ── Shared by more than one revision's tests ──────────────────────────
@@ -68,9 +56,11 @@ async def _groups(conn) -> list[dict]:
     return [dict(row) for row in await conn.fetch("SELECT * FROM agent_sandboxes ORDER BY id")]
 
 
-async def test_an_existing_group_records_its_at_anchor_helper_and_nothing_else_changes(store):
+async def test_an_existing_group_records_its_at_anchor_helper_and_nothing_else_changes(
+    upgrade_store,
+):
     """Both sides of #351 required the same historical-Fork implementation."""
-    await _reserve_shared_chat(store)
+    await _reserve_shared_chat(upgrade_store)
     config = db_config()
     downgrade_to(config, _FORK_HELPER_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -99,10 +89,10 @@ async def test_an_existing_group_records_its_at_anchor_helper_and_nothing_else_c
     apply_migrations(config)
 
 
-async def test_a_group_copied_from_an_old_chain_database_stays_unrecorded(store):
+async def test_a_group_copied_from_an_old_chain_database_stays_unrecorded(upgrade_store):
     """Converted groups may predate historical Fork; other groups can be backfilled."""
-    _job, _claim, archived = await _reserve_shared_chat(store)
-    _other_job, _other_claim, current = await _reserve_retained_chat(store)
+    _job, _claim, archived = await _reserve_shared_chat(upgrade_store)
+    _other_job, _other_claim, current = await _reserve_retained_chat(upgrade_store)
     config = db_config()
     downgrade_to(config, _FORK_HELPER_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -153,9 +143,9 @@ _HOST_SETTINGS_BEFORE = "0027_compute_resources"
 _HOST_SETTINGS_THIS = "0028_host_settings"
 
 
-async def test_existing_rows_start_with_no_admin_values_and_no_report(store):
+async def test_existing_rows_start_with_no_admin_values_and_no_report(upgrade_store):
     """Every host keeps reading its .env until an admin sets something."""
-    await store.host_pool.register_host(host="runner-a", credential_hash=hash_secret("a"))
+    await upgrade_store.host_pool.register_host(host="runner-a", credential_hash=hash_secret("a"))
     config = db_config()
     downgrade_to(config, _HOST_SETTINGS_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -221,7 +211,7 @@ async def _hold_check(conn) -> str:
     )
 
 
-async def test_rotation_schema_round_trips(store):
+async def test_rotation_schema_round_trips(upgrade_store):
     config = db_config()
     downgrade_to(config, _COMPUTE_NODE_ROTATION_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -263,8 +253,8 @@ _SANDBOX_ARCHIVE_SETTINGS_BEFORE = "0041_sandbox_disk_limit"
 _SANDBOX_ARCHIVE_SETTINGS_THIS = "0042_sandbox_archive_settings"
 
 
-async def test_archive_policy_upgrade_defaults_disabled_and_downgrades_cleanly(store):
-    await store.host_pool.register_host(host="runner-a", credential_hash=hash_secret("a"))
+async def test_archive_policy_upgrade_defaults_disabled_and_downgrades_cleanly(upgrade_store):
+    await upgrade_store.host_pool.register_host(host="runner-a", credential_hash=hash_secret("a"))
     config = db_config()
     downgrade_to(config, _SANDBOX_ARCHIVE_SETTINGS_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -343,7 +333,7 @@ async def _host_drain_fence_epoch_columns(conn) -> set[str]:
     return {row["column_name"] for row in rows}
 
 
-async def test_epoch_upgrade_backfills_guards_and_restores_exact_v1(store):
+async def test_epoch_upgrade_backfills_guards_and_restores_exact_v1(upgrade_store):
     config = db_config()
     downgrade_to(config, _HOST_DRAIN_FENCE_EPOCH_BEFORE)
     conn = await asyncpg.connect(**config)
@@ -502,11 +492,11 @@ def _migration_head() -> str:
     return head
 
 
-async def test_sandbox_events_reject_every_destructive_table_mutation(pool, job_store):
+async def test_sandbox_events_reject_every_destructive_table_mutation(job_pool, job_store):
     """UPDATE, DELETE, and statement-level TRUNCATE all preserve the ledger."""
     _, _, sandbox = await _reserve_shared_chat(job_store)
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         event_id = await conn.fetchval(
             "SELECT id FROM agent_sandbox_events WHERE sandbox_id = $1 ORDER BY id LIMIT 1",
             sandbox["sandbox_id"],
@@ -535,14 +525,14 @@ async def test_sandbox_events_reject_every_destructive_table_mutation(pool, job_
 
 
 @pytest.mark.parametrize(("prior_head", "events_present"), _COMMITTED_HEADS)
-async def test_merge_upgrades_from_each_committed_prior_head(pool, prior_head, events_present):
+async def test_merge_upgrades_from_each_committed_prior_head(job_pool, prior_head, events_present):
     """A deployment stamped on either committed branch reaches the sole head."""
     config = db_config()
     expected_head = _migration_head()
     try:
         downgrade_to(config, _BRANCH_POINT)
         apply_migrations(config, prior_head)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             versions = {
                 row["version_num"]
                 for row in await conn.fetch("SELECT version_num FROM alembic_version")
@@ -552,7 +542,7 @@ async def test_merge_upgrades_from_each_committed_prior_head(pool, prior_head, e
         assert (event_table is not None) is events_present
 
         apply_migrations(config)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             versions = {
                 row["version_num"]
                 for row in await conn.fetch("SELECT version_num FROM alembic_version")
@@ -577,12 +567,12 @@ async def test_merge_upgrades_from_each_committed_prior_head(pool, prior_head, e
         apply_migrations(config)
 
 
-async def test_merge_downgrade_preserves_historical_branch_and_reupgrades(pool):
+async def test_merge_downgrade_preserves_historical_branch_and_reupgrades(job_pool):
     """Unmerging drops only the new guard; the committed trajectory survives."""
     config = db_config()
     try:
         downgrade_to(config, _ADMIN_SANDBOX_TRAJECTORY_BEFORE)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             versions = {
                 row["version_num"]
                 for row in await conn.fetch("SELECT version_num FROM alembic_version")
@@ -615,7 +605,7 @@ async def test_merge_downgrade_preserves_historical_branch_and_reupgrades(pool):
         assert triggers == {"trg_agent_sandbox_events_append_only"}
 
         apply_migrations(config, _ADMIN_SANDBOX_TRAJECTORY_THIS)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             versions = {
                 row["version_num"]
                 for row in await conn.fetch("SELECT version_num FROM alembic_version")
@@ -647,7 +637,7 @@ _PREVIOUS = "0061_mcp_catalog_sync_fence"
 
 
 async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
-    pool,
+    job_pool,
     job_store,
 ) -> None:
     config = db_config()
@@ -656,7 +646,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
     job, _, _ = await _reserve_retained_chat(job_store)
     downgrade_to(config, _PREVIOUS)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 UPDATE agent_thread_sandbox_memberships
@@ -668,7 +658,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
 
         apply_migrations(config)
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             repaired = await conn.fetchrow(
                 """
                 SELECT native_session_id, resident_state
@@ -701,7 +691,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
                 )
 
         downgrade_to(config, _PREVIOUS)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 UPDATE agent_thread_sandbox_memberships
@@ -713,7 +703,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
             )
 
         apply_migrations(config)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     """
@@ -727,7 +717,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
             )
 
         downgrade_to(config, _PREVIOUS)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 UPDATE agent_thread_sandbox_memberships
@@ -749,7 +739,7 @@ async def test_migration_repairs_blank_locator_state_and_enforces_invariant(
             )
     finally:
         apply_migrations(config)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await reset_agent_tables(conn)
 
 
@@ -856,7 +846,7 @@ async def _flushed_updates(*pools: asyncpg.Pool) -> dict[str, tuple[int, int]]:
 
 
 async def test_lease_renewals_update_their_rows_in_place(
-    db, host_pool_store: Storage, hosts: PostgresHostPoolRepository
+    host_pool_db, host_pool_store: Storage, hosts: PostgresHostPoolRepository
 ):
     """Three renewals of each lease are three updates of its row, all in place.
 
@@ -878,7 +868,7 @@ async def test_lease_renewals_update_their_rows_in_place(
     renewing = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1)
     try:
         beats = Storage(renewing)
-        before = await _flushed_updates(renewing, db)
+        before = await _flushed_updates(renewing, host_pool_db)
         for _ in range(3):
             beat = await beats.attempt_commands.heartbeat(
                 attempt_id=claim["attempt_id"],
@@ -891,7 +881,7 @@ async def test_lease_renewals_update_their_rows_in_place(
                 residencies=[held], ttl_seconds=60, host="runner-a"
             )
             assert held in extended
-        after = await _flushed_updates(renewing, db)
+        after = await _flushed_updates(renewing, host_pool_db)
     finally:
         await renewing.close()
     for table in _TABLES:
@@ -900,30 +890,34 @@ async def test_lease_renewals_update_their_rows_in_place(
         assert (updates, in_place) == (3, 3), table
 
 
-async def test_the_live_set_indexes_replace_the_expiry_indexes_and_back(db):
+async def test_the_live_set_indexes_replace_the_expiry_indexes_and_back(host_pool_db):
     """Upgrade swaps the indexes and sets the fillfactor; downgrade undoes both."""
     config = db_config()
     try:
         downgrade_to(config, _HOT_LEASE_RENEWALS_BEFORE)
-        await _assert_indexes(db, present=_EXPIRY_INDEXES, absent=_LIVE_INDEXES)
-        previous = {name: (await _index(db, name))["definition"] for name in _EXPIRY_INDEXES}
-        assert await _storage_parameters(db) == dict.fromkeys(_TABLES)
+        await _assert_indexes(host_pool_db, present=_EXPIRY_INDEXES, absent=_LIVE_INDEXES)
+        previous = {
+            name: (await _index(host_pool_db, name))["definition"] for name in _EXPIRY_INDEXES
+        }
+        assert await _storage_parameters(host_pool_db) == dict.fromkeys(_TABLES)
 
         apply_migrations(config, _HOT_LEASE_RENEWALS_THIS)
-        await _assert_indexes(db, present=_LIVE_INDEXES, absent=_EXPIRY_INDEXES)
-        assert await _storage_parameters(db) == {table: ["fillfactor=85"] for table in _TABLES}
+        await _assert_indexes(host_pool_db, present=_LIVE_INDEXES, absent=_EXPIRY_INDEXES)
+        assert await _storage_parameters(host_pool_db) == {
+            table: ["fillfactor=85"] for table in _TABLES
+        }
 
         downgrade_to(config, _HOT_LEASE_RENEWALS_BEFORE)
-        await _assert_indexes(db, present=_EXPIRY_INDEXES, absent=_LIVE_INDEXES)
-        assert {name: (await _index(db, name))["definition"] for name in _EXPIRY_INDEXES} == (
-            previous
-        )
-        assert await _storage_parameters(db) == dict.fromkeys(_TABLES)
+        await _assert_indexes(host_pool_db, present=_EXPIRY_INDEXES, absent=_LIVE_INDEXES)
+        assert {
+            name: (await _index(host_pool_db, name))["definition"] for name in _EXPIRY_INDEXES
+        } == (previous)
+        assert await _storage_parameters(host_pool_db) == dict.fromkeys(_TABLES)
     finally:
         apply_migrations(config)
 
 
-async def test_an_interrupted_build_is_replaced(db, host_pool_store: Storage, hosts):
+async def test_an_interrupted_build_is_replaced(host_pool_db, host_pool_store: Storage, hosts):
     """A failed concurrent build leaves an invalid index; the upgrade rebuilds it.
 
     ``IF NOT EXISTS`` would keep the broken one, which the planner never uses,
@@ -938,19 +932,19 @@ async def test_an_interrupted_build_is_replaced(db, host_pool_store: Storage, ho
         # Two attempts on one host and two memberships of one owner fail a
         # unique build part-way, which is how an interrupted CONCURRENTLY
         # build leaves its index.
-        async with db.acquire() as conn:
+        async with host_pool_db.acquire() as conn:
             for name, column in (
                 ("idx_agent_attempts_running", "agent_attempts (host_id)"),
                 ("idx_agent_memberships_hot", "agent_thread_sandbox_memberships (user_id)"),
             ):
                 with pytest.raises(asyncpg.UniqueViolationError):
                     await conn.execute(f"CREATE UNIQUE INDEX CONCURRENTLY {name} ON {column}")
-                leftover = await _index(db, name)
+                leftover = await _index(host_pool_db, name)
                 assert leftover is not None and leftover["indisvalid"] is False, name
 
         apply_migrations(config, _HOT_LEASE_RENEWALS_THIS)
 
-        await _assert_indexes(db, present=_LIVE_INDEXES, absent=_EXPIRY_INDEXES)
+        await _assert_indexes(host_pool_db, present=_LIVE_INDEXES, absent=_EXPIRY_INDEXES)
     finally:
         apply_migrations(config)
 
@@ -1068,7 +1062,7 @@ def _rows_read(nodes: list[dict[str, Any]], table: str) -> int:
     )
 
 
-async def test_the_reapers_read_the_live_sets_and_only_the_reaped_groups(db):
+async def test_the_reapers_read_the_live_sets_and_only_the_reaped_groups(host_pool_db):
     """The lapsed-lease reapers read the live leases, not the history.
 
     The residency reaper locks its page from the memberships alone and reads
@@ -1077,7 +1071,7 @@ async def test_the_reapers_read_the_live_sets_and_only_the_reaped_groups(db):
     reads every group: it assumes a third of the hot set has lapsed, since it
     cannot estimate a comparison with ``clock_timestamp()``.
     """
-    await _seed(db)
+    await _seed(host_pool_db)
     captured: list[Any] = []
 
     async def capture_queries(conn: asyncpg.Connection) -> None:
@@ -1096,12 +1090,12 @@ async def test_the_reapers_read_the_live_sets_and_only_the_reaped_groups(db):
     assert {row["host"] for row in lapsed} == {"runner-a"}
 
     (scan,) = [item for item in captured if "lease_expires_at < clock_timestamp()" in item.query]
-    attempts = await _plan(db, scan)
+    attempts = await _plan(host_pool_db, scan)
     assert _rows_read(attempts, "agent_attempts") <= _LIVE
     assert "idx_agent_attempts_running" in {node.get("Index Name") for node in attempts}
 
     (reap,) = [item for item in captured if "WITH expired AS" in item.query]
-    residencies = await _plan(db, reap)
+    residencies = await _plan(host_pool_db, reap)
     assert _rows_read(residencies, "agent_sandboxes") <= _REAP_PAGE
 
 
@@ -1135,9 +1129,9 @@ async def _marker_versions(pool: asyncpg.Pool) -> tuple[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_a_group_is_marked_once_a_transaction_and_on_every_write_after_a_downgrade(pool):
+async def test_a_group_is_marked_once_a_transaction_and_on_every_write_after_a_downgrade(job_pool):
     config = db_config()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_threads (id, user_id, repo, title, execution_profile) "
             "VALUES ('thread-marker', 'owner', 'org/repo', 'Public title', 'trusted-v1')"
@@ -1148,15 +1142,15 @@ async def test_a_group_is_marked_once_a_transaction_and_on_every_write_after_a_d
             "'thread-marker', 'host-one', 'container-marker', 'codex', 'trusted-v1', 'running')"
         )
     try:
-        first, second = await _marker_versions(pool)
+        first, second = await _marker_versions(job_pool)
         assert second == first
 
         downgrade_to(config, _ADMIN_SANDBOX_MARKER_GUARD_BEFORE)
-        first, second = await _marker_versions(pool)
+        first, second = await _marker_versions(job_pool)
         assert second != first
 
         apply_migrations(config, _ADMIN_SANDBOX_MARKER_GUARD_THIS)
-        first, second = await _marker_versions(pool)
+        first, second = await _marker_versions(job_pool)
         assert second == first
     finally:
         apply_migrations(config)
@@ -1241,12 +1235,12 @@ async def _clean_up(pool: asyncpg.Pool) -> None:
         await conn.execute("DELETE FROM agent_runner_hosts WHERE host LIKE $1", _PREFIX + "%")
 
 
-async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
+async def test_each_host_never_offered_the_lease_is_settled(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _LATE_SETTINGS_IMPORT_BEFORE)
     try:
-        assert await _late_settings_import_column_stands(pool)
-        async with pool.acquire() as conn:
+        assert await _late_settings_import_column_stands(job_pool)
+        async with job_pool.acquire() as conn:
             reported = {**_OLD_REPORT, "lease_ttl_s": 300}
             await _add(conn, "reported", local=reported, desired={"agent_timeout_s": 7200})
             await _add(conn, "reported-float", local={**_OLD_REPORT, "lease_ttl_s": 300.0})
@@ -1260,8 +1254,8 @@ async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
 
         apply_migrations(config, _LATE_SETTINGS_IMPORT_THIS)
 
-        assert await _late_settings_import_column_stands(pool)
-        assert await _hosts(pool) == {
+        assert await _late_settings_import_column_stands(job_pool)
+        assert await _hosts(job_pool) == {
             "reported": ({"agent_timeout_s": 7200, "lease_ttl_s": 300}, True),
             "reported-float": ({"lease_ttl_s": 300}, True),
             "reported-default": ({}, True),
@@ -1275,16 +1269,16 @@ async def test_each_host_never_offered_the_lease_is_settled(pool) -> None:
         }
     finally:
         apply_migrations(config)
-        await _clean_up(pool)
+        await _clean_up(job_pool)
 
 
-async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
+async def test_a_lease_set_for_every_server_is_not_imported(job_pool) -> None:
     config = db_config()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         before = await conn.fetchval("SELECT host_settings::text FROM agent_runner_policy WHERE id")
     downgrade_to(config, _LATE_SETTINGS_IMPORT_BEFORE)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_runner_policy (id, host_settings) "
                 "VALUES (TRUE, '{\"lease_ttl_s\": 180}'::jsonb) "
@@ -1292,42 +1286,44 @@ async def test_a_lease_set_for_every_server_is_not_imported(pool) -> None:
             )
             await _add(conn, "reported", local={**_OLD_REPORT, "lease_ttl_s": 300})
         apply_migrations(config, _LATE_SETTINGS_IMPORT_THIS)
-        assert await _hosts(pool) == {"reported": ({}, True)}
+        assert await _hosts(job_pool) == {"reported": ({}, True)}
     finally:
         apply_migrations(config)
-        await _clean_up(pool)
-        async with pool.acquire() as conn:
+        await _clean_up(job_pool)
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_runner_policy SET host_settings = $1::jsonb WHERE id",
                 before or "{}",
             )
 
 
-async def test_the_downgrade_records_completed_imports_and_a_rerun_changes_nothing(pool) -> None:
+async def test_the_downgrade_records_completed_imports_and_a_rerun_changes_nothing(
+    job_pool,
+) -> None:
     config = db_config()
     downgrade_to(config, _LATE_SETTINGS_IMPORT_BEFORE)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await _add(conn, "reported", local={**_OLD_REPORT, "lease_ttl_s": 300})
             await _add(conn, "silent", local=_OLD_REPORT)
         apply_migrations(config, _LATE_SETTINGS_IMPORT_THIS)
-        settled = await _hosts(pool)
+        settled = await _hosts(job_pool)
         assert settled == {
             "reported": ({"lease_ttl_s": 300}, True),
             "silent": ({}, False),
         }
 
         downgrade_to(config, _LATE_SETTINGS_IMPORT_BEFORE)
-        assert await _hosts(pool) == settled
+        assert await _hosts(job_pool) == settled
         # The earlier release must not import a lease late for a host whose
         # first import completed, so the downgrade records it as offered.
-        assert await _offered(pool) == {"reported": ["lease_ttl_s"], "silent": []}
+        assert await _offered(job_pool) == {"reported": ["lease_ttl_s"], "silent": []}
 
         apply_migrations(config, _LATE_SETTINGS_IMPORT_THIS)
-        assert await _hosts(pool) == settled
+        assert await _hosts(job_pool) == settled
     finally:
         apply_migrations(config)
-        await _clean_up(pool)
+        await _clean_up(job_pool)
 
 
 # ── 0136_drop_sandbox_snapshot_state ──────────────────────────────────
@@ -1361,36 +1357,36 @@ async def _events(pool: asyncpg.Pool, sandbox_id: str) -> list[dict[str, Any]]:
 
 
 async def test_the_column_goes_and_the_other_transitions_are_still_recorded(
-    job_store, pool
+    job_store, job_pool
 ) -> None:
     config = db_config()
     _job, _claim, sandbox = await _reserve_shared_chat(job_store)
     sandbox_id = sandbox["sandbox_id"]
     # A group created at head: its creation no longer names the column.
-    (created, *_rest) = await _events(pool, sandbox_id)
+    (created, *_rest) = await _events(job_pool, sandbox_id)
     assert created["event_type"] == "created"
     assert set(created["details"]) == {"container_present", "inventory_archived", "deletion_state"}
     downgrade_to(config, _SANDBOX_SNAPSHOT_STATE_BEFORE)
     try:
-        assert await _sandbox_snapshot_state_column_stands(pool)
-        async with pool.acquire() as conn:
+        assert await _sandbox_snapshot_state_column_stands(job_pool)
+        async with job_pool.acquire() as conn:
             # As the removed publisher left a group: mid-capture, for good.
             await conn.execute(
                 "UPDATE agent_sandboxes SET snapshot_state = 'pending' WHERE id = $1", sandbox_id
             )
-        recorded = await _events(pool, sandbox_id)
+        recorded = await _events(job_pool, sandbox_id)
         assert recorded[-1]["event_type"] == "snapshot_state_changed"
 
         apply_migrations(config, _SANDBOX_SNAPSHOT_STATE_THIS)
 
-        assert not await _sandbox_snapshot_state_column_stands(pool)
+        assert not await _sandbox_snapshot_state_column_stands(job_pool)
         # What was recorded stays.
-        assert await _events(pool, sandbox_id) == recorded
-        async with pool.acquire() as conn:
+        assert await _events(job_pool, sandbox_id) == recorded
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_sandboxes SET state = 'stopping' WHERE id = $1", sandbox_id
             )
-        changed = (await _events(pool, sandbox_id))[len(recorded) :]
+        changed = (await _events(job_pool, sandbox_id))[len(recorded) :]
         assert [(row["event_type"], row["to_state"]) for row in changed] == [
             ("state_changed", "stopping")
         ]
@@ -1399,15 +1395,15 @@ async def test_the_column_goes_and_the_other_transitions_are_still_recorded(
 
 
 async def test_a_downgrade_puts_the_column_back_quiescent_and_records_it_again(
-    job_store, pool
+    job_store, job_pool
 ) -> None:
     config = db_config()
     _job, _claim, sandbox = await _reserve_shared_chat(job_store)
     sandbox_id = sandbox["sandbox_id"]
-    assert not await _sandbox_snapshot_state_column_stands(pool)
+    assert not await _sandbox_snapshot_state_column_stands(job_pool)
     downgrade_to(config, _SANDBOX_SNAPSHOT_STATE_BEFORE)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT snapshot_state FROM agent_sandboxes WHERE id = $1", sandbox_id
@@ -1417,13 +1413,13 @@ async def test_a_downgrade_puts_the_column_back_quiescent_and_records_it_again(
             await conn.execute(
                 "UPDATE agent_sandboxes SET snapshot_state = 'dirty' WHERE id = $1", sandbox_id
             )
-        last = (await _events(pool, sandbox_id))[-1]
+        last = (await _events(job_pool, sandbox_id))[-1]
         assert (last["event_type"], last["from_state"], last["to_state"]) == (
             "snapshot_state_changed",
             "quiescent",
             "dirty",
         )
         apply_migrations(config, _SANDBOX_SNAPSHOT_STATE_THIS)
-        assert not await _sandbox_snapshot_state_column_stands(pool)
+        assert not await _sandbox_snapshot_state_column_stands(job_pool)
     finally:
         apply_migrations(config)

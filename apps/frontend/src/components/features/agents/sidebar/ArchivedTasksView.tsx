@@ -16,6 +16,7 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError, failureText } from '@/lib/utils/errors';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import {
   ARCHIVE_FOCUS,
   ArchiveDeleteDialog,
@@ -111,8 +112,11 @@ export function ArchivedTasksView() {
   const hasLiveSessions = Object.values(liveGroups).some(Boolean);
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
-    const timer = window.setInterval(() => setRevision((current) => current + 1), 10_000);
-    return () => window.clearInterval(timer);
+    // Read the list again every 10 s while the page is shown.
+    return pollWhileVisible(async () => {
+      setRevision((current) => current + 1);
+      return 10_000;
+    }, 10_000);
   }, [hasLiveSessions, busy, pendingDelete]);
 
   useEffect(() => {

@@ -13,18 +13,14 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage import test_conversation_queries_store, test_schema_upgrade
-from tests.integration.storage.test_agent_job_store import (
-    _create_job,
-    _reserve_shared_chat,
-    pool as pool,
-    store as store,
+from tests.support.agent_jobs import (
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.integration.storage.test_conversation_queries_store import db as db
-from tests.integration.storage.test_push_usage_and_workers import _listen
-from tests.integration.storage.test_thread_history_pages import history
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.pg_listen import listen as _listen
+from tests.support.thread_history import history
 
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage
@@ -34,14 +30,8 @@ from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-# Each test keeps the fixtures it was written against. Three of them are called
-# ``store`` where they are defined, and pytest names a fixture after the name
-# it is bound to here: ``store`` is test_agent_job_store's, over its ``pool``;
-# ``conversation_store`` is test_conversation_queries_store's, over its ``db``;
-# and ``upgrade_store`` is test_schema_upgrade's, which puts the database back
-# at head after each test.
-conversation_store = test_conversation_queries_store.store
-upgrade_store = test_schema_upgrade.store
+# Each test keeps the fixtures it was written against. The storage conftest
+# says what each one sets up.
 
 
 # ── Shared by more than one revision's tests ──────────────────────────
@@ -302,11 +292,11 @@ async def test_downgrade_refuses_while_a_transcript_holds_a_message_sent_into_a_
 # Claim retry eligibility upgrades over the merged upstream schema and data.
 
 
-async def test_claim_retry_upgrade_preserves_existing_jobs_and_round_trips(store, pool):
-    job = await _create_job(store)
+async def test_claim_retry_upgrade_preserves_existing_jobs_and_round_trips(job_store, job_pool):
+    job = await _create_job(job_store)
     config = db_config()
     columns = "id, thread_id, user_id, state, task_prompt, metadata, current_attempt_id"
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         original = dict(
             await conn.fetchrow(f"SELECT {columns} FROM agent_jobs WHERE id=$1", job["id"])
         )
@@ -314,7 +304,7 @@ async def test_claim_retry_upgrade_preserves_existing_jobs_and_round_trips(store
         downgrade_to(config, "0045_admin_sandbox_deletion")
         for _ in range(2):
             apply_migrations(config, "0046_job_claim_retry")
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 assert (
                     await conn.fetchval("SELECT version_num FROM alembic_version")
                     == "0046_job_claim_retry"
@@ -338,7 +328,7 @@ async def test_claim_retry_upgrade_preserves_existing_jobs_and_round_trips(store
                     "is_nullable": "YES",
                 }
             downgrade_to(config, "0045_admin_sandbox_deletion")
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 assert (
                     await conn.fetchval(
                         "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' "
@@ -513,7 +503,7 @@ async def _admin_job_listing_index(pool) -> asyncpg.Record | None:
 
 
 async def test_admin_job_listing_index_an_interrupted_concurrent_build_is_replaced_by_a_valid_index(
-    store, pool
+    job_store, job_pool
 ):
     """A concurrent build that failed leaves an invalid index; the upgrade rebuilds it.
 
@@ -525,28 +515,28 @@ async def test_admin_job_listing_index_an_interrupted_concurrent_build_is_replac
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade; newer source columns deliberately do not.
-        await _create_job(store)
-        await _create_job(store)
+        await _create_job(job_store)
+        await _create_job(job_store)
         downgrade_to(config, _ADMIN_JOB_LISTING_INDEX_BEFORE)
-        assert await _admin_job_listing_index(pool) is None
+        assert await _admin_job_listing_index(job_pool) is None
         # Two turns of one owner fail a unique build part-way, which is how an
         # interrupted ``CONCURRENTLY`` build leaves its index behind.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             with pytest.raises(asyncpg.UniqueViolationError):
                 await conn.execute(
                     f"CREATE UNIQUE INDEX CONCURRENTLY {_ADMIN_JOB_LISTING_INDEX} ON agent_jobs (user_id)"
                 )
-        leftover = await _admin_job_listing_index(pool)
+        leftover = await _admin_job_listing_index(job_pool)
         assert leftover is not None and leftover["indisvalid"] is False
 
         apply_migrations(config, _ADMIN_JOB_LISTING_INDEX_THIS)
 
-        built = await _admin_job_listing_index(pool)
+        built = await _admin_job_listing_index(job_pool)
         assert built is not None and built["indisvalid"] is True
         assert built["definition"].endswith("USING btree (created_at DESC, id DESC)")
 
         downgrade_to(config, _ADMIN_JOB_LISTING_INDEX_BEFORE)
-        assert await _admin_job_listing_index(pool) is None
+        assert await _admin_job_listing_index(job_pool) is None
     finally:
         apply_migrations(config)
 
@@ -587,9 +577,9 @@ async def _plan(pool, statement: Any) -> str:
     return "\n".join(row[0] for row in rows)
 
 
-async def test_the_admin_listings_read_the_window_through_the_index(store, pool):
+async def test_the_admin_listings_read_the_window_through_the_index(job_store, job_pool):
     """Newest-first runs and the oldest-first usage cohort both walk the index."""
-    await _admin_job_listing_index_seed_history(pool)
+    await _admin_job_listing_index_seed_history(job_pool)
     captured: list[Any] = []
 
     async def capture_queries(conn: asyncpg.Connection) -> None:
@@ -616,7 +606,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(store, pool)
         )
     finally:
         await listing_pool.close()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         in_window = await conn.fetchval(
             "SELECT count(*) FROM agent_jobs WHERE created_at >= $1 AND created_at < $2",
             since,
@@ -633,7 +623,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(store, pool)
         if "ORDER BY j.created_at, j.id" in item.query and "attempt_no" not in item.query
     ]
     for statement in (runs, usage):
-        plan = await _plan(pool, statement)
+        plan = await _plan(job_pool, statement)
         assert _ADMIN_JOB_LISTING_INDEX in plan, plan
         assert "Seq Scan on agent_jobs" not in plan, plan
 
@@ -667,61 +657,61 @@ async def _terminal_resume_index(pool) -> asyncpg.Record | None:
 
 
 async def test_terminal_resume_index_an_interrupted_concurrent_build_is_replaced_by_a_valid_index(
-    store, pool
+    job_store, job_pool
 ):
     """A concurrent build that failed leaves an invalid index; the upgrade rebuilds it."""
     config = db_config()
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade; newer source columns deliberately do not.
-        await _create_job(store)
-        await _create_job(store)
+        await _create_job(job_store)
+        await _create_job(job_store)
         downgrade_to(config, _TERMINAL_RESUME_INDEX_BEFORE)
-        assert await _terminal_resume_index(pool) is None
+        assert await _terminal_resume_index(job_pool) is None
         # Two turns of one owner fail a unique build part-way, which is how an
         # interrupted ``CONCURRENTLY`` build leaves its index behind.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             with pytest.raises(asyncpg.UniqueViolationError):
                 await conn.execute(
                     f"CREATE UNIQUE INDEX CONCURRENTLY {_TERMINAL_RESUME_INDEX} ON agent_jobs (user_id)"
                 )
-        leftover = await _terminal_resume_index(pool)
+        leftover = await _terminal_resume_index(job_pool)
         assert leftover is not None and leftover["indisvalid"] is False
 
         apply_migrations(config, _TERMINAL_RESUME_INDEX_THIS)
 
-        built = await _terminal_resume_index(pool)
+        built = await _terminal_resume_index(job_pool)
         assert built is not None and built["indisvalid"] is True
         assert built["definition"].endswith(
             "USING btree (updated_at) WHERE terminal_resume_pending"
         )
 
         downgrade_to(config, _TERMINAL_RESUME_INDEX_BEFORE)
-        assert await _terminal_resume_index(pool) is None
+        assert await _terminal_resume_index(job_pool) is None
     finally:
         apply_migrations(config)
 
 
-async def test_head_index_covers_the_full_cursor_and_downgrade_restores_its_parent(pool):
+async def test_head_index_covers_the_full_cursor_and_downgrade_restores_its_parent(job_pool):
     """The head and its parent each retain the access path their query expects."""
     config = db_config()
     try:
         downgrade_to(config, _KEYSET_BEFORE)
-        previous = await _terminal_resume_index(pool)
+        previous = await _terminal_resume_index(job_pool)
         assert previous is not None
         assert previous["definition"].endswith(
             "USING btree (updated_at) WHERE terminal_resume_pending"
         )
 
         apply_migrations(config, _KEYSET)
-        keyset = await _terminal_resume_index(pool)
+        keyset = await _terminal_resume_index(job_pool)
         assert keyset is not None
         assert keyset["definition"].endswith(
             "USING btree (updated_at, id) WHERE terminal_resume_pending"
         )
 
         downgrade_to(config, _KEYSET_BEFORE)
-        restored = await _terminal_resume_index(pool)
+        restored = await _terminal_resume_index(job_pool)
         assert restored is not None and restored["definition"] == previous["definition"]
     finally:
         apply_migrations(config)
@@ -762,9 +752,9 @@ def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
     return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
 
 
-async def test_the_resume_replay_reads_only_the_marked_turns(store, pool):
+async def test_the_resume_replay_reads_only_the_marked_turns(job_store, job_pool):
     """The replay walks the marked turns oldest first, and reads nothing else."""
-    await _terminal_resume_index_seed_history(pool)
+    await _terminal_resume_index_seed_history(job_pool)
     captured: list[Any] = []
 
     async def capture_queries(conn: asyncpg.Connection) -> None:
@@ -781,7 +771,7 @@ async def test_the_resume_replay_reads_only_the_marked_turns(store, pool):
     assert pending == _MARKED
 
     (statement,) = [item for item in captured if "terminal_resume_pending" in item.query]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         plan = await conn.fetchval(
             f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
         )
@@ -798,14 +788,14 @@ async def test_the_resume_replay_reads_only_the_marked_turns(store, pool):
 
 
 async def test_rebuilds_an_invalid_index_and_preserves_messages_on_downgrade(
-    conversation_store, db
+    conversation_store, conversation_db
 ):
-    root = await history(conversation_store, db, 2)
+    root = await history(conversation_store, conversation_db, 2)
     config = db_config()
     index = "idx_agent_thread_messages_job_order"
     try:
         downgrade_to(config, "0092_targeted_work_wakes")
-        async with db.acquire() as conn:
+        async with conversation_db.acquire() as conn:
             with pytest.raises(asyncpg.UniqueViolationError):
                 await conn.execute(
                     f"CREATE UNIQUE INDEX CONCURRENTLY {index} ON agent_thread_messages (thread_id)"
@@ -817,7 +807,7 @@ async def test_rebuilds_an_invalid_index_and_preserves_messages_on_downgrade(
                 is False
             )
         apply_migrations(config)
-        async with db.acquire() as conn:
+        async with conversation_db.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT indisvalid,pg_get_indexdef(indexrelid) AS definition FROM pg_index WHERE indexrelid=to_regclass($1)",
                 index,
@@ -825,7 +815,7 @@ async def test_rebuilds_an_invalid_index_and_preserves_messages_on_downgrade(
             assert row["indisvalid"] is True
             assert "job_id" in row["definition"] and "mid_turn" in row["definition"]
         downgrade_to(config, "0092_targeted_work_wakes")
-        async with db.acquire() as conn:
+        async with conversation_db.acquire() as conn:
             assert await conn.fetchval("SELECT to_regclass($1)", index) is None
             assert (
                 await conn.fetchval(
@@ -856,34 +846,34 @@ async def _notification_delta_index(pool, name: str) -> asyncpg.Record | None:
         )
 
 
-async def test_keyset_index_replaces_and_restores_the_previous_access_path(pool):
+async def test_keyset_index_replaces_and_restores_the_previous_access_path(job_pool):
     config = db_config()
     try:
         downgrade_to(config, _NOTIFICATION_DELTA_INDEX_BEFORE)
-        previous = await _notification_delta_index(pool, _PREVIOUS_INDEX)
+        previous = await _notification_delta_index(job_pool, _PREVIOUS_INDEX)
         assert previous is not None and previous["indisvalid"] is True
-        assert await _notification_delta_index(pool, _KEYSET_INDEX) is None
+        assert await _notification_delta_index(job_pool, _KEYSET_INDEX) is None
 
         apply_migrations(config, _NOTIFICATION_DELTA_INDEX_THIS)
-        keyset = await _notification_delta_index(pool, _KEYSET_INDEX)
+        keyset = await _notification_delta_index(job_pool, _KEYSET_INDEX)
         assert keyset is not None and keyset["indisvalid"] is True
         assert keyset["definition"].endswith("USING btree (user_id, kind, change_xid, entity_id)")
-        assert await _notification_delta_index(pool, _PREVIOUS_INDEX) is None
+        assert await _notification_delta_index(job_pool, _PREVIOUS_INDEX) is None
 
         downgrade_to(config, _NOTIFICATION_DELTA_INDEX_BEFORE)
-        restored = await _notification_delta_index(pool, _PREVIOUS_INDEX)
+        restored = await _notification_delta_index(job_pool, _PREVIOUS_INDEX)
         assert restored is not None and restored["definition"] == previous["definition"]
-        assert await _notification_delta_index(pool, _KEYSET_INDEX) is None
+        assert await _notification_delta_index(job_pool, _KEYSET_INDEX) is None
     finally:
         apply_migrations(config)
 
 
-async def test_interrupted_keyset_index_build_is_replaced(pool):
+async def test_interrupted_keyset_index_build_is_replaced(job_pool):
     """A failed concurrent build leaves an invalid name that a retry must replace."""
     config = db_config()
     try:
         downgrade_to(config, _NOTIFICATION_DELTA_INDEX_BEFORE)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO agent_notification_changes (
@@ -898,17 +888,17 @@ async def test_interrupted_keyset_index_build_is_replaced(pool):
                     f"CREATE UNIQUE INDEX CONCURRENTLY {_KEYSET_INDEX} "
                     "ON agent_notification_changes (user_id)"
                 )
-        invalid = await _notification_delta_index(pool, _KEYSET_INDEX)
+        invalid = await _notification_delta_index(job_pool, _KEYSET_INDEX)
         assert invalid is not None and invalid["indisvalid"] is False
-        previous = await _notification_delta_index(pool, _PREVIOUS_INDEX)
+        previous = await _notification_delta_index(job_pool, _PREVIOUS_INDEX)
         assert previous is not None and previous["indisvalid"] is True
 
         apply_migrations(config, _NOTIFICATION_DELTA_INDEX_THIS)
 
-        rebuilt = await _notification_delta_index(pool, _KEYSET_INDEX)
+        rebuilt = await _notification_delta_index(job_pool, _KEYSET_INDEX)
         assert rebuilt is not None and rebuilt["indisvalid"] is True
         assert rebuilt["definition"].endswith("USING btree (user_id, kind, change_xid, entity_id)")
-        assert await _notification_delta_index(pool, _PREVIOUS_INDEX) is None
+        assert await _notification_delta_index(job_pool, _PREVIOUS_INDEX) is None
     finally:
         apply_migrations(config)
 
@@ -987,35 +977,35 @@ async def _goal_report_routing_clean_up(pool: asyncpg.Pool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_requirement_goes_and_everything_else_stays(pool) -> None:
+async def test_the_requirement_goes_and_everything_else_stays(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _GOAL_REPORT_ROUTING_BEFORE)
     try:
-        await _goal_report_routing_store_as_before(pool)
+        await _goal_report_routing_store_as_before(job_pool)
 
         apply_migrations(config, _GOAL_REPORT_ROUTING_THIS)
 
-        assert await _metadata(pool) == {name: after for name, (_, after) in _CASES.items()}
+        assert await _metadata(job_pool) == {name: after for name, (_, after) in _CASES.items()}
     finally:
         apply_migrations(config)
-        await _goal_report_routing_clean_up(pool)
+        await _goal_report_routing_clean_up(job_pool)
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_changes_nothing(pool) -> None:
+async def test_a_downgrade_changes_nothing(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _GOAL_REPORT_ROUTING_BEFORE)
     try:
-        await _goal_report_routing_store_as_before(pool)
+        await _goal_report_routing_store_as_before(job_pool)
         apply_migrations(config, _GOAL_REPORT_ROUTING_THIS)
-        migrated = await _metadata(pool)
+        migrated = await _metadata(job_pool)
 
         downgrade_to(config, _GOAL_REPORT_ROUTING_BEFORE)
 
-        assert await _metadata(pool) == migrated
+        assert await _metadata(job_pool) == migrated
     finally:
         apply_migrations(config)
-        await _goal_report_routing_clean_up(pool)
+        await _goal_report_routing_clean_up(job_pool)
 
 
 # ── 0133_drop_background_wakeups ──────────────────────────────────────
@@ -1057,24 +1047,24 @@ async def _cancel(pool: asyncpg.Pool, job_id: str) -> None:
         await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job_id)
 
 
-async def test_a_finished_job_wakes_no_background_worker(store, pool) -> None:
+async def test_a_finished_job_wakes_no_background_worker(job_store, job_pool) -> None:
     config = db_config()
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     downgrade_to(config, _BACKGROUND_WAKEUPS_BEFORE)
     try:
-        assert await _background_wakeups_standing(pool) == (
+        assert await _background_wakeups_standing(job_pool) == (
             _BACKGROUND_WAKEUPS_TRIGGERS,
             _FUNCTIONS,
         )
         apply_migrations(config, _BACKGROUND_WAKEUPS_THIS)
-        assert await _background_wakeups_standing(pool) == (set(), set())
+        assert await _background_wakeups_standing(job_pool) == (set(), set())
 
         background = await _listen(_BACKGROUND)
         owner = await _listen(OWNER)
         try:
-            await _cancel(pool, job["id"])
-            assert await background.until_quiet(pool) == []
-            heard = await owner.until_quiet(pool)
+            await _cancel(job_pool, job["id"])
+            assert await background.until_quiet(job_pool) == []
+            heard = await owner.until_quiet(job_pool)
             assert any(job["id"] in payload for payload in heard)
         finally:
             await background.connection.close()
@@ -1083,24 +1073,24 @@ async def test_a_finished_job_wakes_no_background_worker(store, pool) -> None:
         apply_migrations(config)
 
 
-async def test_a_downgrade_puts_the_wakeups_back(store, pool) -> None:
+async def test_a_downgrade_puts_the_wakeups_back(job_store, job_pool) -> None:
     config = db_config()
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     downgrade_to(config, _BACKGROUND_WAKEUPS_BEFORE)
     try:
-        assert await _background_wakeups_standing(pool) == (
+        assert await _background_wakeups_standing(job_pool) == (
             _BACKGROUND_WAKEUPS_TRIGGERS,
             _FUNCTIONS,
         )
         background = await _listen(_BACKGROUND)
         try:
-            await _cancel(pool, job["id"])
-            assert await background.until_quiet(pool) == ["snapshot"]
+            await _cancel(job_pool, job["id"])
+            assert await background.until_quiet(job_pool) == ["snapshot"]
         finally:
             await background.connection.close()
     finally:
         apply_migrations(config)
-    assert await _background_wakeups_standing(pool) == (set(), set())
+    assert await _background_wakeups_standing(job_pool) == (set(), set())
 
 
 # ── 0135_drop_attempt_grant ───────────────────────────────────────────
@@ -1176,13 +1166,13 @@ _AFTER_STANDING = {
 }
 
 
-async def test_the_attempts_grant_and_the_ledgers_hints_go(store, pool) -> None:
+async def test_the_attempts_grant_and_the_ledgers_hints_go(job_store, job_pool) -> None:
     config = db_config()
-    job, claim, _sandbox = await _reserve_shared_chat(store)
+    job, claim, _sandbox = await _reserve_shared_chat(job_store)
     downgrade_to(config, _ATTEMPT_GRANT_BEFORE)
     try:
-        assert await _attempt_grant_standing(pool) == _BEFORE_STANDING
-        async with pool.acquire() as conn:
+        assert await _attempt_grant_standing(job_pool) == _BEFORE_STANDING
+        async with job_pool.acquire() as conn:
             # As an earlier release left them: the attempt's grant, and the
             # ledger row that copied it.
             await conn.execute(
@@ -1197,8 +1187,8 @@ async def test_the_attempts_grant_and_the_ledgers_hints_go(store, pool) -> None:
 
         apply_migrations(config, _ATTEMPT_GRANT_THIS)
 
-        assert await _attempt_grant_standing(pool) == _AFTER_STANDING
-        async with pool.acquire() as conn:
+        assert await _attempt_grant_standing(job_pool) == _AFTER_STANDING
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT job_id FROM agent_attempts WHERE id = $1", claim["attempt_id"]
@@ -1218,14 +1208,14 @@ async def test_the_attempts_grant_and_the_ledgers_hints_go(store, pool) -> None:
         apply_migrations(config)
 
 
-async def test_a_downgrade_puts_the_grant_and_the_hints_back(store, pool) -> None:
+async def test_a_downgrade_puts_the_grant_and_the_hints_back(job_store, job_pool) -> None:
     config = db_config()
-    _job, claim, _sandbox = await _reserve_shared_chat(store)
-    assert await _attempt_grant_standing(pool) == _AFTER_STANDING
+    _job, claim, _sandbox = await _reserve_shared_chat(job_store)
+    assert await _attempt_grant_standing(job_pool) == _AFTER_STANDING
     downgrade_to(config, _ATTEMPT_GRANT_BEFORE)
     try:
-        assert await _attempt_grant_standing(pool) == _BEFORE_STANDING
-        async with pool.acquire() as conn:
+        assert await _attempt_grant_standing(job_pool) == _BEFORE_STANDING
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT grant_id FROM agent_attempts WHERE id = $1", claim["attempt_id"]
@@ -1233,7 +1223,7 @@ async def test_a_downgrade_puts_the_grant_and_the_hints_back(store, pool) -> Non
                 is None
             )
         apply_migrations(config, _ATTEMPT_GRANT_THIS)
-        assert await _attempt_grant_standing(pool) == _AFTER_STANDING
+        assert await _attempt_grant_standing(job_pool) == _AFTER_STANDING
     finally:
         apply_migrations(config)
 
@@ -1470,16 +1460,16 @@ async def _older_release_rows_clean_up(pool: asyncpg.Pool, autoscaling: Any) -> 
 
 
 @pytest.mark.asyncio
-async def test_older_rows_are_settled_and_nothing_else_changes(pool) -> None:
+async def test_older_rows_are_settled_and_nothing_else_changes(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _OLDER_RELEASE_ROWS_BEFORE)
     seeded: dict[str, Any] = {"autoscaling": None}
     try:
-        seeded = await _older_release_rows_store_as_before(pool)
-        before = await _read(pool)
+        seeded = await _older_release_rows_store_as_before(job_pool)
+        before = await _read(job_pool)
 
         apply_migrations(config, _OLDER_RELEASE_ROWS_THIS)
-        after = await _read(pool)
+        after = await _read(job_pool)
 
         # The stranded follow-up fails, and the goal that queued it pauses.
         assert after["jobs"]["stranded_child"]["state"] == "failed"
@@ -1530,29 +1520,29 @@ async def test_older_rows_are_settled_and_nothing_else_changes(pool) -> None:
             "succeeded": {"policy": {"enabled": False}},
         }
 
-        assert await _older_release_rows_standing(pool) == set()
+        assert await _older_release_rows_standing(job_pool) == set()
     finally:
         apply_migrations(config)
-        await _older_release_rows_clean_up(pool, seeded["autoscaling"])
+        await _older_release_rows_clean_up(job_pool, seeded["autoscaling"])
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_restores_the_schema_and_keeps_the_settled_rows(pool) -> None:
+async def test_a_downgrade_restores_the_schema_and_keeps_the_settled_rows(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _OLDER_RELEASE_ROWS_BEFORE)
     seeded: dict[str, Any] = {"autoscaling": None}
     try:
-        seeded = await _older_release_rows_store_as_before(pool)
+        seeded = await _older_release_rows_store_as_before(job_pool)
         apply_migrations(config, _OLDER_RELEASE_ROWS_THIS)
-        migrated = await _read(pool)
+        migrated = await _read(job_pool)
 
         downgrade_to(config, _OLDER_RELEASE_ROWS_BEFORE)
 
-        assert await _read(pool) == migrated
-        assert await _older_release_rows_standing(pool) == set(_DROPPED)
-        async with pool.acquire() as conn:
+        assert await _read(job_pool) == migrated
+        assert await _older_release_rows_standing(job_pool) == set(_DROPPED)
+        async with job_pool.acquire() as conn:
             for table in ("agent_mcp_connectors", "agent_mcp_connector_connections"):
                 assert await conn.fetchval(f"SELECT count(*) FROM {table}") == 0
     finally:
         apply_migrations(config)
-        await _older_release_rows_clean_up(pool, seeded["autoscaling"])
+        await _older_release_rows_clean_up(job_pool, seeded["autoscaling"])

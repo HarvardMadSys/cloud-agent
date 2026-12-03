@@ -13,7 +13,6 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import pool as pool, store as store
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.mcp_connectors import insert_connector
 from tests.support.migrations import apply_migrations, downgrade_to
@@ -89,28 +88,28 @@ async def _remote_connection(store: Storage, *, label: str) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(pool) -> None:
+async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(job_pool) -> None:
     """0058 backfills valid authority and removes every stale alternative."""
     config = db_config()
     downgrade_to(config, _MCP_CONNECTOR_INVARIANT_BEFORE)
-    store = Storage(pool)
+    store = Storage(job_pool)
 
-    canonical = await insert_connector(pool, user_id=_OWNER, name="Canonical")
-    extra = await insert_connector(pool, user_id=_OWNER, name="Extra")
-    wrong_owner = await insert_connector(pool, user_id=_OTHER, name="Other owner's")
-    revoked = await insert_connector(pool, user_id=_OWNER, name="Revoked", revoked=True)
+    canonical = await insert_connector(job_pool, user_id=_OWNER, name="Canonical")
+    extra = await insert_connector(job_pool, user_id=_OWNER, name="Extra")
+    wrong_owner = await insert_connector(job_pool, user_id=_OTHER, name="Other owner's")
+    revoked = await insert_connector(job_pool, user_id=_OWNER, name="Revoked", revoked=True)
 
     valid = await _local_connection(
-        pool, label="Valid canonical", connector_id=int(canonical["id"])
+        job_pool, label="Valid canonical", connector_id=int(canonical["id"])
     )
-    missing = await _local_connection(pool, label="Valid missing mapping")
+    missing = await _local_connection(job_pool, label="Valid missing mapping")
     remote = await _remote_connection(store, label="Invalid remote")
-    foreign = await _local_connection(pool, label="Invalid owner")
-    revoked_route = await _local_connection(pool, label="Invalid revoked")
-    deleted = await _local_connection(pool, label="Invalid deleted")
-    no_route = await _local_connection(pool, label="No route")
+    foreign = await _local_connection(job_pool, label="Invalid owner")
+    revoked_route = await _local_connection(job_pool, label="Invalid revoked")
+    deleted = await _local_connection(job_pool, label="Invalid deleted")
+    no_route = await _local_connection(job_pool, label="No route")
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             UPDATE agent_mcp_connector_connections
@@ -189,7 +188,7 @@ async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(po
     try:
         apply_migrations(config, _MCP_CONNECTOR_INVARIANT_THIS)
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             rows = {
                 int(row["id"]): row
                 for row in await conn.fetch(
@@ -253,7 +252,7 @@ async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(po
         assert constraint == 1
 
         downgrade_to(config, _MCP_CONNECTOR_INVARIANT_BEFORE)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             constraint_after_downgrade = await conn.fetchval(
                 """
                 SELECT COUNT(*)
@@ -277,14 +276,14 @@ async def test_migration_repairs_routes_and_preserves_only_the_canonical_pair(po
 _PREVIOUS = "0060_admin_sandbox_discard"
 
 
-async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(pool) -> None:
+async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(job_pool) -> None:
     """Old and new processes use isolated tables without losing the last snapshot."""
     config = db_config()
     downgrade_to(config, _PREVIOUS)
     legacy_time = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
     fenced_time = datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """INSERT INTO agent_mcp_catalog_cache (singleton, entries, synced_at)
                    VALUES (TRUE, '[{"name":"com.example/legacy"}]'::jsonb, $1)""",
@@ -292,7 +291,7 @@ async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(
             )
         # Up to 0061 only: 0128 drops the cache 0061 kept beside the snapshot.
         apply_migrations(config, "0061_mcp_catalog_sync_fence")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             copied = await conn.fetchrow(
                 """SELECT entries, synced_at, registry_url, settings_revision, generation
                    FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE"""
@@ -328,7 +327,7 @@ async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(
                 == '[{"name": "com.example/fenced"}]'
             )
         downgrade_to(config, _PREVIOUS)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             restored = await conn.fetchrow(
                 """SELECT entries, synced_at FROM agent_mcp_catalog_cache
                    WHERE singleton = TRUE"""
@@ -338,7 +337,7 @@ async def test_fenced_cache_migration_preserves_legacy_snapshot_both_directions(
         assert restored["synced_at"] == fenced_time
     finally:
         apply_migrations(config)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await reset_agent_tables(conn)
 
 
@@ -422,12 +421,12 @@ def _json(value: Any) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_dead_locations_become_programs_and_nothing_is_deleted(pool) -> None:
+async def test_dead_locations_become_programs_and_nothing_is_deleted(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _MCP_DEAD_LOCATIONS_BEFORE)
     try:
-        connector = await insert_connector(pool, user_id=_OWNER, name="Laptop")
-        async with pool.acquire() as conn:
+        connector = await insert_connector(job_pool, user_id=_OWNER, name="Laptop")
+        async with job_pool.acquire() as conn:
             worker = await _insert(
                 conn,
                 label="Files",
@@ -463,10 +462,10 @@ async def test_dead_locations_become_programs_and_nothing_is_deleted(pool) -> No
             remote = await _insert(conn, label="Docs", location="remote", status="active")
             program = await _insert(conn, label="Fetch", location="sandbox", launch=_SANDBOX_LAUNCH)
         ids = [worker, routed, tombstone, remote, program]
-        before = await _mcp_dead_locations_rows(pool, ids)
+        before = await _mcp_dead_locations_rows(job_pool, ids)
 
         apply_migrations(config, _MCP_DEAD_LOCATIONS_THIS)
-        after = await _mcp_dead_locations_rows(pool, ids)
+        after = await _mcp_dead_locations_rows(job_pool, ids)
 
         assert {row_id: after[row_id]["location"] for row_id in ids} == {
             worker: "sandbox",
@@ -489,7 +488,7 @@ async def test_dead_locations_become_programs_and_nothing_is_deleted(pool) -> No
         for untouched in (remote, program):
             assert after[untouched] == before[untouched]
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             # The connector and its link stay, unread, for a later revision.
             assert after[routed]["connector_id"] == connector["id"]
             assert (
@@ -508,7 +507,7 @@ async def test_dead_locations_become_programs_and_nothing_is_deleted(pool) -> No
                     )
 
         downgrade_to(config, _MCP_DEAD_LOCATIONS_BEFORE)
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT location FROM agent_mcp_connections WHERE id = $1", worker
@@ -558,13 +557,13 @@ async def _present(pool: asyncpg.Pool) -> set[str]:
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool) -> None:
+async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(job_pool) -> None:
     config = db_config()
     # A later revision drops one of these tables; this one's downgrade is what is tested.
     downgrade_to(config, _OPERATOR_MODELS_THIS)
     try:
-        assert await _present(pool) == set(_OPERATOR_MODELS_TABLES)
-        async with pool.acquire() as conn:
+        assert await _present(job_pool) == set(_OPERATOR_MODELS_TABLES)
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO agent_operator_model_connections
@@ -576,10 +575,10 @@ async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool)
         with pytest.raises(Exception, match="provided model connections"):
             downgrade_to(config, _OPERATOR_MODELS_BEFORE)
         # Refused whole: nothing was dropped from under the connection.
-        assert await _present(pool) == set(_OPERATOR_MODELS_TABLES)
+        assert await _present(job_pool) == set(_OPERATOR_MODELS_TABLES)
 
         # A tombstone still counts: a turn may name it.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_operator_model_connections "
                 "SET deleted_at = NOW(), api_key_ciphertext = NULL WHERE id = $1",
@@ -588,26 +587,26 @@ async def test_a_downgrade_waits_until_nothing_names_a_provided_connection(pool)
         with pytest.raises(Exception, match="provided model connections"):
             downgrade_to(config, _OPERATOR_MODELS_BEFORE)
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "DELETE FROM agent_operator_model_connections WHERE id = $1", _OPERATOR_MODELS_ID
             )
         downgrade_to(config, _OPERATOR_MODELS_BEFORE)
-        assert await _present(pool) == set()
+        assert await _present(job_pool) == set()
         apply_migrations(config, _OPERATOR_MODELS_THIS)
-        assert await _present(pool) == set(_OPERATOR_MODELS_TABLES)
+        assert await _present(job_pool) == set(_OPERATOR_MODELS_TABLES)
     finally:
         apply_migrations(config, "head")
 
 
 @pytest.mark.asyncio
-async def test_operator_models_the_schema_holds_what_no_flow_may_write(pool) -> None:
+async def test_operator_models_the_schema_holds_what_no_flow_may_write(job_pool) -> None:
     insert = """
         INSERT INTO agent_operator_model_connections
             (id, name, base_url, models, api_key_ciphertext, enabled, deleted_at)
         VALUES ($1, $2, 'https://provider.example/v1', ARRAY['m1'], $3, $4, $5)
     """
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         # An owner connection's id, a live connection without a key, an enabled tombstone.
         for values in (
             ("mconn_" + "9" * 32, "A", "ciphertext", False, None),
@@ -692,11 +691,11 @@ async def _connection(conn: asyncpg.Connection) -> None:
 
 
 @pytest.mark.asyncio
-async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(pool) -> None:
+async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _OPERATOR_MODEL_BUDGETS_BEFORE)
     try:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await _connection(conn)
             # As the previous release wrote them: a default per model, where 0
             # is for named accounts only, and an account's own number.
@@ -727,7 +726,7 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
             )
         apply_migrations(config, _OPERATOR_MODEL_BUDGETS_THIS)
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             models = await conn.fetch(
                 "SELECT model, named_only, input_price, output_price, global_concurrency, "
                 "user_daily_requests FROM agent_operator_model_limits ORDER BY model"
@@ -760,7 +759,7 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
         assert tuple(usage) == (12, 0, 0, 0)
     finally:
         apply_migrations(config, "head")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             for table in (
                 "agent_operator_model_usage",
                 "agent_operator_model_limits",
@@ -770,19 +769,19 @@ async def test_who_a_model_was_for_is_carried_over_and_no_budget_is_invented(poo
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_drops_what_was_added_and_an_upgrade_puts_it_back(pool) -> None:
+async def test_a_downgrade_drops_what_was_added_and_an_upgrade_puts_it_back(job_pool) -> None:
     config = db_config()
     # A later revision drops most of what this one added; this one is what is tested.
     downgrade_to(config, _OPERATOR_MODEL_BUDGETS_THIS)
     try:
-        assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
+        assert await _added(job_pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
         downgrade_to(config, _OPERATOR_MODEL_BUDGETS_BEFORE)
-        assert await _added(pool) == (set(), {table: set() for table in _NEW_COLUMNS})
-        async with pool.acquire() as conn:
+        assert await _added(job_pool) == (set(), {table: set() for table in _NEW_COLUMNS})
+        async with job_pool.acquire() as conn:
             # The previous release's own tables are as it left them.
             assert await conn.fetchval("SELECT count(*) FROM agent_operator_model_user_limits") == 0
         apply_migrations(config, _OPERATOR_MODEL_BUDGETS_THIS)
-        assert await _added(pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
+        assert await _added(job_pool) == (set(_NEW_TABLES), _NEW_COLUMNS)
     finally:
         apply_migrations(config, "head")
 
@@ -792,9 +791,9 @@ class _Undo(Exception):
 
 
 @pytest.mark.asyncio
-async def test_operator_model_budgets_the_schema_holds_what_no_flow_may_write(pool) -> None:
+async def test_operator_model_budgets_the_schema_holds_what_no_flow_may_write(job_pool) -> None:
     with pytest.raises(_Undo):
-        await _write_what_the_schema_refuses(pool)
+        await _write_what_the_schema_refuses(job_pool)
 
 
 async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
@@ -914,35 +913,35 @@ async def _mcp_revocation_endpoint_rows(
 
 
 @pytest.mark.asyncio
-async def test_the_column_goes_from_both_tables_and_every_row_stays(pool) -> None:
+async def test_the_column_goes_from_both_tables_and_every_row_stays(job_pool) -> None:
     config = db_config()
-    assert await _with_column(pool) == set()
+    assert await _with_column(job_pool) == set()
     downgrade_to(config, _MCP_REVOCATION_ENDPOINT_BEFORE)
     try:
-        assert await _with_column(pool) == set(_MCP_REVOCATION_ENDPOINT_TABLES)
-        connection_id, _state = await _store_as_before(pool)
-        before = await _mcp_revocation_endpoint_rows(pool, connection_id)
+        assert await _with_column(job_pool) == set(_MCP_REVOCATION_ENDPOINT_TABLES)
+        connection_id, _state = await _store_as_before(job_pool)
+        before = await _mcp_revocation_endpoint_rows(job_pool, connection_id)
 
         apply_migrations(config, _MCP_REVOCATION_ENDPOINT_THIS)
 
-        assert await _with_column(pool) == set()
-        assert await _mcp_revocation_endpoint_rows(pool, connection_id) == before
+        assert await _with_column(job_pool) == set()
+        assert await _mcp_revocation_endpoint_rows(job_pool, connection_id) == before
     finally:
         apply_migrations(config)
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_adds_the_column_back_empty(pool) -> None:
+async def test_a_downgrade_adds_the_column_back_empty(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _MCP_REVOCATION_ENDPOINT_BEFORE)
     try:
-        connection_id, state = await _store_as_before(pool)
+        connection_id, state = await _store_as_before(job_pool)
         apply_migrations(config, _MCP_REVOCATION_ENDPOINT_THIS)
 
         downgrade_to(config, _MCP_REVOCATION_ENDPOINT_BEFORE)
 
-        assert await _with_column(pool) == set(_MCP_REVOCATION_ENDPOINT_TABLES)
-        async with pool.acquire() as conn:
+        assert await _with_column(job_pool) == set(_MCP_REVOCATION_ENDPOINT_TABLES)
+        async with job_pool.acquire() as conn:
             assert (
                 await conn.fetchval(
                     "SELECT revocation_endpoint FROM agent_mcp_connections WHERE id = $1",
@@ -959,7 +958,7 @@ async def test_a_downgrade_adds_the_column_back_empty(pool) -> None:
             )
     finally:
         apply_migrations(config)
-    assert await _with_column(pool) == set()
+    assert await _with_column(job_pool) == set()
 
 
 # ── 0123_mcp_history_tool_counts ──────────────────────────────────────
@@ -1094,7 +1093,7 @@ async def _seed(
 
 
 @pytest.mark.asyncio
-async def test_interrupted_builds_are_replaced_and_a_downgrade_drops_them(pool, store):
+async def test_interrupted_builds_are_replaced_and_a_downgrade_drops_them(job_pool, job_store):
     """A failed concurrent build leaves an invalid index; the upgrade rebuilds it.
 
     ``IF NOT EXISTS`` would have kept the broken one, which the planner never
@@ -1105,13 +1104,13 @@ async def test_interrupted_builds_are_replaced_and_a_downgrade_drops_them(pool, 
     try:
         # Seed while the current store matches the current schema. The rows
         # survive the downgrade, which changes none.
-        await _seed(pool, store, threads=1, calls=2, events=8)
+        await _seed(job_pool, job_store, threads=1, calls=2, events=8)
         downgrade_to(config, _MCP_HISTORY_TOOL_COUNTS_BEFORE)
         for name in _INDEXES:
-            assert await _index(pool, name) is None, name
+            assert await _index(job_pool, name) is None, name
         # One turn's two calls and two tool calls fail a unique build part-way,
         # which is how an interrupted ``CONCURRENTLY`` build leaves its index.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             for name, column in (
                 (_JOB_PAGE, "agent_mcp_invocations (job_id)"),
                 (_THREAD_PAGE, "agent_mcp_invocations (thread_id)"),
@@ -1119,21 +1118,21 @@ async def test_interrupted_builds_are_replaced_and_a_downgrade_drops_them(pool, 
             ):
                 with pytest.raises(asyncpg.UniqueViolationError):
                     await conn.execute(f"CREATE UNIQUE INDEX CONCURRENTLY {name} ON {column}")
-                leftover = await _index(pool, name)
+                leftover = await _index(job_pool, name)
                 assert leftover is not None and leftover["indisvalid"] is False, name
 
         apply_migrations(config, _MCP_HISTORY_TOOL_COUNTS_THIS)
 
         for name, (table, ending) in _INDEXES.items():
-            built = await _index(pool, name)
+            built = await _index(job_pool, name)
             assert built is not None and built["indisvalid"] is True, name
             assert built["table_name"] == table
             assert built["definition"].endswith(ending), built["definition"]
 
         downgrade_to(config, _MCP_HISTORY_TOOL_COUNTS_BEFORE)
         for name in _INDEXES:
-            assert await _index(pool, name) is None, name
-        async with pool.acquire() as conn:
+            assert await _index(job_pool, name) is None, name
+        async with job_pool.acquire() as conn:
             assert await conn.fetchval("SELECT count(*) FROM agent_mcp_invocations") == 2
             assert await conn.fetchval("SELECT count(*) FROM agent_job_events") == 8
     finally:
@@ -1184,9 +1183,9 @@ async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
 
 
 @pytest.mark.asyncio
-async def test_mcp_history_pages_read_only_their_own_calls(pool, store):
+async def test_mcp_history_pages_read_only_their_own_calls(job_pool, job_store):
     """A job's page and a conversation's page each read their calls and nothing else."""
-    await _seed(pool, store, threads=_THREADS, calls=_CALLS, events=4)
+    await _seed(job_pool, job_store, threads=_THREADS, calls=_CALLS, events=4)
     reading, captured = await _capturing_pool()
     try:
         mcp = Storage(reading).mcp
@@ -1205,16 +1204,16 @@ async def test_mcp_history_pages_read_only_their_own_calls(pool, store):
     (job_page,) = [item for item in captured if "job_id = $2" in item.query]
     (thread_page,) = [item for item in captured if "thread_id = $2" in item.query]
     for statement, index in ((job_page, _JOB_PAGE), (thread_page, _THREAD_PAGE)):
-        nodes = await _plan(pool, statement)
+        nodes = await _plan(job_pool, statement)
         read = _rows_read(nodes, "agent_mcp_invocations")
         assert read <= _CALLS, f"read {read} calls to page {_CALLS}"
         assert index in _index_names(nodes), sorted(_index_names(nodes))
 
 
 @pytest.mark.asyncio
-async def test_admin_runs_count_tool_calls_without_reading_other_events(pool, store):
+async def test_admin_runs_count_tool_calls_without_reading_other_events(job_pool, job_store):
     """Each listed turn's tool calls are counted from the partial index alone."""
-    await _seed(pool, store, threads=_THREADS, calls=1, events=_EVENTS)
+    await _seed(job_pool, job_store, threads=_THREADS, calls=1, events=_EVENTS)
     reading, captured = await _capturing_pool()
     now = datetime.now(UTC)
     try:
@@ -1227,7 +1226,7 @@ async def test_admin_runs_count_tool_calls_without_reading_other_events(pool, st
     assert {run.tool_calls for run in page.runs} == {_TOOL_CALLS}
 
     (runs,) = [item for item in captured if "ORDER BY j.created_at DESC, j.id DESC" in item.query]
-    nodes = await _plan(pool, runs)
+    nodes = await _plan(job_pool, runs)
     read = _rows_read(nodes, "agent_job_events")
     # The page reads one row more than it returns, to know there is another.
     listed = len(page.runs) + 1
@@ -1295,16 +1294,16 @@ async def _operator_model_allowances_clean_up(pool: asyncpg.Pool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_what_was_retired_goes_and_the_rest_stays(pool) -> None:
+async def test_what_was_retired_goes_and_the_rest_stays(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _OPERATOR_MODEL_ALLOWANCES_BEFORE)
     try:
-        assert await _retired(pool) == (
+        assert await _retired(job_pool) == (
             set(_OPERATOR_MODEL_ALLOWANCES_TABLES),
             _OPERATOR_MODEL_ALLOWANCES_COLUMNS,
             True,
         )
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             # As an earlier release left them: a default model, limits and budgets.
             await conn.execute(
                 """
@@ -1347,12 +1346,12 @@ async def test_what_was_retired_goes_and_the_rest_stays(pool) -> None:
 
         apply_migrations(config, _OPERATOR_MODEL_ALLOWANCES_THIS)
 
-        assert await _retired(pool) == (
+        assert await _retired(job_pool) == (
             set(),
             {table: set() for table in _OPERATOR_MODEL_ALLOWANCES_COLUMNS},
             False,
         )
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             connection = await conn.fetchrow(
                 "SELECT name, base_url, models, api_key_ciphertext, enabled "
                 "FROM agent_operator_model_connections WHERE id = $1",
@@ -1379,13 +1378,13 @@ async def test_what_was_retired_goes_and_the_rest_stays(pool) -> None:
         assert tuple(usage) == ("u-1", 3, 1200)
     finally:
         apply_migrations(config)
-        await _operator_model_allowances_clean_up(pool)
+        await _operator_model_allowances_clean_up(job_pool)
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_puts_everything_back_empty_or_at_its_default(pool) -> None:
+async def test_a_downgrade_puts_everything_back_empty_or_at_its_default(job_pool) -> None:
     config = db_config()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_operator_model_connections
@@ -1402,12 +1401,12 @@ async def test_a_downgrade_puts_everything_back_empty_or_at_its_default(pool) ->
         )
     downgrade_to(config, _OPERATOR_MODEL_ALLOWANCES_BEFORE)
     try:
-        assert await _retired(pool) == (
+        assert await _retired(job_pool) == (
             set(_OPERATOR_MODEL_ALLOWANCES_TABLES),
             _OPERATOR_MODEL_ALLOWANCES_COLUMNS,
             True,
         )
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             connection = await conn.fetchrow(
                 "SELECT default_model, is_default, end_user_header, user_concurrency, "
                 "user_daily_budget_microusd FROM agent_operator_model_connections WHERE id = $1",
@@ -1424,7 +1423,7 @@ async def test_a_downgrade_puts_everything_back_empty_or_at_its_default(pool) ->
         assert tuple(limits) == (None, None, False)
     finally:
         apply_migrations(config)
-        await _operator_model_allowances_clean_up(pool)
+        await _operator_model_allowances_clean_up(job_pool)
 
 
 # ── 0132_drop_orphan_tables ───────────────────────────────────────────
@@ -1476,12 +1475,12 @@ async def _orphan_tables_clean_up(pool: asyncpg.Pool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_what_nothing_reads_goes_and_the_catalogue_stays(pool) -> None:
+async def test_what_nothing_reads_goes_and_the_catalogue_stays(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _ORPHAN_TABLES_BEFORE)
     try:
-        assert await _standing(pool) == (_ORPHAN_TABLES, _FUNCTIONS, _TRIGGERS)
-        async with pool.acquire() as conn:
+        assert await _standing(job_pool) == (_ORPHAN_TABLES, _FUNCTIONS, _TRIGGERS)
+        async with job_pool.acquire() as conn:
             # As an earlier release left them: a model pin and the old cache.
             await conn.execute(
                 "INSERT INTO agent_user_model_preferences (user_id, default_model) "
@@ -1497,24 +1496,24 @@ async def test_what_nothing_reads_goes_and_the_catalogue_stays(pool) -> None:
 
         apply_migrations(config, _ORPHAN_TABLES_THIS)
 
-        assert await _standing(pool) == (set(), set(), set())
-        async with pool.acquire() as conn:
+        assert await _standing(job_pool) == (set(), set(), set())
+        async with job_pool.acquire() as conn:
             kept = await conn.fetchval(
                 "SELECT entries -> 0 ->> 'name' FROM agent_mcp_catalog_snapshots"
             )
         assert kept == "kept"
     finally:
         apply_migrations(config)
-        await _orphan_tables_clean_up(pool)
+        await _orphan_tables_clean_up(job_pool)
 
 
 @pytest.mark.asyncio
-async def test_a_downgrade_puts_the_tables_back_empty_with_their_triggers(pool) -> None:
+async def test_a_downgrade_puts_the_tables_back_empty_with_their_triggers(job_pool) -> None:
     config = db_config()
     downgrade_to(config, _ORPHAN_TABLES_BEFORE)
     try:
-        assert await _standing(pool) == (_ORPHAN_TABLES, _FUNCTIONS, _TRIGGERS)
-        async with pool.acquire() as conn:
+        assert await _standing(job_pool) == (_ORPHAN_TABLES, _FUNCTIONS, _TRIGGERS)
+        async with job_pool.acquire() as conn:
             for table in _ORPHAN_TABLES:
                 assert await conn.fetchval(f"SELECT count(*) FROM {table}") == 0, table
             anchor = await conn.fetchval(
@@ -1524,6 +1523,6 @@ async def test_a_downgrade_puts_the_tables_back_empty_with_their_triggers(pool) 
         # The snapshot's anchor is still checked at commit, as the baseline made it.
         assert anchor is True
         apply_migrations(config, _ORPHAN_TABLES_THIS)
-        assert await _standing(pool) == (set(), set(), set())
+        assert await _standing(job_pool) == (set(), set(), set())
     finally:
         apply_migrations(config)

@@ -1,75 +1,31 @@
 """A dedicated test database, a job's usage reads over it, and residency fencing.
 
-The fixtures here (``db``, ``store``, ``_seed_attempt``) are shared by the
-storage tests that need a migrated database of their own.
+The database is the storage conftest's ``ledger_db``, and ``ledger_store`` the
+store over it. ``_seed_attempt`` here is shared by the storage tests that use
+them.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
-import asyncpg
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import (
-    _create_job,
-    _reserve_shared_chat,
+from tests.support.agent_jobs import (
+    reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.support.db import reset_agent_tables
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain.thread_stats import summarize_thread
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
 
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-@pytest_asyncio.fixture
-async def db(monkeypatch):
-    """Migrate a dedicated test database and clean only its Agent tables."""
-    name = os.getenv("TEST_DB_NAME", "cloud_agent_ledger_test_db")
-    worker = os.getenv("PYTEST_XDIST_WORKER", "master")
-    if worker != "master":
-        name = f"{name}_{worker}"
-    if "_test_" not in name:
-        pytest.fail("Refusing to clean a database whose name does not contain _test_")
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except (OSError, asyncpg.PostgresError) as exc:
-        pytest.skip(f"PostgreSQL test database unavailable: {exc}")
-    # Migration helpers normally respect this deployment variable; this
-    # fixture must exclusively migrate the explicitly guarded test database.
-    monkeypatch.delenv("AGENT_DATABASE_URL", raising=False)
-    apply_migrations(config)
-
-    async def clean():
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await clean()
-    try:
-        yield pool
-    finally:
-        await clean()
-        await pool.close()
-
-
-@pytest_asyncio.fixture
-async def store(db):
-    """Everything else this test needs, to set a claim up."""
-    return Storage(db)
 
 
 async def _residency(store: Storage, job: dict, claim: dict, sandbox: dict) -> dict:
@@ -97,54 +53,23 @@ async def _record(store: Storage, job: dict, claim: dict, sandbox: dict, residen
     )
 
 
-async def _seed_attempt(
-    db,
-    store: Storage,
-    *,
-    job: dict | None = None,
-    attempt_no: int = 1,
-    started_at: datetime | None = None,
-    finished_at: datetime | None = None,
-) -> tuple[dict, int]:
-    """Seed an attempt of ``job`` (a new job when none is given)."""
-    job = await _create_job(store) if job is None else job
-    started_at = started_at or datetime.now(UTC) - timedelta(seconds=10)
-    async with db.acquire() as conn:
-        attempt_id = await conn.fetchval(
-            """
-            INSERT INTO agent_attempts (
-                job_id, thread_id, attempt_no, lease_owner, lease_generation,
-                lease_expires_at, started_at, finished_at, status
-            ) VALUES ($1, $6, $2, 'ledger-test', $2::integer, NOW() + INTERVAL '1 hour', $3, $4, $5)
-            RETURNING id
-            """,
-            job["id"],
-            attempt_no,
-            started_at,
-            finished_at,
-            "running" if finished_at is None else "finished",
-            job["thread_id"],
-        )
-    return job, attempt_id
-
-
-async def test_a_stale_residency_generation_is_refused_at_record(store):
+async def test_a_stale_residency_generation_is_refused_at_record(ledger_store):
     """The lease has one row now; a host echoing another generation is fenced out."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    residency = await _residency(store, job, claim, sandbox)
+    job, claim, sandbox = await _reserve_shared_chat(ledger_store)
+    residency = await _residency(ledger_store, job, claim, sandbox)
     stale = {**residency, "generation": residency["generation"] + 1}
-    assert not await _record(store, job, claim, sandbox, stale)
-    assert await _record(store, job, claim, sandbox, residency)
+    assert not await _record(ledger_store, job, claim, sandbox, stale)
+    assert await _record(ledger_store, job, claim, sandbox, residency)
 
 
-async def test_a_new_residency_generation_has_no_gateway_grant(db, store):
+async def test_a_new_residency_generation_has_no_gateway_grant(ledger_db, ledger_store):
     """A mint clears whatever grant an earlier generation left on the membership.
 
     This release reads neither column, but the control plane it replaces still
     does while both serve, until a later revision drops them.
     """
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    async with db.acquire() as conn:
+    job, claim, sandbox = await _reserve_shared_chat(ledger_store)
+    async with ledger_db.acquire() as conn:
         assert (
             await conn.execute(
                 "UPDATE agent_thread_sandbox_memberships SET residency_grant_id = 'gateway-grant',"
@@ -153,8 +78,8 @@ async def test_a_new_residency_generation_has_no_gateway_grant(db, store):
             )
             == "UPDATE 1"
         )
-    await _residency(store, job, claim, sandbox)
-    async with db.acquire() as conn:
+    await _residency(ledger_store, job, claim, sandbox)
+    async with ledger_db.acquire() as conn:
         left = await conn.fetchrow(
             "SELECT residency_grant_id, residency_binding_id"
             " FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -163,18 +88,18 @@ async def test_a_new_residency_generation_has_no_gateway_grant(db, store):
     assert dict(left) == {"residency_grant_id": None, "residency_binding_id": None}
 
 
-async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(db, store):
+async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(ledger_db, ledger_store):
     """Comparison data retains usage identities and output detection without transcript text."""
-    job, first = await _seed_attempt(db, store)
-    _, retry = await _seed_attempt(db, store, job=job, attempt_no=2)
+    job, first = await _seed_attempt(ledger_db, ledger_store)
+    _, retry = await _seed_attempt(ledger_db, ledger_store, job=job, attempt_no=2)
     # A real second turn of the same thread: the schema ties a job's messages
     # and parent to its thread, so a job cannot simply be re-pointed.
     sibling = await append_follow_up(
-        db, parent_job_id=job["id"], user_id=job["user_id"], prompt="a sibling turn"
+        ledger_db, parent_job_id=job["id"], user_id=job["user_id"], prompt="a sibling turn"
     )
     assert sibling is not None and sibling.get("error") is None
-    _, sibling_attempt = await _seed_attempt(db, store, job=sibling)
-    async with db.acquire() as conn:
+    _, sibling_attempt = await _seed_attempt(ledger_db, ledger_store, job=sibling)
+    async with ledger_db.acquire() as conn:
         for event_job, attempt_id, tokens, text in [
             (job["id"], first, 10, " \n\t"),
             (job["id"], retry, 20, "non-empty output"),
@@ -198,7 +123,7 @@ async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(db, s
                     }
                 ),
             )
-    inputs = await job_usage_inputs(db, job_id=job["id"])
+    inputs = await job_usage_inputs(ledger_db, job_id=job["id"])
     assert inputs["job_ids"] == [job["id"]]
     assert len(inputs["attempts"]) == 2
     assert [event["attempt_id"] for event in inputs["events"]] == [first, retry]
@@ -212,7 +137,7 @@ async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(db, s
     assert summary.output_tokens is None
 
 
-async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
+async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledger_store):
     """A turn's tool output stays in Postgres, and its usage adds up as before.
 
     A job's usage read, which every open tab is pushed again as each model
@@ -223,10 +148,10 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
     """
     base = datetime.now(UTC) - timedelta(minutes=10)
     job, first = await _seed_attempt(
-        db, store, started_at=base, finished_at=base + timedelta(seconds=60)
+        ledger_db, ledger_store, started_at=base, finished_at=base + timedelta(seconds=60)
     )
     _, retry = await _seed_attempt(
-        db, store, job=job, attempt_no=2, started_at=base + timedelta(seconds=90)
+        ledger_db, ledger_store, job=job, attempt_no=2, started_at=base + timedelta(seconds=90)
     )
     output = "x = 1\n" * 5000
     # Usage in each place a runtime puts it, tool calls with large results,
@@ -309,7 +234,7 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
             },
         ),
     ]
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         for n, (attempt_id, event_type, payload) in enumerate(events):
             await conn.execute(
                 """
@@ -332,17 +257,19 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(db, store):
                 job["id"],
             )
         ]
-    reads = await store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    thread = await store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
+    reads = await ledger_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
+    thread = await ledger_store.execution_queries.thread_stats(
+        job_id=job["id"], user_id=job["user_id"]
+    )
     assert reads is not None and thread is not None
 
     # The projection the rollups read each event through.
-    inputs = await job_usage_inputs(db, job_id=job["id"])
+    inputs = await job_usage_inputs(ledger_db, job_id=job["id"])
     assert max(len(json.dumps(event["payload"])) for event in inputs["events"]) < 256
     expected = summarize_thread(job_ids=inputs["job_ids"], attempts=inputs["attempts"], events=full)
     assert summarize_thread(**inputs) == expected
     assert thread["stats"] == expected
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         cached = await conn.fetch(
             "SELECT rollup::text AS rollup FROM agent_attempt_thread_stats "
             "WHERE attempt_id = ANY($1::bigint[]) ORDER BY attempt_id",

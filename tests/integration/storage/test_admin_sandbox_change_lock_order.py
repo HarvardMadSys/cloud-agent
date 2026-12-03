@@ -11,19 +11,16 @@ has the membership trigger take the group first.
 
 from __future__ import annotations
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
 import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _reserve_shared_chat,
-    _waiting_on,
-    pool,  # noqa: F401 - pytest fixture
-    store,  # noqa: F401 - pytest fixture
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.db import (
+    close_a_cycle as _close_a_cycle,
+    settle_task as _drop,
+    waiting_on as _waiting_on,
 )
-from tests.integration.storage.test_lock_order import _close_a_cycle, _settle as _drop
 
 from cloud_agent.storage._sql.sandbox import FENCE_START_SQL
 
@@ -76,7 +73,7 @@ def _settlement(store: Storage, job: dict, fence: dict) -> asyncio.Task:
 
 
 async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """The terminal check and a settlement both reach the marker through the group.
 
@@ -87,14 +84,14 @@ async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
     on the group first, and the settlement writes its membership and then
     queues behind the check.
     """
-    job, fence, sandbox = await _admitted_turn(store)
+    job, fence, sandbox = await _admitted_turn(job_store)
     check = settle = None
-    async with pool.acquire() as start:
+    async with job_pool.acquire() as start:
         try:
             async with start.transaction():
                 await start.execute(_LOCK_GROUP, sandbox["sandbox_id"])
                 check = asyncio.create_task(
-                    store.sandbox.record_terminal_observation(
+                    job_store.sandbox.record_terminal_observation(
                         sandbox_id=sandbox["sandbox_id"],
                         host=sandbox["host"],
                         generation=sandbox["generation"],
@@ -102,9 +99,11 @@ async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
                         terminal_count=1,
                     )
                 )
-                check_pid = await _waiting_on(pool, await start.fetchval("SELECT pg_backend_pid()"))
-                settle = _settlement(store, job, fence)
-                await _waiting_on(pool, check_pid)
+                check_pid = await _waiting_on(
+                    job_pool, await start.fetchval("SELECT pg_backend_pid()")
+                )
+                settle = _settlement(job_store, job, fence)
+                await _waiting_on(job_pool, check_pid)
             recorded, settled = await asyncio.wait_for(asyncio.gather(check, settle), timeout=10)
         finally:
             await _drop(check)
@@ -113,21 +112,23 @@ async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
     assert settled is not None and settled["context_status"] == "live"
 
 
-async def test_settling_a_turn_does_not_deadlock_with_a_workspace_start(pool, store: Storage):
+async def test_settling_a_turn_does_not_deadlock_with_a_workspace_start(
+    job_pool, job_store: Storage
+):
     """A settlement waits for a workspace start holding its group before it marks the group.
 
     The start locks the group and then writes its start fence. A settlement
     that wrote its membership in between held the group's marker while it
     waited for the group, and the start's write then waited for that marker.
     """
-    job, fence, sandbox = await _admitted_turn(store)
+    job, fence, sandbox = await _admitted_turn(job_store)
     settle = None
-    async with pool.acquire() as start:
+    async with job_pool.acquire() as start:
         try:
             async with start.transaction():
                 await start.execute(_LOCK_GROUP, sandbox["sandbox_id"])
-                settle = _settlement(store, job, fence)
-                await _waiting_on(pool, await start.fetchval("SELECT pg_backend_pid()"))
+                settle = _settlement(job_store, job, fence)
+                await _waiting_on(job_pool, await start.fetchval("SELECT pg_backend_pid()"))
                 await _close_a_cycle(start, _FENCE_GROUP, sandbox["sandbox_id"])
             settled = await asyncio.wait_for(settle, timeout=10)
         finally:

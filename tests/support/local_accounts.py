@@ -3,6 +3,10 @@
 The ``pool`` fixture is :func:`open_pool` for one test, closed by
 :func:`close_pool`; ``storage`` is the assembly over it. Unlike
 ``tests.support.db.db``, a database out of reach fails the test.
+
+:func:`finish_termination` runs the real termination pass until an account's
+open record closes, and :func:`termination_open` says whether one still
+waits for its cleanup.
 """
 
 from __future__ import annotations
@@ -136,3 +140,19 @@ async def act(storage: Storage, account_id: str, action: str, **kwargs: Any) -> 
         actor_account_id=kwargs.pop("actor_account_id", None),
         admin_ip="test",
     )
+
+
+async def finish_termination(storage: Storage, account_id: str) -> None:
+    """Run the real termination pass for the account's open record until it closes."""
+    from cloud_agent.application.owner_termination import terminate_owner_access
+
+    for account, generation in await storage.local_accounts.open_terminations(limit=50):
+        if account == account_id:
+            assert await terminate_owner_access(storage, account_id, generation)
+    assert not await termination_open(storage, account_id)
+
+
+async def termination_open(storage: Storage, account_id: str) -> bool:
+    """Whether a termination of the account still waits for its cleanup."""
+    pending = await storage.local_accounts.open_terminations(limit=1000)
+    return any(account == account_id for account, _generation in pending)

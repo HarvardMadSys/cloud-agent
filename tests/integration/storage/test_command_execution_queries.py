@@ -12,12 +12,9 @@ from __future__ import annotations
 import json
 
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import db as db
+from tests.support.agent_jobs import create_job as _create_job
 
 from cloud_agent.context.command_executions import SLOW_COMMAND_MS
-from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -40,11 +37,6 @@ _CLONE_JOB_SQL = """
         'runtime', $8::text, 'model', 'm'))).*
     FROM agent_jobs j WHERE j.id = $1
 """
-
-
-@pytest_asyncio.fixture
-async def store(db):
-    return Storage(db)
 
 
 async def _conversation(
@@ -120,10 +112,10 @@ def _done(call_id: str, content: str = "ok", **extra) -> tuple[str, dict]:
     return ("tool_result", {"tool_use_id": call_id, "content": content, "is_error": False, **extra})
 
 
-async def test_the_owners_commands_are_assembled_with_summary_and_programs(db, store):
-    turns = await _conversation(db, store, "athr_cmd", turns=2)
+async def test_the_owners_commands_are_assembled_with_summary_and_programs(ledger_db, ledger_store):
+    turns = await _conversation(ledger_db, ledger_store, "athr_cmd", turns=2)
     await _events(
-        db,
+        ledger_db,
         "athr_cmd-j1",
         turns[0]["attempt_id"],
         [
@@ -133,7 +125,9 @@ async def test_the_owners_commands_are_assembled_with_summary_and_programs(db, s
             ("tool_result", {"tool_use_id": "c2", "content": "1 failed", "exit_code": 1}),
         ],
     )
-    result = await store.command_executions.command_executions(job_id="athr_cmd-j1", user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id="athr_cmd-j1", user_id=OWNER
+    )
     assert result is not None
     assert result["summary"]["total"] == 2
     assert result["summary"]["failed"] == 1
@@ -143,30 +137,34 @@ async def test_the_owners_commands_are_assembled_with_summary_and_programs(db, s
     assert result["slow_cutoff_ms"] == SLOW_COMMAND_MS
 
 
-async def test_another_owner_and_a_deleted_conversation_read_as_absent(db, store):
-    await _conversation(db, store, "athr_cmd_priv")
+async def test_another_owner_and_a_deleted_conversation_read_as_absent(ledger_db, ledger_store):
+    await _conversation(ledger_db, ledger_store, "athr_cmd_priv")
     assert (
-        await store.command_executions.command_executions(job_id="athr_cmd_priv-j1", user_id=OTHER)
+        await ledger_store.command_executions.command_executions(
+            job_id="athr_cmd_priv-j1", user_id=OTHER
+        )
         is None
     )
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_threads SET deleted_at = NOW() WHERE id = 'athr_cmd_priv'")
     assert (
-        await store.command_executions.command_executions(job_id="athr_cmd_priv-j1", user_id=OWNER)
+        await ledger_store.command_executions.command_executions(
+            job_id="athr_cmd_priv-j1", user_id=OWNER
+        )
         is None
     )
 
 
-async def test_each_runtimes_recorded_command_shape_is_read(db, store):
+async def test_each_runtimes_recorded_command_shape_is_read(ledger_db, ledger_store):
     for runtime, top in [
         ("codex", {"name": "commandExecution", "id": "x1", "command": "ls -la"}),
         ("pi", {"name": "bash", "id": "x2", "input": {"command": "pwd"}}),
         ("opencode", {"name": "bash", "id": "x3", "input": {"command": "make"}}),
         ("kilo", {"name": "bash", "id": "x4", "input": {"command": "go test"}}),
     ]:
-        [turn] = await _conversation(db, store, f"athr_{runtime}", runtime=runtime)
+        [turn] = await _conversation(ledger_db, ledger_store, f"athr_{runtime}", runtime=runtime)
         await _events(
-            db,
+            ledger_db,
             turn["job_id"],
             turn["attempt_id"],
             [
@@ -174,7 +172,7 @@ async def test_each_runtimes_recorded_command_shape_is_read(db, store):
                 ("tool_result", {"tool_use_id": top["id"], "content": "x", "exit_code": 0}),
             ],
         )
-        result = await store.command_executions.command_executions(
+        result = await ledger_store.command_executions.command_executions(
             job_id=turn["job_id"], user_id=OWNER
         )
         assert result is not None, runtime
@@ -182,10 +180,10 @@ async def test_each_runtimes_recorded_command_shape_is_read(db, store):
         assert result["executions"][0]["status"] == "completed", runtime
 
 
-async def test_a_delayed_result_and_polls_are_one_execution(db, store):
-    [turn] = await _conversation(db, store, "athr_poll")
+async def test_a_delayed_result_and_polls_are_one_execution(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_poll")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -207,16 +205,18 @@ async def test_a_delayed_result_and_polls_are_one_execution(db, store):
             ("tool_result", {"tool_use_id": "p2", "content": "listening", "session_id": "s1"}),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     assert result["executions"][0]["background"] is True
     assert result["executions"][0]["output_preview"] == "listening"
 
 
-async def test_a_duplicate_event_row_is_one_execution_and_a_repeat_is_not(db, store):
-    [turn] = await _conversation(db, store, "athr_dup")
+async def test_a_duplicate_event_row_is_one_execution_and_a_repeat_is_not(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_dup")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -227,16 +227,18 @@ async def test_a_duplicate_event_row_is_one_execution_and_a_repeat_is_not(db, st
             _done("c2"),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 2
     assert result["attention"]["repeats"] == {"command": "pytest -q", "count": 2}
 
 
-async def test_long_command_and_output_move_bounded(db, store):
-    [turn] = await _conversation(db, store, "athr_long")
+async def test_long_command_and_output_move_bounded(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_long")
     command = "grep -n " + "z" * 9_000
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -244,7 +246,9 @@ async def test_long_command_and_output_move_bounded(db, store):
             ("tool_result", {"tool_use_id": "c1", "content": "y" * 9_000, "exit_code": 0}),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     execution = result["executions"][0]
     assert execution["command_chars"] > 8_000
     assert execution["command_truncated"] is True
@@ -252,10 +256,10 @@ async def test_long_command_and_output_move_bounded(db, store):
     assert execution["output_truncated"] is True
 
 
-async def test_multiline_heredoc_command_keeps_its_subject(db, store):
-    [turn] = await _conversation(db, store, "athr_heredoc")
+async def test_multiline_heredoc_command_keeps_its_subject(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_heredoc")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -263,13 +267,15 @@ async def test_multiline_heredoc_command_keeps_its_subject(db, store):
             _done("c1"),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["executions"][0]["program"] == "cat"
     assert "\n" in result["executions"][0]["command"]
 
 
-async def test_filters_sort_and_search_agree_across_a_page_walk(db, store):
-    [turn] = await _conversation(db, store, "athr_page")
+async def test_filters_sort_and_search_agree_across_a_page_walk(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_page")
     rows: list[tuple[str, dict]] = []
     for index in range(7):
         rows.append(_bash(f"c{index}", f"git log -{index}"))
@@ -279,42 +285,42 @@ async def test_filters_sort_and_search_agree_across_a_page_walk(db, store):
                 {"tool_use_id": f"c{index}", "content": "x", "exit_code": 0 if index != 3 else 1},
             )
         )
-    await _events(db, turn["job_id"], turn["attempt_id"], rows)
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
 
-    asked = await store.command_executions.command_executions(
+    asked = await ledger_store.command_executions.command_executions(
         job_id=turn["job_id"], user_id=OWNER, sort="latest", limit=3
     )
     seen = [execution["id"] for execution in asked["executions"]]
     cursor = asked["page"]["next_cursor"]
     while cursor:
-        nxt = await store.command_executions.command_executions(
+        nxt = await ledger_store.command_executions.command_executions(
             job_id=turn["job_id"], user_id=OWNER, sort="latest", limit=3, cursor=cursor
         )
         seen.extend(execution["id"] for execution in nxt["executions"])
         cursor = nxt["page"]["next_cursor"]
     assert len(seen) == 7 and len(set(seen)) == 7
 
-    failed = await store.command_executions.command_executions(
+    failed = await ledger_store.command_executions.command_executions(
         job_id=turn["job_id"], user_id=OWNER, filter="failed"
     )
     assert failed["counts"] == {"all": 7, "failed": 1, "slow": 0, "background": 0}
     assert failed["page"]["total"] == 1
     assert failed["summary"]["total"] == 7
 
-    searched = await store.command_executions.command_executions(
+    searched = await ledger_store.command_executions.command_executions(
         job_id=turn["job_id"], user_id=OWNER, q="log -5"
     )
     assert searched["counts"]["all"] == 1
 
 
-async def test_a_conversation_over_the_bound_reports_its_true_total(db, store):
-    [turn] = await _conversation(db, store, "athr_big")
+async def test_a_conversation_over_the_bound_reports_its_true_total(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_big")
     rows: list[tuple[str, dict]] = []
     for index in range(60):
         rows.append(_bash(f"c{index}", f"true {index}"))
         rows.append(("tool_result", {"tool_use_id": f"c{index}", "content": "", "exit_code": 0}))
-    await _events(db, turn["job_id"], turn["attempt_id"], rows)
-    page = await store.command_executions.command_executions(
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
+    page = await ledger_store.command_executions.command_executions(
         job_id=turn["job_id"], user_id=OWNER, limit=10
     )
     assert page["summary"]["total"] == 60
@@ -323,13 +329,13 @@ async def test_a_conversation_over_the_bound_reports_its_true_total(db, store):
     assert page["page"]["returned"] == 10
 
 
-async def test_results_of_every_turn_in_the_conversation_are_matched(db, store):
+async def test_results_of_every_turn_in_the_conversation_are_matched(ledger_db, ledger_store):
     """A result belongs to its own attempt; a first turn's page must not
     swallow the later turns' results or leave them unknown."""
-    turns = await _conversation(db, store, "athr_multi", turns=3)
+    turns = await _conversation(ledger_db, ledger_store, "athr_multi", turns=3)
     for index, turn in enumerate(turns, start=1):
         await _events(
-            db,
+            ledger_db,
             turn["job_id"],
             turn["attempt_id"],
             [
@@ -337,7 +343,7 @@ async def test_results_of_every_turn_in_the_conversation_are_matched(db, store):
                 _done("c1", f"out{index}", exit_code=0),
             ],
         )
-    page = await store.command_executions.command_executions(
+    page = await ledger_store.command_executions.command_executions(
         job_id=turns[0]["job_id"], user_id=OWNER, limit=100
     )
     assert page["summary"]["total"] == 3
@@ -350,11 +356,11 @@ async def test_results_of_every_turn_in_the_conversation_are_matched(db, store):
     assert page["coverage"]["turns"] == 3
 
 
-async def test_a_poll_result_matched_only_by_the_polls_own_id(db, store):
+async def test_a_poll_result_matched_only_by_the_polls_own_id(ledger_db, ledger_store):
     """A poll's result names the poll's call id, not a repeated session id."""
-    [turn] = await _conversation(db, store, "athr_poll_id")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_poll_id")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -375,17 +381,19 @@ async def test_a_poll_result_matched_only_by_the_polls_own_id(db, store):
             ("tool_result", {"tool_use_id": "p2", "content": "listening", "exit_code": 0}),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     assert result["executions"][0]["output_preview"] == "listening"
     assert result["executions"][0]["status"] == "completed"
 
 
-async def test_a_native_structured_launch_ack_is_not_completion(db, store):
+async def test_a_native_structured_launch_ack_is_not_completion(ledger_db, ledger_store):
     """Claude's structured output names the session and proves no completion."""
-    [turn] = await _conversation(db, store, "athr_structured")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_structured")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -407,7 +415,9 @@ async def test_a_native_structured_launch_ack_is_not_completion(db, store):
             ),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     execution = result["executions"][0]
     assert execution["background"] is True
     # The launch acknowledgement does not prove the process finished.
@@ -415,10 +425,10 @@ async def test_a_native_structured_launch_ack_is_not_completion(db, store):
     assert execution["exit_code"] is None
 
 
-async def test_a_structured_exit_code_settles_the_execution(db, store):
-    [turn] = await _conversation(db, store, "athr_structured_exit")
+async def test_a_structured_exit_code_settles_the_execution(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_structured_exit")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -429,15 +439,17 @@ async def test_a_structured_exit_code_settles_the_execution(db, store):
             ),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["executions"][0]["status"] == "failed"
     assert result["executions"][0]["exit_code"] == 3
 
 
-async def test_a_continued_executions_duration_spans_to_the_final_poll(db, store):
+async def test_a_continued_executions_duration_spans_to_the_final_poll(ledger_db, ledger_store):
     """A launch acknowledged after 1s and finished after 60s is not 1s."""
-    [turn] = await _conversation(db, store, "athr_duration")
-    async with db.acquire() as conn:
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_duration")
+    async with ledger_db.acquire() as conn:
         rows = [
             (
                 1,
@@ -468,35 +480,39 @@ async def test_a_continued_executions_duration_spans_to_the_final_poll(db, store
                 json.dumps(payload),
                 float(offset),
             )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     execution = result["executions"][0]
     assert execution["duration_basis"] == "events"
     assert 59_000 <= execution["duration_ms"] <= 61_000
 
 
-async def test_unrelated_results_cannot_crowd_a_commands_result(db, store):
+async def test_unrelated_results_cannot_crowd_a_commands_result(ledger_db, ledger_store):
     """A late command result survives a long attempt full of other results."""
-    [turn] = await _conversation(db, store, "athr_crowd")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_crowd")
     rows = []
     for index in range(400):
         rows.append(("tool_use", {"name": "Read", "id": f"r{index}", "input": {"path": "x"}}))
         rows.append(("tool_result", {"tool_use_id": f"r{index}", "content": "x"}))
     rows.append(("tool_use", {"name": "Bash", "id": "cmd", "input": {"command": "pytest"}}))
     rows.append(("tool_result", {"tool_use_id": "cmd", "content": "ok", "exit_code": 0}))
-    await _events(db, turn["job_id"], turn["attempt_id"], rows)
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     assert result["executions"][0]["status"] == "completed"
     assert result["executions"][0]["output_preview"] == "ok"
     assert result["coverage"]["truncated"] is False
 
 
-async def test_the_result_bound_crossing_is_reported_partial(db, store, monkeypatch):
+async def test_the_result_bound_crossing_is_reported_partial(ledger_db, ledger_store, monkeypatch):
     """More poll/result rows than one batch bound must not be called complete."""
     from cloud_agent.storage.repositories import command_execution_queries as queries
 
     monkeypatch.setattr(queries, "RESULTS_BATCH_LIMIT", 8)
-    [turn] = await _conversation(db, store, "athr_bound")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_bound")
     rows = [
         (
             "tool_use",
@@ -514,18 +530,20 @@ async def test_the_result_bound_crossing_is_reported_partial(db, store, monkeypa
         )
         rows.append(("tool_result", {"tool_use_id": f"p{index}", "content": f"poll {index}"}))
     rows.append(("tool_result", {"tool_use_id": "p11", "content": "done", "exit_code": 0}))
-    await _events(db, turn["job_id"], turn["attempt_id"], rows)
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     # The batch bound was reached, so the read says some outcomes may be missing.
     assert result["coverage"]["results_partial"] is True
 
 
-async def test_a_large_native_structured_result_keeps_its_exit_status(db, store):
+async def test_a_large_native_structured_result_keeps_its_exit_status(ledger_db, ledger_store):
     """Over 4 KiB of structured stdout must not truncate the exit code away."""
-    [turn] = await _conversation(db, store, "athr_big_structured")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_big_structured")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -544,16 +562,18 @@ async def test_a_large_native_structured_result_keeps_its_exit_status(db, store)
             ),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     execution = result["executions"][0]
     assert execution["status"] == "failed"
     assert execution["exit_code"] == 7
 
 
-async def test_a_large_structured_background_launch_keeps_its_shell_id(db, store):
-    [turn] = await _conversation(db, store, "athr_big_shell")
+async def test_a_large_structured_background_launch_keeps_its_shell_id(ledger_db, ledger_store):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_big_shell")
     await _events(
-        db,
+        ledger_db,
         turn["job_id"],
         turn["attempt_id"],
         [
@@ -581,17 +601,19 @@ async def test_a_large_structured_background_launch_keeps_its_shell_id(db, store
             ("tool_result", {"tool_use_id": "p1", "content": "done", "exit_code": 0}),
         ],
     )
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     assert result["executions"][0]["status"] == "completed"
 
 
-async def test_a_poll_only_cap_is_reported_partial(db, store, monkeypatch):
+async def test_a_poll_only_cap_is_reported_partial(ledger_db, ledger_store, monkeypatch):
     """Sparse results mean the poll bound, not a result bound, loses the end."""
     from cloud_agent.storage.repositories import command_execution_queries as queries
 
     monkeypatch.setattr(queries, "RESULTS_BATCH_LIMIT", 5)
-    [turn] = await _conversation(db, store, "athr_poll_cap")
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_poll_cap")
     rows = [
         (
             "tool_use",
@@ -609,7 +631,9 @@ async def test_a_poll_only_cap_is_reported_partial(db, store, monkeypatch):
             ("tool_use", {"name": "BashOutput", "id": f"p{index}", "input": {"bash_id": "s1"}})
         )
     rows.append(("tool_result", {"tool_use_id": "p7", "content": "done", "exit_code": 0}))
-    await _events(db, turn["job_id"], turn["attempt_id"], rows)
-    result = await store.command_executions.command_executions(job_id=turn["job_id"], user_id=OWNER)
+    await _events(ledger_db, turn["job_id"], turn["attempt_id"], rows)
+    result = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
     assert result["summary"]["total"] == 1
     assert result["coverage"]["results_partial"] is True

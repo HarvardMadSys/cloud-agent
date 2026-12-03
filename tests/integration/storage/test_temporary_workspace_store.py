@@ -10,12 +10,10 @@ refuses to go back while such a conversation exists.
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _reserve_shared_chat,
-    pool as pool,
-    store as store,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
 )
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations, downgrade_to
@@ -42,13 +40,13 @@ async def _temporary(store, **overrides):
     return await _create_job(store, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA, **overrides)
 
 
-async def test_a_temporary_workspace_is_stored_without_a_repository(store, pool):
+async def test_a_temporary_workspace_is_stored_without_a_repository(job_store, job_pool):
     """The conversation and its environment binding both carry a null repository."""
-    job = await _temporary(store, environment_selection=_GLOBALS_ONLY)
+    job = await _temporary(job_store, environment_selection=_GLOBALS_ONLY)
 
     assert job["repo"] is None
     assert job["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         thread = await conn.fetchrow(
             "SELECT repo, environment_binding_id FROM agent_threads WHERE id = $1",
             job["thread_id"],
@@ -62,13 +60,13 @@ async def test_a_temporary_workspace_is_stored_without_a_repository(store, pool)
     assert binding_repo is None
 
 
-async def test_a_temporary_workspace_reads_and_writes_only_user_memory(store):
+async def test_a_temporary_workspace_reads_and_writes_only_user_memory(job_store):
     """Without a repository, a live task cannot read or create project memories."""
-    user = await store.agent_memory.add_memory("alice", None, "Reply in Chinese.")
-    project = await store.agent_memory.add_memory("alice", _REPO, "Use pnpm.")
-    await store.agent_memory.add_memory("bob", None, "Use tabs.")
-    job = await _temporary(store, user_id="alice")
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    user = await job_store.agent_memory.add_memory("alice", None, "Reply in Chinese.")
+    project = await job_store.agent_memory.add_memory("alice", _REPO, "Use pnpm.")
+    await job_store.agent_memory.add_memory("bob", None, "Use tabs.")
+    job = await _temporary(job_store, user_id="alice")
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
     task = MemoryTask(
         user_id="alice",
@@ -77,32 +75,34 @@ async def test_a_temporary_workspace_reads_and_writes_only_user_memory(store):
         lease_generation=claim["lease_generation"],
     )
 
-    saved = await store.agent_memory.save_agent_memory(
+    saved = await job_store.agent_memory.save_agent_memory(
         task, "Always label chart axes.", all_projects=False
     )
     assert saved["repo"] is None
     assert saved["source_job_ids"] == [job["id"]]
-    memories = await store.agent_memory.task_memories("alice", None)
+    memories = await job_store.agent_memory.task_memories("alice", None)
     assert memories["repo"] is None
     assert memories["project"] == []
     assert {memory["id"] for memory in memories["user"]} == {user["id"], saved["id"]}
-    repository_memories = await store.agent_memory.list_memories("alice", _REPO)
+    repository_memories = await job_store.agent_memory.list_memories("alice", _REPO)
     assert [memory["id"] for memory in repository_memories["memories"]] == [project["id"]]
 
 
-async def test_a_temporary_workspace_cannot_bind_a_repository_environment(store, pool):
+async def test_a_temporary_workspace_cannot_bind_a_repository_environment(job_store, job_pool):
     """Environments belong to one repository; a temporary workspace names none."""
     with pytest.raises(EnvironmentNotFound, match="no repository environment"):
-        await _temporary(store, environment_selection={**_GLOBALS_ONLY, "environment_id": "env_1"})
+        await _temporary(
+            job_store, environment_selection={**_GLOBALS_ONLY, "environment_id": "env_1"}
+        )
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM agent_threads") == 0
 
 
-async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, pool):
+async def test_a_temporary_workspace_settles_without_opening_a_snapshot(job_store, job_pool):
     """The turn's boundary is kept, but nothing is queued for capture or publication."""
     job, claim, sandbox = await _reserve_shared_chat(
-        store, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA
+        job_store, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA
     )
     fence = {
         "thread_id": job["thread_id"],
@@ -111,14 +111,14 @@ async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, p
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-temporary", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
 
-    settled = await store.sandbox.settle_thread_sandbox(
+    settled = await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -129,7 +129,7 @@ async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, p
     )
 
     assert settled is not None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         group = await conn.fetchrow(
             "SELECT published_base_sha, workspace_epoch FROM agent_sandboxes WHERE id = $1",
             sandbox["sandbox_id"],
@@ -138,21 +138,21 @@ async def test_a_temporary_workspace_settles_without_opening_a_snapshot(store, p
     assert group["workspace_epoch"] == 1
 
 
-async def test_the_lists_select_temporary_workspaces_and_count_them_as_a_project(store):
+async def test_the_lists_select_temporary_workspaces_and_count_them_as_a_project(job_store):
     """``temporary`` keeps only them; facets and projects show them as the null project."""
-    repository = await _create_job(store)
-    temporary = await _temporary(store)
+    repository = await _create_job(job_store)
+    temporary = await _temporary(job_store)
     user_id = repository["user_id"]
 
-    jobs = await store.conversation_queries.list_jobs(user_id=user_id, temporary=True)
-    conversations = await store.conversation_queries.list_conversations(
+    jobs = await job_store.conversation_queries.list_jobs(user_id=user_id, temporary=True)
+    conversations = await job_store.conversation_queries.list_conversations(
         user_id=user_id, temporary=True
     )
-    sessions = await store.conversation_queries.list_sessions(user_id=user_id, temporary=True)
-    repository_sessions = await store.conversation_queries.list_sessions(
+    sessions = await job_store.conversation_queries.list_sessions(user_id=user_id, temporary=True)
+    repository_sessions = await job_store.conversation_queries.list_sessions(
         user_id=user_id, repo=_REPO
     )
-    projects = await store.conversation_queries.list_projects(user_id=user_id)
+    projects = await job_store.conversation_queries.list_projects(user_id=user_id)
 
     assert [job["id"] for job in jobs] == [temporary["id"]]
     assert [item["job"]["id"] for item in conversations["conversations"]] == [temporary["id"]]
@@ -171,29 +171,31 @@ async def test_the_lists_select_temporary_workspaces_and_count_them_as_a_project
     }
 
 
-async def test_a_title_search_still_finds_a_temporary_workspace(store):
+async def test_a_title_search_still_finds_a_temporary_workspace(job_store):
     """A null repository is not a reason to drop a title match from search."""
-    temporary = await _temporary(store, task_prompt="plot the survey results")
+    temporary = await _temporary(job_store, task_prompt="plot the survey results")
 
-    found = await store.conversation_queries.list_conversations(
+    found = await job_store.conversation_queries.list_conversations(
         user_id=temporary["user_id"], q="survey"
     )
 
     assert [item["job"]["id"] for item in found["conversations"]] == [temporary["id"]]
 
 
-async def test_the_migration_refuses_to_go_back_while_a_temporary_workspace_exists(store, pool):
+async def test_the_migration_refuses_to_go_back_while_a_temporary_workspace_exists(
+    job_store, job_pool
+):
     """0071's downgrade would have to delete owners' conversations, so it refuses."""
     config = db_config()
-    await _temporary(store)
+    await _temporary(job_store)
     try:
         with pytest.raises(Exception, match="Delete temporary workspace conversations"):
             downgrade_to(config, "0070_memory_cutover")
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await reset_agent_tables(conn)
         downgrade_to(config, "0070_memory_cutover")
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             nullable = {
                 row["table_name"]: row["is_nullable"]
                 for row in await conn.fetch(
