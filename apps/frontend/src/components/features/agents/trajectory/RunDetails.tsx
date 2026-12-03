@@ -223,6 +223,18 @@ function attemptEventsTitle(
   });
 }
 
+/** A provided-model turn says it ran on this deployment's key; an owner's turn shows nothing. */
+function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0] }) {
+  const t = useT();
+  const sourceKey = usageSourceKey(usage);
+  if (!sourceKey) return null;
+  return (
+    <DetailRows>
+      <DetailRow label={t('runDetails.cost')}>{t(sourceKey)}</DetailRow>
+    </DetailRows>
+  );
+}
+
 export function RunDetails({
   jobId,
   turnNo,
@@ -360,9 +372,7 @@ export function RunDetails({
           {t('runDetails.usageTitle', { number: turnNo })}
         </h4>
         {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
-        <DetailRows>
-          <DetailRow label={t('runDetails.cost')}>{t(usageSourceKey(usage))}</DetailRow>
-        </DetailRows>
+        <UsageSourceRow usage={usage} />
         <DetailSection title={t('runDetails.reported')}>
           <DetailRows>
             <DetailRow label={t('runDetails.inputTokens')}>

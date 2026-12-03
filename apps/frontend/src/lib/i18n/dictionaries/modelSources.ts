@@ -26,8 +26,6 @@ export const modelSourcesEn = {
     '{label} cannot run with {runtime}, or its connection no longer offers it. Choose a model to continue.',
   'modelSource.inheritedUnavailable':
     'This chat runs on {label}, which is unavailable. Choose a model for this turn.',
-  'modelSource.usageExternal':
-    'Ran on your own connection: your provider bills it, and its cost is not tracked here.',
   'modelSource.usageProvided':
     'Ran on a model this deployment provides, on the deployment’s own key.',
   'modelSource.steerQueued':

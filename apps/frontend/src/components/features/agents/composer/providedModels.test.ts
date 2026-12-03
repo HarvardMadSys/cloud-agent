@@ -98,12 +98,12 @@ describe('whether the owner must add a connection of their own', () => {
   });
 });
 
-describe('the line that says whose a turn’s usage is', () => {
-  it('names this deployment for a provided turn, the owner’s provider otherwise', () => {
+describe('the line that says a turn ran on a provided model', () => {
+  it('names this deployment for a provided turn, and is absent otherwise', () => {
     expect(usageSourceKey({ source: 'provided' })).toBe('modelSource.usageProvided');
-    expect(usageSourceKey({ source: 'personal' })).toBe('modelSource.usageExternal');
+    expect(usageSourceKey({ source: 'personal' })).toBeNull();
     // A turn that named no connection has no source.
-    expect(usageSourceKey({ source: null })).toBe('modelSource.usageExternal');
-    expect(usageSourceKey(null)).toBe('modelSource.usageExternal');
+    expect(usageSourceKey({ source: null })).toBeNull();
+    expect(usageSourceKey(null)).toBeNull();
   });
 });

@@ -82,14 +82,14 @@ afterEach(() => {
 });
 
 describe('LedgerUsage', () => {
-  it('shows the agent-reported tokens and that the provider bills it, never a cost', async () => {
+  it('shows the agent-reported tokens and never a cost', async () => {
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(
       '1.2k input tokens · 80 output tokens',
     );
     expect(screen.getByTitle('1,200 input tokens')).toHaveTextContent('1.2k input tokens');
     expect(screen.getByText('Reported by agent.')).toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
     // Agents count no model calls: none is claimed.
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent(/model call/);
@@ -116,7 +116,7 @@ describe('LedgerUsage', () => {
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
   });
 
-  it('shows no counts until the agent reports one, and still says who bills it', async () => {
+  it('shows no counts until the agent reports one', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       runtime: {
         source: 'runtime',
@@ -130,7 +130,7 @@ describe('LedgerUsage', () => {
     // Uncached input alone is not a total; it is not shown as one.
     expect(screen.queryByLabelText('Run usage')).not.toBeInTheDocument();
     expect(screen.queryByText(/200/)).not.toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
   });
 
   it('never substitutes a conversation total for the current run', async () => {
@@ -322,18 +322,17 @@ it('says a turn on a provided model ran on the deployment’s key, not the owner
   await mount();
   expect(screen.getByText(/a model this deployment provides/)).toBeInTheDocument();
   expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
-  expect(screen.queryByText(/your provider bills it/)).not.toBeInTheDocument();
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
 });
 
-it('keeps saying the provider bills a turn that names its source as personal', async () => {
+it('shows no billing line for a turn that names its source as personal', async () => {
   vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(1200, 80), source: 'personal' });
   await mount();
-  expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Run usage')).toBeInTheDocument();
+  expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
 });
 
-it('names provider-owned billing before any usage response arrives', () => {
+it('shows nothing before any usage response arrives', () => {
   render(<UsageView usage={null} />);
-  expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
+  expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
 });
