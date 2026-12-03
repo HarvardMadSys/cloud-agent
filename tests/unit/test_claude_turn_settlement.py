@@ -24,8 +24,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
-from tests.unit.test_agent_sandbox_manager import _app, _SharedSupervisor
 
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -653,7 +653,7 @@ def test_a_notice_naming_no_task_still_lets_the_turn_end(resident, read_first):
     assert _settled(_turn(resident, "run the tests")).final_output == "the tests passed"
 
 
-class _ResidentSupervisor(_SharedSupervisor):
+class _ResidentSupervisor(SharedSupervisor):
     """The sandbox manager's supervisor, reduced to one member's resident session."""
 
     def __init__(self, session: ClaudeCodeLiveSession) -> None:
@@ -706,7 +706,7 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     client = SandboxManagerClient("http://sandbox-manager", "sandbox-manager-secret")
     client._client.close()
     client._client = TestClient(
-        _app(owner),
+        manager_app(owner),
         base_url="http://sandbox-manager",
         headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
     )

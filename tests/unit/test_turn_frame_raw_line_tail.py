@@ -13,9 +13,9 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from tests.unit.test_agent_sandbox_manager import _app, _SharedSupervisor
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, TextTail
+from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, TextTail, utf8_tail
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 
 
@@ -42,12 +42,12 @@ async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps(
                 yield SimpleNamespace(event_type="message", payload={"n": len(line)}, raw_line=line)
             released.wait(10)
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: LongLines()  # type: ignore[attr-defined]
     supervisor.abort_turn = lambda *_args: released.set()  # type: ignore[attr-defined]
     endpoint = next(
         route.endpoint
-        for route in _app(supervisor).routes
+        for route in manager_app(supervisor).routes
         if getattr(route, "path", None) == "/shared-sandboxes/{thread_id}/turn"
     )
     response = await endpoint(
@@ -87,3 +87,14 @@ async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps(
     sent_wide = json.loads(frames[2])["raw_line"]
     assert sent_wide == wide_line[-(STDERR_TAIL_BYTES // 3) :]
     assert tail_of(wide_line) == "\ufffd" + tail_of(sent_wide)
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+@pytest.mark.parametrize("line", ["abc\n", "界😀界", "ab\ud800"])
+def test_a_tail_of_no_bytes_keeps_nothing(line, limit):
+    """A limit of zero or less keeps nothing of a line, as ``TextTail(limit=0)`` keeps nothing.
+
+    Slicing a line from ``-0`` takes all of it, and from ``1`` all but its
+    first character, so a cut made by the limit alone kept some of the line.
+    """
+    assert utf8_tail(line, limit) == ""

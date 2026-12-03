@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.unit.test_agent_sandbox_manager import _identity, _SharedSupervisor
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor
+from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_sandbox_archives import (
     _BASE_SHA,
     _CONTAINER_ID,
@@ -651,7 +652,7 @@ class _RecordingArchive:
 async def test_the_route_defers_only_when_the_runner_asks(asked, deferred) -> None:
     """An older runner omits the field and keeps waiting for the upload."""
     archive = _RecordingArchive()
-    supervisor = _SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
 
     def capture_initial_archive(_thread_id, _token, *, capture, **_kwargs):
         return capture(None, None, ())
