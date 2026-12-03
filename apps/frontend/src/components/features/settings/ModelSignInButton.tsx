@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   startModelSignIn,
   type ModelConnectionList,
@@ -25,7 +26,7 @@ export function ModelSignInButton({
 }) {
   const t = useT();
   const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
 
   async function go() {
     setLeaving(true);
@@ -35,9 +36,7 @@ export function ModelSignInButton({
       leaveFor(await startModelSignIn());
     } catch (cause) {
       setLeaving(false);
-      setError(
-        cause instanceof Error && cause.message ? cause.message : t('modelSignIn.startFailed'),
-      );
+      setError(failure(cause, 'modelSignIn.startFailed'));
     }
   }
 
@@ -53,7 +52,7 @@ export function ModelSignInButton({
       </button>
       {error ? (
         <p role="alert" className="text-sm text-status-error">
-          {error}
+          {say(t, error)}
         </p>
       ) : null}
     </div>

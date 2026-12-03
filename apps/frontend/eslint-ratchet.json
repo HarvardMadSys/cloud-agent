@@ -68,7 +68,8 @@
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
         "src/components/features/teams/TeamDetails.tsx",
-        "src/lib/pluginConfiguration.ts"
+        "src/lib/pluginConfiguration.ts",
+        "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
       "rules": {
         "complexity": ["error", 18]
@@ -77,7 +78,6 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
-        "src/components/features/agents/sidebar/AddWorkspace.tsx",
         "src/lib/workspaceLink.ts",
         "src/lib/api/client.ts"
       ],
@@ -122,6 +122,7 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
+        "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/lib/api/agents/terminals.ts",
@@ -134,7 +135,6 @@
     {
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
       ],
       "rules": {
@@ -163,7 +163,10 @@
       }
     },
     {
-      "files": ["src/components/features/agents/mcp/McpAddDialog.tsx"],
+      "files": [
+        "src/components/features/agents/mcp/McpAddDialog.tsx",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
+      ],
       "rules": {
         "complexity": ["error", 27]
       }
@@ -287,7 +290,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/trajectory/trajectoryProtocol.ts"
       ],
       "rules": {
@@ -445,7 +447,7 @@
         "max-lines": [
           "error",
           {
-            "max": 993
+            "max": 992
           }
         ]
       }
@@ -533,7 +535,7 @@
         "max-lines": [
           "error",
           {
-            "max": 955
+            "max": 954
           }
         ]
       }

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { failureText } from '@/lib/utils/errors';
 import { createThreadHistoryReader } from './threadHistory';
 
 export interface ThreadHistoryControl {
@@ -52,7 +53,7 @@ export function useThreadHistory(
       })
       .catch((cause: unknown) => {
         if (scope.current === request) {
-          setError(cause instanceof Error ? cause.message : 'Could not load older history');
+          setError(failureText(cause, 'Could not load older history'));
         }
       })
       .finally(() => {

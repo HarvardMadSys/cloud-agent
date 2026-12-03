@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   APIError,
   ERROR_MESSAGES,
+  failureText,
   getErrorMessage,
   httpStatusToErrorCode,
   ownWords,
@@ -79,6 +80,23 @@ describe('ownWords', () => {
     expect(ownWords(new APIError('__proto__', 'The server refused', 409))).toBe(
       'The server refused',
     );
+  });
+});
+
+describe('failureText', () => {
+  it("says an error's own words, and the fallback when it has none", () => {
+    expect(failureText(new Error('Repository already exists'), 'Could not add it.')).toBe(
+      'Repository already exists',
+    );
+    // Shown as sent, these said nothing, or only the client's English.
+    for (const silent of [
+      new APIError('UNKNOWN_ERROR', '', 500),
+      new Error(' \n'),
+      new APIError('NETWORK_ERROR', 'Failed to fetch'),
+      'offline',
+    ]) {
+      expect(failureText(silent, 'Could not add it.')).toBe('Could not add it.');
+    }
   });
 });
 

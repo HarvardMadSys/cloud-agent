@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { forkAgentJob, getAgentJob, getAgentJobThread, type AgentJobApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, ownWords } from '@/lib/utils/errors';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useT } from '@/components/providers/LocaleProvider';
 import { hasLostContext, isBusyJob, latestJob } from '../conversationJob';
@@ -16,13 +16,14 @@ import type { AgentJob } from '../types';
 /**
  * What a failed side chat step says: its error's own words, or else `fallback`,
  * which the side chat's alert translates. An error with no words of its own
- * says `fallback` too, as `failure()` does: an empty message would show no alert.
+ * (`ownWords`) says `fallback` too, as `failure()` does: an empty message would
+ * show no alert.
  */
 export function sideChatFailure(
   cause: unknown,
   fallback: Extract<TranslationKey, `sideChat.${string}`>,
 ): string {
-  return cause instanceof Error && cause.message.trim() ? cause.message : fallback;
+  return ownWords(cause) ?? fallback;
 }
 
 /** What a side chat reads from the conversation it was opened beside. */

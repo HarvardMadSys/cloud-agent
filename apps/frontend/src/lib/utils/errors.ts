@@ -75,6 +75,15 @@ export function ownWords(cause: unknown): string | null {
   return clientWorded((cause as Error & { code?: unknown }).code) ? null : cause.message;
 }
 
+/**
+ * What a failure says where the page keeps its words as text: its error's own
+ * words (`ownWords`), or else `fallback`. A page that keeps a `Message` uses
+ * `failure()` from translate.ts, which follows the same rule.
+ */
+export function failureText(cause: unknown, fallback: string): string {
+  return ownWords(cause) ?? fallback;
+}
+
 export class APIError extends Error {
   constructor(
     public code: string,
