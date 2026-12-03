@@ -24,6 +24,14 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
+from tests.support.sandbox_manager_stand_ins import (
+    RecordingTerminalProcess,
+    RunningTerminalProcess,
+    SharedSupervisor,
+    SuspendableTerminalProcess,
+    manager_app,
+    session_descriptor,
+)
 
 from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
 from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
@@ -46,7 +54,6 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     TerminalProcess,
 )
-from cloud_agent_host.drivers import InputOutcome
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
 from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
@@ -63,14 +70,9 @@ from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.supervisor.group_archive_policy import (
     ControllerArchivePolicy,
-    NullArchivePolicy,
     ServiceArchivePolicy,
 )
 from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
-from cloud_agent_host.supervisor.shared_session_state import (
-    SharedSessionDescriptor,
-    SharedSessionLease,
-)
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
     MAX_TERMINAL_BUFFER_EVENTS,
@@ -133,14 +135,14 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
             gate.wait(2)
             yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: QuietTurn()  # type: ignore[attr-defined]
     pending = [{"measurement_id": "sample", "state": "collecting", "report_seq": 1}]
     supervisor.take_reported_checkpoint = (  # type: ignore[attr-defined]
         lambda _thread_id, _turn: pending.pop() if pending else None
     )
     supervisor.abort_turn = lambda *_args: gate.set()  # type: ignore[attr-defined]
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     endpoint = next(
         route.endpoint
         for route in app.routes
@@ -183,12 +185,12 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
                 yield SimpleNamespace(event_type="message", payload={"text": "and"}, raw_line="and")
             released.wait(10)  # the model keeps working until someone interrupts it
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: QuietTurn()  # type: ignore[attr-defined]
     supervisor.abort_turn = lambda *_args: aborted.set()  # type: ignore[attr-defined]
     endpoint = next(
         route.endpoint
-        for route in _app(supervisor).routes
+        for route in manager_app(supervisor).routes
         if getattr(route, "path", None) == "/shared-sandboxes/{thread_id}/turn"
     )
     response = await endpoint(
@@ -220,274 +222,6 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
         gc.enable()
         released.set()
         await asyncio.wait_for(serving, timeout=10)
-
-
-class _TerminalProcess(TerminalProcess):
-    def __init__(self) -> None:
-        self.inputs: list[bytes] = []
-        self.resizes: list[tuple[int, int]] = []
-        self.killed = False
-
-    def chunks(self):
-        yield from ()
-
-    def write(self, data: bytes) -> None:
-        self.inputs.append(data)
-
-    def resize(self, rows: int, cols: int) -> None:
-        self.resizes.append((rows, cols))
-
-    def poll(self) -> int | None:
-        return 0 if self.killed else None
-
-    def kill(self) -> None:
-        self.killed = True
-
-    def wait(self) -> int:
-        return 0
-
-
-class _SuspendableTerminalProcess(_TerminalProcess):
-    def __init__(self, *, fail_resume: bool = False) -> None:
-        super().__init__()
-        self.suspended = False
-        self.fail_resume = fail_resume
-        self.suspend_calls = 0
-
-    def suspend(self) -> None:
-        self.suspend_calls += 1
-        self.suspended = True
-
-    def resume(self) -> None:
-        self.suspended = False
-        if self.fail_resume:
-            raise SandboxError("resume failed after CONT")
-
-
-class _WorkspaceBackend(RetainedChatBackend):
-    def __init__(self) -> None:
-        self.spec = SimpleNamespace(thread_id="athr_source")
-        self.manager = SimpleNamespace(
-            require_network=lambda _spec: None,
-            import_base_bundle=self._import_base_bundle,
-        )
-        self.processes: list[_TerminalProcess] = []
-        self.imports: list[tuple[bytes, str, dict[str, str]]] = []
-        self.spawned = []
-
-    def spawn_terminal(self, spec, *, rows, cols):
-        assert rows > 0 and cols > 0
-        self.spawned.append(spec)
-        # A shell stays open until it is killed; one that exits at once gives
-        # its slot back, which is not what the capacity tests are about.
-        process = _RunningTerminalProcess()
-        self.processes.append(process)
-        return process
-
-    @staticmethod
-    def base_env():
-        return {}
-
-    def spawn(self, spec):
-        self.spawned.append(spec)
-        return SimpleNamespace(
-            chunks=lambda: iter(()),
-            kill=lambda: None,
-            wait=lambda: 0,
-            stderr_text=lambda: "",
-        )
-
-    def _import_base_bundle(self, _spec, bundle, *, commit: str, env):
-        self.imports.append((bundle.read(), commit, env))
-        bundle.seek(0)
-
-
-def _descriptor(thread_id: str = "athr_source") -> SharedSessionDescriptor:
-    return SharedSessionDescriptor(
-        thread_id=thread_id,
-        origin_thread_id="athr_source",
-        sandbox_id="asbx_shared",
-        generation=3,
-        container_id="container-shared",
-        container_name="freeinference-chat-shared",
-        docker_status="running",
-        running=True,
-        group_busy=False,
-        busy=False,
-        terminal_count=0,
-        operation_count=0,
-        snapshotting=False,
-        activation_generation=4,
-        process_generation=2,
-        residency_generation=7,
-        resident_state="live",
-        resident_slot_id=0,
-        last_settled_job_id="ajob_source",
-        native_session_id="native-source",
-        idle_deadline_monotonic=1900.0,
-        context_status="live",
-    )
-
-
-class _SharedSupervisor:
-    idle_timeout_s = 30.0
-
-    def set_idle_timeout_s(self, idle_timeout_s: float) -> None:
-        self.idle_timeout_s = idle_timeout_s
-
-    def __init__(self, *, events: list[str] | None = None, archive_policy=None) -> None:
-        self.archive_policy = archive_policy or NullArchivePolicy()
-        self.workspace_backend = _WorkspaceBackend()
-        self.calls: list[tuple] = []
-        # The proof time the last backend was handed, from its admission.
-        self.network_proved_at: float | None = None
-        self.start_seqs: list[int | None] = []
-        self.restores: list[object] = []
-        self.imports = self.workspace_backend.imports
-        self.started = False
-        self.closed = False
-        self.quiesced = False
-        self.shutdown_stopped = False
-        self.shutdown_include_running: bool | None = None
-        self.shutdown_error: Exception | None = None
-        self.pending_archive_work = False
-        self.events = events if events is not None else []
-        self.threads = {"athr_source", "athr_child"}
-
-    def start(self):
-        self.started = True
-        self.events.append("supervisor.start")
-
-    def quiesce(self):
-        self.quiesced = True
-        self.events.append("supervisor.quiesce")
-
-    def stop_all_for_shutdown(self, *, include_running: bool = True):
-        self.shutdown_stopped = True
-        self.shutdown_include_running = include_running
-        self.events.append("supervisor.stop_all")
-        if self.shutdown_error is not None:
-            raise self.shutdown_error
-
-    def has_pending_archive_work(self) -> bool:
-        return self.pending_archive_work
-
-    def take_reported_checkpoint(self, _thread_id, _turn):
-        return None
-
-    def close(self):
-        self.closed = True
-        self.events.append("supervisor.close")
-
-    @property
-    def archive_markerless_prepare_hook(self):
-        return self.archive_policy.markerless_final
-
-    def owns(self, thread_id: str) -> bool:
-        return thread_id in self.threads
-
-    def status(self, thread_id: str):
-        if not self.owns(thread_id):
-            raise SandboxError("unknown member")
-        return _descriptor(thread_id)
-
-    def list(self, *, background_recovery=False):
-        return [_descriptor("athr_source"), _descriptor("athr_child")]
-
-    def list_for_thread(self, thread_id: str):
-        if not self.owns(thread_id):
-            raise SandboxError("unknown member")
-        return [_descriptor("athr_source"), _descriptor("athr_child")]
-
-    def register_manifest(self, spec, members, *, expected_container_id=None):
-        self.calls.append(("manifest", spec, members, expected_container_id))
-        self.threads.update(member.thread_id for member in members)
-        return []
-
-    def ensure_resident(self, thread_id, token, launch, profiling=None):
-        self.calls.append(("resident", thread_id, profiling))
-        return _descriptor(thread_id)
-
-    def acquire(
-        self,
-        spec,
-        *,
-        thread_id,
-        owner,
-        activation_generation,
-        has_settled_context,
-        manifest,
-        expected_container_id=None,
-        profiling=None,
-        start_seq=None,
-        restore=None,
-    ):
-        self.calls.append(("acquire", thread_id, profiling))
-        self.start_seqs.append(start_seq)
-        self.restores.append(restore)
-        return SharedSessionLease(
-            thread_id=thread_id,
-            origin_thread_id=spec.thread_id,
-            sandbox_id=spec.sandbox_id,
-            container_id="container-shared",
-            container_name=spec.container_name,
-            token="lease",
-            activation_generation=activation_generation,
-            process_generation=1,
-            context_status="live",
-            resident_state="live",
-            resident_slot_id=0,
-            container_action="reuse",
-            stages=[],
-        )
-
-    def operation_opened(self, thread_id: str, *, start_seq: int | None = None):
-        self.calls.append(("operation_opened", thread_id))
-        self.start_seqs.append(start_seq)
-        return "operation-token", _descriptor(thread_id)
-
-    def operation_closed(self, thread_id: str, token: str):
-        self.calls.append(("operation_closed", thread_id, token))
-        return _descriptor(thread_id)
-
-    def terminal_opened(self, thread_id: str, *, start_seq: int | None = None):
-        self.calls.append(("terminal_opened", thread_id))
-        self.start_seqs.append(start_seq)
-        return "terminal-token", _descriptor(thread_id)
-
-    def terminal_closed(self, thread_id: str, token: str, **kwargs):
-        self.calls.append(("terminal_closed", thread_id, token, kwargs))
-        return _descriptor(thread_id)
-
-    def backend(self, thread_id: str, *, network_proved_at: float | None = None):
-        assert self.owns(thread_id)
-        self.calls.append(("backend", thread_id))
-        self.network_proved_at = network_proved_at
-        return self.workspace_backend
-
-    def pending_questions(self, thread_id: str, *, owner: str):
-        self.calls.append(("questions", thread_id, owner))
-        return [
-            {
-                "request_id": "request-one",
-                "questions": [
-                    {
-                        "id": "approach",
-                        "header": "Approach",
-                        "question": "Choose an approach",
-                        "multiple": False,
-                        "options": [{"label": "First", "description": "First option"}],
-                        "allow_custom": True,
-                    }
-                ],
-            }
-        ]
-
-    def answer_question(self, thread_id: str, **kwargs):
-        self.calls.append(("answer_question", thread_id, kwargs))
-        return InputOutcome(
-            kwargs["owner"] == "attempt:1", None if kwargs["owner"] == "attempt:1" else "turn_ended"
-        )
 
 
 def _launch() -> dict[str, object]:
@@ -533,14 +267,6 @@ def _identity() -> dict[str, object]:
     }
 
 
-def _app(supervisor: _SharedSupervisor):
-    return create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="sandbox-manager-secret",
-        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-    )
-
-
 def test_sandbox_manager_requires_a_container_backend_without_an_injected_supervisor():
     with pytest.raises(ValueError, match="require the container or kata backend"):
         create_app(backend=ProcessBackend(acknowledged_unsafe=True), token="x")
@@ -551,7 +277,8 @@ def test_sandbox_manager_requires_a_container_backend_without_an_injected_superv
 async def test_sandbox_manager_serves_no_schema_or_docs_route(path):
     """Every route requires the manager token; these would answer without it."""
     async with AsyncClient(
-        transport=ASGITransport(app=_app(_SharedSupervisor())), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(SharedSupervisor())),
+        base_url="http://sandbox_manager",
     ) as client:
         response = await client.get(path)
 
@@ -640,7 +367,7 @@ def _snapshot_app(controller: _SnapshotController):
     return create_app(
         backend=ContainerBackend(image="img"),
         token="sandbox-manager-secret",
-        shared_session_supervisor=_SharedSupervisor(  # type: ignore[arg-type]
+        shared_session_supervisor=SharedSupervisor(  # type: ignore[arg-type]
             archive_policy=ControllerArchivePolicy(controller)  # type: ignore[arg-type]
         ),
         sandbox_archive_controller=controller,  # type: ignore[arg-type]
@@ -707,7 +434,7 @@ async def test_a_failed_snapshot_inspection_is_refused_like_a_failed_capture(mon
 
 @pytest.mark.asyncio
 async def test_environment_cancel_takes_the_supervisor_lock_off_the_event_loop():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     cancelled_on_loop: list[bool] = []
 
     def cancel_environment(thread_id: str, activation_owner: str) -> None:
@@ -716,7 +443,7 @@ async def test_environment_cancel_takes_the_supervisor_lock_off_the_event_loop()
     supervisor.cancel_environment = cancel_environment  # type: ignore[attr-defined]
 
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         response = await client.post(
             "/workspaces/athr_source/environment/cancel",
@@ -746,7 +473,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     extra: dict[str, object],
 ) -> None:
     archive = _ArchiveService([])
-    supervisor = _SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
     failure = SandboxError(unsafe)
     safe = (
@@ -794,7 +521,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
 
 @pytest.mark.asyncio
 async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
     roots: list[object] = []
     monkeypatch = pytest.MonkeyPatch()
@@ -820,7 +547,7 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
 async def test_archive_shutdown_quiesces_then_strictly_stops_before_cleanup() -> None:
     events: list[str] = []
     archive = _ArchiveService(events)
-    supervisor = _SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    supervisor = SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
@@ -847,7 +574,7 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
 ) -> None:
     events: list[str] = []
     archive = _ArchiveService(events)
-    supervisor = _SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    supervisor = SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://user:secret@example.com/private-final?token=leaked"
     provider_error = RuntimeError(unsafe)
     archive_error = SandboxError("final sandbox archive could not be stored")
@@ -895,9 +622,7 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
 ):
     events: list[str] = []
     controller = _ArchiveController(events)
-    supervisor = _SharedSupervisor(
-        events=events, archive_policy=ControllerArchivePolicy(controller)
-    )  # type: ignore[arg-type]
+    supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(controller))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
@@ -932,7 +657,7 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
 
 @pytest.mark.asyncio
 async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
-    app = _app(_SharedSupervisor())
+    app = manager_app(SharedSupervisor())
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -956,7 +681,7 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
 @pytest.mark.asyncio
 async def test_a_non_ascii_sandbox_manager_credential_is_refused_rather_than_failing():
     """Comparing a caller's header must not raise, whatever characters it holds."""
-    app = _app(_SharedSupervisor())
+    app = manager_app(SharedSupervisor())
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -967,7 +692,7 @@ async def test_a_non_ascii_sandbox_manager_credential_is_refused_rather_than_fai
 
 @pytest.mark.asyncio
 async def test_targeted_inventory_is_authenticated_and_isolated_from_full_inventory_failure():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     calls = []
 
     def failed_inventory(*, background_recovery=False):
@@ -977,11 +702,11 @@ async def test_targeted_inventory_is_authenticated_and_isolated_from_full_invent
 
     def targeted_inventory(thread_id):
         calls.append(("list_for_thread", thread_id))
-        return [_descriptor("athr_source"), _descriptor("athr_child")]
+        return [session_descriptor("athr_source"), session_descriptor("athr_child")]
 
     supervisor.list = failed_inventory
     supervisor.list_for_thread = targeted_inventory
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1004,9 +729,9 @@ async def test_targeted_inventory_is_authenticated_and_isolated_from_full_invent
 
 @pytest.mark.asyncio
 async def test_targeted_inventory_rejects_unknown_members_without_falling_back_to_full_inventory():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.list = lambda **_kwargs: pytest.fail("targeted inventory must not list the host")
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -1022,9 +747,9 @@ async def test_targeted_inventory_rejects_unknown_members_without_falling_back_t
 
 @pytest.mark.asyncio
 async def test_targeted_shared_status_serializes_force_delete_proof_fields():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.status = lambda thread_id: replace(
-        _descriptor(thread_id),
+        session_descriptor(thread_id),
         docker_status="stopped",
         running=False,
         group_busy=False,
@@ -1033,7 +758,7 @@ async def test_targeted_shared_status_serializes_force_delete_proof_fields():
         operation_count=0,
         snapshotting=False,
     )
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1082,14 +807,14 @@ async def test_targeted_shared_status_serializes_force_delete_proof_fields():
 async def test_sandbox_inventory_reports_terminals_across_all_shared_members(
     origin_count, child_count, thread_id
 ):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     descriptors = [
-        replace(_descriptor("athr_source"), terminal_count=origin_count),
-        replace(_descriptor("athr_child"), terminal_count=child_count),
+        replace(session_descriptor("athr_source"), terminal_count=origin_count),
+        replace(session_descriptor("athr_child"), terminal_count=child_count),
     ]
     supervisor.list = lambda **_kwargs: descriptors
     supervisor.list_for_thread = lambda _thread_id: descriptors
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -1108,8 +833,8 @@ async def test_sandbox_inventory_reports_terminals_across_all_shared_members(
 
 @pytest.mark.asyncio
 async def test_native_question_routes_require_authentication_and_forward_exact_answers():
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     path = "/shared-sandboxes/athr_source/questions"
     payload = {
@@ -1162,8 +887,8 @@ async def test_native_question_routes_require_authentication_and_forward_exact_a
     ],
 )
 async def test_native_question_answers_are_bounded_before_transport(invalid):
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -1179,8 +904,8 @@ async def test_native_question_answers_are_bounded_before_transport(invalid):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("params", [{}, {"owner": ""}, {"owner": "o" * 129}])
 async def test_native_question_reads_require_a_bounded_owner(params):
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -1196,12 +921,12 @@ async def test_native_question_reads_require_a_bounded_owner(params):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("running", [True, False])
 async def test_inventory_syncs_one_group_and_reads_only_cached_resources(running):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.list = lambda **_kwargs: [
-        replace(_descriptor("athr_source"), running=running),
-        replace(_descriptor("athr_child"), running=running),
+        replace(session_descriptor("athr_source"), running=running),
+        replace(session_descriptor("athr_child"), running=running),
     ]
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     calls = []
     sample = {"sample_id": "resource-sample", "sample_age_ms": 4000, "memory_bytes": 1024}
     app.state.sandbox_resource_collector = SimpleNamespace(
@@ -1231,12 +956,12 @@ async def test_inventory_syncs_one_group_and_reads_only_cached_resources(running
 async def test_targeted_inventory_reads_cached_resources_without_syncing_collection_targets(
     running,
 ):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.list_for_thread = lambda _thread_id: [
-        replace(_descriptor("athr_source"), running=running),
-        replace(_descriptor("athr_child"), running=running),
+        replace(session_descriptor("athr_source"), running=running),
+        replace(session_descriptor("athr_child"), running=running),
     ]
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     calls = []
     sample = {"sample_id": "resource-sample", "sample_age_ms": 4000, "memory_bytes": 1024}
     app.state.sandbox_resource_collector = SimpleNamespace(
@@ -1271,8 +996,8 @@ async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lif
         return collector
 
     monkeypatch.setattr(sandbox_manager_mod, "SandboxResourceCollector", factory)
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     assert calls == []
     assert app.state.sandbox_resource_collector is None
     with pytest.raises(RuntimeError, match="request failure"):
@@ -1287,7 +1012,7 @@ async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lif
 
 @pytest.mark.asyncio
 async def test_legacy_lifecycle_and_host_workspace_routes_do_not_exist():
-    app = _app(_SharedSupervisor())
+    app = manager_app(SharedSupervisor())
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1316,8 +1041,8 @@ async def test_an_invalid_profiling_context_never_rejects_a_sandbox_request():
     request model capped it at 128, so the same acquire answered 200 without a
     selection and 422 with one -- before the supervisor was reached.
     """
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     identity = _identity()
     live = {
@@ -1450,12 +1175,12 @@ def _resident_launch(**changes: object) -> ResidentLaunch:
 def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_entering_the_response():
     launches = []
 
-    class RecordingSupervisor(_SharedSupervisor):
+    class RecordingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None):
             launches.append(launch)
-            return _descriptor(thread_id)
+            return session_descriptor(thread_id)
 
-    client = _runner_client(_app(RecordingSupervisor()))
+    client = _runner_client(manager_app(RecordingSupervisor()))
     try:
         answer = client.ensure_shared_resident(
             "athr_source",
@@ -1492,11 +1217,11 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
     only "shared Session Supervisor rejected the lifecycle transition".
     """
 
-    class _RefusingSupervisor(_SharedSupervisor):
+    class _RefusingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None):
             raise refusal
 
-    client = _runner_client(_app(_RefusingSupervisor()))
+    client = _runner_client(manager_app(_RefusingSupervisor()))
     try:
         with pytest.raises(SandboxManagerError) as raised:
             client.ensure_shared_resident("athr_source", token="lease", launch=_resident_launch())
@@ -1514,11 +1239,11 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
     browser through the control plane, which shows only what is safe to show.
     """
 
-    class _CrashingSupervisor(_SharedSupervisor):
+    class _CrashingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None):
             raise OSError(24, "Too many open files", "/var/lib/agent/private-state")
 
-    client = _runner_client(_app(_CrashingSupervisor()))
+    client = _runner_client(manager_app(_CrashingSupervisor()))
     try:
         with pytest.raises(SandboxManagerError) as raised:
             client.ensure_shared_resident("athr_source", token="lease", launch=_resident_launch())
@@ -1539,7 +1264,7 @@ def test_a_request_the_sandbox_manager_rejects_names_the_field_but_never_its_val
     out because the field likeliest to exceed its bound is a credential.
     """
     credential = "grant-" + "x" * 20_000
-    client = _runner_client(_app(_SharedSupervisor()))
+    client = _runner_client(manager_app(SharedSupervisor()))
     try:
         with pytest.raises(SandboxManagerError) as raised:
             client.ensure_shared_resident(
@@ -1566,13 +1291,13 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     """
     launches: list[ResidentLaunch] = []
 
-    class _RecordingSupervisor(_SharedSupervisor):
+    class _RecordingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None):
             launches.append(launch)
-            return _descriptor(thread_id)
+            return session_descriptor(thread_id)
 
     monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
-    app = _app(_RecordingSupervisor())
+    app = manager_app(_RecordingSupervisor())
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     with_tools = {
         **_launch(),
@@ -1623,8 +1348,8 @@ def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_
 
 @pytest.mark.asyncio
 async def test_shared_registration_keeps_identity_and_removed_publication_routes_are_gone():
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     identity = _identity()
 
@@ -1653,7 +1378,7 @@ async def test_shared_registration_keeps_identity_and_removed_publication_routes
 
 @pytest.mark.asyncio
 async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeypatch):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     reads: list[tuple[object, str]] = []
     writes: list[tuple[object, str, str]] = []
 
@@ -1677,7 +1402,7 @@ async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeyp
 
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.read_retained_file", read)
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.write_retained_file", write)
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1697,8 +1422,8 @@ async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeyp
 
 @pytest.mark.asyncio
 async def test_interactive_terminal_runs_in_the_shared_container():
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1722,8 +1447,8 @@ async def test_interactive_terminal_runs_in_the_shared_container():
 @pytest.mark.asyncio
 async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension():
     """Member URLs authenticate separately but address one workspace PTY scope."""
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1793,8 +1518,8 @@ async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension()
 
 @pytest.mark.asyncio
 async def test_refused_terminal_creation_releases_its_activity_token():
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1825,7 +1550,7 @@ async def test_refused_terminal_creation_releases_its_activity_token():
 @pytest.mark.asyncio
 async def test_the_runner_sets_the_sandbox_managers_runtime_settings_over_its_own():
     """Apply runtime overrides and reset the complete configuration to defaults."""
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
@@ -1882,8 +1607,8 @@ async def test_reset_uses_defaults_after_the_sandbox_manager_bootstrapped_from_e
     monkeypatch.setenv("AGENT_TERMINAL_MAX_SESSIONS", "99")
     monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "600")
     monkeypatch.setenv("AGENT_TERMINAL_INPUT_MAX_KIB", "2")
-    supervisor = _SharedSupervisor()
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     assert app.state.terminal_manager._max_sessions == 99
 
@@ -1903,10 +1628,10 @@ async def test_reset_uses_defaults_after_the_sandbox_manager_bootstrapped_from_e
 
 @pytest.mark.asyncio
 async def test_admin_workspace_terminal_limits_are_advertised_and_enforced(monkeypatch):
-    supervisor = _SharedSupervisor()
-    process = _RunningTerminalProcess()
+    supervisor = SharedSupervisor()
+    process = RunningTerminalProcess()
     monkeypatch.setattr(supervisor.workspace_backend, "spawn_terminal", lambda *_a, **_k: process)
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1962,7 +1687,7 @@ async def test_admin_file_limits_reach_the_retained_workspace_reader_and_writer(
 
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.read_retained_file", read)
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.write_retained_file", write)
-    app = _app(_SharedSupervisor())
+    app = manager_app(SharedSupervisor())
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -2016,7 +1741,7 @@ def _git_transcript(spec) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_git_metadata_endpoint_skips_patch_and_commit_log(monkeypatch):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     scripts: list[str] = []
 
     def spawn(spec):
@@ -2029,7 +1754,7 @@ async def test_git_metadata_endpoint_skips_patch_and_commit_log(monkeypatch):
         )
 
     monkeypatch.setattr(supervisor.workspace_backend, "spawn", spawn)
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -2052,7 +1777,12 @@ async def test_git_metadata_endpoint_skips_patch_and_commit_log(monkeypatch):
 def test_lower_terminal_output_limits_apply_to_existing_terminals():
     manager = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     session = _TerminalSession(
-        terminal_id="term_live", process=_TerminalProcess(), workdir=None, rows=24, cols=80, now=0
+        terminal_id="term_live",
+        process=RecordingTerminalProcess(),
+        workdir=None,
+        rows=24,
+        cols=80,
+        now=0,
     )
     manager._sessions["asbx_shared"] = {session.id: session}
     session._append_output(b"a" * 100)
@@ -2075,7 +1805,7 @@ def test_lower_terminal_output_limits_apply_to_existing_terminals():
 
 @pytest.mark.asyncio
 async def test_lower_command_output_limit_stops_an_oversized_command(monkeypatch):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     killed: list[bool] = []
 
     def spawn(_spec):
@@ -2087,7 +1817,7 @@ async def test_lower_command_output_limit_stops_an_oversized_command(monkeypatch
         )
 
     monkeypatch.setattr(supervisor.workspace_backend, "spawn", spawn)
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -2114,7 +1844,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
     """
     monkeypatch.setattr(sandbox_manager_mod, "MAX_WORKSPACE_COMMANDS", 2)
     monkeypatch.setattr(sandbox_manager_mod, "MAX_WORKSPACE_COMMANDS_PER_WORKSPACE", 1)
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.threads.add("athr_third")
     release = threading.Event()
 
@@ -2128,7 +1858,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
         )
 
     monkeypatch.setattr(supervisor.workspace_backend, "spawn", spawn)
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -2469,7 +2199,7 @@ def test_git_inspection_shows_a_patch_that_is_not_utf8_but_never_captures_one(
 
 
 def test_lower_terminal_total_output_limit_stops_the_process():
-    class LoudTerminal(_TerminalProcess):
+    class LoudTerminal(RecordingTerminalProcess):
         def chunks(self):
             yield b"x" * 1025
 
@@ -2490,22 +2220,6 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     events = asyncio.run(session.events_after_async(0, wait_s=0))
     assert any(b"output limit exceeded" in event.data for event in events)
     assert events[-1].kind == "exit"
-
-
-class _RunningTerminalProcess(_SuspendableTerminalProcess):
-    """A shell that stays open, silent, until it is killed."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._killed = threading.Event()
-
-    def chunks(self):
-        self._killed.wait(timeout=5)
-        yield from ()
-
-    def kill(self) -> None:
-        super().kill()
-        self._killed.set()
 
 
 @pytest.mark.asyncio
@@ -2530,7 +2244,7 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
     Resolving a member's terminal scope reads the container under the
     supervisor's lock, and a busy daemon can take seconds to answer it.
     """
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     status = supervisor.status
     backend = supervisor.backend
     loop = asyncio.get_running_loop()
@@ -2553,7 +2267,7 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
 
     supervisor.status = inspecting_status  # type: ignore[method-assign]
     supervisor.backend = inspecting_backend  # type: ignore[method-assign]
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -2587,7 +2301,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     entered = threading.Event()
     release = threading.Event()
 
-    class Stuck(_SuspendableTerminalProcess):
+    class Stuck(SuspendableTerminalProcess):
         def write(self, data: bytes) -> None:
             entered.set()
             release.wait(5)
@@ -2663,7 +2377,7 @@ def test_terminal_suspensions_are_reference_counted_per_concurrent_turn():
 def test_partial_terminal_resume_refreezes_every_process(tmp_path):
     """One failed PTY cannot leave an earlier sibling running behind the barrier."""
     terminals = _TerminalManager(idle_ttl_s=30, hard_ttl_s=60, max_sessions=8)
-    processes = [_SuspendableTerminalProcess(), _SuspendableTerminalProcess(fail_resume=True)]
+    processes = [SuspendableTerminalProcess(), SuspendableTerminalProcess(fail_resume=True)]
     sessions = [
         _TerminalSession(
             terminal_id=f"term_{index}",
@@ -2688,7 +2402,7 @@ def test_partial_terminal_resume_refreezes_every_process(tmp_path):
     assert "athr_source" in terminals._suspended_workspaces
 
 
-class _SlowToStopTerminalProcess(_SuspendableTerminalProcess):
+class _SlowToStopTerminalProcess(SuspendableTerminalProcess):
     """A terminal whose STOP, a Docker exec in production, waits to be released."""
 
     def __init__(self) -> None:
@@ -2725,7 +2439,7 @@ def test_a_slow_terminal_suspension_never_holds_up_another_workspace(tmp_path):
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     slow = _SlowToStopTerminalProcess()
     _listed_session(terminals, "athr_source", slow, tmp_path)
-    other = _listed_session(terminals, "athr_other", _TerminalProcess(), tmp_path)
+    other = _listed_session(terminals, "athr_other", RecordingTerminalProcess(), tmp_path)
     suspension = threading.Thread(
         target=functools.partial(terminals.suspend, "athr_source", job_id="job-parent"),
         daemon=True,
@@ -2765,7 +2479,7 @@ class _SlowSpawner:
     def spawn_terminal(self, _spec, *, rows: int, cols: int) -> TerminalProcess:
         self.spawning.set()
         assert self.release.wait(5)
-        return _RunningTerminalProcess()
+        return RunningTerminalProcess()
 
 
 def test_a_slow_terminal_creation_never_holds_up_another_workspace(tmp_path):
@@ -2776,7 +2490,7 @@ def test_a_slow_terminal_creation_never_holds_up_another_workspace(tmp_path):
     did. A suspension of its own workspace still waits for it.
     """
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
-    other = _listed_session(terminals, "athr_other", _SuspendableTerminalProcess(), tmp_path)
+    other = _listed_session(terminals, "athr_other", SuspendableTerminalProcess(), tmp_path)
     spawner = _SlowSpawner()
     creation = threading.Thread(
         target=functools.partial(
@@ -2856,7 +2570,7 @@ def test_a_resume_waits_for_its_own_workspaces_suspension_to_finish(tmp_path):
     """
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     slow = _SlowToStopTerminalProcess()
-    processes = [slow, _SuspendableTerminalProcess()]
+    processes = [slow, SuspendableTerminalProcess()]
     for process in processes:
         _listed_session(terminals, "athr_source", process, tmp_path)
     suspension = threading.Thread(
@@ -2885,7 +2599,7 @@ def test_a_resume_waits_for_its_own_workspaces_suspension_to_finish(tmp_path):
 def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
     session = _TerminalSession(
         terminal_id="term_test",
-        process=_TerminalProcess(),
+        process=RecordingTerminalProcess(),
         workdir=tmp_path,
         rows=24,
         cols=80,
@@ -2902,7 +2616,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
 
     session = _TerminalSession(
         terminal_id="term_large",
-        process=_TerminalProcess(),
+        process=RecordingTerminalProcess(),
         workdir=tmp_path,
         rows=24,
         cols=80,
@@ -2919,7 +2633,7 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
 def test_terminal_idle_guard_cannot_outlive_the_chat_clock(tmp_path):
     session = _TerminalSession(
         terminal_id="term_test",
-        process=_TerminalProcess(),
+        process=RecordingTerminalProcess(),
         workdir=tmp_path,
         rows=24,
         cols=80,
@@ -2965,11 +2679,11 @@ def test_an_exited_shell_gives_back_its_terminal_slot():
         idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8, max_sessions_per_workspace=2
     )
     running, exited, replacement = (
-        _RunningTerminalProcess(),
-        _TerminalProcess(),  # its output ends at once: the owner typed `exit`
-        _RunningTerminalProcess(),
+        RunningTerminalProcess(),
+        RecordingTerminalProcess(),  # its output ends at once: the owner typed `exit`
+        RunningTerminalProcess(),
     )
-    spawner = _Spawner(running, exited, replacement, _RunningTerminalProcess())
+    spawner = _Spawner(running, exited, replacement, RunningTerminalProcess())
 
     def create() -> dict:
         return terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
@@ -2993,7 +2707,7 @@ def test_an_exited_shell_stays_listed_while_there_is_room():
     terminals = _TerminalManager(
         idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8, max_sessions_per_workspace=4
     )
-    spawner = _Spawner(_TerminalProcess(), _RunningTerminalProcess())
+    spawner = _Spawner(RecordingTerminalProcess(), RunningTerminalProcess())
     gone = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
     _wait_for(lambda: _state(terminals, gone["id"]) == "exited")
 
@@ -3011,13 +2725,13 @@ def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit()
     terminals = _TerminalManager(
         idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=2, max_sessions_per_workspace=2
     )
-    oldest = _TerminalProcess()
+    oldest = RecordingTerminalProcess()
     spawner = _Spawner(
         oldest,
-        _TerminalProcess(),
-        _RunningTerminalProcess(),
-        _RunningTerminalProcess(),
-        _RunningTerminalProcess(),
+        RecordingTerminalProcess(),
+        RunningTerminalProcess(),
+        RunningTerminalProcess(),
+        RunningTerminalProcess(),
     )
 
     def create(workspace_id: str) -> dict:
@@ -3052,11 +2766,11 @@ def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit()
 
 
 def test_the_descriptor_names_the_shell_the_process_runs():
-    class Bash(_RunningTerminalProcess):
+    class Bash(RunningTerminalProcess):
         shell = "bash"
 
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
-    spawner = _Spawner(Bash(), _RunningTerminalProcess())
+    spawner = _Spawner(Bash(), RunningTerminalProcess())
 
     bash = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
     plain = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
@@ -3069,15 +2783,15 @@ def test_the_descriptor_names_the_shell_the_process_runs():
 async def test_a_terminal_stream_first_says_where_its_history_ends(monkeypatch):
     """A new viewer must know which bytes were produced before it attached."""
 
-    class Finished(_TerminalProcess):
+    class Finished(RecordingTerminalProcess):
         def chunks(self):
             yield b"\x1b[6n"  # a cursor-position query, long since answered
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     monkeypatch.setattr(
         supervisor.workspace_backend, "spawn_terminal", lambda *_a, **_k: Finished()
     )
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -3125,13 +2839,13 @@ async def test_activation_boundary_failure_is_not_reported_as_success():
         def stderr_text(self):
             return ""
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kwargs: Turn()  # type: ignore[attr-defined]
     supervisor.complete_turn = lambda *_args, **_kwargs: (_ for _ in ()).throw(  # type: ignore[attr-defined]
         SandboxError("member permission normalization failed")
     )
     supervisor.abort_turn = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
-    app = _app(supervisor)
+    app = manager_app(supervisor)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -3210,7 +2924,7 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
         observed_exit=True,
     )
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kwargs: Turn()  # type: ignore[attr-defined]
     supervisor.complete_turn = (  # type: ignore[attr-defined]
         lambda *_args, **_kwargs: SharedTurnTelemetry(
@@ -3231,7 +2945,7 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     supervisor.abort_turn = lambda *_args, **_kwargs: (_ for _ in ()).throw(  # type: ignore[attr-defined]
         AssertionError("completed turn was aborted")
     )
-    app = _app(supervisor)
+    app = manager_app(supervisor)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -3333,13 +3047,13 @@ async def test_inventory_rows_carry_each_groups_latest_checkpoint(tmp_path):
         SandboxCheckpointStore,
     )
 
-    supervisor = _SharedSupervisor()
-    supervisor.list_for_thread = lambda _thread_id: [_descriptor("athr_source")]
-    app = _app(supervisor)
+    supervisor = SharedSupervisor()
+    supervisor.list_for_thread = lambda _thread_id: [session_descriptor("athr_source")]
+    app = manager_app(supervisor)
     store = SandboxCheckpointStore(tmp_path)
     receipt = SandboxCheckpointReceipt(
         checkpoint_id="c" * 32,
-        sandbox_id=_descriptor("athr_source").sandbox_id,
+        sandbox_id=session_descriptor("athr_source").sandbox_id,
         generation=1,
         container_id="container-shared",
         base_image="sha256:" + "b" * 64,
@@ -3381,7 +3095,7 @@ async def test_only_a_starting_turn_has_its_members_ssh_keys_written(monkeypatch
     """The runner says its turn starts and masks exactly those keys; a push cannot say so."""
     from cloud_agent_shared.ssh_access import SshAccess
 
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     supervisor.workspace_backend.manager.inspect = lambda _name: SimpleNamespace(running=True)
     supervisor.workspace_backend.spec.container_name = "container-shared"
     applied: list[str | None] = []
@@ -3393,7 +3107,7 @@ async def test_only_a_starting_turn_has_its_members_ssh_keys_written(monkeypatch
     monkeypatch.setattr(workspaces_mod, "apply_ssh_access", apply)
     body = {"access": SshAccess(revision=3, members=[]).model_dump(mode="json")}
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         response = await client.put(
             "/workspaces/athr_source/ssh-access",
@@ -3408,7 +3122,7 @@ async def test_only_a_starting_turn_has_its_members_ssh_keys_written(monkeypatch
 
 async def test_workspace_routes_admit_each_request_under_the_fence_it_names(monkeypatch):
     """The fence travels with the request to the admission that may start the group."""
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     monkeypatch.setattr(
         "cloud_agent_host.manager_api.workspaces.read_retained_file",
         lambda _backend, relative, **_kwargs: {"path": relative, "kind": "file", "content": ""},
@@ -3417,7 +3131,7 @@ async def test_workspace_routes_admit_each_request_under_the_fence_it_names(monk
         "cloud_agent_host.manager_api.workspaces._run_git",
         lambda *_args, **_kwargs: {"available": True},
     )
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"

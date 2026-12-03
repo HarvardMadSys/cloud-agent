@@ -9,13 +9,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from tests.unit.test_agent_sandbox_manager import (
-    _RunningTerminalProcess,
-    _SlowSpawner,
-    _Spawner,
-    _TerminalProcess,
-    _wait_for,
-)
+from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
+from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host import environment_tests
@@ -78,7 +73,7 @@ def test_completed_action_is_not_reexecuted_after_reaping_or_broker_restart(tmp_
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    backend = _Spawner(_TerminalProcess(), _TerminalProcess())
+    backend = _Spawner(RecordingTerminalProcess(), RecordingTerminalProcess())
     args = {
         "rows": 24,
         "cols": 80,
@@ -118,7 +113,7 @@ def test_reading_an_expired_action_terminal_closes_it_and_returns_its_result(tmp
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    process = _RunningTerminalProcess()
+    process = RunningTerminalProcess()
     created = manager.create(
         "workspace",
         "/workspace",
@@ -155,7 +150,7 @@ def test_action_result_disk_failure_releases_activity_but_still_blocks_replay(
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    backend = _Spawner(_TerminalProcess(), _TerminalProcess())
+    backend = _Spawner(RecordingTerminalProcess(), RecordingTerminalProcess())
     args = {
         "rows": 24,
         "cols": 80,
