@@ -24,7 +24,7 @@ export interface QuestionReadScope {
    * frequent due consumer needs, and every due consumer reads on each tick,
    * so they join one request. Returns the function that leaves the clock.
    */
-  watch: (threadId: string, pace: QuestionPace, read: () => void) => () => void;
+  watch: (threadId: string, pace: QuestionPace, read: (hinted?: boolean) => void) => () => void;
 }
 
 interface QuestionRead {
@@ -34,7 +34,7 @@ interface QuestionRead {
 }
 
 interface QuestionWatcher extends QuestionPace {
-  read: () => void;
+  read: (hinted?: boolean) => void;
 }
 
 interface QuestionClock {
@@ -84,9 +84,9 @@ type QuestionClocks = Pick<QuestionReadScope, 'watch'> & {
 export function createQuestionClocks(): QuestionClocks {
   const clocks = new Map<string, QuestionClock>();
 
-  function tick(clock: QuestionClock): void {
+  function tick(clock: QuestionClock, hinted = false): void {
     for (const watcher of [...clock.watchers]) {
-      if (clock.watchers.has(watcher) && isDue(watcher)) watcher.read();
+      if (clock.watchers.has(watcher) && isDue(watcher)) watcher.read(hinted);
     }
   }
 
@@ -116,7 +116,7 @@ export function createQuestionClocks(): QuestionClocks {
   return {
     refresh: (threadId) => {
       const clock = clocks.get(threadId);
-      if (clock) tick(clock);
+      if (clock) tick(clock, true);
     },
     watch: (threadId, { intervalMs, whileHidden }, read) => {
       const watcher: QuestionWatcher = { intervalMs, whileHidden, read };

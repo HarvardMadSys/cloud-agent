@@ -283,7 +283,10 @@ export function useAgentNotifications(
       // conversation not yet watched has its questions read at once; one
       // already watched is read on its clock's next tick. A turn it found
       // deleted no longer keeps its conversation watched.
-      if (settled) watchQuestions();
+      if (settled) {
+        watchQuestions();
+        drainDeferredQuestionReads();
+      }
     }
 
     async function retryUnconfirmed(retried: Set<string>): Promise<void> {
@@ -337,23 +340,20 @@ export function useAgentNotifications(
       );
     }
 
-    async function readQuestions(threadId: string): Promise<void> {
+    async function readQuestions(threadId: string, hinted = false): Promise<void> {
       const job = latestForThread(threadId);
+      if (!preferences.questions || !current() || !asking(job)) {
+        rereadQuestions.delete(threadId);
+        return;
+      }
       if (
-        !preferences.questions ||
-        !current() ||
-        !asking(job) ||
         readingQuestions.has(threadId) ||
         pendingReads.has(job.id) ||
         unconfirmedChanges.has(job.id)
       ) {
-        // invalidate(threadId, true) aborts the in-flight read and then asks
-        // the clock for a refresh; the abort only rejects the read's pending
-        // await on a later microtask, so this synchronous call lands while the
-        // flag is still set. Record one re-read so the notification the hint
-        // announced is fetched as soon as the aborted read's cleanup runs,
-        // instead of waiting for the next background poll.
-        if (asking(job) && readingQuestions.has(threadId)) rereadQuestions.add(threadId);
+        // Only invalidation hints create immediate follow-up work. Clock ticks
+        // that overlap a slow or failed read keep the established poll cadence.
+        if (hinted) rereadQuestions.add(threadId);
         return;
       }
       readingQuestions.add(threadId);
@@ -387,7 +387,7 @@ export function useAgentNotifications(
         readingQuestions.delete(threadId);
         // A hint that arrived while this read was in flight asked for a fresh
         // read; run one now, and only one, so a burst of hints cannot loop.
-        if (rereadQuestions.delete(threadId)) void readQuestions(threadId);
+        if (rereadQuestions.delete(threadId)) void readQuestions(threadId, true);
       }
     }
 
@@ -409,6 +409,7 @@ export function useAgentNotifications(
       for (const [threadId, leave] of watchedQuestions) {
         if (running.has(threadId)) continue;
         watchedQuestions.delete(threadId);
+        rereadQuestions.delete(threadId);
         leave();
       }
       for (const threadId of running) {
@@ -418,9 +419,22 @@ export function useAgentNotifications(
           questionReads.watch(
             threadId,
             { intervalMs: NOTIFICATION_QUESTION_POLL_MS, whileHidden: true },
-            () => void readQuestions(threadId),
+            (hinted) => void readQuestions(threadId, hinted),
           ),
         );
+      }
+    }
+
+    function drainDeferredQuestionReads(): void {
+      for (const threadId of [...rereadQuestions]) {
+        const job = latestForThread(threadId);
+        if (!watchedQuestions.has(threadId) || !asking(job)) {
+          rereadQuestions.delete(threadId);
+          continue;
+        }
+        if (pendingReads.has(job.id) || unconfirmedChanges.has(job.id)) continue;
+        rereadQuestions.delete(threadId);
+        void readQuestions(threadId, true);
       }
     }
 
@@ -524,6 +538,7 @@ export function useAgentNotifications(
       unsubscribe();
       for (const leave of watchedQuestions.values()) leave();
       watchedQuestions.clear();
+      rereadQuestions.clear();
       clearInterval(stateTimer);
     };
   }, [userId, preferences.enabled, preferences.questions, preferences.turns, questionReads]);
