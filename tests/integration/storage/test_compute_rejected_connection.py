@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
 import pytest
 from tests.integration.storage.test_host_pool_store import db as db, store as store
+
+from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -67,6 +70,24 @@ async def test_an_answered_read_clears_only_the_rejection_it_was_made_with(db, s
     new = await _account(repo, revision=saved["revision"], secret="token-v2")
     assert not await repo.accept_connection(connection_id=new["id"], revision=new["revision"])
     assert (await repo.get_connection(new["id"]))["status"] == "unverified"
+
+
+async def test_an_answer_that_changes_nothing_does_not_wait_for_the_compute_fence(db, store):
+    # Every answered read of a working account reports to its account, and
+    # host admission waits for the same fence.
+    repo = store.compute_resources
+    saved = await _account(repo)
+    account = {"connection_id": saved["id"], "revision": saved["revision"]}
+
+    async with db.acquire() as holder, holder.transaction():
+        await lock_compute_entry(holder, exclusive=True)
+        assert not await asyncio.wait_for(repo.accept_connection(**account), timeout=5)
+
+    assert await repo.reject_connection(**account)
+    async with db.acquire() as holder, holder.transaction():
+        await lock_compute_entry(holder, exclusive=True)
+        assert not await asyncio.wait_for(repo.reject_connection(**account), timeout=5)
+    assert (await repo.get_connection(saved["id"]))["status"] == "rejected"
 
 
 async def test_allocations_carry_their_accounts_status_and_revision(db, store):

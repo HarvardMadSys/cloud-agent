@@ -850,16 +850,18 @@ class ComputeReconciler:
         the account rejected; any other failure says nothing about it. The
         revision is the one read with the allocation, before any provider
         call, so a credential saved since is never marked by this answer.
-        Best effort, after the observation or the operation's outcome is
-        saved: a storage failure here never replaces that.
+        The status read with it may be out of date (an answered read earlier
+        in this operation, or another operation, may have changed it), so
+        every answer goes to the repository, which changes only a status
+        that differs. Best effort, after the observation or the operation's
+        outcome is saved: a storage failure here never replaces that.
         """
         if allocation is None or code not in {None, "credential_invalid"}:
             return
         refused = code is not None
         connection_id = allocation.get("connection_id")
         revision = allocation.get("connection_revision")
-        was_rejected = allocation.get("connection_status") == CONNECTION_REJECTED
-        if not connection_id or revision is None or refused == was_rejected:
+        if not connection_id or revision is None:
             return
         record = self.repository.reject_connection if refused else self.repository.accept_connection
         try:

@@ -144,18 +144,45 @@ async def test_a_failure_to_mark_the_account_never_replaces_the_operations_outco
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "cleared"), [("rejected", 1), ("verified", 0), (None, 0)])
-async def test_a_read_the_provider_answers_clears_a_passing_refusal(monkeypatch, status, cleared):
+@pytest.mark.parametrize("status", ["rejected", "verified", None])
+async def test_every_answered_read_goes_to_the_account_whatever_status_was_read(
+    monkeypatch, status
+):
+    # The status read with the allocation may be out of date, so the
+    # repository decides: it clears only a rejection.
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation.update(connection_id="account-1", connection_status=status, connection_revision=3)
-    h.repository.accept_connection = AsyncMock(return_value=True)
+    h.repository.accept_connection = AsyncMock(return_value=status == "rejected")
 
     await h.reconciler.execute(h.operation)
 
     assert h.operation["state"] == "succeeded"
-    assert h.repository.accept_connection.await_count == cleared
-    if cleared:
-        h.repository.accept_connection.assert_awaited_with(connection_id="account-1", revision=3)
+    h.repository.accept_connection.assert_awaited_once_with(connection_id="account-1", revision=3)
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_after_an_answered_read_marks_the_account_again(monkeypatch):
+    # A renewal queued before the refusal reads the server first. That read
+    # clears the rejection read with the allocation; the renewal itself is
+    # then refused, which must mark the account again.
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.allocation.update(
+        connection_id="account-1", connection_status="rejected", connection_revision=3
+    )
+    answers: list[str] = []
+    h.repository.accept_connection = AsyncMock(
+        side_effect=lambda **_kwargs: answers.append("accepted") or True
+    )
+    h.repository.reject_connection = AsyncMock(
+        side_effect=lambda **_kwargs: answers.append("rejected") or True
+    )
+    h.provider.extend.side_effect = ProviderError("credential_invalid", TOKEN_REJECTED)
+
+    await h.reconciler.execute(h.operation)
+
+    assert answers == ["accepted", "rejected"]
+    h.repository.reject_connection.assert_awaited_once_with(connection_id="account-1", revision=3)
+    assert h.operation["state"] == "blocked"
 
 
 @pytest.mark.asyncio
