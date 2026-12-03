@@ -124,6 +124,19 @@ function pool(): AgentRunnerHostPool {
   };
 }
 
+/** A pool whose server has a newer Claude Code than the one it runs by default. */
+function versionsPool(): AgentRunnerHostPool {
+  return {
+    ...pool(),
+    hosts: [
+      host({
+        runtime_versions: { 'claude-code': '2.1.220' },
+        runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
+      }),
+    ],
+  };
+}
+
 function submit(control: HTMLElement) {
   fireEvent.submit(control.closest('form')!);
   const review = screen.queryByRole('dialog', { name: 'Review changes' });
@@ -146,6 +159,27 @@ async function refuseSave() {
   submit(input);
   await screen.findByText(REFUSED);
   return input;
+}
+
+const VERSION_SAVED =
+  'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.';
+
+/** On Agent versions, have new Claude Code sandboxes use 2.1.235, and wait for the answer. */
+async function saveClaudeCodeVersion() {
+  vi.mocked(getRuntimeVersions).mockImplementation(async (runtime) => ({
+    runtime,
+    versions: [],
+    deprecated: null,
+    error: null,
+  }));
+  vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());
+  fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+  const select = await screen.findByLabelText('Claude Code');
+  chooseOption(select, '2.1.235');
+  submit(select);
+  await waitFor(() =>
+    expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
+  );
 }
 
 /** Watch for the page's 30-second reads; what this returns runs them now. */
@@ -241,35 +275,28 @@ describe('a refused Sandbox save', () => {
   });
 
   it('stays through a save on Agent versions, which is not its tab', async () => {
-    const versions = {
-      ...pool(),
-      hosts: [
-        host({
-          runtime_versions: { 'claude-code': '2.1.220' },
-          runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
-        }),
-      ],
-    };
-    list.mockReset().mockResolvedValue(versions);
-    vi.mocked(getRuntimeVersions).mockImplementation(async (runtime) => ({
-      runtime,
-      versions: [],
-      deprecated: null,
-      error: null,
-    }));
-    vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versions);
+    list.mockReset().mockResolvedValue(versionsPool());
     openSandbox();
     await refuseSave();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
-    const select = await screen.findByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    submit(select);
-    await waitFor(() =>
-      expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
-    );
+    await saveClaudeCodeVersion();
     fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+  });
+
+  it('is not said beside the notice of a save on Agent versions, which that tab keeps', async () => {
+    list.mockReset().mockResolvedValue(versionsPool());
+    openSandbox();
+    await refuseSave();
+
+    await saveClaudeCodeVersion();
+    expect(await screen.findByRole('status')).toHaveTextContent(VERSION_SAVED);
+    fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+    expect(screen.getByRole('status')).toHaveTextContent(VERSION_SAVED);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('still offers Retry when reading the settings failed', async () => {

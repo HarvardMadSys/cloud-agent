@@ -217,6 +217,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/page.tsx",
+        "src/app/(agents)/admin/settings/page.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
       ],
       "rules": {
@@ -230,10 +231,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/settings/page.tsx",
-        "src/components/features/agents/composer/RepositoryPicker.tsx"
-      ],
+      "files": ["src/components/features/agents/composer/RepositoryPicker.tsx"],
       "rules": {
         "complexity": ["error", 36]
       }

@@ -167,7 +167,8 @@ function SettingsView() {
   // on its tab until its own next save. Reading again, or saving something
   // else, does not answer it.
   const [refusals, setRefusals] = useState<Record<string, TabMessage>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  // What the last save did, shown on the tab it was made on.
+  const [notice, setNotice] = useState<TabMessage | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
   const revoked = useRef(false);
@@ -353,7 +354,7 @@ function SettingsView() {
       const next = await action();
       if (!mounted.current) return;
       apply(next);
-      setNotice(message);
+      setNotice(message === null ? null : { tab, message });
     } catch (cause) {
       if (mounted.current && !revokedBy(cause))
         setRefusals((current) => ({
@@ -520,9 +521,9 @@ function SettingsView() {
               {refusal}
             </p>
           ))}
-          {showHostStatus && notice && (
+          {notice?.tab === selectedTab && (
             <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
-              {notice}
+              {notice.message}
             </p>
           )}
           {showHostStatus && loading && (
