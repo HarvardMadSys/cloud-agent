@@ -15,6 +15,7 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 
+import { jobRow } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
 import { useAgentJob } from './useAgentJobs';
 
@@ -32,7 +33,7 @@ afterEach(() => {
 });
 
 function runningJob(id: string, threadId: string): AgentJobApi {
-  return {
+  return jobRow({
     id,
     thread_id: threadId,
     state: 'running',
@@ -44,7 +45,7 @@ function runningJob(id: string, threadId: string): AgentJobApi {
     title_source: 'manual',
     runtime: 'codex',
     model: 'test',
-  } as AgentJobApi;
+  });
 }
 
 describe('streamed frame batching', () => {
@@ -94,7 +95,7 @@ describe('streamed frame batching', () => {
   });
 
   it('commits the frames of one window together', async () => {
-    const job = {
+    const job = jobRow({
       id: 'live-job',
       thread_id: 'live-thread',
       state: 'running',
@@ -106,7 +107,7 @@ describe('streamed frame batching', () => {
       title_source: 'manual',
       runtime: 'codex',
       model: 'test',
-    } as AgentJobApi;
+    });
     vi.mocked(getAgentJob).mockResolvedValue(job);
     vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
       available: false,
