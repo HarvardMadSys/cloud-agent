@@ -12,13 +12,19 @@ reads the sender's credentials as the real one does, and pin that:
 * every census then comes from one helper process, where each exec was a new
   process tree that the guest observer journals;
 * a helper that died or went quiet is replaced, and no census waits on it past
-  the census's own timeout; and
+  the census's own timeout, which is never shorter than the helper's own wait
+  for the observer;
 * a member that does not answer holds up no other container's census, and no
-  later census in its own.
+  later census in its own, and neither does a channel that is slow to start;
+  and
+* a channel starts only while a window is open in its container: a census
+  still queued when the container's last window closes starts nothing, and the
+  manager's shutdown closes every channel left.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import pathlib
@@ -38,8 +44,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.unit.test_chat_sandbox import _spec
 
+from cloud_agent_host import sandbox_manager
 from cloud_agent_host.container import census_channel
-from cloud_agent_host.container.census_channel import CensusChannels
+from cloud_agent_host.container.census_channel import MIN_REQUEST_TIMEOUT_S, CensusChannels
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxManager
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
@@ -77,7 +84,8 @@ REPRESENTATIVE = [
 ]
 
 #: A stand-in helper for failure modes the real one never has: it exits on
-#: member 11001's census and never answers member 11002's.
+#: member 11001's census, never answers member 11002's, and answers member
+#: 11006's only after a second, as the real one does for a slow observer.
 FAKE_HELPER = """
 import sys, time
 for line in sys.stdin:
@@ -86,6 +94,8 @@ for line in sys.stdin:
         sys.exit(3)
     if uid == "11002":
         time.sleep(3600)
+    if uid == "11006":
+        time.sleep(1.0)
     sys.stdout.write("0\\n")
     sys.stdout.flush()
 """
@@ -200,17 +210,43 @@ def _exits(helper: pathlib.Path, argvs: list[list[str]]) -> list[int]:
     ]
 
 
+def _opened(*keys: str) -> CensusChannels:
+    """Channels with a window open on each of ``keys``, as the manager opens them."""
+    channels = CensusChannels()
+    for key in keys:
+        channels.open(key)
+    return channels
+
+
+class _Starts:
+    """Every helper a channel starts from here on: its command and its process.
+
+    Each start of the ``held`` command waits, once it has begun, until
+    ``release`` is set; any other command starts at once.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, held: list[str] | None = None) -> None:
+        self.commands: list[list[str]] = []
+        self.processes: list[subprocess.Popen[bytes]] = []
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        real = subprocess.Popen
+
+        def popen(command: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+            self.commands.append(list(command))
+            if list(command) == held:
+                self.entered.set()
+                assert self.release.wait(10)
+            process = real(command, **kwargs)
+            self.processes.append(process)
+            return process
+
+        monkeypatch.setattr(census_channel.subprocess, "Popen", popen)
+
+
 def _starts(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Record every helper a channel starts from here on."""
-    started: list[list[str]] = []
-    real = subprocess.Popen
-
-    def popen(command: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        started.append(list(command))
-        return real(command, **kwargs)
-
-    monkeypatch.setattr(census_channel.subprocess, "Popen", popen)
-    return started
+    return _Starts(monkeypatch).commands
 
 
 def _wait_dead(pid: int) -> None:
@@ -299,7 +335,7 @@ def test_censuses_on_one_channel_reach_the_observer_as_the_execs_did(
     exits = _exits(helper, REPRESENTATIVE)
     sent, observer.requests[:], observer.senders[:] = list(observer.requests), [], []
     started = _starts(monkeypatch)
-    channels = CensusChannels()
+    channels = _opened("asbx_01")
 
     statuses = [
         channels.request("asbx_01", [str(helper), "serve"], words, timeout_s=2.0)
@@ -311,9 +347,7 @@ def test_censuses_on_one_channel_reach_the_observer_as_the_execs_did(
     # Twenty-four requests, one process: each exec had been a new one.
     assert started == [[str(helper), "serve"]]
     assert len(set(observer.senders)) == 1
-    channel = channels.pop("asbx_01")
-    assert channel is not None
-    channel.close()
+    channels.close_all()
     _wait_dead(observer.senders[0])
 
 
@@ -321,7 +355,7 @@ def test_a_request_that_would_not_split_back_is_refused_before_any_helper_starts
     monkeypatch,
 ) -> None:
     started = _starts(monkeypatch)
-    channels = CensusChannels()
+    channels = _opened("asbx_01")
     for words in (["sample", "11001", "measure ment", "1"], ["sample", "", "m", "1"], []):
         with pytest.raises(SandboxError):
             channels.request("asbx_01", FAKE_COMMAND, words, timeout_s=1.0)
@@ -331,7 +365,7 @@ def test_a_request_that_would_not_split_back_is_refused_before_any_helper_starts
 def test_a_helper_that_died_is_replaced_by_the_next_census(built, observer_at) -> None:
     helper, _ = built
     observer = observer_at()
-    channels = CensusChannels()
+    channels = _opened("asbx_01")
     command = [str(helper), "serve"]
 
     assert channels.request("asbx_01", command, CENSUS, timeout_s=2.0) == 0
@@ -341,14 +375,12 @@ def test_a_helper_that_died_is_replaced_by_the_next_census(built, observer_at) -
     assert channels.request("asbx_01", command, CENSUS, timeout_s=2.0) == 0
 
     assert observer.senders[-1] != first
-    channel = channels.pop("asbx_01")
-    assert channel is not None
-    channel.close()
+    channels.close_all()
 
 
 def test_a_helper_that_dies_in_a_census_fails_that_census_only(monkeypatch) -> None:
     started = _starts(monkeypatch)
-    channels = CensusChannels()
+    channels = _opened("asbx_01")
 
     with pytest.raises(SandboxError, match="exited"):
         channels.request("asbx_01", FAKE_COMMAND, CENSUS, timeout_s=5.0)
@@ -358,21 +390,19 @@ def test_a_helper_that_dies_in_a_census_fails_that_census_only(monkeypatch) -> N
     )
 
     assert len(started) == 2
-    channel = channels.pop("asbx_01")
-    assert channel is not None
-    channel.close()
+    channels.close_all()
 
 
 def test_a_helper_that_goes_quiet_is_killed_and_replaced_without_waiting_past_the_timeout(
     monkeypatch,
 ) -> None:
     started = _starts(monkeypatch)
-    channels = CensusChannels()
+    channels = _opened("asbx_01")
     quiet = ["sample", "11002", "measurement-2", "1"]
 
     began = time.monotonic()
     with pytest.raises(SandboxError, match="in time"):
-        channels.request("asbx_01", FAKE_COMMAND, quiet, timeout_s=0.5)
+        channels.request("asbx_01", FAKE_COMMAND, quiet, timeout_s=MIN_REQUEST_TIMEOUT_S)
     waited = time.monotonic() - began
     assert (
         channels.request("asbx_01", FAKE_COMMAND, ["sample", "11003", "m-3", "1"], timeout_s=5.0)
@@ -381,15 +411,41 @@ def test_a_helper_that_goes_quiet_is_killed_and_replaced_without_waiting_past_th
 
     # Bounded by the census's timeout plus killing and reaping the helper: a
     # generous ceiling, since a loaded machine slows the kill, never the wait.
-    assert 0.5 <= waited < 3.0
+    assert MIN_REQUEST_TIMEOUT_S <= waited < MIN_REQUEST_TIMEOUT_S + 2.5
     assert len(started) == 2
-    channel = channels.pop("asbx_01")
-    assert channel is not None
-    channel.close()
+    channels.close_all()
+
+
+def test_a_census_is_not_given_up_before_the_helper_has_had_its_own_wait(monkeypatch) -> None:
+    """A census asked with a shorter timeout still waits out the observer's slow answer.
+
+    Giving up first would cost the channel -- killed, so the late answer cannot
+    be taken for the next request's -- and the next census a new exec.
+    """
+    started = _starts(monkeypatch)
+    channels = _opened("asbx_01")
+    slow = ["sample", "11006", "measurement-6", "1"]
+
+    assert [channels.request("asbx_01", FAKE_COMMAND, slow, timeout_s=0.5) for _ in range(2)] == [
+        0,
+        0,
+    ]
+
+    assert len(started) == 1
+    channels.close_all()
+
+
+def test_the_shortest_census_wait_covers_the_helpers_own() -> None:
+    defined = re.search(
+        r"^#define REQUEST_TIMEOUT_MS (\d+)$", HELPER_SOURCE.read_text(encoding="utf-8"), re.M
+    )
+    assert defined is not None
+    assert int(defined.group(1)) == census_channel.HELPER_ANSWER_TIMEOUT_S * 1000
+    assert MIN_REQUEST_TIMEOUT_S > census_channel.HELPER_ANSWER_TIMEOUT_S
 
 
 def test_a_member_that_does_not_answer_holds_up_no_other_census() -> None:
-    channels = CensusChannels()
+    channels = _opened("asbx_quiet", "asbx_other")
     finished: dict[int, tuple[float, int | None]] = {}
 
     def sampler(container: str) -> MemberWindowSampler:
@@ -401,7 +457,8 @@ def test_a_member_that_does_not_answer_holds_up_no_other_census() -> None:
             finally:
                 finished[int(argv[2])] = (time.monotonic(), status)
 
-        # A one-second request timeout, as at a half-second interval.
+        # A one-second census timeout, as at a half-second interval, which the
+        # channel stretches to the helper's own wait (MIN_REQUEST_TIMEOUT_S).
         return MemberWindowSampler(run=run, interval_s=0.5)
 
     def window(uid: int) -> MemberWindowHandle:
@@ -426,10 +483,137 @@ def test_a_member_that_does_not_answer_holds_up_no_other_census() -> None:
     # member after it in its own container was still censused, on a new helper.
     assert finished[11003][0] < finished[11002][0] and finished[11004][0] < finished[11002][0]
     assert [finished[uid][1] for uid in (11002, 11005, 11003, 11004)] == [None, 0, 0, 0]
-    for name in ("asbx_quiet", "asbx_other"):
-        channel = channels.pop(name)
-        assert channel is not None
-        channel.close()
+    channels.close_all()
+
+
+def test_a_container_with_no_window_open_starts_no_helper(monkeypatch) -> None:
+    started = _starts(monkeypatch)
+    channels = CensusChannels()
+    census = ["sample", "11003", "m-3", "1"]
+
+    with pytest.raises(SandboxError, match="no member window"):
+        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0)
+    channels.open("asbx_01")
+    assert channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0) == 0
+    retired = channels.retire("asbx_01")
+    assert retired is not None
+    retired.close()
+    with pytest.raises(SandboxError, match="no member window"):
+        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0)
+    # Until a window opens there again.
+    channels.open("asbx_01")
+    assert channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0) == 0
+
+    assert len(started) == 2
+    channels.close_all()
+
+
+def test_a_channel_still_starting_when_its_last_window_closes_is_closed_not_kept(
+    monkeypatch,
+) -> None:
+    starts = _Starts(monkeypatch, held=FAKE_COMMAND)
+    channels = _opened("asbx_01")
+    refused: list[str] = []
+
+    def census() -> None:
+        try:
+            channels.request(
+                "asbx_01", FAKE_COMMAND, ["sample", "11003", "m-3", "1"], timeout_s=5.0
+            )
+        except SandboxError as exc:
+            refused.append(str(exc))
+
+    thread = threading.Thread(target=census)
+    thread.start()
+    try:
+        assert starts.entered.wait(10)
+        assert channels.retire("asbx_01") is None
+    finally:
+        starts.release.set()
+    thread.join(10)
+
+    assert refused == ["no member window is open in this container"]
+    assert len(starts.processes) == 1
+    # Started after its name was retired, then closed and reaped, not kept.
+    assert starts.processes[0].returncode is not None
+    assert channels.retire("asbx_01") is None
+
+
+def test_a_channel_slow_to_start_holds_up_no_other_containers_census(monkeypatch) -> None:
+    slow = [*FAKE_COMMAND, "slow"]
+    starts = _Starts(monkeypatch, held=slow)
+    channels = _opened("asbx_slow", "asbx_other")
+    census = ["sample", "11003", "m-3", "1"]
+    answers: dict[str, int] = {}
+
+    def ask(key: str, command: list[str]) -> threading.Thread:
+        def run() -> None:
+            answers[key] = channels.request(key, command, census, timeout_s=5.0)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    slow_census = ask("asbx_slow", slow)
+    try:
+        assert starts.entered.wait(10)
+        ask("asbx_other", FAKE_COMMAND).join(5)
+        # Answered while the other container's helper was still starting.
+        assert answers == {"asbx_other": 0}
+    finally:
+        starts.release.set()
+    slow_census.join(10)
+
+    assert answers == {"asbx_other": 0, "asbx_slow": 0}
+    channels.close_all()
+
+
+def test_a_census_waiting_on_its_own_containers_start_gives_up_at_its_deadline(
+    monkeypatch,
+) -> None:
+    starts = _Starts(monkeypatch, held=FAKE_COMMAND)
+    channels = _opened("asbx_01")
+    census = ["sample", "11003", "m-3", "1"]
+    answers: list[int] = []
+    first = threading.Thread(
+        target=lambda: answers.append(
+            channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0)
+        )
+    )
+    first.start()
+    try:
+        assert starts.entered.wait(10)
+        began = time.monotonic()
+        with pytest.raises(SandboxError, match="still starting"):
+            channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.5)
+        waited = time.monotonic() - began
+    finally:
+        starts.release.set()
+    first.join(10)
+
+    assert MIN_REQUEST_TIMEOUT_S <= waited < MIN_REQUEST_TIMEOUT_S + 2.0
+    # The start it waited on went on to answer its own census.
+    assert answers == [0]
+    assert len(starts.processes) == 1
+    channels.close_all()
+
+
+def test_a_census_that_times_out_behind_another_keeps_the_channel(monkeypatch) -> None:
+    started = _starts(monkeypatch)
+    channels = _opened("asbx_01")
+    census = ["sample", "11003", "m-3", "1"]
+    assert channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0) == 0
+    channel = channels._channels["asbx_01"]
+
+    # Another census holds the channel for all of this one's wait.
+    with channel._lock, pytest.raises(SandboxError, match="busy"):
+        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.5)
+    # Still the container's channel: detached, it would be a live helper that
+    # nothing closes.
+    assert channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0) == 0
+
+    assert len(started) == 1
+    channels.close_all()
 
 
 # -- the manager ---------------------------------------------------------------------
@@ -478,11 +662,10 @@ class _Controller:
         )
 
 
-def test_the_manager_takes_every_census_on_one_exec_until_the_containers_last_window_closes(
-    built, observer_at, monkeypatch, tmp_path
-) -> None:
-    helper, _ = built
-    observer = observer_at()
+def _manager(
+    tmp_path: pathlib.Path, helper: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ChatSandboxManager, pathlib.Path]:
+    """A Kata manager whose ``docker exec`` runs the helper built here, and its call log."""
     docker, calls = _fake_docker(tmp_path, helper)
     manager = ChatSandboxManager(
         ContainerBackend(image="registry/agent:1", runtime=KATA_RUNTIME, docker_binary=str(docker))
@@ -495,6 +678,23 @@ def test_the_manager_takes_every_census_on_one_exec_until_the_containers_last_wi
     monkeypatch.setattr(
         manager, "_guest_observer_controller", lambda _spec, **_kwargs: _Controller()
     )
+    return manager, calls
+
+
+def _serves(calls: pathlib.Path) -> list[bool]:
+    """For each Docker CLI process so far, whether it started a ``serve`` helper."""
+    return [
+        line.endswith(f"{MEMBER_WINDOW_DRIVER} serve")
+        for line in calls.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+def test_the_manager_takes_every_census_on_one_exec_until_the_containers_last_window_closes(
+    built, observer_at, monkeypatch, tmp_path
+) -> None:
+    helper, _ = built
+    observer = observer_at()
+    manager, calls = _manager(tmp_path, helper, monkeypatch)
     spec = _spec()
     uid = str(MEMBER_UID_BASE)
 
@@ -508,22 +708,116 @@ def test_the_manager_takes_every_census_on_one_exec_until_the_containers_last_wi
     assert window("close") == 0
     helpers = set(observer.senders)
     manager.finish_guest_observation(spec, cursor)
-    assert window("sample", "31") == 0
+    # The container's last window closed its helper, and a census after that
+    # starts no other: nothing would ever close it.
+    with pytest.raises(SandboxError, match="no member window"):
+        window("sample", "31")
 
+    # One exec each for register and close, and one for thirty censuses.
+    assert _serves(calls) == [False, True, False]
     lines = calls.read_text(encoding="utf-8").splitlines()
-    # One exec each for register and close, one for thirty censuses, and one
-    # more for the census after the container's last window closed its helper.
-    assert len(lines) == 4
-    assert [line.endswith(f"{MEMBER_WINDOW_DRIVER} serve") for line in lines] == [
-        False,
-        True,
-        False,
-        True,
-    ]
     assert "--interactive" in lines[1].split() and "/bin/sh" not in lines[1].split()
     assert len(helpers) == 3
     for pid in helpers:
         _wait_dead(pid)
-    channel = manager._census_channels.pop(spec.container_name)
-    assert channel is not None
-    channel.close()
+
+
+def test_a_census_in_flight_when_the_containers_last_window_closes_starts_no_helper(
+    built, observer_at, monkeypatch, tmp_path
+) -> None:
+    """The census loop took a census before the turn ended; it arrives once the window closed.
+
+    Started then, its helper would stay beside the idle container: closing a
+    container's channel is the release of its last cursor, which has happened.
+    """
+    helper, _ = built
+    observer = observer_at()
+    manager, calls = _manager(tmp_path, helper, monkeypatch)
+    spec = _spec()
+    sampler = MemberWindowSampler(
+        run=lambda argv, timeout_s: manager.member_window_request(spec, argv, timeout_s=timeout_s)
+    )
+    cursor = manager.begin_guest_observation(spec, user_uid=MEMBER_UID_BASE, measurement_id="m")
+    handle = sampler.open(uid=MEMBER_UID_BASE, measurement_id="measurement-1", cursor=cursor)
+    assert handle.baseline_taken and sampler.sample(handle, 1)
+    # The next census reaches the manager and is held there, before its
+    # container's channel, while the turn closes the window and its cursor.
+    reached, release = threading.Event(), threading.Event()
+    channels = manager._census_channels
+    request = channels.request
+
+    def held(*args: Any, **kwargs: Any) -> int:
+        reached.set()
+        assert release.wait(10)
+        return request(*args, **kwargs)
+
+    monkeypatch.setattr(channels, "request", held)
+    taken: list[bool] = []
+    census = threading.Thread(target=lambda: taken.append(sampler.sample(handle, 2)))
+    census.start()
+    try:
+        assert reached.wait(10)
+        assert sampler.close(handle)[0]
+        manager.finish_guest_observation(spec, cursor)
+    finally:
+        release.set()
+    census.join(10)
+
+    assert taken == [False]
+    # Register, the one helper, close: nothing started after the window closed.
+    assert _serves(calls) == [False, True, False]
+    for pid in set(observer.senders):
+        _wait_dead(pid)
+
+
+def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
+    monkeypatch,
+) -> None:
+    starts = _Starts(monkeypatch)
+    manager = ChatSandboxManager(ContainerBackend(image="registry/agent:1", runtime=KATA_RUNTIME))
+    channels = manager._census_channels
+    census = ["sample", "11003", "m-3", "1"]
+    for key in ("asbx_01", "asbx_02"):
+        channels.open(key)
+        assert channels.request(key, FAKE_COMMAND, census, timeout_s=5.0) == 0
+    events: list[str] = []
+    close_channels = manager.close_census_channels
+
+    def closed_channels() -> None:
+        events.append("census_channels.close")
+        close_channels()
+
+    async def sealed() -> None:
+        events.append("endpoint_calls.seal")
+
+    monkeypatch.setattr(manager, "close_census_channels", closed_channels)
+    context = SimpleNamespace(
+        endpoint_calls=SimpleNamespace(seal_and_wait=sealed),
+        command_pool=SimpleNamespace(shutdown=lambda wait: None),
+        incidents=SimpleNamespace(close=lambda: None),
+        supervisor_start=SimpleNamespace(ready=True),
+        supervisor=SimpleNamespace(
+            has_pending_archive_work=lambda: False,
+            close=lambda: events.append("supervisor.close"),
+        ),
+        archive_service=None,
+        archive_controller=None,
+        archive_boundary=None,
+        retained_manager=manager,
+    )
+
+    asyncio.run(
+        sandbox_manager._shut_down(
+            SimpleNamespace(state=SimpleNamespace()),  # type: ignore[arg-type]
+            context,  # type: ignore[arg-type]
+            archive_boundary_started=False,
+            terminals_started=False,
+            resource_collector=None,
+        )
+    )
+
+    assert events == ["endpoint_calls.seal", "supervisor.close", "census_channels.close"]
+    assert len(starts.processes) == 2
+    assert all(process.returncode is not None for process in starts.processes)
+    with pytest.raises(SandboxError, match="no member window"):
+        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0)

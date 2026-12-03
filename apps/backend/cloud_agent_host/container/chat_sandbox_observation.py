@@ -540,6 +540,10 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 measurement_id=measurement_id,
             )
             observers.admit(cursor)
+            if observers.active:
+                # A census may start this container's channel only while a
+                # cursor, and so a window, is open here.
+                self._census_channels.open(spec.container_name)
             return cursor
 
     def finish_guest_observation(
@@ -554,13 +558,21 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             if cursor is not None:
                 with self._guest_observers.container(spec.container_name) as observers:
                     observers.release(cursor)
-                    # No cursor left open here is no window left either, so
-                    # nothing takes a census here until another one opens.
+                    # No cursor left open here is no window left either. The
+                    # channel goes, and until another cursor opens a census
+                    # still queued for a window that just closed is refused
+                    # rather than starting a helper that nothing would close.
                     idle = (
-                        None if observers.active else self._census_channels.pop(spec.container_name)
+                        None
+                        if observers.active
+                        else self._census_channels.retire(spec.container_name)
                     )
                 if idle is not None:
                     idle.close()
+
+    def close_census_channels(self) -> None:
+        """End every container's census helper: the manager is stopping."""
+        self._census_channels.close_all()
 
     def tool_mark_reader(self, spec: ChatSandboxSpec) -> tool_windows.ToolMarkReader:
         """Return a bounded reader for hook marks inside one retained container."""
