@@ -556,14 +556,21 @@ _ENTRY_WITH_PORT = re.compile(r"\[(?P<bracketed>[^\]]+)\](?::[0-9]+)?|(?P<host>[
 
 
 def _forwarded_address(entry: str) -> str | None:
-    """The IP address an ``X-Forwarded-For`` entry names, without its port; ``None`` if none."""
+    """The IP address an ``X-Forwarded-For`` entry names, in one spelling; ``None`` if none.
+
+    Without its port, compressed and in lower case, and an IPv4 address mapped
+    into IPv6 (``::ffff:198.51.100.7``) as the IPv4 address: one caller is
+    recorded one way, as the abuse limits already key it (``client_bucket``).
+    """
     with_port = _ENTRY_WITH_PORT.fullmatch(entry)
     address = entry if with_port is None else with_port["bracketed"] or with_port["host"]
     try:
-        ipaddress.ip_address(address)
+        ip = ipaddress.ip_address(address)
     except ValueError:
         return None
-    return address
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ip)
 
 
 def get_client_ip(request: Request) -> str:
@@ -583,10 +590,11 @@ def get_client_ip(request: Request) -> str:
     rather than editing the caller's, and the first line is then all theirs.
 
     The entry is read as an address. A port some proxies write after it (Azure
-    Application Gateway does, by default) is dropped, and an entry that names
-    no address records the socket peer. The address keys the per-address
-    sign-in, sign-up and code limits, and kept as written, each new connection
-    of one caller, or any text at all, would get windows of its own.
+    Application Gateway does, by default) is dropped, the address is recorded
+    in one spelling, and an entry that names no address records the socket
+    peer. The address keys the per-address sign-in, sign-up and code limits,
+    and kept as written, each new connection of one caller, or any text at
+    all, would get windows of its own.
 
     ``X-Real-IP`` is never read. The setting says which header the proxy
     writes; falling back to another one would believe a header the proxy may
