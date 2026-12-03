@@ -65,6 +65,11 @@ class CredentialQueries(Protocol):
         that are enabled, not deleted, its job owner's own and not disabled.
         An attempt that read refuses, or one with no such binding, is absent.
         The session reaper asks this once for every attempt holding a session.
+
+        Connection ids come back as ``int``, as the store keeps them. A caller
+        that compares them with ``SessionKey.connection_id``
+        (``cloud_agent.mcp.host``), which is a ``str``, must convert them
+        first, as the reaper does.
         """
         ...
 
