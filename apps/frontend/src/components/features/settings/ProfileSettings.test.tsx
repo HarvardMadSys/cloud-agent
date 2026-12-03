@@ -416,6 +416,43 @@ describe('Profile settings', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  it('drops a picture still being read when the profile is reloaded', async () => {
+    const photo = 'data:image/png;base64,eA==';
+    vi.mocked(getUserProfile).mockResolvedValue({ ...profile, image_data_url: photo });
+    vi.mocked(saveUserProfile)
+      .mockRejectedValueOnce(pictureRefused())
+      .mockRejectedValueOnce(new APIError('conflict', 'changed', 409));
+    await openProfile();
+    const upload = (body: string) =>
+      fireEvent.change(screen.getByLabelText('Upload image'), {
+        target: { files: [new File([bytes(PNG, body)], 'photo.png', { type: 'image/png' })] },
+      });
+    const shown = (src: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', src),
+      );
+    upload('refused bytes');
+    await shown(`data:image/png;base64,${btoa(`${PNG}refused bytes`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
+    // Another picture meets a conflict, which leaves the form open to pick.
+    upload('other bytes');
+    await shown(`data:image/png;base64,${btoa(`${PNG}other bytes`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/Your profile changed elsewhere/);
+
+    // The refused picture again, with Reload pressed before it is read.
+    vi.mocked(getUserProfile).mockResolvedValue({ ...profile, image_data_url: photo, revision: 4 });
+    upload('refused bytes');
+    fireEvent.click(screen.getByRole('button', { name: 'Reload profile' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
+    // Time for the read and the decode to land, had the reload left them running.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
   it('retries initial loading and keeps the form disabled until it succeeds', async () => {
     vi.mocked(getUserProfile).mockRejectedValueOnce(new Error('offline'));
     render(<ProfileSettings />);

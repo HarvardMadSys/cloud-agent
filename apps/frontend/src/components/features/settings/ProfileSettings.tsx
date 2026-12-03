@@ -150,6 +150,11 @@ function ProfileEditor({ userId }: { userId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    // A reload replaces the drafts, a file still being read among them: it
+    // must not land on the profile read here, after it.
+    reader.current?.abort();
+    reader.current = null;
+    setReadingImage(false);
     setLoading(true);
     setError(null);
     setImageError(null);
@@ -200,7 +205,7 @@ function ProfileEditor({ userId }: { userId: string }) {
       const url = next.result;
       const checked = typeof url === 'string' ? usable(url, file.type) : Promise.resolve(false);
       void checked.then((ok) => {
-        // Another file, or leaving the page, took over meanwhile.
+        // Another file, a reload, or leaving the page took over meanwhile.
         if (reader.current !== next) return;
         // A picture the server refused, picked again, needs nothing here:
         // its refusal is said for as long as it is the draft.
