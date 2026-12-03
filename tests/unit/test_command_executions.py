@@ -12,11 +12,13 @@ from typing import Any
 
 import pytest
 
+from cloud_agent.context import command_program
 from cloud_agent.context.command_executions import (
     MAX_COMMAND_CHARS,
     MAX_COMMAND_EXECUTIONS,
     MAX_OUTPUT_PREVIEW,
     SLOW_COMMAND_MS,
+    ParseBasis,
     assemble_command_executions,
     command_executions_page,
     parse_program,
@@ -188,7 +190,9 @@ def test_a_command_ending_in_cd_is_grouped_as_shell_not_named_cd():
     assert parse_program("cd /tmp && FOO=1") == ("shell", "shell")
 
 
-#: Shell fragments that reach every branch of the tokenizer and resolver.
+#: Shell fragments that reach every branch of the tokenizer and resolver, and
+#: strings a cache key must keep apart: lone surrogates, and a surrogate pair
+#: spelled as two code points, which ``"\U0001f642 status"`` below spells as one.
 _COMMAND_PIECES = (
     "git status",
     "npm test -- --run",
@@ -214,42 +218,78 @@ _COMMAND_PIECES = (
     "( git log ) { make; } !",
     "\t\r\n;",
     "café 日本 🙂",
+    "\ud83d\ude42 \ud800 x\udfff",
     "",
     "a" * 130,
 )
 
 
-def test_a_remembered_program_is_the_one_the_parser_resolves():
-    """Remembering changes no answer: every hit equals the parser's own result."""
+def _count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Empty the remembered programs and record each command the parser resolves."""
+    resolved: list[str] = []
+    resolve = command_program._parse_program
+
+    def counting_resolve(command: str) -> tuple[str, ParseBasis]:
+        resolved.append(command)
+        return resolve(command)
+
+    monkeypatch.setattr(command_program, "_parse_program", counting_resolve)
+    command_program._PROGRAMS.clear()
+    return resolved
+
+
+def test_a_remembered_program_is_the_one_the_parser_resolves(monkeypatch):
+    """Remembering changes no answer, and no two distinct commands share an entry."""
     rng = random.Random(1251)
     commands = [
         "".join(rng.choice(_COMMAND_PIECES) + rng.choice(("", " ", "  ")) for _ in range(size))
         for size in (rng.randrange(0, 9) for _ in range(3000))
     ]
     commands += [command.upper() for command in commands[:300]]
-    resolve = parse_program.__wrapped__
-    expected = [resolve(command) for command in commands]
-    parse_program.cache_clear()
+    # Look-alikes that a lossy key would merge: what ``ignore``, ``replace`` and
+    # ``backslashreplace`` make of a lone surrogate, and a pair as UTF-16 sees it.
+    commands += ["git", "git?", "git\\ud800", "git\ud800"]
+    commands += ["\ud83d\ude42 status", "\U0001f642 status"]
+    expected = [command_program._parse_program(command) for command in commands]
+    distinct = list(dict.fromkeys(commands))
+    resolved = _count_resolutions(monkeypatch)
     assert [parse_program(command) for command in commands] == expected
-    hits = parse_program.cache_info().hits
+    assert resolved == distinct
     order = list(range(len(commands)))
     rng.shuffle(order)
     assert [parse_program(commands[i]) for i in order] == [expected[i] for i in order]
-    assert parse_program.cache_info().hits > hits
+    assert resolved == distinct
 
 
-def test_a_repeated_command_read_resolves_no_command_again():
-    """A read at its bound fits the cache, so the next poll of it tokenizes nothing."""
-    rows = []
-    for index in range(MAX_COMMAND_EXECUTIONS):
-        rows.append(call(2 * index + 1, call_id=f"c{index}", command=f"pytest -q test_{index}.py"))
-        rows.append(result(2 * index + 2, call_id=f"c{index}", exit_code=0))
-    parse_program.cache_clear()
-    first = command_executions_page(build(rows), limit=200)
-    misses = parse_program.cache_info().misses
-    assert misses == MAX_COMMAND_EXECUTIONS
-    again = command_executions_page(build(rows), limit=200)
-    assert parse_program.cache_info().misses == misses
+def test_the_remembered_programs_forget_the_least_recently_used_first():
+    """A lookup refreshes an entry, so a full cache drops the one used longest ago."""
+    programs = command_program._RememberedPrograms(2)
+    programs.put(b"a", ("git", "executable"))
+    programs.put(b"b", ("make", "executable"))
+    assert programs.get(b"a") == ("git", "executable")
+    programs.put(b"c", ("shell", "shell"))
+    assert programs.get(b"b") is None
+    assert programs.get(b"a") == ("git", "executable")
+    assert programs.get(b"c") == ("shell", "shell")
+
+
+def test_four_reads_at_their_bound_polled_in_turn_resolve_no_command_again(monkeypatch):
+    """Four dashboards at the read bound fit the cache, so their next polls tokenize nothing."""
+    assert command_program._REMEMBERED_COMMANDS >= 4 * MAX_COMMAND_EXECUTIONS
+    dashboards = []
+    for dashboard in range(4):
+        rows = []
+        for index in range(MAX_COMMAND_EXECUTIONS):
+            call_id = f"d{dashboard}-c{index}"
+            command = f"pytest -q d{dashboard}/test_{index}.py"
+            rows.append(call(2 * index + 1, call_id=call_id, command=command))
+            rows.append(result(2 * index + 2, call_id=call_id, exit_code=0))
+        dashboards.append(rows)
+    resolved = _count_resolutions(monkeypatch)
+    first = [command_executions_page(build(rows), limit=200) for rows in dashboards]
+    assert len(resolved) == 4 * MAX_COMMAND_EXECUTIONS
+    again = [command_executions_page(build(rows), limit=200) for rows in dashboards]
+    assert len(resolved) == 4 * MAX_COMMAND_EXECUTIONS
     assert again == first
 
 
