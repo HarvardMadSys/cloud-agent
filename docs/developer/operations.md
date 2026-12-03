@@ -1220,11 +1220,12 @@ certificate.
 
 The relay accepts the placeholder only while its residency serves a running,
 leased, unstopped turn on an enrolled host. It then sends a request about the
-conversation's repository with the owner's GitHub App user token, and any other
-request with no credential. It refuses GraphQL, which can name any repository,
-and a path that GitHub could route differently from how the relay reads it: one
-with a dot segment or a backslash, or with an escaped character in the segments
-that name a repository. In the conversation's repository it also refuses:
+conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
+makes first, with the owner's GitHub App user token, and any other request with
+no credential. It refuses GraphQL, which can name any repository, and a path
+that GitHub could route differently from how the relay reads it: one with a dot
+segment, or with an escaped character in the segments that name a repository.
+In the conversation's repository it also refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
   branch;
@@ -1234,8 +1235,8 @@ that name a repository. In the conversation's repository it also refuses:
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts;
-- an API path with an empty segment, and anything but git's smart HTTP protocol
-  at the repository's Git address.
+- an API path with an empty segment or a backslash, and anything but git's
+  smart HTTP protocol at the repository's Git address.
 
 A pull request it sees created is recorded for the conversation. The control
 plane renews the owner's token, so a long turn does not outlive it.
