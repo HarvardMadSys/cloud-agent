@@ -356,6 +356,10 @@ export function useAgentNotifications(
         if (hinted) rereadQuestions.add(threadId);
         return;
       }
+      // This read satisfies hints parked before it began. Keep this after all
+      // blockers so a hint waiting on reconciliation is not lost; hints that
+      // arrive once the read is active can still enqueue one follow-up.
+      rereadQuestions.delete(threadId);
       readingQuestions.add(threadId);
       const readVersion = reads.get(job.id) ?? 0;
       try {
@@ -433,7 +437,6 @@ export function useAgentNotifications(
           continue;
         }
         if (pendingReads.has(job.id) || unconfirmedChanges.has(job.id)) continue;
-        rereadQuestions.delete(threadId);
         void readQuestions(threadId, true);
       }
     }
@@ -494,6 +497,7 @@ export function useAgentNotifications(
           if (!current()) return;
           lastRefresh = Date.now();
           watchQuestions();
+          drainDeferredQuestionReads();
           break;
         }
       } catch {

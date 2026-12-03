@@ -221,6 +221,108 @@ describe('owner-wide agent notifications', () => {
     expect(questions).toHaveBeenCalledTimes(2);
   });
 
+  it('drains a parked question hint after notification-state refresh reconciliation', async () => {
+    questions
+      .mockResolvedValueOnce({ job_id: 'job-1', attempt_id: 10, questions: [] })
+      .mockResolvedValueOnce({
+        job_id: 'job-1',
+        attempt_id: 10,
+        questions: [{ request_id: 'request-after-refresh', questions: [] }],
+      });
+    await mountWithReadProvider();
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    get.mockRejectedValueOnce(new Error('temporary detail read failure'));
+    await changed(job({ revision: 2 }));
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+
+    list.mockResolvedValueOnce(page([job({ revision: 2 })], null, { mode: 'delta' }));
+    await act(async () => {
+      receiveSync();
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+
+    expect(questions).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        key: expect.stringContaining('request-after-refresh'),
+        kind: 'question',
+        jobId: 'job-1',
+        attemptId: 10,
+      }),
+    );
+  });
+
+  it('consumes a parked hint when an eligible fresh read starts, including on failure', async () => {
+    questions.mockResolvedValueOnce({ job_id: 'job-1', attempt_id: 10, questions: [] });
+    await mountWithReadProvider();
+    get.mockRejectedValueOnce(new Error('temporary detail read failure'));
+    await changed(job({ revision: 2 }));
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    const failedRead = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(failedRead.promise);
+    list.mockResolvedValueOnce(page([job({ revision: 2 })], null, { mode: 'delta' }));
+    await act(async () => {
+      receiveSync();
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      failedRead.reject(new Error('uncached question read failure'));
+      await failedRead.promise.catch(() => {});
+    });
+    expect(questions).toHaveBeenCalledTimes(2);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('preserves a new question hint that arrives during the read started by reconciliation', async () => {
+    const active = deferred<AgentQuestionsApi>();
+    questions
+      .mockResolvedValueOnce({ job_id: 'job-1', attempt_id: 10, questions: [] })
+      .mockReturnValueOnce(active.promise);
+    await mountWithReadProvider();
+    get.mockRejectedValueOnce(new Error('temporary detail read failure'));
+    await changed(job({ revision: 2 }));
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+
+    list.mockResolvedValueOnce(page([job({ revision: 2 })], null, { mode: 'delta' }));
+    await act(async () => {
+      receiveSync();
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(2);
+
+    questions.mockResolvedValueOnce({
+      job_id: 'job-1',
+      attempt_id: 10,
+      questions: [{ request_id: 'request-after-second-hint', questions: [] }],
+    });
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    await act(async () => active.resolve(snapshot('job-1', 10, 'stale-request')));
+
+    expect(questions).toHaveBeenCalledTimes(3);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: expect.stringContaining('request-after-second-hint') }),
+    );
+  });
+
   it('uses the server request baseline when the browser is behind and the response is delayed', async () => {
     const pending = deferred<AgentNotificationStateApi>();
     list.mockReturnValueOnce(pending.promise);
