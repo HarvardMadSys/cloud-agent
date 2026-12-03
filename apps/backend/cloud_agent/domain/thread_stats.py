@@ -801,14 +801,21 @@ def _token_totals(usages: Iterable[Mapping[str, Any]]) -> dict[str, int | None]:
 def _normalized_input_tokens(
     runtime: str | None, usages: Sequence[Mapping[str, Any]]
 ) -> int | None:
-    """Cache-inclusive input for a runtime its callers found in ``_NORMALIZED_INPUT_RUNTIMES``."""
+    """Cache-inclusive input, or ``None`` for a runtime whose input convention isn't known.
+
+    Callers check ``_NORMALIZED_INPUT_RUNTIMES`` first, so an unsupported runtime
+    never reaches the sum below. Returning ``None`` for one anyway keeps a caller
+    that skips that check from counting its input by Codex's convention.
+    """
     if not usages:
         return None
-    keys = (
-        (_INPUT_KEYS, _CACHE_READ_KEYS, _CACHE_WRITE_KEYS)
-        if runtime in DISJOINT_INPUT_RUNTIMES
-        else (_INPUT_KEYS,)
-    )
+    keys: tuple[Sequence[str], ...]
+    if runtime in DISJOINT_INPUT_RUNTIMES:
+        keys = (_INPUT_KEYS, _CACHE_READ_KEYS, _CACHE_WRITE_KEYS)
+    elif runtime in INCLUSIVE_INPUT_RUNTIMES:
+        keys = (_INPUT_KEYS,)
+    else:
+        return None
     total = 0
     for usage in usages:
         values = [_first_int(usage, group) for group in keys]

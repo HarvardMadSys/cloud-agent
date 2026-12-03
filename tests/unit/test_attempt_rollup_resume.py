@@ -372,8 +372,9 @@ def _small_job() -> list[dict[str, Any]]:
 
     Attempt 1 has no attempt total. Its first response is reported twice, its
     output growing, and counts once at its largest counters; its second uses
-    the other key spellings. Attempt 2 ends with its attempt total, which
-    replaces its responses.
+    the other key spellings. Attempt 2 reports its attempt total twice; the
+    later one replaces the earlier one and its responses, so a read given the
+    events newest first counts the wrong total unless it orders them itself.
     """
     first = {"input_tokens": 10, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}
     rows: list[tuple[int, str, dict[str, Any]]] = [
@@ -411,6 +412,20 @@ def _small_job() -> list[dict[str, Any]]:
                 "phase": "result",
                 "usage_scope": "attempt",
                 "usage": {
+                    "input_tokens": 30,
+                    "cache_read_input_tokens": 300,
+                    "cache_creation_input_tokens": 7,
+                    "output_tokens": 13,
+                },
+            },
+        ),
+        (
+            2,
+            "lifecycle",
+            {
+                "phase": "result",
+                "usage_scope": "attempt",
+                "usage": {
                     "input_tokens": 40,
                     "cache_read_input_tokens": 400,
                     "cache_creation_input_tokens": 9,
@@ -433,7 +448,7 @@ def _small_job() -> list[dict[str, Any]]:
     ]
 
 
-#: Attempt 1's responses (10 + 20 input) and attempt 2's total (40 input).
+#: Attempt 1's responses (10 + 20 input) and attempt 2's last total (40 input).
 _SMALL_JOB_TOTALS = {
     "input_tokens": 70,
     "output_tokens": 35,
@@ -456,13 +471,16 @@ _SMALL_JOB_TOTALS = {
     ],
 )
 def test_usage_of_a_small_job_matches_its_hand_worked_figures(runtime, normalized) -> None:
-    """Pinned figures, so a bug in a helper both paths share cannot pass on both."""
+    """Pinned figures, so a bug in a helper both paths share cannot pass on both.
+
+    Both event reads get the events newest first, so a read that doesn't order
+    them counts attempt 2's superseded total and fails.
+    """
     events = _small_job()
-    assert reported_usage(runtime=runtime, events=events) == (_SMALL_JOB_TOTALS, normalized)
+    newest_first = list(reversed(events))
+    assert reported_usage(runtime=runtime, events=newest_first) == (_SMALL_JOB_TOTALS, normalized)
     expected = {"source": "runtime", **_SMALL_JOB_TOTALS, "normalized_input_tokens": normalized}
-    from_events = summarize_job_usage(
-        runtime_inputs={"events": list(reversed(events))}, runtime=runtime
-    )
+    from_events = summarize_job_usage(runtime_inputs={"events": newest_first}, runtime=runtime)
     from_rollups = summarize_job_rollups(
         rollups=_resumed_rollups(random.Random(5), events), runtime=runtime
     )
