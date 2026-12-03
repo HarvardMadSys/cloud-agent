@@ -28,6 +28,7 @@ import {
   Reasons,
   remainingTime,
 } from './compute-ui';
+import { everyInterval } from './format';
 
 export default function ComputeResourcePanel({
   allocation,
@@ -181,7 +182,7 @@ export default function ComputeResourcePanel({
           </dl>
           {allocation.check_interval_seconds != null && (
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Periodic provider checks: about every {allocation.check_interval_seconds} seconds.
+              Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
               Pending operations can delay a check.
             </p>
           )}

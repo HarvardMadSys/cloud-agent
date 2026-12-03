@@ -99,3 +99,66 @@ class ConnectionsMixin(ComputeRepositoryBase):
             if row is None:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return _row(row)
+
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider refused the credential saved at ``revision``.
+
+        This is an observation, not an edit, so the revision stays: an
+        administrator already replacing the credential saves without a
+        conflict, and a credential saved since (a newer revision) is never
+        marked by its predecessor's failure.
+        """
+        async with self._pool.acquire() as conn:
+            # A refusal of a credential already rejected changes nothing, so
+            # a plain read settles it without waiting for the compute fence.
+            if not await conn.fetchval(
+                """SELECT status<>'rejected' FROM agent_compute_connections
+                   WHERE id=$1 AND revision=$2""",
+                connection_id,
+                revision,
+            ):
+                return False
+            async with conn.transaction():
+                await lock_compute_entry(conn, exclusive=True)
+                return bool(
+                    await conn.fetchval(
+                        """UPDATE agent_compute_connections
+                           SET status='rejected', observed_at=NOW()
+                           WHERE id=$1 AND revision=$2 AND status<>'rejected'
+                           RETURNING TRUE""",
+                        connection_id,
+                        revision,
+                    )
+                )
+
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider accepted the rejected credential saved at ``revision``.
+
+        The refusal was passing (during a portal outage, for example), so the
+        account is verified again. Like a refusal this keeps the revision, and
+        only a rejected credential changes: an unverified one still waits for
+        its own check.
+        """
+        async with self._pool.acquire() as conn:
+            # Every answered read of a working account comes here, so a plain
+            # read settles those without waiting for the compute fence, which
+            # host admission also waits for.
+            if not await conn.fetchval(
+                """SELECT status='rejected' FROM agent_compute_connections
+                   WHERE id=$1 AND revision=$2""",
+                connection_id,
+                revision,
+            ):
+                return False
+            async with conn.transaction():
+                await lock_compute_entry(conn, exclusive=True)
+                return bool(
+                    await conn.fetchval(
+                        """UPDATE agent_compute_connections
+                           SET status='verified', observed_at=NOW()
+                           WHERE id=$1 AND revision=$2 AND status='rejected'
+                           RETURNING TRUE""",
+                        connection_id,
+                        revision,
+                    )
+                )

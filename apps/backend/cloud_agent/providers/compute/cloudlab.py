@@ -39,6 +39,7 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
     UnsupportedCapability,
 )
+from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
 from cloud_agent.providers.compute.cloudlab_reservations import (
     NODE_TYPE_CLUSTERS,
     SCHEDULE_FIELDS,
@@ -267,14 +268,16 @@ def _rejected_request_code(status: int, text: str) -> str:
 def _error_reason_code(response: httpx.Response) -> str:
     """Map bounded provider text to a stable reason code; never return that text."""
     status = response.status_code
-    if status in {401, 403}:
-        return "authorization_denied"
-    if status == 404:
-        return "resource_not_found"
     try:
         body = response.json()
     except (ValueError, UnicodeError):
         body = None
+    if status == 401 and isinstance(body, dict) and token_user_gone(_error_text_parts(body)):
+        return "account_not_found"
+    if status in {401, 403}:
+        return "authorization_denied"
+    if status == 404:
+        return "resource_not_found"
     if isinstance(body, dict):
         code = body.get("code")
         if isinstance(code, str) and code in {
@@ -641,7 +644,9 @@ class CloudLabProvider(ComputeProvider):
         if status in {401, 403}:
             raise ProviderError(
                 "credential_invalid" if status == 401 else "permission_denied",
-                "CloudLab denied access",
+                token_rejection(diagnostics.get("provider_reason_code"))
+                if status == 401
+                else "CloudLab denied access",
                 diagnostics=diagnostics,
             )
         if status == 404:
@@ -699,11 +704,13 @@ class CloudLabProvider(ComputeProvider):
             timeout=_STEP_TIMEOUT_S,
         ) as streamed:
             status = streamed.status_code
+            # A 401 is read only to tell a removed user from a bad token; its
+            # text is matched against a fixed pattern and never kept.
             limit = (
                 _MAX_RESPONSE_BYTES
                 if status < 300
                 else _MAX_ERROR_BYTES
-                if status in {400, 422, 429} or status >= 500
+                if status in {400, 401, 422, 429} or status >= 500
                 else 0
             )
             body = bytearray()
