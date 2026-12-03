@@ -1,18 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useAgentPushLive } from '../agentPush';
+
 /**
  * The sidebar's refreshes that nobody asked for: after a pushed change, on the
- * fallback poll, and once a hidden page is visible again.
+ * fallback poll, on moving to another page, and once a hidden page is visible
+ * again.
  *
  * A hidden or inactive sidebar only notes that it owes a refresh, and pays it
  * in full once visible. `reorderInBackground` is for a change that only moved
  * activity, which can only lift rows to the top: `activityMoved` counts those,
  * and a list given it reads its first page instead of every loaded one.
+ *
+ * Moving to another page reads the lists again only while the owner's change
+ * stream is down. While it flows, a shown sidebar hears every change to its
+ * lists and a reconnect resyncs them; a sidebar shown again after the settings
+ * pages, when it was not listening, reads them as it is shown.
  */
 export function useSidebarBackgroundRefresh(
   active: boolean,
   reload: () => void,
   reloadProjects: () => void,
+  pathname: string,
 ) {
   const backgroundRefreshPending = useRef(false);
   const refreshInBackground = useCallback(() => {
@@ -42,5 +51,15 @@ export function useSidebarBackgroundRefresh(
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refreshInBackground]);
+
+  const pushLive = useAgentPushLive();
+  const shownPath = useRef(pathname);
+  useEffect(() => {
+    if (!active || shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    if (pushLive) return;
+    reload();
+    reloadProjects();
+  }, [active, pathname, pushLive, reload, reloadProjects]);
   return { refreshInBackground, reorderInBackground, activityMoved };
 }
