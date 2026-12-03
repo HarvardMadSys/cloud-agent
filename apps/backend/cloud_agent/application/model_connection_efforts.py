@@ -108,7 +108,8 @@ async def _listing(
         return ListingRead(failure=stop.category, status=stop.http_status)
     try:
         return ListingRead(body=json.loads(body))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        # Not JSON, or nested deeper than the parser recurses: no model list.
         return ListingRead(failure="invalid_response")
 
 

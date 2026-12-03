@@ -480,6 +480,31 @@ async def test_a_listing_that_fails_is_unknown_and_never_raises():
     assert _statuses(read.facts["m"]["efforts"]) == [("unknown", [], "listing_unavailable")]
 
 
+async def test_a_listing_nested_deeper_than_the_parser_goes_is_unreadable_and_never_raises():
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "anthropic-version" in request.headers:
+            # Well under the read bound, and deeper than the JSON parser recurses.
+            return httpx.Response(200, content=b"[" * 200_000)
+        return httpx.Response(200, json=_gateway("openai"))
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    read = await efforts_io.read_effort_facts(
+        base_url="https://provider.example/v1",
+        api_key="k",
+        models=[MAPPED],
+        resolve=resolve,
+        transport=httpx.MockTransport(answer),
+    )
+
+    assert (read.openai_failure, read.anthropic_failure) == ("", "invalid_response")
+    efforts = read.facts[MAPPED]["efforts"]
+    assert _status(efforts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
+    # The other listing's read stands.
+    assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+
+
 async def test_a_blocked_address_reads_nothing():
     calls: list[httpx.Request] = []
 
