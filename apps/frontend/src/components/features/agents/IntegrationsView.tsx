@@ -300,7 +300,11 @@ export function IntegrationsView({
   const { t, locale } = useLocale();
   const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Message | null>(null);
+  // What went wrong, and whether it was reading the page: only a failed read
+  // offers to read again. A failed disconnect is tried again from its
+  // confirmation, which stays open; reading the page again would only clear
+  // its error, as if the disconnect had been handled.
+  const [error, setError] = useState<{ message: Message; reload: boolean } | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   // The disconnect waiting to be confirmed under its provider's row; `id` is
@@ -342,7 +346,7 @@ export function IntegrationsView({
         }
       } catch (cause: unknown) {
         if (!quiet && request === latestLoad.current) {
-          setError(failure(cause, 'integrations.loadFailed'));
+          setError({ message: failure(cause, 'integrations.loadFailed'), reload: true });
         }
       } finally {
         // The latest request ends the loading state, quiet or not: a load it
@@ -388,9 +392,12 @@ export function IntegrationsView({
         vars: { name: PROVIDER_COPY.github.name },
       });
     } catch (cause: unknown) {
-      setError(
-        failure(cause, 'integrations.disconnectFailed', { name: PROVIDER_COPY.github.name }),
-      );
+      setError({
+        message: failure(cause, 'integrations.disconnectFailed', {
+          name: PROVIDER_COPY.github.name,
+        }),
+        reload: false,
+      });
     } finally {
       setDisconnecting(null);
       // As in `load`: the latest request ends the loading state, and this one
@@ -413,7 +420,10 @@ export function IntegrationsView({
       setNotice({ key: 'integrations.disconnectedNotice', vars: { name: label } });
       await load();
     } catch (cause: unknown) {
-      setError(failure(cause, 'integrations.disconnectIntegrationFailed'));
+      setError({
+        message: failure(cause, 'integrations.disconnectIntegrationFailed'),
+        reload: false,
+      });
     } finally {
       setDisconnecting(null);
     }
@@ -439,14 +449,16 @@ export function IntegrationsView({
           className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >
-          <span className="min-w-0 break-words">{say(t, error)}</span>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="ui-button ui-focus-ring min-h-11 shrink-0 hover:bg-red-100 dark:hover:bg-red-500/10"
-          >
-            {t('integrations.tryAgain')}
-          </button>
+          <span className="min-w-0 break-words">{say(t, error.message)}</span>
+          {error.reload ? (
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="ui-button ui-focus-ring min-h-11 shrink-0 hover:bg-red-100 dark:hover:bg-red-500/10"
+            >
+              {t('integrations.tryAgain')}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
