@@ -36,8 +36,11 @@ async function skillText(file: File): Promise<string> {
   let content: string;
   try {
     content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new Error(NOT_TEXT);
+  } catch (cause) {
+    // The decoder refuses bytes that are not UTF-8 with a TypeError. Anything
+    // else is some other failure, which is not this file's encoding.
+    if (cause instanceof TypeError) throw new Error(NOT_TEXT, { cause });
+    throw cause;
   }
   // NUL is valid UTF-8, and a binary file has NUL bytes. The API refuses any
   // body string with one before the skill route runs, so its answer was a

@@ -131,6 +131,21 @@ it.each([
   );
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
+it('says why a SKILL.md could not be read when the reason is not its encoding', async () => {
+  // Only a TypeError is the decoder refusing the bytes; anything else (a string
+  // too long for the engine, say) was reported as a file that is not UTF-8.
+  const decode = vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(() => {
+    throw new RangeError('Invalid string length');
+  });
+  try {
+    await previewUpload([...utf8('---\nname: Review\n---\n')]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid string length');
+    expect(screen.queryByText(/must be UTF-8 text/)).not.toBeInTheDocument();
+    expect(api.previewSkillImport).not.toHaveBeenCalled();
+  } finally {
+    decode.mockRestore();
+  }
+});
 it.each([
   ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],
   ['in Chinese', [], '---\nname: 代码审查\n---\n阅读差异。'],
