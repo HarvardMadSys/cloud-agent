@@ -7,6 +7,7 @@ function change(update: Partial<AgentRecordsChange>): AgentRecordsChange {
   return {
     jobs: [],
     threads: [],
+    activityOnly: [],
     usage: [],
     usageValues: {},
     queues: [],

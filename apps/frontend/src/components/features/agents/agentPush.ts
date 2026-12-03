@@ -28,6 +28,17 @@ export const PUSH_BATCH_MS = 300;
 export interface AgentRecordsChange {
   jobs: AgentJobChangeApi[];
   threads: AgentThreadChangeApi[];
+  /**
+   * Conversations in `threads` whose pushes in this batch moved only their
+   * activity time, as each stored answer does: a page that reads a
+   * conversation's rows for what a push leaves out can skip these.
+   *
+   * A goal paused or cleared elsewhere moves the activity time too, and what
+   * else it changed is left out of the push. The first push for a
+   * conversation, and the first after a gap, is never one: there is nothing
+   * to compare it with.
+   */
+  activityOnly: string[];
   /** Jobs whose usage changed. */
   usage: string[];
   /**
@@ -54,6 +65,8 @@ const liveListeners = new Set<() => void>();
 const recordListeners = new Set<(change: AgentRecordsChange) => void>();
 const latestJobs = new Map<string, AgentJobChangeApi>();
 const latestThreads = new Map<string, AgentThreadChangeApi>();
+/** What each conversation's last push showed, since the last gap. */
+const shownThreads = new Map<string, AgentThreadChangeApi>();
 let pending: AgentRecordsChange | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -69,6 +82,7 @@ function queue(update: (change: AgentRecordsChange) => void): void {
   pending ??= {
     jobs: [],
     threads: [],
+    activityOnly: [],
     usage: [],
     usageValues: {},
     queues: [],
@@ -125,7 +139,33 @@ export function receiveJobChange(change: AgentJobChangeApi): void {
 }
 
 export function receiveThreadChange(change: AgentThreadChangeApi): void {
-  if (newer(latestThreads, change)) queue((batch) => batch.threads.push(change));
+  if (!newer(latestThreads, change)) return;
+  const activity = onlyActivityMoved(shownThreads.get(change.id), change);
+  shownThreads.set(change.id, change);
+  queue((batch) => {
+    const first = !batch.threads.some((thread) => thread.id === change.id);
+    batch.threads.push(change);
+    if (!activity) batch.activityOnly = batch.activityOnly.filter((id) => id !== change.id);
+    else if (first) batch.activityOnly.push(change.id);
+  });
+}
+
+/** What a conversation's push says about when it was last active, and nothing else. */
+const ACTIVITY_FIELDS: ReadonlySet<string> = new Set(['revision', 'updated_at']);
+
+/** Whether `change` moved the activity time `shown` had, and showed nothing new besides. */
+function onlyActivityMoved(
+  shown: AgentThreadChangeApi | undefined,
+  change: AgentThreadChangeApi,
+): boolean {
+  if (!shown || shown.deleted || change.deleted) return false;
+  if (!change.updated_at || change.updated_at === shown.updated_at) return false;
+  const fields = new Set([...Object.keys(shown), ...Object.keys(change)]);
+  return [...fields].every(
+    (field) =>
+      ACTIVITY_FIELDS.has(field) ||
+      shown[field as keyof AgentThreadChangeApi] === change[field as keyof AgentThreadChangeApi],
+  );
 }
 
 export function receiveHint(kind: AgentChangeHint, id: string, usage?: AgentJobUsageApi): void {
@@ -140,6 +180,8 @@ export function receiveHint(kind: AgentChangeHint, id: string, usage?: AgentJobU
 }
 
 export function receiveSync(): void {
+  // Pushes may have been missed, so the next one is compared with nothing.
+  shownThreads.clear();
   queue((batch) => {
     batch.resync = true;
   });
@@ -212,6 +254,7 @@ export function resetAgentPush(): void {
   pending = null;
   latestJobs.clear();
   latestThreads.clear();
+  shownThreads.clear();
   setAgentPushLive(false);
 }
 

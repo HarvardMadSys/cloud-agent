@@ -129,6 +129,52 @@ describe('pushed records', () => {
 
     expect(seen[0].threads).toEqual([{ id: 'athr_1', deleted: true }]);
   });
+
+  it('names a conversation whose pushes moved only its activity time', () => {
+    const seen = collect();
+    const push = (revision: number, second: number, title = 'Title') =>
+      receiveThreadChange({
+        id: 'athr_1',
+        revision,
+        title,
+        title_source: 'generated',
+        pinned_at: null,
+        archived_at: null,
+        deleted_at: null,
+        updated_at: `2026-12-03T10:00:${String(second).padStart(2, '0')}Z`,
+      });
+    const activityOnly = () => {
+      vi.advanceTimersByTime(PUSH_BATCH_MS);
+      return seen.at(-1)!.activityOnly;
+    };
+
+    // The first push has nothing to compare with.
+    push(1, 0);
+    expect(activityOnly()).toEqual([]);
+    // A stored answer moves only the activity time.
+    push(2, 5);
+    push(3, 6);
+    expect(activityOnly()).toEqual(['athr_1']);
+    // A new title is a change, and so is a push whose activity time stayed:
+    // what changed is something the push leaves out.
+    push(4, 9, 'Renamed');
+    expect(activityOnly()).toEqual([]);
+    push(5, 9, 'Renamed');
+    expect(activityOnly()).toEqual([]);
+    // A change among answers in one batch makes it a change.
+    push(6, 12, 'Renamed');
+    push(7, 13, 'Renamed again');
+    push(8, 14, 'Renamed again');
+    expect(activityOnly()).toEqual([]);
+    // After a gap the next push is compared with nothing.
+    receiveSync();
+    push(9, 20, 'Renamed again');
+    expect(activityOnly()).toEqual([]);
+    push(10, 21, 'Renamed again');
+    expect(activityOnly()).toEqual(['athr_1']);
+    receiveThreadChange({ id: 'athr_1', deleted: true });
+    expect(activityOnly()).toEqual([]);
+  });
 });
 
 describe('overlayPushed', () => {
