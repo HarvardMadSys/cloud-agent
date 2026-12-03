@@ -29,6 +29,12 @@ const IMAGE_TYPES = new Map<string, (head: string) => boolean>([
 ]);
 /** The server's bound (`MAX_PROFILE_IMAGE_PIXELS`). */
 const MAX_IMAGE_PIXELS = 16_000_000;
+/**
+ * The type of the 422 by which the server refuses the picture (`IMAGE_REFUSED`
+ * in the backend's `api/user_profile.py`). A name it refuses is a 422 too,
+ * with no type, and says nothing about the picture.
+ */
+const IMAGE_REFUSED = 'invalid_profile_image';
 
 /** Whether the browser can show this image within the server's pixel bound. */
 function decodes(url: string): Promise<boolean> {
@@ -233,7 +239,7 @@ function ProfileEditor({ userId }: { userId: string }) {
         if (cause instanceof APIError && cause.statusCode === 409) setError('conflict');
         else if (
           cause instanceof APIError &&
-          cause.statusCode === 422 &&
+          cause.code === IMAGE_REFUSED &&
           image !== saved.image_data_url
         ) {
           setImageError('read');

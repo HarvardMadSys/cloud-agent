@@ -43887,14 +43887,7 @@
             "description": "Successful Response"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "The picture was refused (`invalid_profile_image`), or another field is not valid. Nothing was saved."
           }
         },
         "summary": "Save Profile",
