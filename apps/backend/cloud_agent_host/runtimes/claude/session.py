@@ -25,6 +25,7 @@ from cloud_agent_host.drivers import (
     LiveDriver,
     NativeProcessInput,
     PendingInput,
+    StaleActivationWrite,
     TurnInput,
     TurnResult,
     question_choices,
@@ -90,6 +91,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._saw_result = False
         self._error_result = False
         self._saw_api_retry = False
+        # Set by raw_lines while the corresponding event is normalized. Direct
+        # event tests and callers without the lifecycle pump treat a result as
+        # terminal; a pumped non-settling result only drops that result's old
+        # requests.
+        self._result_boundary_settles: bool | None = None
         # Ending the turn the way the one-shot CLI ends its run: it holds its
         # result while a background agent runs, and until every finished
         # background task is answered (see ``claude_background``).
@@ -181,9 +187,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         """This turn's slice of the shared stream, up to the line that settles it."""
         for line in self._session.shared_lines():
             settles = self._settles(line)
+            self._result_boundary_settles = settles
             if settles:
                 self._clear_questions()
             yield line
+            self._result_boundary_settles = None
             if settles:
                 self._saw_result = True
                 with self._input_lock:
@@ -245,12 +253,14 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
 
     def cancel(self) -> None:
         """Send Claude's control ``interrupt`` without killing the session."""
-        if self._cancelled:
+        if not self._begin_cancel():
             return
-        self._cancelled = True
         self._clear_questions(invalidate_activation=False)
         try:
-            self._session.interrupt_turn(self)
+            # Cancellation is idempotent if another activation already owns
+            # the process; never let this interrupt cross that boundary.
+            with contextlib.suppress(StaleActivationWrite):
+                self._session.interrupt_turn(self)
         finally:
             self._session.end_activation(self)
 
@@ -262,7 +272,13 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self.forget_question(native_id)
             return
         if kind == "result":
-            self._clear_questions()
+            # Claude can report a notification result without ending the turn.
+            # Drop that result's old request IDs, but keep input authority and
+            # allow later legitimate permission/question records.
+            if self._result_boundary_settles is False:
+                self._discard_questions()
+            else:
+                self._clear_questions()
             return
         request = record.get("request")
         if (

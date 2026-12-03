@@ -491,6 +491,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             },
             activation=turn,
             end_activation=True,
+            allow_ended_activation=True,
         )
 
     def fork_native(

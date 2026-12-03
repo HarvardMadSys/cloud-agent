@@ -361,6 +361,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             },
             activation=turn,
             end_activation=True,
+            allow_ended_activation=True,
         )
 
     def fork_native(

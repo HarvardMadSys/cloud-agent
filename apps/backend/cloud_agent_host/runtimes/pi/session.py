@@ -114,6 +114,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             {"id": self._request_id("abort"), "type": "abort"},
             activation=turn,
             end_activation=True,
+            allow_ended_activation=True,
         )
 
     def fork_native(

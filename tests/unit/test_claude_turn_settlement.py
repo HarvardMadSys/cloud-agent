@@ -32,6 +32,7 @@ from cloud_agent_host.drivers import (
     USER_MESSAGE_EVENT,
     InputOutcome,
     LaunchContext,
+    StaleActivationWrite,
     TurnInput,
     TurnResult,
 )
@@ -188,6 +189,137 @@ def _call(tool_use_id: str, command: str) -> dict[str, Any]:
             ]
         },
     }
+
+
+def _claude_question(native_id: str) -> dict[str, Any]:
+    return {
+        "type": "control_request",
+        "request_id": native_id,
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "AskUserQuestion",
+            "input": {
+                "questions": [
+                    {
+                        "question": "Choose a route",
+                        "header": "Route",
+                        "options": [
+                            {"label": "A", "description": "First"},
+                            {"label": "B", "description": "Second"},
+                        ],
+                        "multiSelect": False,
+                    }
+                ]
+            },
+        },
+    }
+
+
+def _claude_permission(native_id: str) -> dict[str, Any]:
+    return {
+        "type": "control_request",
+        "request_id": native_id,
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "unavailable-permission",
+            "input": {},
+        },
+    }
+
+
+def test_nonsettling_notification_result_preserves_claude_activation_io(resident):
+    """A notice result cannot close the prompt's live permission/question channel."""
+    process = resident.process
+    process.emit(
+        _INIT,
+        _running(("agent-1", "local_agent")),
+        _claude_question("stale-question"),
+    )
+    turn = _turn(resident, "primary prompt")
+    registered: queue.Queue[str] = queue.Queue()
+    remember = turn.remember_question
+
+    def remember_and_signal(native_id, questions, respond):
+        remember(native_id, questions, respond)
+        registered.put(native_id)
+
+    turn.remember_question = remember_and_signal
+    stream = _Background(lambda: list(turn.iter_events()))
+
+    def registered_request() -> str:
+        try:
+            return registered.get(timeout=2)
+        except queue.Empty:
+            if stream._error:
+                raise stream._error[0] from None
+            pytest.fail("Claude did not register the next native question")
+
+    assert registered_request() == "stale-question"
+    old_pending = turn.pending_questions()
+    assert len(old_pending) == 1
+    stale_request_id = old_pending[0]["request_id"]
+
+    # Claude reports a finished background-task notification before echoing
+    # the primary prompt. The result is non-settling while agent-1 is active.
+    process.emit(
+        _notice("agent-1"),
+        _NOTIFIED,
+        _claude_permission("permission-after-notice"),
+        _claude_question("question-after-notice"),
+    )
+    assert registered_request() == "question-after-notice"
+    pending = turn.pending_questions()
+    assert len(pending) == 1
+    assert pending[0]["request_id"] != stale_request_id
+    sent_before_stale_answer = len(process.sent)
+    assert not turn.answer_question(stale_request_id, {"0": ["A"]}).accepted
+    assert len(process.sent) == sent_before_stale_answer
+
+    assert turn.inject("release this held message", message_id="held-after-notice").accepted
+    question_id = pending[0]["questions"][0]["id"]
+    assert turn.answer_question(pending[0]["request_id"], {question_id: ["A"]}).accepted
+    process.emit(
+        _call("tool-after-notice", "run the held message"),
+        _read("release this held message"),
+        _tool_result("tool-after-notice", "done"),
+        _finished("agent-1"),
+        _running(),
+        _read("primary prompt"),
+        _say("continued after the notification"),
+        _RESULT,
+    )
+    events = stream.result("Claude did not settle after its prompt and background task completed")
+
+    sent = [json.loads(line) for line in process.sent]
+    assert any(
+        row.get("type") == "control_response"
+        and row.get("response", {}).get("request_id") == "permission-after-notice"
+        for row in sent
+    )
+    assert any(
+        row.get("type") == "control_response"
+        and row.get("response", {}).get("request_id") == "question-after-notice"
+        for row in sent
+    )
+    assert (
+        sum(
+            row.get("type") == "user"
+            and "release this held message" in str(row.get("message", {}).get("content", ""))
+            for row in sent
+        )
+        == 1
+    )
+    assert any(
+        event.event_type == USER_MESSAGE_EVENT
+        and event.payload.get("text") == "release this held message"
+        for event in events
+    )
+    assert turn.pending_questions() == []
+
+    before_stale_write = len(process.sent)
+    with pytest.raises(StaleActivationWrite):
+        turn._session._write_line('{"type":"late-control"}', activation=turn)
+    assert len(process.sent) == before_stale_write
 
 
 def _tool_result(tool_use_id: str, text: str) -> dict[str, Any]:

@@ -397,6 +397,149 @@ def test_terminal_interrupt_admission_cannot_cross_successor_activation():
     assert writes == ["prompt A", "prompt B"]
 
 
+def test_stale_writer_timeout_does_not_retire_the_successor_process():
+    entered = threading.Event()
+    release = threading.Event()
+    writes: list[str] = []
+
+    def write_line(line: str) -> None:
+        if line == "prompt B":
+            entered.set()
+            assert release.wait(timeout=2)
+        writes.append(line)
+
+    writer = NativeProcessInput(write_line, lambda: None, lock_timeout_s=0.05)
+    first, successor = object(), object()
+    writer.write("prompt A", activation=first, activate=True)
+    writer.end_activation(first)
+
+    successor_errors: list[BaseException] = []
+    successor_thread = threading.Thread(
+        target=lambda: _write_capturing_error(
+            successor_errors,
+            lambda: writer.write("prompt B", activation=successor, activate=True),
+        )
+    )
+    successor_thread.start()
+    assert entered.wait(timeout=1)
+
+    stale_errors: list[BaseException] = []
+    stale_thread = threading.Thread(
+        target=lambda: _write_capturing_error(
+            stale_errors, lambda: writer.write("answer A", activation=first)
+        )
+    )
+    stale_thread.start()
+    stale_thread.join(timeout=1)
+    assert not stale_thread.is_alive()
+    assert len(stale_errors) == 1 and isinstance(stale_errors[0], StaleActivationWrite)
+    assert not writer.retired
+
+    release.set()
+    successor_thread.join(timeout=1)
+    assert not successor_thread.is_alive()
+    assert successor_errors == []
+    writer.write("control B", activation=successor)
+    assert writes == ["prompt A", "prompt B", "control B"]
+    assert not writer.retired
+
+
+def _write_capturing_error(errors: list[BaseException], write) -> None:
+    try:
+        write()
+    except BaseException as exc:
+        errors.append(exc)
+
+
+def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
+    entered = threading.Event()
+    release = threading.Event()
+    retired = threading.Event()
+    writes: list[str] = []
+
+    def write_line(line: str) -> None:
+        if line == "answer A":
+            entered.set()
+            assert release.wait(timeout=2)
+        writes.append(line)
+
+    writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
+    first, successor = object(), object()
+    writer.write("prompt A", activation=first, activate=True)
+    answer_errors: list[BaseException] = []
+    answer_thread = threading.Thread(
+        target=lambda: _write_capturing_error(
+            answer_errors, lambda: writer.write("answer A", activation=first)
+        )
+    )
+    answer_thread.start()
+    assert entered.wait(timeout=1)
+
+    with pytest.raises(DriverError, match="process was retired"):
+        writer.write("prompt B", activation=successor, activate=True)
+    assert retired.is_set()
+    assert writer.retired
+
+    release.set()
+    answer_thread.join(timeout=1)
+    assert not answer_thread.is_alive()
+    assert answer_errors == []
+    assert writes == ["prompt A", "answer A"]
+    with pytest.raises(DriverError, match="retired"):
+        writer.write("later B", activation=successor, activate=True)
+
+
+@pytest.mark.parametrize(
+    ("waiting_line", "end_activation"),
+    [
+        ("answer B", False),
+        ("injected input", False),
+        ("interrupt", True),
+    ],
+    ids=["second-answer", "inject", "cancel"],
+)
+def test_nonstale_writer_timeout_retires_the_stalled_process(
+    waiting_line: str, end_activation: bool
+):
+    entered = threading.Event()
+    release = threading.Event()
+    retired = threading.Event()
+    writes: list[str] = []
+
+    def write_line(line: str) -> None:
+        if line == "answer A":
+            entered.set()
+            assert release.wait(timeout=2)
+        writes.append(line)
+
+    writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
+    activation = object()
+    writer.write("prompt A", activation=activation, activate=True)
+    active_errors: list[BaseException] = []
+    active = threading.Thread(
+        target=lambda: _write_capturing_error(
+            active_errors, lambda: writer.write("answer A", activation=activation)
+        )
+    )
+    active.start()
+    assert entered.wait(timeout=1)
+
+    with pytest.raises(DriverError, match="process was retired"):
+        writer.write(
+            waiting_line,
+            activation=activation,
+            end_activation=end_activation,
+        )
+    assert retired.is_set()
+    assert writer.retired
+
+    release.set()
+    active.join(timeout=1)
+    assert not active.is_alive()
+    assert active_errors == []
+    assert writes == ["prompt A", "answer A"]
+
+
 def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_it():
     child = subprocess.Popen(
         [

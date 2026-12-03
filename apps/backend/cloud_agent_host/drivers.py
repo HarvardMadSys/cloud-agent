@@ -130,9 +130,14 @@ class NativeProcessInput:
 
     The lock belongs to one resident process. A successor activation changes
     ownership while holding that lock before writing its first prompt, so an
-    old answer queued behind it is refused. If an admitted write blocks long
-    enough to prevent handoff, retire the process instead of reusing an input
-    stream whose delivery state is ambiguous.
+    old answer queued behind it is refused without retiring the successor. A
+    non-stale writer that waits past the bounded lock timeout retires the
+    process, even when that waiter has not written yet: sustained serialization
+    delay can leave an admitted frame or cancellation unable to make progress.
+    This trades a possible cold restart during slow-but-progressing I/O for
+    bounded handoff and ownership correctness. An ended activation's admitted
+    write also retires the process because a partial frame may still reach
+    stdin after ownership ends.
     """
 
     def __init__(
@@ -172,7 +177,21 @@ class NativeProcessInput:
         if activate and activation is None:
             raise ValueError("an activation is required to admit a resident turn")
         if not self._write_lock.acquire(timeout=self._lock_timeout_s):
-            self._retire()
+            with self._state_lock:
+                stale = (
+                    not activate
+                    and activation is not None
+                    and self._activation is not activation
+                    and not (
+                        allow_ended_activation
+                        and self._activation is None
+                        and self._last_activation is activation
+                    )
+                )
+                retire_process = False if stale else self._mark_retired_locked()
+            if stale:
+                raise StaleActivationWrite("resident activation no longer owns process input")
+            self._run_retirement(retire_process)
             raise DriverError("resident process input stayed blocked; process was retired")
         try:
             with self._state_lock:
@@ -210,16 +229,15 @@ class NativeProcessInput:
 
     def end_activation(self, activation: object) -> None:
         """Fence queued writes from an activation that has ended."""
-        retire = False
         with self._state_lock:
             if self._activation is activation:
                 self._activation = None
-            if self._writing_activation is activation:
+            retire_process = self._writing_activation is activation
+            if retire_process:
                 # An admitted write may still be buffered in the pipe after
-                # ownership ends, so this process cannot serve a successor.
-                retire = True
-        if retire:
-            self._retire()
+                # ownership ends, so poison it before a successor can claim it.
+                retire_process = self._mark_retired_locked()
+        self._run_retirement(retire_process)
 
     def close_input(self, close_stdin: Callable[[], None]) -> None:
         """Close stdin only after writers drain, retiring a stuck process."""
@@ -241,10 +259,21 @@ class NativeProcessInput:
     def _retire(self) -> None:
         """Poison first, then kill once so no later activation can reuse input."""
         with self._state_lock:
-            self._retired = True
-            if self._kill_started:
-                return
-            self._kill_started = True
+            retire_process = self._mark_retired_locked()
+        self._run_retirement(retire_process)
+
+    def _mark_retired_locked(self) -> bool:
+        """Mark the writer unusable and return whether this caller must kill it."""
+        self._retired = True
+        if self._kill_started:
+            return False
+        self._kill_started = True
+        return True
+
+    def _run_retirement(self, should_retire: bool) -> None:
+        """Retire the native process outside the writer state lock."""
+        if not should_retire:
+            return
         with contextlib.suppress(Exception):
             self._retire_process()
 
@@ -478,6 +507,7 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._process = process
         self._runtime = session.runtime
         self._cancelled = False
+        self._cancel_lock = threading.Lock()
         self._final_messages: list[str] = []
         self._result: TurnResult | None = None
         self._questions_lock = threading.Lock()
@@ -507,13 +537,41 @@ class HarnessTurn(Generic[_RuntimeT]):
     def _clear_questions(self, *, invalidate_activation: bool = True) -> None:
         with self._questions_lock:
             self._questions_closed = True
-            self._questions.clear()
-            self._question_records.clear()
-            self._answer_claims.clear()
+            self._discard_questions_locked()
+        self._discard_question_commands()
         if invalidate_activation:
             end_activation = getattr(self._session, "end_activation", None)
             if callable(end_activation):
                 end_activation(self)
+
+    def _discard_questions(self) -> None:
+        """Drop requests at a result boundary without ending a live activation."""
+        with self._questions_lock:
+            self._discard_questions_locked()
+        self._discard_question_commands()
+
+    def _discard_questions_locked(self) -> None:
+        """Clear pending question identity while the question lock is held."""
+        self._questions.clear()
+        self._question_records.clear()
+        self._question_keys.clear()
+        self._answer_claims.clear()
+
+    def _discard_question_commands(self) -> None:
+        """Forget bridge acknowledgements that must not restore a result-boundary request."""
+        replies_lock = getattr(self, "_replies_lock", None)
+        question_commands = getattr(self, "_question_commands", None)
+        if replies_lock is not None and question_commands is not None:
+            with replies_lock:
+                question_commands.clear()
+
+    def _begin_cancel(self) -> bool:
+        """Claim the one cancellation attempt without holding a lock over I/O."""
+        with self._cancel_lock:
+            if self._cancelled:
+                return False
+            self._cancelled = True
+            return True
 
     def forget_question(self, native_key: str, *, expected: _PendingQuestion | None = None) -> None:
         """Drop the request the CLI resolved or withdrew itself."""
@@ -1062,12 +1120,14 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
 
     def cancel(self) -> None:
         """Use the exact native interrupt; preserve the resident transport."""
-        if self._cancelled:
+        if not self._begin_cancel():
             return
-        self._cancelled = True
         self._clear_questions(invalidate_activation=False)
         try:
-            self._session.interrupt_turn(self)
+            # A successor already owns stdin; do not route this cancellation
+            # into it or expose the stale-writer fence as an API exception.
+            with contextlib.suppress(StaleActivationWrite):
+                self._session.interrupt_turn(self)
         finally:
             end_activation = getattr(self._session, "end_activation", None)
             if callable(end_activation):
@@ -1131,6 +1191,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         activation: JsonResidentTurn[_LiveRuntimeT] | None = None,
         activate: bool = False,
         end_activation: bool = False,
+        allow_ended_activation: bool = False,
     ) -> None:
         if self._process is None or self._input_writer is None:
             raise DriverError("resident process has not started")
@@ -1140,6 +1201,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
                 activation=activation,
                 activate=activate,
                 end_activation=end_activation,
+                allow_ended_activation=allow_ended_activation,
             )
         except OSError as exc:
             raise DriverError(f"resident process is gone: {exc}") from exc
