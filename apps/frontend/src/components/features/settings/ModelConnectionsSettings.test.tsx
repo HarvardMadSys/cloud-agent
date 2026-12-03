@@ -644,6 +644,52 @@ describe('reasoning levels', () => {
     ).toBeVisible();
   });
 
+  // Every API declared `high, max` at the save. A refresh then read only the
+  // OpenAI-style list, which now declares `high`, and kept what the Anthropic
+  // one declared: the union the model line shows does not change.
+  const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
+    chat_completions: { status: 'supported', levels },
+    responses: { status: 'supported', levels },
+    anthropic_messages: { status: 'supported', levels },
+  });
+  const savedHighMax: api.ModelStatus = {
+    ...ready('shared-model'),
+    efforts: everyApi(['high', 'max']),
+  };
+  const narrowedKept: api.ModelStatus = {
+    ...savedHighMax,
+    efforts: {
+      ...everyApi(['high']),
+      anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+    },
+  };
+  const refreshNarrowedKept = () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [savedHighMax] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [narrowedKept],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+  };
+
+  it('says the levels were updated when a refresh also kept a list it could not read', async () => {
+    refreshNarrowedKept();
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
+    );
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
   it('says what was kept without claiming levels a list never declared', async () => {
     // At the save, the Anthropic list did not list the model and the
     // OpenAI-style one declared nothing for it: no level was declared.
@@ -780,6 +826,15 @@ describe('reasoning levels', () => {
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('alert')).toHaveTextContent(
         '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
+      );
+    });
+
+    it('says the levels were updated and a list it could not read was kept', async () => {
+      refreshNarrowedKept();
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('status')).toHaveTextContent(
+        '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
       );
     });
 

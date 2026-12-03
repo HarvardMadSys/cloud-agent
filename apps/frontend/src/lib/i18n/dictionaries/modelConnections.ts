@@ -111,6 +111,8 @@ export const modelConnectionsEn = {
     'Checked again: the provider declares the same reasoning levels.',
   'connections.refreshEffortsKept':
     "One of the provider's model lists could not be read; what was last read from it was kept.",
+  'connections.refreshEffortsChangedKept':
+    'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
   'connections.suggest.load': 'Load models from provider',
   'connections.suggest.loadingShort': 'Loading…',
   'connections.suggest.hint':

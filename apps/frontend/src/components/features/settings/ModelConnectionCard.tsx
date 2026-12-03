@@ -54,19 +54,24 @@ export interface Refreshed {
   message:
     | 'connections.refreshEffortsChanged'
     | 'connections.refreshEffortsSame'
-    | 'connections.refreshEffortsKept';
+    | 'connections.refreshEffortsKept'
+    | 'connections.refreshEffortsChangedKept';
 }
 
 /**
  * What a refresh says it found. When a model list the provider answered
  * before could not be read, what was last read from it was kept, levels or
- * none: "updated" or "the same" would speak for a list that was not read.
+ * none: "the same" would speak for a list that was not read, so the card says
+ * it was kept, and that levels were updated when the list that was read
+ * changed any. The model line joins every API's levels, so a level one API
+ * no longer declares may not show there.
  */
 function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
-  if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
-  return sameEfforts(before, after)
-    ? 'connections.refreshEffortsSame'
-    : 'connections.refreshEffortsChanged';
+  const same = sameEfforts(before, after);
+  if (after.kept_previous_efforts) {
+    return same ? 'connections.refreshEffortsKept' : 'connections.refreshEffortsChangedKept';
+  }
+  return same ? 'connections.refreshEffortsSame' : 'connections.refreshEffortsChanged';
 }
 
 export function ModelConnectionCard({
