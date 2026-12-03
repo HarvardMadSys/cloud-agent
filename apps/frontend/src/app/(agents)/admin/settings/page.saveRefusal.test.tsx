@@ -109,6 +109,17 @@ function pool(): AgentRunnerHostPool {
         maximum: 16777216,
         scope: 'runner',
       },
+      {
+        key: 'sandbox_memory_mib',
+        env: 'AGENT_SANDBOX_MEMORY_MIB',
+        label: 'Container memory',
+        description: 'Memory limit for new sandboxes.',
+        unit: 'MiB',
+        default: 4096,
+        minimum: 256,
+        maximum: 16777216,
+        scope: 'runner',
+      },
     ],
   };
 }
@@ -205,6 +216,27 @@ describe('a refused Sandbox save', () => {
     setLimit.mockResolvedValueOnce(pool());
     submit(input);
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('stays through a save of another setting on its tab', async () => {
+    openSandbox();
+    const disk = await refuseSave();
+
+    setLimit.mockResolvedValueOnce(pool());
+    const memory = screen.getByLabelText('Container memory for all servers');
+    fireEvent.change(memory, { target: { value: '8' } });
+    submit(memory);
+    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_memory_mib: 8192 }));
+    await waitFor(() => expect(memory).toBeEnabled());
+    // Container disk still holds the value the server refused, and the tab still says why.
+    expect(disk).toHaveValue(0);
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+
+    // Its own next save answers it.
+    setLimit.mockResolvedValueOnce(pool());
+    submit(disk);
+    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_disk_mib: 0 }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 

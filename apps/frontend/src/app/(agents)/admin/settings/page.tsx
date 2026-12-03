@@ -56,9 +56,22 @@ const MODELS_TAB_AFTER = 2;
 /** The tabs whose own settings this page saves. */
 type SaveTab = 'versions' | 'sandbox';
 
-/** Why the server refused the last save made on `tab`, if that tab saves its own settings. */
-function refusalOn(tab: string, refusals: Partial<Record<SaveTab, string>>): string | undefined {
-  return tab === 'versions' || tab === 'sandbox' ? refusals[tab] : undefined;
+/** A message about a save, with the tab it was made on. */
+type TabMessage = { tab: SaveTab; message: string };
+
+/**
+ * What a save is about, on its tab: a sandbox setting, the archive card or an
+ * agent's version. Each keeps the last refusal of its own save.
+ */
+function saveSubject(tab: SaveTab, item: string): string {
+  return `${tab}:${item}`;
+}
+
+/** Why the server refused the last save of each setting, card or agent on `tab`. */
+function refusalsOn(tab: string, refusals: Record<string, TabMessage>): [string, string][] {
+  return Object.entries(refusals).flatMap(([subject, refusal]) =>
+    refusal.tab === tab ? [[subject, refusal.message]] : [],
+  );
 }
 
 const ALERT_CLASS =
@@ -150,9 +163,10 @@ function SettingsView() {
   const [denied, setDenied] = useState(false);
   // A failed read of the Sandbox and Agent versions settings. Retry reads again.
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Why the server refused each tab's last save, shown on that tab until its
-  // next save. Reading again, or saving on the other tab, does not answer it.
-  const [refusals, setRefusals] = useState<Partial<Record<SaveTab, string>>>({});
+  // Why the server refused each setting's, card's or agent's last save, shown
+  // on its tab until its own next save. Reading again, or saving something
+  // else, does not answer it.
+  const [refusals, setRefusals] = useState<Record<string, TabMessage>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
@@ -321,6 +335,7 @@ function SettingsView() {
 
   const save = async <Result,>(
     tab: SaveTab,
+    item: string,
     action: () => Promise<Result>,
     apply: (next: Result) => void,
     message: string | null,
@@ -328,7 +343,8 @@ function SettingsView() {
     if (writing.current || revoked.current) return;
     writing.current = true;
     setBusy(true);
-    setRefusals(({ [tab]: _answered, ...others }) => others);
+    const subject = saveSubject(tab, item);
+    setRefusals(({ [subject]: _answered, ...others }) => others);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
@@ -340,7 +356,10 @@ function SettingsView() {
       setNotice(message);
     } catch (cause) {
       if (mounted.current && !revokedBy(cause))
-        setRefusals((current) => ({ ...current, [tab]: getErrorMessage(cause) }));
+        setRefusals((current) => ({
+          ...current,
+          [subject]: { tab, message: getErrorMessage(cause) },
+        }));
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -353,7 +372,7 @@ function SettingsView() {
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
-  const tabRefusal = refusalOn(selectedTab, refusals);
+  const tabRefusals = refusalsOn(selectedTab, refusals);
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
   const searchItems = [
     ...buildSettingsSearchItems({
@@ -496,11 +515,11 @@ function SettingsView() {
               </button>
             </div>
           )}
-          {tabRefusal && (
-            <p role="alert" className={`${ALERT_CLASS} break-words`}>
-              {tabRefusal}
+          {tabRefusals.map(([subject, refusal]) => (
+            <p key={subject} role="alert" className={`${ALERT_CLASS} break-words`}>
+              {refusal}
             </p>
-          )}
+          ))}
           {showHostStatus && notice && (
             <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
               {notice}
@@ -576,6 +595,7 @@ function SettingsView() {
                 onChange={(runtime, version) =>
                   void save(
                     'versions',
+                    runtime,
                     () => setAgentRuntimeVersion(runtime, version || null),
                     (next) => {
                       setPool(next);
@@ -596,6 +616,7 @@ function SettingsView() {
                 onRollback={(runtime, version) =>
                   void save(
                     'versions',
+                    runtime,
                     () => setAgentRuntimeVersion(runtime, version),
                     (next) => {
                       setPool(next);
@@ -632,6 +653,7 @@ function SettingsView() {
                   onChange={(key, value) =>
                     void save(
                       'sandbox',
+                      key,
                       () => setAgentHostSettings({ [key]: value }),
                       setPool,
                       null,
@@ -652,6 +674,7 @@ function SettingsView() {
                 onSave={(update) =>
                   void save(
                     'sandbox',
+                    'archive',
                     () => updateSandboxArchiveSettings(update),
                     (next) => {
                       setArchiveSettings(next);
