@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -19,6 +20,12 @@ if TYPE_CHECKING:
 
 #: Characters of a program name retained.
 MAX_PROGRAM_CHARS = 120
+#: Commands whose resolved program is remembered. A command-executions read
+#: covers at most 2,000 executions and walks them in the same order on every
+#: poll, so a smaller LRU would evict each command before the next poll asked
+#: for it again. Callers pass commands already cut to 8,000 characters, which
+#: bounds each entry.
+_REMEMBERED_COMMANDS = 2048
 
 ParseBasis = Literal["executable", "shell"]
 
@@ -271,6 +278,7 @@ def _resolve_program(tokens: Sequence[_Token], index: int) -> tuple[str, ParseBa
     return "shell", "shell"
 
 
+@lru_cache(maxsize=_REMEMBERED_COMMANDS)
 def parse_program(command: str) -> tuple[str, ParseBasis]:
     """The program a reader would call the subject of ``command``.
 
@@ -278,6 +286,10 @@ def parse_program(command: str) -> tuple[str, ParseBasis]:
     group an unresolvable construct falls under. Navigation, assignments and
     launchers are skipped only when the parser has evidence of a following
     command; a command whose head is only ``cd`` reports ``shell``, not ``cd``.
+
+    The answer depends on nothing but ``command`` and is an immutable pair, so
+    it is remembered: the Context dashboard polls the same conversation's
+    commands every few seconds, and tokenizing them again dominated each read.
     """
     text = command.strip()
     if not text:

@@ -6,6 +6,7 @@ a test states the record it means rather than an execution the code invents.
 
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 
 from cloud_agent.context.command_executions import (
     MAX_COMMAND_CHARS,
+    MAX_COMMAND_EXECUTIONS,
     MAX_OUTPUT_PREVIEW,
     SLOW_COMMAND_MS,
     assemble_command_executions,
@@ -184,6 +186,71 @@ def test_resolved_heads_are_marked_executables(command):
 
 def test_a_command_ending_in_cd_is_grouped_as_shell_not_named_cd():
     assert parse_program("cd /tmp && FOO=1") == ("shell", "shell")
+
+
+#: Shell fragments that reach every branch of the tokenizer and resolver.
+_COMMAND_PIECES = (
+    "git status",
+    "npm test -- --run",
+    "/usr/bin/make -j4",
+    "./run.sh -x - --",
+    "env -u HOME FOO=1 A_B=x=y",
+    "sudo -u root -i",
+    "timeout 1.5m nice -n 5",
+    "time -f %e exec -a name",
+    "command nohup builtin",
+    "cd /tmp &&",
+    "export A=1; source . ; pushd x",
+    "if true; then fi",
+    "for f in x; do done",
+    "[[ -f x ]] || test -d y || eval z",
+    "$HOME `pwd` x$y",
+    '\'a b\' "c \\" d"',
+    "'unterminated",
+    '"open',
+    "\\ x \\\n y",
+    "<<'EOF'\nbody\nEOF",
+    "2>&1 | head |& tee out.txt &",
+    "( git log ) { make; } !",
+    "\t\r\n;",
+    "café 日本 🙂",
+    "",
+    "a" * 130,
+)
+
+
+def test_a_remembered_program_is_the_one_the_parser_resolves():
+    """Remembering changes no answer: every hit equals the parser's own result."""
+    rng = random.Random(1251)
+    commands = [
+        "".join(rng.choice(_COMMAND_PIECES) + rng.choice(("", " ", "  ")) for _ in range(size))
+        for size in (rng.randrange(0, 9) for _ in range(3000))
+    ]
+    commands += [command.upper() for command in commands[:300]]
+    resolve = parse_program.__wrapped__
+    expected = [resolve(command) for command in commands]
+    parse_program.cache_clear()
+    assert [parse_program(command) for command in commands] == expected
+    hits = parse_program.cache_info().hits
+    order = list(range(len(commands)))
+    rng.shuffle(order)
+    assert [parse_program(commands[i]) for i in order] == [expected[i] for i in order]
+    assert parse_program.cache_info().hits > hits
+
+
+def test_a_repeated_command_read_resolves_no_command_again():
+    """A read at its bound fits the cache, so the next poll of it tokenizes nothing."""
+    rows = []
+    for index in range(MAX_COMMAND_EXECUTIONS):
+        rows.append(call(2 * index + 1, call_id=f"c{index}", command=f"pytest -q test_{index}.py"))
+        rows.append(result(2 * index + 2, call_id=f"c{index}", exit_code=0))
+    parse_program.cache_clear()
+    first = command_executions_page(build(rows), limit=200)
+    misses = parse_program.cache_info().misses
+    assert misses == MAX_COMMAND_EXECUTIONS
+    again = command_executions_page(build(rows), limit=200)
+    assert parse_program.cache_info().misses == misses
+    assert again == first
 
 
 def test_success_failure_running_and_unknown_are_distinct():
