@@ -274,8 +274,15 @@ No credential that GitHub accepts enters a sandbox. A member's `GH_TOKEN` is
 its residency's `agh.` placeholder, which only the GitHub relay accepts. While
 the residency serves a running turn, the relay sends requests about the
 conversation's repository with the owner's GitHub user token, and any other
-request with no credential. It refuses branch deletion, tags, GraphQL, and the
-repository's administration and secrets. Commits are authored as the owner;
+request with no credential. It refuses GraphQL, and a path GitHub could route
+differently from how the relay reads it: one with a dot segment or a backslash,
+or with an escaped character in the segments that name a repository. In the
+conversation's repository it also refuses branch deletion and tags; any other
+API write it does not list; reads of the repository's administration, its
+secrets, variables and secret-scanning alerts, and its unpublished
+vulnerability data (security advisories, code scanning, Dependabot and
+vulnerability alerts); an API path with an empty segment; and anything but
+git's smart HTTP protocol at its Git address. Commits are authored as the owner;
 the owner's token and refresh token, and the App's private key, stay in the
 control plane. Nothing on the platform scans what goes through the relay:
 branch protection, GitHub's push protection and the repository's CI still

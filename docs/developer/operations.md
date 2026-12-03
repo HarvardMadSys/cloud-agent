@@ -1219,12 +1219,26 @@ to the control plane's GitHub relay, a listener of its own that holds the
 certificate.
 
 The relay accepts the placeholder only while its residency serves a running,
-leased, unstopped turn on an enrolled host. It then sends the request with the
-owner's GitHub App user token when the request concerns the conversation's
-repository and is on the relay's allowlist, and with no credential otherwise. It
-refuses repository administration, secrets, GraphQL, branch deletion and tags. A
-pull request it sees created is recorded for the conversation. The control plane
-renews the owner's token, so a long turn does not outlive it.
+leased, unstopped turn on an enrolled host. It then sends a request about the
+conversation's repository with the owner's GitHub App user token, and any other
+request with no credential. It refuses GraphQL, which can name any repository,
+and a path that GitHub could route differently from how the relay reads it: one
+with a dot segment or a backslash, or with an escaped character in the segments
+that name a repository. In the conversation's repository it also refuses:
+
+- deleting a branch or a tag, and pushing or creating any ref that is not a
+  branch;
+- any other API write that is not on its allowlist, which holds the work of
+  opening, updating, reviewing, checking and merging a pull request, and of the
+  issues around it;
+- reads of the repository's administration, its secrets, variables and
+  secret-scanning alerts, and its unpublished vulnerability data: security
+  advisories, code scanning, Dependabot and vulnerability alerts;
+- an API path with an empty segment, and anything but git's smart HTTP protocol
+  at the repository's Git address.
+
+A pull request it sees created is recorded for the conversation. The control
+plane renews the owner's token, so a long turn does not outlive it.
 
 To turn it on:
 
