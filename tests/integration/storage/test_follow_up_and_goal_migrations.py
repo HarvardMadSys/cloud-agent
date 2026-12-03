@@ -12,7 +12,7 @@ import uuid
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 

@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _reserve_shared_chat,
-    _settled,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+    settled as _settled,
 )
 from tests.support.db import due_stop, heartbeat_one
 from tests.support.follow_ups import append_follow_up

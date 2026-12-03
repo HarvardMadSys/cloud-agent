@@ -16,7 +16,7 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim
+from tests.support.agent_jobs import claim_job as _claim
 from tests.support.db import db_config
 
 from cloud_agent.storage.assembly import Storage

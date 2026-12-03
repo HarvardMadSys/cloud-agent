@@ -20,9 +20,11 @@ from tests.support.local_accounts import (
     PASSWORD,
     act,
     db_config,
+    finish_termination as _stopped,
     make_account,
     pool as pool,
     storage as storage,
+    termination_open as _termination_open,
 )
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -62,22 +64,6 @@ async def _session(storage: Storage, account_id: str, **proof: str):
         **proof,
     )
     return token, session_id, record
-
-
-async def _stopped(storage: Storage, account_id: str) -> None:
-    """Run the real termination pass for the account's open record until it closes."""
-    from cloud_agent.application.owner_termination import terminate_owner_access
-
-    for account, generation in await storage.local_accounts.open_terminations(limit=50):
-        if account == account_id:
-            assert await terminate_owner_access(storage, account_id, generation)
-    assert not await _termination_open(storage, account_id)
-
-
-async def _termination_open(storage: Storage, account_id: str) -> bool:
-    """Whether a termination of the account still waits for its cleanup."""
-    pending = await storage.local_accounts.open_terminations(limit=1000)
-    return any(account == account_id for account, _generation in pending)
 
 
 async def _hash(storage: Storage, account_id: str) -> str:

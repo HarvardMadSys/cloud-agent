@@ -7,11 +7,11 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import observation, seed
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_conversation_queries_store import (
-    _OWNER as _HEAVY_OWNER,
-    _seed_one_heavy_owner,
+from tests.support.admin_sandboxes import observation, seed
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.heavy_owner import (
+    HEAVY_OWNER as _HEAVY_OWNER,
+    seed_one_heavy_owner as _seed_one_heavy_owner,
 )
 from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 from tests.unit.test_sandbox_resource_protocol import sample

@@ -24,6 +24,19 @@ TEST_ENCRYPTION_KEY = "model-connection-test-encryption-key"
 TEST_API_KEY = "sk-test-personal-provider-key-0001"
 #: Every native API supported: each Agent has a path to the model.
 ALL_SUPPORTED = {"protocols": {protocol: {"status": "supported"} for protocol in PROTOCOLS}}
+#: A recorded verification in which only chat completions work.
+CHAT_COMPLETIONS_ONLY = {
+    "checked_at": "2026-10-28T00:00:00+00:00",
+    "protocols": {
+        "chat_completions": {"status": "supported", "category": "supported", "http_status": None},
+        "responses": {"status": "unsupported", "category": "endpoint_missing", "http_status": 404},
+        "anthropic_messages": {
+            "status": "unsupported",
+            "category": "endpoint_missing",
+            "http_status": 404,
+        },
+    },
+}
 
 
 def use_test_cipher(monkeypatch: pytest.MonkeyPatch) -> None:

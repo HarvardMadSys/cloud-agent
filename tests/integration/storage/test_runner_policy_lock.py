@@ -17,10 +17,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _SHARED_HOST_CAPABILITIES,
-    _claim,
-    _create_job,
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+    claim_job as _claim,
+    create_job as _create_job,
 )
 from tests.support.db import waiting_on as _waiting_on
 

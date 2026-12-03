@@ -7,6 +7,7 @@ import {
   type AgentJobUsageApi,
   type AgentUsageTotalsApi,
 } from '@/lib/api/agents';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
 import type { AgentJob } from '../types';
@@ -99,18 +100,9 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   const pushLive = useAgentPushLive();
 
   useEffect(() => {
-    let disposed = false;
-    let controller: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let generation = 0;
     let failures = 0;
     const active = job.state === 'running' || job.state === 'queued';
     const pollMs = pushLive ? PUSH_FALLBACK_POLL_MS : POLL_INTERVAL_MS;
-
-    function schedule(delay: number) {
-      clearTimeout(timer);
-      timer = setTimeout(() => void load(), delay);
-    }
 
     function show(data: AgentJobUsageApi | null) {
       const cached = latest.current?.jobId === job.id ? latest.current.data : null;
@@ -120,12 +112,9 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       setLoaded({ jobId: job.id, data: kept, loading: false, failed: false });
     }
 
-    async function load() {
-      const requestGeneration = ++generation;
-      controller?.abort();
-      clearTimeout(timer);
-      controller = new AbortController();
-      const signal = controller.signal;
+    // One read at a time, and none while the page is hidden. A running turn
+    // is read again on the clock; a settled one when a push asks.
+    const poll = pollWhileVisible(async (signal) => {
       setLoaded((previous) => ({
         jobId: job.id,
         data: previous?.jobId === job.id ? previous.data : null,
@@ -134,12 +123,12 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       }));
       try {
         const response = await getAgentJobUsage(job.id, signal);
-        if (disposed || signal.aborted || requestGeneration !== generation) return;
+        if (signal.aborted) return null;
         failures = 0;
         show(response);
-        if (response && active) schedule(pollMs);
+        return response && active ? pollMs : null;
       } catch {
-        if (disposed || signal.aborted || requestGeneration !== generation) return;
+        if (signal.aborted) return null;
         setLoaded((previous) => ({
           jobId: job.id,
           data: previous?.jobId === job.id ? previous.data : null,
@@ -149,23 +138,19 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         // Network errors may clear without user action. Retry reads with a
         // capped rate while the job is displayed, including for completed runs.
         failures = Math.min(failures + 1, 3);
-        schedule(Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS));
+        return Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS);
       }
-    }
-
-    void load();
+    });
     const unsubscribe = onAgentRecordsChanged((change) => {
       // A changed job (it may have ended) is read whole: its usage depends on it.
       const reread = change.resync || change.jobs.some((pushed) => pushed.id === job.id);
       const pushed = change.usageValues[job.id];
       if (pushed && !reread) show(pushed);
-      else if (reread || change.usage.includes(job.id)) void load();
+      else if (reread || change.usage.includes(job.id)) poll.now();
     });
     return () => {
-      disposed = true;
       unsubscribe();
-      clearTimeout(timer);
-      controller?.abort();
+      poll();
     };
   }, [job.id, job.state, pushLive]);
 

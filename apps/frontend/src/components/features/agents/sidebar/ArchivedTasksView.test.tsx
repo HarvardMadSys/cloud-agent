@@ -8,6 +8,7 @@ import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { soleTurnConversationState } from '@/test/conversationState';
+import { setPageHidden } from '@/test/pageVisibility';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -168,6 +169,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setPageHidden(false);
   vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
@@ -670,6 +672,22 @@ describe('archived session management', () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(mocks.list).toHaveBeenCalledTimes(calls);
+  });
+
+  it('reads running sessions again only while the page is shown', async () => {
+    vi.useFakeTimers();
+    sessions = [session('running', { can_delete: false }, { state: 'running' })];
+    await act(async () => {
+      render(<ArchivedTasksView />);
+    });
+    const calls = mocks.list.mock.calls.length;
+    act(() => setPageHidden(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mocks.list).toHaveBeenCalledTimes(calls);
+    await act(async () => setPageHidden(false));
+    expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it('refreshes filtered totals when the last running session finishes', async () => {

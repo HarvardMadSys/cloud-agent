@@ -6,13 +6,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.storage.test_compute_rotation_workflow import (
-    ready_slot,
-    rig,
-    rotation_of,
-    run_all,
-    successor_of,
-)
+from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict

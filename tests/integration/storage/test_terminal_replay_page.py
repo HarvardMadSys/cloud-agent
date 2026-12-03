@@ -1,7 +1,10 @@
 """Real PostgreSQL replay cursors and canonical host/manifest projections."""
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job, _reserve_retained_chat
+from tests.support.agent_jobs import (
+    create_job as _create_job,
+    reserve_retained_chat as _reserve_retained_chat,
+)
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

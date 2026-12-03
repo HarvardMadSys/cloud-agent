@@ -13,7 +13,7 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET, make_account
 from tests.support.migrations import apply_migrations, downgrade_to

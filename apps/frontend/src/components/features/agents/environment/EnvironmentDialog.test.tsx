@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import {
+  getEnvironmentRun,
   importEnvironmentVariables,
   previewEnvironmentImport,
   saveEnvironment,
@@ -11,7 +12,8 @@ import {
   suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/environments', () => ({
@@ -28,6 +30,8 @@ vi.mock('@/lib/api/environments', () => ({
 }));
 afterEach(() => {
   cleanup();
+  setPageHidden(false);
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -141,6 +145,84 @@ it('saves pending edits, then tests that version and shows its progress', async 
   expect(screen.getAllByText('environment.state.running').length).toBeGreaterThan(0);
   expect(screen.getByText('environment.phase.setup')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'environment.cancelTest' })).toBeInTheDocument();
+});
+
+const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
+
+/** Start a test of the saved version, whose reads of the run wait to be answered. */
+async function startTest() {
+  vi.useFakeTimers();
+  const answers: ((run: EnvironmentRun) => void)[] = [];
+  vi.mocked(testEnvironment).mockResolvedValue(running);
+  vi.mocked(getEnvironmentRun).mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  open();
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' })),
+  );
+  return async (run = running) => act(async () => answers.at(-1)!(run));
+}
+
+it('follows a running test one read at a time', async () => {
+  const answer = await startTest();
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await answer();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+});
+
+it('reads a running test not at all while the page is hidden, then at once on return', async () => {
+  const answer = await startTest();
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  await answer();
+  act(() => setPageHidden(true));
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  act(() => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+});
+
+it('cancels the read the page is hidden during, and reads the run once on return', async () => {
+  await startTest();
+  const signals: (AbortSignal | undefined)[] = [];
+  vi.mocked(getEnvironmentRun).mockImplementation(
+    (_id, signal) =>
+      new Promise((_resolve, reject) => {
+        signals.push(signal);
+        signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+      }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  act(() => setPageHidden(true));
+  expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+  vi.mocked(getEnvironmentRun).mockResolvedValue({ ...running, state: 'paused' });
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await act(async () => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText('environment.state.paused').length).toBeGreaterThan(0);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+});
+
+it('drops a late answer to a read the page was hidden during, and reads once more', async () => {
+  const answer = await startTest();
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  act(() => setPageHidden(true));
+  act(() => setPageHidden(false));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
+  await answer({ ...running, state: 'paused' });
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('environment.state.paused')).not.toBeInTheDocument();
+  await answer({ ...running, state: 'suspended' });
+  expect(screen.getAllByText('environment.state.suspended').length).toBeGreaterThan(0);
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
 });
 
 it('offers each lockfile suggestion to choose instead of reporting them as an error', async () => {

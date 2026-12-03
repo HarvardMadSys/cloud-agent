@@ -13,15 +13,14 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.storage.test_lock_order import _settle
-from tests.integration.storage.test_sandbox_restore_store import (
-    _RESTORE_HOST,
-    _claim,
-    _covered,
-    _host,
-)
-from tests.support.db import waiting_on as _waiting_on
+from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    RESTORE_HOST as _RESTORE_HOST,
+    claim_on_host as _claim,
+    covered as _covered,
+    enrol_host as _host,
+)
 
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.storage._sql.hosts import superseded_containers

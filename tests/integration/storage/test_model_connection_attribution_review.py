@@ -1,7 +1,7 @@
 """Usage readers retain the stored provider source, including before any attempt."""
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 

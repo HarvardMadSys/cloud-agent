@@ -15,9 +15,9 @@ import asyncpg
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from tests.integration.storage.test_agent_job_store import (
-    _reserve_retained_chat,
-    _reserve_shared_chat,
+from tests.support.agent_jobs import (
+    reserve_retained_chat as _reserve_retained_chat,
+    reserve_shared_chat as _reserve_shared_chat,
 )
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.host_pool import enrol as _enrol, resident_chat as _resident_chat

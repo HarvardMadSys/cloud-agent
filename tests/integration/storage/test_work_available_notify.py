@@ -15,10 +15,10 @@ from urllib.parse import quote
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _reserve_retained_chat,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_retained_chat as _reserve_retained_chat,
 )
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up

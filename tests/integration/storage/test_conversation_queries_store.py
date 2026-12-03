@@ -33,8 +33,12 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.db import db_config
+from tests.support.heavy_owner import (
+    HEAVY_OWNER as _OWNER,
+    seed_one_heavy_owner as _seed_one_heavy_owner,
+)
 from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 
 from cloud_agent.bootstrap.lifespan import DATABASE_SESSION_SETTINGS, _release_as_is
@@ -42,7 +46,6 @@ from cloud_agent.storage.repositories.conversation_queries import PostgresConver
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_OWNER = "user-1"
 _OTHER = "user-2"
 
 
@@ -212,56 +215,6 @@ async def test_a_row_only_session_page_skips_the_history_aggregate(
 
 
 # ── Plans ─────────────────────────────────────────────────────────────
-
-#: The owner whose lists are read holds this many conversations in each of four
-#: repos, five turns each, and has read every one of them.
-_HEAVY_CHATS_PER_REPO = 50
-
-#: Owners sharing the tables with them, one two-turn conversation each, so that
-#: the average owner is small, as on a deployment with many owners.
-_LIGHT_OWNERS = 300
-
-
-async def _seed_one_heavy_owner(conn: asyncpg.Connection) -> None:
-    """``_OWNER``'s long history among many short ones, read, and analyzed."""
-    await conn.execute(
-        """
-        INSERT INTO agent_threads
-            (id, user_id, repo, title, title_source, setup_script, execution_profile)
-        SELECT 'athr_heavy_' || g, $1, 'org/repo-' || g % 4, 'history', 'fallback',
-               NULL, 'trusted-v1'
-        FROM generate_series(1, $2) g
-        UNION ALL
-        SELECT 'athr_light_' || g, 'light-' || g, 'org/light', 'history', 'fallback',
-               NULL, 'trusted-v1'
-        FROM generate_series(1, $3) g
-        """,
-        _OWNER,
-        4 * _HEAVY_CHATS_PER_REPO,
-        _LIGHT_OWNERS,
-    )
-    await conn.execute(
-        """
-        INSERT INTO agent_jobs
-            (id, thread_id, user_id, parent_job_id, turn_no, native_turn_no,
-             task_prompt, runtime, model, state)
-        SELECT 'ajob' || substr(t.id, 5) || '_' || turn, t.id, t.user_id,
-               CASE WHEN turn > 1 THEN 'ajob' || substr(t.id, 5) || '_' || (turn - 1) END,
-               turn, turn, 'p', 'claude-code', 'glm-5.1', 'succeeded'
-        FROM agent_threads t
-        CROSS JOIN LATERAL generate_series(1, CASE WHEN t.user_id = $1 THEN 5 ELSE 2 END) turn
-        """,
-        _OWNER,
-    )
-    await conn.execute(
-        """
-        INSERT INTO agent_conversation_read_receipts (user_id, thread_id, job_id, turn_no)
-        SELECT DISTINCT ON (thread_id) user_id, thread_id, id, turn_no
-        FROM agent_jobs
-        ORDER BY thread_id, turn_no DESC
-        """
-    )
-    await conn.execute("ANALYZE agent_threads, agent_jobs, agent_conversation_read_receipts")
 
 
 @pytest.mark.parametrize(

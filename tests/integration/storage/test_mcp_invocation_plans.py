@@ -8,11 +8,11 @@ it for the owner it reads.
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_conversation_queries_store import (
-    _OWNER as _HEAVY_OWNER,
-    _seed_one_heavy_owner,
-)
 from tests.support.db import db as db
+from tests.support.heavy_owner import (
+    HEAVY_OWNER as _HEAVY_OWNER,
+    seed_one_heavy_owner as _seed_one_heavy_owner,
+)
 from tests.support.plans import PLANNED_EVERY_RUN, read_on_one_connection
 
 from cloud_agent.storage.assembly import Storage

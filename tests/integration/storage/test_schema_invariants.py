@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim, _create_job, _reserve_shared_chat
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    reserve_shared_chat as _reserve_shared_chat,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage

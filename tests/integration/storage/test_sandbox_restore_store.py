@@ -7,13 +7,26 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _SHARED_HOST_CAPABILITIES,
-    _create_job,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    create_job as _create_job,
 )
 from tests.support.db import waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    ARCHIVE_HOST as _ARCHIVE_HOST,
+    BASE as _BASE,
+    RESTORE_HOST as _RESTORE_HOST,
+    ROW_NOT_SHARED_LIVE as _ROW_NOT_SHARED_LIVE,
+    age_restore_failure as _age_restore_failure,
+    claim_on_host as _claim,
+    covered as _covered,
+    enrol_host as _host,
+    receipt as _receipt,
+    reserve as _reserve,
+    sandbox_fence as _fence,
+    settled_stopped_group as _settled_stopped_group,
+    state as _state,
+)
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
@@ -21,215 +34,11 @@ from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
 )
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-_BASE = "ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:" + "a" * 64
-_ARCHIVES = {
-    "enabled": True,
-    "region": "us-east-1",
-    "kms_key_arn": "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000",
-    "expected_bucket_owner": "123456789012",
-    "max_archive_bytes": 2 * 1024**3,
-    "multipart_threshold_bytes": 8 * 1024**2,
-    "multipart_part_bytes": 8 * 1024**2,
-}
-_ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES]
-#: Every shared-live host restores a group from its checkpoint.
-_RESTORE_HOST = _ARCHIVE_HOST
-#: A host row that does not say the host is shared-live, whatever its replica
-#: attests: the row is the host's last word, so it restores nothing.
-_ROW_NOT_SHARED_LIVE = [c for c in _ARCHIVE_HOST if c != SHARED_SANDBOX_CAPABILITY]
-
-
-async def _enable_archives(store: Storage) -> None:
-    configured = await store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0, settings=_ARCHIVES
-    )
-    assert configured is not None and configured["revision"] == 1
-
-
-async def _host(store: Storage, host: str, capabilities: list[str]) -> None:
-    await store.host_pool.register_host(
-        host=host,
-        credential_hash=f"{host}-hash",
-        capabilities=capabilities,
-        slots_total=8,
-    )
-    await store.host_pool.record_host_heartbeat(
-        host=host,
-        credential_hash=f"{host}-hash",
-        capabilities=capabilities,
-        sandbox_image_digest=_BASE,
-        sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
-    )
-
-
-async def _claim(store: Storage, host: str, capabilities: list[str]) -> dict | None:
-    return await store.attempt_commands.claim_job(
-        worker_id=f"{host}-worker",
-        lease_ttl_seconds=60,
-        host=host,
-        host_credential_hash=f"{host}-hash",
-        claim_attestation={
-            **_shared_claim_attestation(),
-            "sandbox_image_digest": _BASE,
-            "runner_capabilities": capabilities,
-            "sandbox_archive_settings_applied_revision": 1,
-        },
-    )
-
-
-def _fence(job: dict, claim: dict, sandbox: dict) -> dict[str, Any]:
-    return {
-        "thread_id": job["thread_id"],
-        "attempt_id": claim["attempt_id"],
-        "lease_generation": claim["lease_generation"],
-        "sandbox_generation": sandbox["generation"],
-        "activation_generation": sandbox["activation_generation"],
-    }
-
-
-async def _reserve(store: Storage, job: dict, claim: dict, host: str) -> dict:
-    sandbox = await store.sandbox.reserve_thread_sandbox(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host=host,
-        sandbox_id="asbx_restore",
-        container_name="freeinference-chat-restore",
-        runtime_id="claude-code",
-        runtime_version=claim.get("runtime_version"),
-        sandbox_image_digest=claim.get("sandbox_image_digest"),
-        execution_profile=job["execution_profile"],
-    )
-    assert sandbox is not None
-    return sandbox
-
-
-async def _settled_stopped_group(pool, store: Storage) -> tuple[dict, dict]:
-    """One chat that ran a turn on ``runner-a`` and whose container stopped."""
-    await _enable_archives(store)
-    await _host(store, "runner-a", _ARCHIVE_HOST)
-    job = await _create_job(store)
-    claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
-    assert claim is not None and claim["id"] == job["id"]
-    sandbox = await _reserve(store, job, claim, "runner-a")
-    residency = await store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
-        ttl_seconds=1800,
-    )
-    assert residency is not None
-    fence = _fence(job, claim, sandbox)
-    assert await store.sandbox.mark_thread_sandbox_running(
-        **fence, container_id="container-aa", context_status="new"
-    )
-    assert await store.sandbox.admit_thread_sandbox_turn(
-        **fence, residency_generation=residency["generation"], job_id=job["id"]
-    )
-    assert await store.sandbox.settle_thread_sandbox(
-        **fence,
-        residency_generation=residency["generation"],
-        job_id=job["id"],
-        context_status="live",
-        native_session_id="native-restore",
-        idle_timeout_seconds=15,
-        base_sha=job["base_sha"],
-    )
-    assert await store.attempt_commands.transition(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="succeeded",
-    )
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL WHERE id = $1",
-            "asbx_restore",
-        )
-    group = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
-    assert group is not None and group["state"] == "stopped"
-    return job, group
-
-
-def _receipt(group: dict, job: dict, **changes: Any) -> dict[str, Any]:
-    values: dict[str, Any] = {
-        "checkpoint_id": "c" * 32,
-        "sandbox_id": group["sandbox_id"],
-        "generation": group["generation"],
-        "container_id": "container-aa",
-        "base_image": _BASE,
-        "runtime_id": "claude-code",
-        "object_key": "cloud-agent/sandbox/v2/" + "d" * 64 + "/g1/" + "c" * 32 + ".oci.tar",
-        "version_id": "version-1",
-        "sha256": "e" * 64,
-        "size_bytes": 4096,
-        "new_layer_bytes": 2048,
-        "layer_count": 3,
-        "created_at": datetime(2026, 10, 14, 12, tzinfo=UTC).isoformat(),
-        "members": [
-            {
-                "thread_id": job["thread_id"],
-                "native_session_id": "native-restore",
-                "last_settled_job_id": job["id"],
-                "context_status": "live",
-            }
-        ],
-        "format_version": 1,
-        "start_seq": group["start_seq"],
-    }
-    values.update(changes)
-    return values
-
-
-async def _covered(pool, store: Storage) -> tuple[dict, dict]:
-    job, group = await _settled_stopped_group(pool, store)
-    assert await store.sandbox.record_sandbox_checkpoint(
-        host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
-    )
-    async with pool.acquire() as conn:
-        assert (
-            await conn.fetchval(
-                "SELECT restore_checkpoint_id FROM agent_sandboxes WHERE id = $1",
-                group["sandbox_id"],
-            )
-            == "c" * 32
-        )
-    return job, group
-
-
-async def _state(pool, sandbox_id: str = "asbx_restore") -> dict:
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT state, host, generation, container_id, restore_checkpoint_id, "
-            "restore_attempts, restore_attempt_id FROM agent_sandboxes WHERE id = $1",
-            sandbox_id,
-        )
-    assert row is not None
-    return dict(row)
-
-
-async def _age_restore_failure(pool, seconds: float, sandbox_id: str = "asbx_restore") -> None:
-    """Move the group's last failed restore ``seconds`` further into the past."""
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_sandboxes "
-            "SET last_activity_at = last_activity_at - make_interval(secs => $2) WHERE id = $1",
-            sandbox_id,
-            seconds,
-        )
 
 
 async def test_a_removed_hosts_covered_group_is_restored_on_another_host(

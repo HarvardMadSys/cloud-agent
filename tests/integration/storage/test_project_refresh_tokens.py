@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
+from tests.support.agent_jobs import create_job as _create_job
 
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries

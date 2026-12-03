@@ -20,7 +20,11 @@ import json
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import _claim, _create_job, _expire_attempt
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+)
 from tests.support.db import db_config
 
 from cloud_agent.schemas import WorkerEventRequest
