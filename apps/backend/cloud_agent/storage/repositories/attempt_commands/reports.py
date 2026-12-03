@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
+from cloud_agent.storage._sql.events import mirrors_answer
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.ledger import carries_model_usage
 from cloud_agent.storage._sql.rows import load_json
@@ -96,17 +97,22 @@ class ReportsMixin(AttemptCommandsBase):
         attempt and its events are written: one more statement, a plain read
         by primary key of the attempt and its job. It needs no other connection
         or transaction and takes no lock, so it adds nothing to the order the
-        append locks in. The same read names the job and its owner, whom the
-        wake-up after the commit is for.
+        append locks in. The same read names the job, its conversation and its
+        owner (``fk_agent_jobs_thread_owner`` makes the job's owner the
+        conversation's), whom the wake-up after the commit is for.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             event_ids = await append_attempt_events(
-                conn, attempt_id=attempt_id, lease_generation=lease_generation, events=events
+                conn,
+                attempt_id=attempt_id,
+                lease_generation=lease_generation,
+                events=events,
+                owner_wake_after_commit=True,
             )
             if event_ids is None:
                 return None
             job = await conn.fetchrow(
-                "SELECT j.id, j.user_id, j.cancel_requested FROM agent_attempts a "
+                "SELECT j.id, j.user_id, j.thread_id, j.cancel_requested FROM agent_attempts a "
                 "JOIN agent_jobs j ON j.id = a.job_id WHERE a.id = $1",
                 attempt_id,
             )
@@ -116,14 +122,18 @@ class ReportsMixin(AttemptCommandsBase):
                 # rather than commit events whose streams are never woken.
                 raise RuntimeError(f"attempt {attempt_id} has no job after its fenced append")
         # Committed: the job's streams read again, and its owner's tabs read
-        # its usage when a model call's usage arrived. Told here rather than
-        # from inside the transaction, so the upload commits without taking
-        # Postgres's notify lock.
-        usage = any(carries_model_usage(event_type, payload) for event_type, payload, _ in events)
-        await self._wakes.committed(
-            job_events=(job["id"],),
-            owner_changes=(OwnerChange(job["user_id"], "usage", job["id"]),) if usage else (),
-        )
+        # its usage when a model call's usage arrived, and its conversation
+        # when an answer moved it. Told here rather than from inside the
+        # transaction, so the upload commits without taking Postgres's notify
+        # lock.
+        owner_changes = []
+        if any(carries_model_usage(event_type, payload) for event_type, payload, _ in events):
+            owner_changes.append(OwnerChange(job["user_id"], "usage", job["id"]))
+        if job["thread_id"] is not None and any(
+            mirrors_answer(event_type, payload) for event_type, payload, _ in events
+        ):
+            owner_changes.append(OwnerChange(job["user_id"], "thread", job["thread_id"]))
+        await self._wakes.committed(job_events=(job["id"],), owner_changes=owner_changes)
         return AppendedEvents(event_ids=event_ids, cancel_requested=bool(job["cancel_requested"]))
 
     async def record_continuity_mode(

@@ -47,10 +47,12 @@ from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
-#: A model call's usage on an event that writes nothing else an owner sees: a
-#: ``message`` with text would also bump its conversation, which its trigger
-#: notifies.
+#: A model call's usage on an event that writes nothing else an owner sees.
 _TOOL_CALL = ("tool_use", {"name": "ls", "usage": {"input_tokens": 3, "output_tokens": 1}})
+#: The main agent's answer: the transcript mirror moves its conversation's
+#: ``updated_at``, which the conversation's owner trigger would notify from
+#: inside the upload (migration ``0139``).
+_ANSWER = ("message", {"text": "The fixture's clock is the culprit."})
 
 
 class Heard:
@@ -208,16 +210,25 @@ async def test_an_upload_commits_without_notifying_anyone(job_store, job_pool):
         appended = await held.attempt_commands.append_events(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            events=[("raw", {"protocol": "reply-preview", "delta": "Look"}, 1), (*_TOOL_CALL, 2)],
+            events=[
+                ("raw", {"protocol": "reply-preview", "delta": "Look"}, 1),
+                (*_TOOL_CALL, 2),
+                (*_ANSWER, 3),
+            ],
         )
 
         assert appended is not None
         assert await _nothing_heard_since(events, job_pool)
         assert await _nothing_heard_since(owners, job_pool, OWNER_CHANGES_CHANNEL)
         channels, payloads = outbox.take()
-        assert channels == [JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL]
+        assert channels == [JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL, OWNER_CHANGES_CHANNEL]
         assert payloads[0] == job["id"]
         assert json.loads(payloads[1]) == {"user": job["user_id"], "kind": "usage", "id": job["id"]}
+        assert json.loads(payloads[2]) == {
+            "user": job["user_id"],
+            "kind": "thread",
+            "id": job["thread_id"],
+        }, "the answer moved the conversation, whose owner is told after the commit"
     finally:
         await events.connection.close()
         await owners.connection.close()
@@ -262,18 +273,22 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
             assert await writer.attempt_commands.append_events(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
-                events=[(*_TOOL_CALL, 1)],
+                events=[(*_TOOL_CALL, 1), (*_ANSWER, 2)],
             )
+            owned = [
+                (job["user_id"], "usage", job["id"]),
+                (job["user_id"], "thread", job["thread_id"]),
+            ]
             # In this process: woken by the time the call returns.
             assert here.is_set()
             assert here_jobs.heard == [job["id"]]
-            assert here_owners.heard == [(job["user_id"], "usage", job["id"])]
+            assert here_owners.heard == owned
 
             # In the other: by the notification this process's connection sent.
             assert await there_jobs.wait(there, 5)
-            await _until(lambda: there_owners.heard)
+            await _until(lambda: len(there_owners.heard) >= len(owned))
             assert there_jobs.heard == [job["id"]]
-            assert there_owners.heard == [(job["user_id"], "usage", job["id"])]
+            assert there_owners.heard == owned
 
         # Its own notification came back to this process, and woke nothing:
         # the next thing it heard on each channel is a sentinel sent after it.
@@ -282,7 +297,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
             lambda: job_sentinel in here_jobs.heard and owner_sentinel in here_owners.heard
         )
         assert here_jobs.heard == [job["id"], job_sentinel]
-        assert here_owners.heard == [(job["user_id"], "usage", job["id"]), owner_sentinel]
+        assert here_owners.heard == [*owned, owner_sentinel]
         assert held_notifications(outbox) == 0
     finally:
         for task in listeners:
@@ -294,8 +309,9 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     """Uploads, a released claim and the reaper each wake the job they wrote to.
 
     Each is told once its transaction committed, with the job the store
-    itself names; a write the fence refused wakes nobody. Heartbeat incident
-    notices are in ``test_sandbox_incidents_store.py``.
+    itself names; an upload also wakes the owner of its usage, and of the
+    conversation its answer moved. A write the fence refused wakes nobody.
+    Heartbeat incident notices are in ``test_sandbox_incidents_store.py``.
     """
     wakes = RecordedWakes()
     store = Storage(job_pool, wakes=wakes)
@@ -313,8 +329,17 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == [OwnerChange(job["user_id"], "usage", job["id"])]
     wakes.clear()
+    # An answer moved the conversation; a child agent's reply does not.
+    assert await store.attempt_commands.append_events(**fence, events=[(*_ANSWER, 2)])
+    assert wakes.job_events == [job["id"]]
+    assert wakes.owner_changes == [OwnerChange(job["user_id"], "thread", job["thread_id"])]
+    wakes.clear()
+    child = ("message", {"text": "From the child agent.", "parent_tool_use_id": "toolu_1"})
+    assert await store.attempt_commands.append_events(**fence, events=[(*child, 3)])
+    assert (wakes.job_events, wakes.owner_changes) == ([job["id"]], [])
+    wakes.clear()
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
-    assert await store.attempt_commands.append_events(**stale, events=[(*_TOOL_CALL, 2)]) is None
+    assert await store.attempt_commands.append_events(**stale, events=[(*_TOOL_CALL, 4)]) is None
     assert (wakes.job_events, wakes.owner_changes) == ([], []), "nothing stored, nobody woken"
 
     # A claim handed back before its turn began: the control event it stores.

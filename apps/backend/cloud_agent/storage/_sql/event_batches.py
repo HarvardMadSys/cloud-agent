@@ -33,13 +33,16 @@ async def append_attempt_events(
     attempt_id: int,
     lease_generation: int,
     events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+    owner_wake_after_commit: bool = False,
 ) -> list[int] | None:
     """Append ``(event_type, payload, event_seq)`` events in order, fenced by the live lease.
 
     Returns their ids in the order given, or ``None`` when the attempt no
     longer holds its lease, and then writes nothing. A number the attempt
     already stored answers with that row's id, its side effects run again as a
-    replayed single append's do.
+    replayed single append's do. With ``owner_wake_after_commit`` the caller
+    wakes the owner of a conversation an answer moved, after its commit
+    (:func:`~cloud_agent.storage._sql.events.mirror_landed_event`).
     """
     job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
     if job_id is None:
@@ -50,7 +53,12 @@ async def append_attempt_events(
         await _set_phase(conn, attempt_id, event_type, payload)
         if landed:
             await mirror_landed_event(
-                conn, job_id=job_id, event_id=event_id, event_type=event_type, payload=payload
+                conn,
+                job_id=job_id,
+                event_id=event_id,
+                event_type=event_type,
+                payload=payload,
+                owner_wake_after_commit=owner_wake_after_commit,
             )
     return event_ids
 
