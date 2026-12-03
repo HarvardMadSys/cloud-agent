@@ -40,6 +40,15 @@ system trust store: ``http.client`` reads no proxy from the environment and
 follows no redirect. Nothing the upstream sends in an error is passed on, and
 the service logs only what kind of thing happened.
 
+The CLI's connection to the service closes with each answer, so the service
+keeps its upstream connections instead: up to ``MAX_IDLE_CONNECTIONS`` idle
+between requests, the last one kept used first, all to its one upstream. A
+connection is kept only when its whole answer was read, that answer did not
+end with the connection, and the CLI did not cancel; one idle for
+``MAX_IDLE_S``, or that the provider closed meanwhile, is closed rather than
+used. A model request is never sent twice: one that fails on a kept connection
+fails as it would on a new one, and the CLI's own retry decides.
+
 The pure conversion it relies on is ``cloud_agent_shared.protocol_compat``,
 which the control plane's connection check shares. This module is the I/O
 around it and runs only in the sandbox, from the zipapp ``compat_helper``
@@ -116,6 +125,21 @@ MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 CONNECT_TIMEOUT_S = 30.0
 #: How long the upstream may stay silent mid-answer (a long thinking pause).
 IDLE_TIMEOUT_S = 900.0
+#: Upstream connections kept idle between requests, at most: one for each
+#: request the CLI had in flight at once, up to this many.
+MAX_IDLE_CONNECTIONS = 4
+#: How long a kept connection may sit idle before it is closed instead of used.
+#: Under the five seconds uvicorn keeps one -- the host's model relay is
+#: uvicorn, and so are many self-hosted Chat servers -- so it is this side that
+#: lets an idle connection go: a request sent just as the server closes its
+#: connection is lost with it, and it is not sent again.
+MAX_IDLE_S = 4.0
+#: How long the rest of a kept stream may take after ``[DONE]``: its closing
+#: chunk, which a server sends right behind it. Past this the connection is
+#: closed instead of kept, and the CLI's answer ends without waiting longer.
+DRAIN_TIMEOUT_S = 0.1
+#: The most that may follow ``[DONE]`` in a stream whose connection is kept.
+MAX_DRAIN_BYTES = 4096
 _PR_SET_PDEATHSIG = 1
 #: What CPython ignores from its start. An ignored signal stays ignored across
 #: exec and ``sh`` cannot take one back, so without the defaults restored a CLI
@@ -125,7 +149,7 @@ _PR_SET_PDEATHSIG = 1
 #: the same two for every command it starts.
 _PYTHON_IGNORED = (signal.SIGPIPE, signal.SIGXFSZ)
 
-#: How the service opens its one upstream connection. Production always uses
+#: How the service opens each connection to its upstream. Production always uses
 #: ``HTTPSConnection`` with the system trust store; only in-process test code
 #: replaces this, never a launch variable or a request.
 UPSTREAM_CONNECTION: Callable[..., http.client.HTTPConnection] = http.client.HTTPSConnection
@@ -431,55 +455,35 @@ class _Handler(BaseHTTPRequestHandler):
     def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
-        connection = (
-            UPSTREAM_CONNECTION(
-                binding.host, binding.port, timeout=CONNECT_TIMEOUT_S, context=self.server.tls
-            )
-            if binding.tls
-            else RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
-        )
-        done = threading.Event()
-        upstream_socket: socket.socket | None = None
-        response: http.client.HTTPResponse | None = None
+        exchange = _Exchange(self.server.upstream, self.connection)
         try:
             try:
-                connection.request(
-                    "POST",
+                response = exchange.send(
                     binding.path,
-                    body=json.dumps(chat).encode(),
-                    headers={
+                    json.dumps(chat).encode(),
+                    {
                         "authorization": f"Bearer {binding.api_key}",
                         "content-type": "application/json",
                         "accept": "text/event-stream" if streaming else "application/json",
                         "user-agent": "cloud-agent-model-protocol-translator/1",
                     },
                 )
-                # Held apart from the connection: ``http.client`` hands a
-                # close-delimited answer's socket to the response and forgets it.
-                upstream_socket = connection.sock
-                watch_client(self.connection, upstream_socket, done)
-                if upstream_socket is not None:
-                    upstream_socket.settimeout(IDLE_TIMEOUT_S)
-                response = connection.getresponse()
             except (OSError, http.client.HTTPException):
                 _log("the provider could not be reached")
                 self._error(502, "The model provider could not be reached.")
                 return
-            self._answer(response, body, names, streaming=streaming)
+            self._answer(response, body, names, exchange, streaming=streaming)
         finally:
             # The provider sees this request end now, whether or not it would
-            # have kept the connection.
-            done.set()
-            if response is not None:
-                response.close()
-            shutdown_socket(upstream_socket)
-            connection.close()
+            # have kept the connection -- unless it was kept for the next one.
+            exchange.close()
 
     def _answer(
         self,
         response: http.client.HTTPResponse,
         body: dict[str, Any],
         names: ToolNames | None,
+        exchange: _Exchange,
         *,
         streaming: bool,
     ) -> None:
@@ -488,15 +492,16 @@ class _Handler(BaseHTTPRequestHandler):
             status = _upstream_status(response.status)
             self._error(status, f"The model provider answered HTTP {response.status}.")
         elif streaming:
-            self._relay_stream(response, body, names)
+            self._relay_stream(response, body, names, exchange)
         else:
-            self._relay_json(response, body, names)
+            self._relay_json(response, body, names, exchange)
 
     def _relay_stream(
         self,
         response: http.client.HTTPResponse,
         body: dict[str, Any],
         names: ToolNames | None,
+        exchange: _Exchange,
     ) -> None:
         binding = self.server.binding
         stream = ClientStream(binding.client, model=binding.model, request_body=body, names=names)
@@ -512,12 +517,19 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError, http.client.HTTPException, ValueError, UnicodeDecodeError):
             stream.fail()
             _log("the provider's stream broke off or could not be read")
+        if stream.succeeded:
+            # Before the CLI's answer ends, so its next request finds it kept.
+            exchange.keep()
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
 
     def _relay_json(
-        self, response: http.client.HTTPResponse, body: dict[str, Any], names: ToolNames | None
+        self,
+        response: http.client.HTTPResponse,
+        body: dict[str, Any],
+        names: ToolNames | None,
+        exchange: _Exchange,
     ) -> None:
         binding = self.server.binding
         try:
@@ -536,6 +548,7 @@ class _Handler(BaseHTTPRequestHandler):
             _log("the provider's answer was unreadable or unfinished")
             self._error(502, "The model provider's answer could not be read.")
             return
+        exchange.keep()
         self._send_json(200, answer)
 
 
@@ -546,22 +559,63 @@ def shutdown_socket(sock: socket.socket | None) -> None:
             sock.shutdown(socket.SHUT_RDWR)
 
 
+def closed_while_idle(sock: socket.socket | None) -> bool:
+    """Whether an idle upstream connection was closed (or spoke out of turn).
+
+    Nothing is owed on an idle connection, so anything readable is its end --
+    except, over TLS, records that carry no data (a TLS 1.3 server's later
+    session ticket), which a non-blocking read consumes and reports as such.
+    """
+    if sock is None:
+        return True
+    try:
+        readable, _, _ = select.select([sock], [], [], 0)
+    except (OSError, ValueError):
+        return True
+    if not readable:
+        return False
+    if not isinstance(sock, ssl.SSLSocket):
+        return True
+    timeout = sock.gettimeout()
+    try:
+        sock.setblocking(False)
+        sock.recv(1)
+    except ssl.SSLWantReadError:
+        return False
+    except OSError:
+        return True
+    finally:
+        with contextlib.suppress(OSError):
+            sock.settimeout(timeout)
+    # Its end, or data nothing asked for: either way not a connection to reuse.
+    return True
+
+
 def watch_client(
     client: socket.socket, upstream: socket.socket | None, done: threading.Event
 ) -> None:
     """From the moment the request is sent until ``done``: the CLI's close cancels it."""
+
+    def cancel() -> None:
+        if not done.is_set():
+            shutdown_socket(upstream)
+
+    _watch(client, done, cancel)
+
+
+def _watch(client: socket.socket, done: threading.Event, cancel: Callable[[], None]) -> None:
     threading.Thread(
-        target=_close_upstream_when_client_leaves,
-        args=(client, upstream, done),
+        target=_cancel_when_client_leaves,
+        args=(client, done, cancel),
         name="client-watch",
         daemon=True,
     ).start()
 
 
-def _close_upstream_when_client_leaves(
-    client: socket.socket, upstream: socket.socket | None, done: threading.Event
+def _cancel_when_client_leaves(
+    client: socket.socket, done: threading.Event, cancel: Callable[[], None]
 ) -> None:
-    """Shut the upstream request down the moment the CLI closes its own.
+    """Cancel the upstream request the moment the CLI closes its own.
 
     The request has been read whole, so the CLI sends nothing more: the socket
     turning readable with no data is its close (a cancelled turn). Without
@@ -581,8 +635,142 @@ def _close_upstream_when_client_leaves(
             time.sleep(0.25)
     else:
         return
-    if not done.is_set():
-        shutdown_socket(upstream)
+    cancel()
+
+
+class _UpstreamPool:
+    """The service's idle connections to its one upstream, the last one kept used first.
+
+    Thread-safe: the service answers each CLI connection on a thread of its
+    own, and requests in flight at once each take a connection of their own.
+    One idle for ``MAX_IDLE_S``, or that the provider closed while idle, is
+    closed rather than used; past ``MAX_IDLE_CONNECTIONS``, so is the one idle
+    longest.
+    """
+
+    def __init__(self, binding: Binding, tls: ssl.SSLContext) -> None:
+        self._binding = binding
+        self._tls = tls
+        #: ``(kept at, connection)``, oldest first.
+        self._idle: list[tuple[float, http.client.HTTPConnection]] = []
+        self._lock = threading.Lock()
+
+    def take(self) -> http.client.HTTPConnection:
+        """A kept connection still fit to use, else a new one, which connects when it sends."""
+        stale: list[http.client.HTTPConnection] = []
+        chosen = None
+        with self._lock:
+            horizon = time.monotonic() - MAX_IDLE_S
+            while self._idle and self._idle[0][0] <= horizon:
+                stale.append(self._idle.pop(0)[1])
+            while self._idle and chosen is None:
+                connection = self._idle.pop()[1]
+                if closed_while_idle(connection.sock):
+                    stale.append(connection)
+                else:
+                    chosen = connection
+        _close_all(stale)
+        return chosen if chosen is not None else self._open()
+
+    def give(self, connection: http.client.HTTPConnection) -> None:
+        """Keep ``connection``, its last answer read to the end, for a later request."""
+        evicted: list[http.client.HTTPConnection] = []
+        with self._lock:
+            self._idle.append((time.monotonic(), connection))
+            while len(self._idle) > MAX_IDLE_CONNECTIONS:
+                evicted.append(self._idle.pop(0)[1])
+        _close_all(evicted)
+
+    def _open(self) -> http.client.HTTPConnection:
+        binding = self._binding
+        if binding.tls:
+            return UPSTREAM_CONNECTION(
+                binding.host, binding.port, timeout=CONNECT_TIMEOUT_S, context=self._tls
+            )
+        return RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
+
+
+def _close_all(connections: list[http.client.HTTPConnection]) -> None:
+    for connection in connections:
+        with contextlib.suppress(OSError):
+            connection.close()
+
+
+class _Exchange:
+    """One model request on an upstream connection, from its send until it is settled.
+
+    From the send on, the CLI's close cancels it: the upstream socket is shut
+    down at once, not at the provider's next byte. It is settled either kept
+    -- its whole answer read before the CLI left, so the connection goes back
+    to the service's pool -- or closed, when the provider sees it end at once.
+    """
+
+    def __init__(self, pool: _UpstreamPool, client: socket.socket) -> None:
+        self._pool = pool
+        self._client = client
+        self._connection = pool.take()
+        self._socket: socket.socket | None = None
+        self._response: http.client.HTTPResponse | None = None
+        self._settled = threading.Event()
+        self._lock = threading.Lock()
+        self._cancelled = False
+        self._kept = False
+
+    def send(self, path: str, body: bytes, headers: dict[str, str]) -> http.client.HTTPResponse:
+        """Send the request, once, and wait for the head of its answer."""
+        self._connection.request("POST", path, body=body, headers=headers)
+        # Held apart from the connection: ``http.client`` hands a
+        # close-delimited answer's socket to the response and forgets it.
+        self._socket = self._connection.sock
+        _watch(self._client, self._settled, self._cancel)
+        if self._socket is not None:
+            self._socket.settimeout(IDLE_TIMEOUT_S)
+        self._response = self._connection.getresponse()
+        return self._response
+
+    def keep(self) -> None:
+        """The answer was relayed: keep the connection if it was read to the end first."""
+        if not self._read_to_end():
+            return
+        with self._lock:
+            self._settled.set()
+            if self._cancelled:
+                return
+        if self._socket is not None:
+            self._socket.settimeout(CONNECT_TIMEOUT_S)
+        self._kept = True
+        self._pool.give(self._connection)
+
+    def close(self) -> None:
+        """Settle the request; a connection that was not kept is shut down and closed."""
+        with self._lock:
+            self._settled.set()
+        if self._kept:
+            return
+        if self._response is not None:
+            self._response.close()
+        shutdown_socket(self._socket)
+        self._connection.close()
+
+    def _cancel(self) -> None:
+        with self._lock:
+            if self._settled.is_set():
+                return
+            self._cancelled = True
+            shutdown_socket(self._socket)
+
+    def _read_to_end(self) -> bool:
+        """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended."""
+        response = self._response
+        if response is None or response.will_close or self._socket is None:
+            # A close-delimited answer ends with its connection.
+            return False
+        try:
+            self._socket.settimeout(DRAIN_TIMEOUT_S)
+            response.read(MAX_DRAIN_BYTES)
+        except (OSError, http.client.HTTPException, ValueError):
+            return False
+        return response.isclosed() and not response.length
 
 
 class _Server(ThreadingHTTPServer):
@@ -605,6 +793,7 @@ class _Server(ThreadingHTTPServer):
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
         self.tls = ssl.create_default_context()
+        self.upstream = _UpstreamPool(binding, self.tls)
 
 
 def _die_with(parent: int) -> None:
@@ -756,6 +945,7 @@ __all__ = [
     "LaunchError",
     "PrefixMeter",
     "RecordWriter",
+    "closed_while_idle",
     "emit_record",
     "launch",
     "main",
