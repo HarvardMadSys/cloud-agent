@@ -158,14 +158,30 @@ it('reads both lists once the stream reconnects', async () => {
   expect(api.list).toHaveBeenCalled();
 });
 
-it('reads both lists when the sidebar comes back from settings, which it did not watch', async () => {
+// The settings pages hide the sidebar, and no push refreshes it there. Its
+// lists read again as they are enabled once more, not on the move: coming back
+// to the page it left, the usual case, is no move at all.
+it.each([
+  ['the conversation it left', '/a'],
+  ['another conversation', '/b'],
+])('reads every list when the sidebar comes back from settings to %s', async (_, back) => {
   setAgentPushLive(true);
   const view = await shown();
   api.pathname = '/settings/plugins';
   view.rerender(<AgentsSidebar settingsNavigation={{ backHref: '/a' }} />);
   await act(async () => {});
   expect(api.projects).not.toHaveBeenCalled();
-  await moveTo(view, '/b');
-  await waitFor(() => expect(api.projects).toHaveBeenCalled());
-  expect(api.list).toHaveBeenCalled();
+  expect(api.list).not.toHaveBeenCalled();
+  await moveTo(view, back);
+  await waitFor(() => {
+    expect(api.projects).toHaveBeenCalled();
+    expect(api.list).toHaveBeenCalledWith(
+      expect.objectContaining({ pinned: true }),
+      expect.any(AbortSignal),
+    );
+    expect(api.list).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: 'owner/repo' }),
+      expect.any(AbortSignal),
+    );
+  });
 });

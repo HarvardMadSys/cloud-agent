@@ -14,8 +14,13 @@ import { useAgentPushLive } from '../agentPush';
  *
  * Moving to another page reads the lists again only while the owner's change
  * stream is down. While it flows, a shown sidebar hears every change to its
- * lists and a reconnect resyncs them; a sidebar shown again after the settings
- * pages, when it was not listening, reads them as it is shown.
+ * lists and a reconnect resyncs them, so a move only notes the new page.
+ *
+ * The settings pages hide the sidebar, and no push refreshes it there. The
+ * lists catch up on their own, not through this hook: each one's `enabled`
+ * follows `active`, and a list reads again whenever `enabled` turns true. So a
+ * sidebar shown again reads them whether it comes back to the page it left,
+ * the usual case, or to another.
  */
 export function useSidebarBackgroundRefresh(
   active: boolean,
