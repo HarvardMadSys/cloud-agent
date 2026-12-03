@@ -17,12 +17,7 @@ from urllib.parse import quote
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    pool as pool,
-    store as store,
-)
+from tests.integration.storage.test_agent_job_store import _claim, _create_job
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
@@ -70,10 +65,10 @@ async def _revisions(pool, job_id: str) -> tuple[int, int]:
     return row["job"], row["thread"]
 
 
-async def test_changes_raise_the_revision_and_notify_the_owner(store, pool):
+async def test_changes_raise_the_revision_and_notify_the_owner(job_store, job_pool):
     heard = await _listen()
     try:
-        job = await _create_job(store)
+        job = await _create_job(job_store)
         user, thread = job["user_id"], job["thread_id"]
         created = [await heard.next(), await heard.next()]
         assert sorted(created, key=str) == sorted(
@@ -83,35 +78,35 @@ async def test_changes_raise_the_revision_and_notify_the_owner(store, pool):
             ],
             key=str,
         ), "a new conversation and its first turn"
-        assert await heard.quiet(pool)
-        assert await _revisions(pool, job["id"]) == (0, 0)
+        assert await heard.quiet(job_pool)
+        assert await _revisions(job_pool, job["id"]) == (0, 0)
 
-        claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+        claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
         assert claim is not None
         assert await heard.next() == {"user": user, "kind": "job", "id": job["id"]}
-        job_revision, thread_revision = await _revisions(pool, job["id"])
+        job_revision, thread_revision = await _revisions(job_pool, job["id"])
         assert job_revision > 0
 
-        assert await store.conversation_commands.set_thread_title(
+        assert await job_store.conversation_commands.set_thread_title(
             job_id=job["id"], user_id=user, title="A better title"
         )
         assert await heard.next() == {"user": user, "kind": "thread", "id": thread}
-        assert await heard.quiet(pool)
-        assert (await _revisions(pool, job["id"]))[1] > thread_revision
+        assert await heard.quiet(job_pool)
+        assert (await _revisions(job_pool, job["id"]))[1] > thread_revision
 
         # Rewriting a row to the values it already has changes nothing.
-        before = await _revisions(pool, job["id"])
-        async with pool.acquire() as conn:
+        before = await _revisions(job_pool, job["id"])
+        async with job_pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = state")
             await conn.execute("UPDATE agent_threads SET title = title")
-        assert await heard.quiet(pool), "no change, no notification"
-        assert await _revisions(pool, job["id"]) == before, "no change, no new revision"
+        assert await heard.quiet(job_pool), "no change, no notification"
+        assert await _revisions(job_pool, job["id"]) == before, "no change, no new revision"
 
         # A row that is removed is reported too, so a tab can drop it.
-        queued = await _create_job(store, task_prompt="a second chat")
+        queued = await _create_job(job_store, task_prompt="a second chat")
         await heard.next()
         await heard.next()
-        async with pool.acquire() as conn, conn.transaction():
+        async with job_pool.acquire() as conn, conn.transaction():
             await conn.execute("DELETE FROM agent_thread_messages WHERE job_id = $1", queued["id"])
             await conn.execute("DELETE FROM agent_jobs WHERE id = $1", queued["id"])
         assert await heard.next() == {"user": user, "kind": "job", "id": queued["id"]}
@@ -119,14 +114,14 @@ async def test_changes_raise_the_revision_and_notify_the_owner(store, pool):
         await heard.connection.close()
 
 
-async def test_the_owner_reads_current_values_and_only_their_own(store):
-    job = await _create_job(store)
-    other = await _create_job(store, user_id="user-2")
-    await store.conversation_commands.set_thread_title(
+async def test_the_owner_reads_current_values_and_only_their_own(job_store):
+    job = await _create_job(job_store)
+    other = await _create_job(job_store, user_id="user-2")
+    await job_store.conversation_commands.set_thread_title(
         job_id=job["id"], user_id=job["user_id"], title="Renamed"
     )
 
-    rows = await store.conversation_queries.owner_changes(
+    rows = await job_store.conversation_queries.owner_changes(
         user_id=job["user_id"],
         job_ids=[job["id"], other["id"]],
         thread_ids=[job["thread_id"], other["thread_id"]],
@@ -139,17 +134,19 @@ async def test_the_owner_reads_current_values_and_only_their_own(store):
     assert rows["threads"][0]["title"] == "Renamed"
     assert rows["threads"][0]["revision"] > 0
 
-    read = await store.conversation_queries.get_job(job["id"])
+    read = await job_store.conversation_queries.get_job(job["id"])
     assert read is not None
     assert read["thread_revision"] == rows["threads"][0]["revision"]
     assert read["revision"] == rows["jobs"][0]["revision"]
 
 
-async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(store, pool):
+async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(
+    job_store, job_pool
+):
     config = db_config()
 
     async def installed() -> set[str]:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             triggers = await conn.fetch(
                 "SELECT tgname FROM pg_trigger WHERE tgrelid IN "
                 "('agent_jobs'::regclass, 'agent_threads'::regclass) AND NOT tgisinternal"
@@ -177,14 +174,14 @@ async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(
     assert ours <= await installed()
 
 
-async def test_a_change_reaches_the_owners_subscription_through_the_shared_listener(store):
+async def test_a_change_reaches_the_owners_subscription_through_the_shared_listener(job_store):
     config = db_config()
     dsn = (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
         f"{config['database']}"
     )
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     signal = OwnerChangeSignal()
     listener = asyncio.create_task(listen(dsn, (signal,)))
     try:
@@ -193,7 +190,7 @@ async def test_a_change_reaches_the_owners_subscription_through_the_shared_liste
             assert await subscription.wait(10)
             assert subscription.take().resync and signal.listening
 
-            await store.conversation_commands.set_thread_title(
+            await job_store.conversation_commands.set_thread_title(
                 job_id=job["id"], user_id=job["user_id"], title="Pushed"
             )
 

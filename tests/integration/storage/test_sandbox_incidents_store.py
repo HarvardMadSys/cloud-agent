@@ -19,7 +19,7 @@ import json
 import pytest
 from tests.integration.storage.test_admin_sandbox_queries import member, seed
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.integration.storage.test_attempt_ledger import _seed_attempt
 from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.storage._sql.event_batches import append_attempt_events
@@ -113,9 +113,11 @@ async def _tell(db, incidents, thread: str, attempt_id: int, *, lease_generation
 # -- storing and notifying ------------------------------------------------------------
 
 
-async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(db, store):
-    await _group(db, store)
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(
+    ledger_db, ledger_store
+):
+    await _group(ledger_db, ledger_store)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     rows = [_row("docker:a:1:oom", "out_of_memory"), _row("journal:a:j:1", "browser_crashed")]
 
     assert (
@@ -131,18 +133,18 @@ async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(db
     ]
     # A beat sent again stores nothing new: the host had not heard the answer.
     assert await _record(incidents, *rows) == []
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         source = await conn.fetch(
             "SELECT source FROM agent_sandbox_events WHERE starts_with(event_type, 'incident.')"
         )
     assert [row["source"] for row in source] == ["host", "host"]
 
 
-async def test_a_notice_lands_in_the_running_turns_it_concerns_once(db, store):
-    _, attempt_id = await _group(db, store)
-    sibling, sibling_attempt = await _join(db, store, 1)
+async def test_a_notice_lands_in_the_running_turns_it_concerns_once(ledger_db, ledger_store):
+    _, attempt_id = await _group(ledger_db, ledger_store)
+    sibling, sibling_attempt = await _join(ledger_db, ledger_store, 1)
     mcp = {"phase": "sandbox_incident", "incident": "mcp_server_failed", "alias": "docs"}
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
 
     await _record(
         incidents,
@@ -152,17 +154,17 @@ async def test_a_notice_lands_in_the_running_turns_it_concerns_once(db, store):
     )
     await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))  # a replay
 
-    assert await _notices(db, attempt_id) == [OOM_NOTICE]
-    assert await _notices(db, sibling_attempt) == [OOM_NOTICE, mcp]
+    assert await _notices(ledger_db, attempt_id) == [OOM_NOTICE]
+    assert await _notices(ledger_db, sibling_attempt) == [OOM_NOTICE, mcp]
 
 
 async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
-    db, store, monkeypatch
+    ledger_db, ledger_store, monkeypatch
 ):
     """Review P2: the row committed, its notice did not, and the retry was a no-op."""
-    _, attempt_id = await _group(db, store)
-    _, sibling_attempt = await _join(db, store, 1)
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+    _, attempt_id = await _group(ledger_db, ledger_store)
+    _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     real = repository.append_attempt_events
     calls: list[int] = []
 
@@ -176,7 +178,10 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
     with pytest.raises(RuntimeError):
         await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
     # Nothing committed: neither the row nor the first turn's notice.
-    assert await _notices(db, attempt_id) == [] and await _notices(db, sibling_attempt) == []
+    assert (
+        await _notices(ledger_db, attempt_id) == []
+        and await _notices(ledger_db, sibling_attempt) == []
+    )
     assert await _untold(incidents, "no-such-thread") == []
 
     monkeypatch.setattr(repository, "append_attempt_events", real)
@@ -185,37 +190,39 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
         for row in await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
     ] == ["incident.out_of_memory"]
     await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
-    assert await _notices(db, attempt_id) == [OOM_NOTICE]
-    assert await _notices(db, sibling_attempt) == [OOM_NOTICE]
+    assert await _notices(ledger_db, attempt_id) == [OOM_NOTICE]
+    assert await _notices(ledger_db, sibling_attempt) == [OOM_NOTICE]
 
 
-async def test_a_turn_whose_lease_expired_is_not_notified(db, store):
-    _, attempt_id = await _group(db, store)
-    _, sibling_attempt = await _join(db, store, 1)
-    async with db.acquire() as conn:
+async def test_a_turn_whose_lease_expired_is_not_notified(ledger_db, ledger_store):
+    _, attempt_id = await _group(ledger_db, ledger_store)
+    _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
             sibling_attempt,
         )
     await _record(
-        PostgresSandboxIncidentRepository(db, RecordedWakes()),
+        PostgresSandboxIncidentRepository(ledger_db, RecordedWakes()),
         _row("oom", "out_of_memory", notice=OOM_NOTICE),
     )
-    assert await _notices(db, attempt_id) == [OOM_NOTICE]
-    assert await _notices(db, sibling_attempt) == []
+    assert await _notices(ledger_db, attempt_id) == [OOM_NOTICE]
+    assert await _notices(ledger_db, sibling_attempt) == []
 
 
-async def test_the_turns_told_have_their_streams_woken_once_it_commits(db, store, monkeypatch):
+async def test_the_turns_told_have_their_streams_woken_once_it_commits(
+    ledger_db, ledger_store, monkeypatch
+):
     """A notice is an event in a running turn: its job's streams read it after the commit."""
-    origin, _ = await _group(db, store)
-    _, sibling_attempt = await _join(db, store, 1)
-    async with db.acquire() as conn:
+    origin, _ = await _group(ledger_db, ledger_store)
+    _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
             sibling_attempt,
         )
     wakes = RecordedWakes()
-    incidents = PostgresSandboxIncidentRepository(db, wakes)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, wakes)
 
     await _record(incidents, _row("peak", "memory_high", peak=9, limit=10))
     assert wakes.job_events == [], "a row nobody is shown tells no turn"
@@ -238,23 +245,25 @@ async def test_the_turns_told_have_their_streams_woken_once_it_commits(db, store
 # -- the cursor -----------------------------------------------------------------------
 
 
-async def test_a_chats_first_incident_is_told_even_when_its_first_turn_had_none(db, store):
+async def test_a_chats_first_incident_is_told_even_when_its_first_turn_had_none(
+    ledger_db, ledger_store
+):
     """Review P1: no incident at the first claim left no cursor, and the first one was skipped."""
-    origin, attempt_id = await _group(db, store)
+    origin, attempt_id = await _group(ledger_db, ledger_store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
-    await _tell(db, incidents, thread, attempt_id)  # the first turn: nothing to tell
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
+    await _tell(ledger_db, incidents, thread, attempt_id)  # the first turn: nothing to tell
 
     await _record(incidents, _row("crash", "browser_crashed"))
     assert await _untold(incidents, thread) == ["crash"]
 
 
-async def test_a_fork_is_told_only_what_happened_after_it_joined(db, store):
-    origin, _ = await _group(db, store)
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+async def test_a_fork_is_told_only_what_happened_after_it_joined(ledger_db, ledger_store):
+    origin, _ = await _group(ledger_db, ledger_store)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     await _record(incidents, _row("before", "out_of_memory"))
 
-    fork, _ = await _join(db, store, 1)
+    fork, _ = await _join(ledger_db, ledger_store, 1)
     assert await _untold(incidents, fork["thread_id"]) == []
     await _record(incidents, _row("after", "browser_crashed"))
     assert await _untold(incidents, fork["thread_id"]) == ["after"]
@@ -262,11 +271,13 @@ async def test_a_fork_is_told_only_what_happened_after_it_joined(db, store):
     assert await _untold(incidents, origin["thread_id"]) == ["after", "before"]
 
 
-async def test_the_cursor_moves_when_the_prompt_goes_out_not_when_the_container_starts(db, store):
+async def test_the_cursor_moves_when_the_prompt_goes_out_not_when_the_container_starts(
+    ledger_db, ledger_store
+):
     """Review P2: ``started`` comes before the workspace, uploads and runtime checks."""
-    origin, attempt_id = await _group(db, store)
+    origin, attempt_id = await _group(ledger_db, ledger_store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     await _record(incidents, _row("a", "out_of_memory"))
 
     untold = await incidents.untold_incidents(thread_id=thread, kinds=KINDS, limit=10)
@@ -274,20 +285,20 @@ async def test_the_cursor_moves_when_the_prompt_goes_out_not_when_the_container_
     await incidents.mark_attempt_incidents(
         attempt_id=attempt_id, thread_id=thread, through_id=untold["through_id"]
     )
-    await _lifecycle(db, attempt_id, "started")
+    await _lifecycle(ledger_db, attempt_id, "started")
     # The container started; the turn then failed before its prompt went out.
     assert await _untold(incidents, thread) == ["a"]
 
-    _, retry_id = await _seed_attempt(db, store, job=origin, attempt_no=2)
-    await _tell(db, incidents, thread, retry_id, lease_generation=2)
+    _, retry_id = await _seed_attempt(ledger_db, ledger_store, job=origin, attempt_no=2)
+    await _tell(ledger_db, incidents, thread, retry_id, lease_generation=2)
     assert await _untold(incidents, thread) == []
 
 
-async def test_only_the_chats_own_and_the_sandboxs_incidents_are_told(db, store):
-    origin, attempt_id = await _group(db, store)
+async def test_only_the_chats_own_and_the_sandboxs_incidents_are_told(ledger_db, ledger_store):
+    origin, attempt_id = await _group(ledger_db, ledger_store)
     thread = origin["thread_id"]
-    sibling, _ = await _join(db, store, 1)
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+    sibling, _ = await _join(ledger_db, ledger_store, 1)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     await _record(
         incidents,
         _row("b", "browser_crashed"),
@@ -300,17 +311,17 @@ async def test_only_the_chats_own_and_the_sandboxs_incidents_are_told(db, store)
     # Its own failure and the sandbox's; not a sibling's, not a peak.
     assert [row["details"]["incident_id"] for row in untold["rows"]] == ["c", "b"]
     assert untold["total"] == 2
-    await _tell(db, incidents, thread, attempt_id)
+    await _tell(ledger_db, incidents, thread, attempt_id)
     assert await _untold(incidents, thread) == []
     assert await _untold(incidents, sibling["thread_id"]) == ["d", "b"]
 
 
-async def test_a_membership_without_a_cursor_starts_one_explicitly(db, store):
-    origin, _ = await _group(db, store)
+async def test_a_membership_without_a_cursor_starts_one_explicitly(ledger_db, ledger_store):
+    origin, _ = await _group(ledger_db, ledger_store)
     thread = origin["thread_id"]
-    incidents = PostgresSandboxIncidentRepository(db, RecordedWakes())
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
     await _record(incidents, _row("old", "out_of_memory"))
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_thread_incident_cursors WHERE thread_id = $1", thread)
 
     assert await incidents.untold_incidents(thread_id=thread, kinds=KINDS, limit=10) is None

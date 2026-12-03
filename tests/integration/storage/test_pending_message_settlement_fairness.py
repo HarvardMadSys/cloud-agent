@@ -6,7 +6,6 @@ import uuid
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_agent_job_store import pool as pool, store as store
 
 from cloud_agent.application.pending_messages import QueueSweep, settle_waiting_queues
 from cloud_agent.domain.pending_messages import SettleOutcome
@@ -74,9 +73,9 @@ async def _waiting_threads(store, pool, count: int) -> list[str]:
     return sorted(job["thread_id"] for job in jobs)
 
 
-async def test_threads_to_settle_pages_in_thread_order(store, pool):
-    threads = await _waiting_threads(store, pool, 5)
-    repository = store.pending_messages
+async def test_threads_to_settle_pages_in_thread_order(job_store, job_pool):
+    threads = await _waiting_threads(job_store, job_pool, 5)
+    repository = job_store.pending_messages
 
     assert await repository.threads_to_settle(limit=2) == threads[:2]
     assert await repository.threads_to_settle(limit=2, after=threads[1]) == threads[2:4]
@@ -84,10 +83,10 @@ async def test_threads_to_settle_pages_in_thread_order(store, pool):
     assert await repository.threads_to_settle(limit=2, after=threads[4]) == []
 
 
-async def test_a_page_of_stuck_queues_does_not_hide_the_ones_after_it(store, pool):
-    threads = await _waiting_threads(store, pool, 5)
+async def test_a_page_of_stuck_queues_does_not_hide_the_ones_after_it(job_store, job_pool):
+    threads = await _waiting_threads(job_store, job_pool, 5)
     stuck, healthy = set(threads[:4]), threads[4]
-    storage = _SweepStorage(store, stuck)
+    storage = _SweepStorage(job_store, stuck)
     sweep = QueueSweep()
 
     async def run() -> list[str]:
@@ -106,8 +105,8 @@ async def test_a_page_of_stuck_queues_does_not_hide_the_ones_after_it(store, poo
     assert await run() == threads[:2]
 
 
-async def test_a_sweep_rejects_a_zero_page_limit(store):
+async def test_a_sweep_rejects_a_zero_page_limit(job_store):
     with pytest.raises(ValueError, match="limit must be at least 1"):
         await settle_waiting_queues(
-            store, owners=None, github_app=None, limit=0, sweep=QueueSweep()
+            job_store, owners=None, github_app=None, limit=0, sweep=QueueSweep()
         )

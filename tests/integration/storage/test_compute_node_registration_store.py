@@ -5,17 +5,12 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_compute_resources import (
-    _identity,
+from tests.support.compute_resources import (
     fence,
+    node_identity as _identity,
     observe_nodes,
     operation,
     resource,
-)
-from tests.integration.storage.test_host_pool_store import (
-    db as db,
-    hosts as hosts,
-    store as store,
 )
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -38,10 +33,10 @@ async def open_registration(store, allocation_id: str, *, ttl: float = 3600) -> 
     return token
 
 
-async def test_a_token_records_one_set_of_keys_and_only_the_same_set_again(store):
-    allocation_id, _, _ = await resource(store, provision=True)
-    repo = store.compute_resources
-    token = await open_registration(store, allocation_id)
+async def test_a_token_records_one_set_of_keys_and_only_the_same_set_again(host_pool_store):
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
+    token = await open_registration(host_pool_store, allocation_id)
 
     open_state = await repo.node_registration(allocation_id=allocation_id)
     assert open_state["registered_at"] is None and open_state["host_keys"] == []
@@ -62,9 +57,9 @@ async def test_a_token_records_one_set_of_keys_and_only_the_same_set_again(store
     assert (await repo.node_registration(allocation_id=allocation_id))["host_keys"] == KEY_A
 
 
-async def test_unknown_expired_and_superseded_tokens_are_all_simply_invalid(store):
-    allocation_id, _, _ = await resource(store, provision=True)
-    repo = store.compute_resources
+async def test_unknown_expired_and_superseded_tokens_are_all_simply_invalid(host_pool_store):
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
     assert (
         await repo.complete_node_registration(
             token_hash=hash_secret("never-issued"), host_keys=KEY_A
@@ -72,15 +67,15 @@ async def test_unknown_expired_and_superseded_tokens_are_all_simply_invalid(stor
         == "invalid"
     )
 
-    expired = await open_registration(store, allocation_id, ttl=0)
+    expired = await open_registration(host_pool_store, allocation_id, ttl=0)
     assert (
         await repo.complete_node_registration(token_hash=hash_secret(expired), host_keys=KEY_A)
         == "invalid"
     )
     assert (await repo.node_registration(allocation_id=allocation_id))["expired"] is True
 
-    older = await open_registration(store, allocation_id)
-    newer = await open_registration(store, allocation_id)
+    older = await open_registration(host_pool_store, allocation_id)
+    newer = await open_registration(host_pool_store, allocation_id)
     # A resubmitted acquisition got a new token; the earlier one died with it.
     assert (
         await repo.complete_node_registration(token_hash=hash_secret(older), host_keys=KEY_A)
@@ -92,11 +87,11 @@ async def test_unknown_expired_and_superseded_tokens_are_all_simply_invalid(stor
     )
 
 
-async def test_a_missed_registration_reopens_for_the_same_token_only(store):
+async def test_a_missed_registration_reopens_for_the_same_token_only(host_pool_store):
     """The node holds the token it was created with; only its validity can move."""
-    allocation_id, _, _ = await resource(store, provision=True)
-    repo = store.compute_resources
-    token = await open_registration(store, allocation_id, ttl=0)
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
+    token = await open_registration(host_pool_store, allocation_id, ttl=0)
     assert (
         await repo.complete_node_registration(token_hash=hash_secret(token), host_keys=KEY_A)
         == "invalid"
@@ -117,11 +112,11 @@ async def test_a_missed_registration_reopens_for_the_same_token_only(store):
     assert (await repo.node_registration(allocation_id=allocation_id))["host_keys"] == KEY_A
 
 
-async def test_a_superseded_or_retiring_registration_is_not_reopened(store):
-    allocation_id, _, _ = await resource(store, provision=True)
-    repo = store.compute_resources
-    older = await open_registration(store, allocation_id, ttl=0)
-    newer = await open_registration(store, allocation_id, ttl=0)
+async def test_a_superseded_or_retiring_registration_is_not_reopened(host_pool_store):
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
+    older = await open_registration(host_pool_store, allocation_id, ttl=0)
+    newer = await open_registration(host_pool_store, allocation_id, ttl=0)
     op = await operation(repo, allocation_id, kind="acquire")
     assert await repo.reopen_node_registration(
         allocation_id=allocation_id, ttl_seconds=3600, **fence(op)
@@ -143,10 +138,10 @@ async def test_a_superseded_or_retiring_registration_is_not_reopened(store):
     )
 
 
-async def test_a_retiring_allocation_accepts_no_registration(store):
-    allocation_id, _, _ = await resource(store, provision=True)
-    repo = store.compute_resources
-    token = await open_registration(store, allocation_id)
+async def test_a_retiring_allocation_accepts_no_registration(host_pool_store):
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
+    token = await open_registration(host_pool_store, allocation_id)
     op = await operation(repo, allocation_id, kind="retire")
     await repo.begin_retirement(allocation_id=allocation_id, **fence(op))
     assert (
@@ -155,9 +150,9 @@ async def test_a_retiring_allocation_accepts_no_registration(store):
     )
 
 
-async def test_a_pinned_host_key_survives_later_provider_observations(store):
-    allocation_id, node, _ = await resource(store, provision=True)
-    repo = store.compute_resources
+async def test_a_pinned_host_key_survives_later_provider_observations(host_pool_store):
+    allocation_id, node, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
     connection = {
         "address": "node.example.org",
         "port": 22,
@@ -173,10 +168,12 @@ async def test_a_pinned_host_key_survives_later_provider_observations(store):
     assert stored == {**connection, "host_key": KEY_A[0]}
 
 
-async def test_a_pinned_host_key_survives_an_observation_serialized_with_its_empty_fields(store):
+async def test_a_pinned_host_key_survives_an_observation_serialized_with_its_empty_fields(
+    host_pool_store,
+):
     """The reconciler saves the adapter's whole connection model, unset fields as null."""
-    allocation_id, node, _ = await resource(store, provision=True)
-    repo = store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, provision=True)
+    repo = host_pool_store.compute_resources
     observed = SshConnection(
         address="node.example.org", username="agent", credential_ref="ssh-1"
     ).model_dump(mode="json")

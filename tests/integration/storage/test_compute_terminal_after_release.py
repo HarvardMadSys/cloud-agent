@@ -3,13 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from tests.integration.storage.test_compute_workflow import (
-    db as db,
-    hosts as hosts,
-    rig,
-    run_next,
-    store as store,
-)
+from tests.integration.storage.test_compute_workflow import rig, run_next
 
 from cloud_agent.ports.external.compute_provider import ProviderReceipt
 
@@ -18,10 +12,10 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 @pytest.mark.parametrize("stale_state", ["pending", "ready", "unknown"])
 async def test_serialized_inspect_after_release_preserves_terminal_observation(
-    db, store, hosts, monkeypatch, stale_state
+    host_pool_db, host_pool_store, hosts, monkeypatch, stale_state
 ):
     """The dispatcher serializes calls; a provider can still return stale state."""
-    r = await rig(store, hosts, monkeypatch)
+    r = await rig(host_pool_store, hosts, monkeypatch)
     assert (await run_next(r))["state"] == "succeeded"
     allocation_id = r.op["allocation_id"]
     terminal = r.observation.model_copy(

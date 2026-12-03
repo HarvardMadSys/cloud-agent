@@ -15,8 +15,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-import pytest_asyncio
-from tests.support.db import due_stop, emptied_database, heartbeat_one
+from tests.support.db import due_stop, heartbeat_one, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.mcp.registry import binding_from_row
@@ -39,27 +38,6 @@ _SHARED_HOST_CAPABILITIES = [
 ]
 
 
-@pytest_asyncio.fixture
-async def pool():
-    """The connection pool these tests arrange and assert over directly.
-
-    Separate from ``store`` because it is a separate thing: the assembly owns
-    its pool and does not hand it out, so a test that needs raw SQL for its
-    arrange or its assertion asks for the pool it created, rather than
-    reaching past a repository into one. Schema and backfills come from the
-    migrations: ``alembic upgrade head`` on a fresh database has to leave
-    every one of these tests passing.
-    """
-    async with emptied_database() as created:
-        yield created
-
-
-@pytest_asyncio.fixture
-async def store(pool):
-    """The whole storage layer, assembled the way the service assembles it."""
-    return Storage(pool)
-
-
 async def _create_job(store: Storage, **overrides) -> dict:
     """Create a job with sensible defaults."""
     params = {
@@ -78,21 +56,21 @@ async def _create_job(store: Storage, **overrides) -> dict:
 
 
 async def test_bounded_event_stays_bounded_in_postgres_and_marks_the_assistant_message(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Both event readers and the plain thread-message path see bounded content."""
-    await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     event = WorkerEventRequest(event_type="message", payload={"text": '界😀\n"\\' * 100_000})
-    event_id = await store.attempt_commands.append_event(
+    event_id = await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type=event.event_type,
         payload=event.payload,
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         size = await conn.fetchval(
             "SELECT octet_length(payload::text) FROM agent_job_events WHERE id = $1", event_id
         )
@@ -127,26 +105,6 @@ async def _expire_attempt(pool, store: Storage, attempt_id: int) -> None:
             "WHERE id = $1",
             attempt_id,
         )
-
-
-async def _waiting_on(pool, pid: int) -> int:
-    """The backend that waits on a lock ``pid`` holds, once one does.
-
-    test_lock_order has the same probe; it imports this module, so this one
-    cannot import it. Postgres queues a row's lockers: the first one holds the
-    row's tuple lock while it waits for the owner, and the next waits behind
-    that first one rather than behind the owner.
-    """
-    async with asyncio.timeout(10), pool.acquire() as observer:
-        while True:
-            waiter = await observer.fetchval(
-                "SELECT pid FROM pg_locks "
-                "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)) LIMIT 1",
-                pid,
-            )
-            if waiter is not None:
-                return waiter
-            await asyncio.sleep(0.01)
 
 
 def _shared_claim_attestation() -> dict[str, object]:
@@ -354,10 +312,10 @@ async def _reserve_shared_chat(
 
 
 async def test_settlement_never_persists_a_whitespace_native_locator(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -365,18 +323,18 @@ async def test_settlement_never_persists_a_whitespace_native_locator(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-blank-native-locator",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
     )
 
-    settled = await store.sandbox.settle_thread_sandbox(
+    settled = await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -388,7 +346,7 @@ async def test_settlement_never_persists_a_whitespace_native_locator(
 
     assert settled is not None
     assert settled["native_session_id"] is None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT native_session_id FROM agent_thread_sandbox_memberships "
@@ -400,10 +358,10 @@ async def test_settlement_never_persists_a_whitespace_native_locator(
 
 
 async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    async with pool.acquire() as setup:
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    async with job_pool.acquire() as setup:
         await setup.execute(
             "UPDATE agent_attempts "
             "SET lease_expires_at = clock_timestamp() + INTERVAL '400 milliseconds' "
@@ -411,7 +369,7 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
             claim["attempt_id"],
         )
     reserving = None
-    async with pool.acquire() as blocker, blocker.transaction():
+    async with job_pool.acquire() as blocker, blocker.transaction():
         blocker_pid = await blocker.fetchval("SELECT pg_backend_pid()")
         before_generation = await blocker.fetchval(
             "SELECT activation_generation FROM agent_thread_sandbox_memberships "
@@ -419,7 +377,7 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
             job["thread_id"],
         )
         reserving = asyncio.create_task(
-            store.sandbox.reserve_thread_sandbox(
+            job_store.sandbox.reserve_thread_sandbox(
                 thread_id=job["thread_id"],
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
@@ -447,7 +405,7 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
 
     assert reserving is not None
     assert await asyncio.wait_for(reserving, timeout=2) is None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         after_generation = await conn.fetchval(
             "SELECT activation_generation FROM agent_thread_sandbox_memberships "
             "WHERE thread_id = $1",
@@ -457,10 +415,10 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
 
 
 async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_lock(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     job, claim, sandbox = await _reserve_shared_chat(
-        store,
+        job_store,
         fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
     )
     fence = {
@@ -470,17 +428,17 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-fork-clock",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -489,26 +447,26 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="fork-clock-wait",
     )
     assert operation is not None and operation.get("error") is None
     token = "fork-clock-coordinator"
-    assert await store.session_fork.claim_session_fork_materialization(
+    assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"],
         coordinator_token=token,
         lease_seconds=60,
     )
-    async with pool.acquire() as setup:
+    async with job_pool.acquire() as setup:
         before = await setup.fetch(
             "SELECT thread_id, residency_generation "
             "FROM agent_thread_sandbox_memberships "
@@ -523,14 +481,14 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         )
 
     establishing = None
-    async with pool.acquire() as blocker, blocker.transaction():
+    async with job_pool.acquire() as blocker, blocker.transaction():
         blocker_pid = await blocker.fetchval("SELECT pg_backend_pid()")
         await blocker.fetchval(
             "SELECT id FROM agent_session_forks WHERE id = $1 FOR UPDATE",
             operation["id"],
         )
         establishing = asyncio.create_task(
-            store.session_fork.establish_session_fork_residencies(
+            job_store.session_fork.establish_session_fork_residencies(
                 operation_id=operation["id"],
                 coordinator_token=token,
                 ttl_seconds=120,
@@ -551,7 +509,7 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
 
     assert establishing is not None
     assert await asyncio.wait_for(establishing, timeout=2) is None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         after = await conn.fetch(
             "SELECT thread_id, residency_generation "
             "FROM agent_thread_sandbox_memberships "
@@ -566,13 +524,13 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
     "claim_coordinator", [False, True], ids=["unclaimed", "expired-coordinator"]
 )
 async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
-    pool, store: Storage, next_action: str, claim_coordinator: bool
+    job_pool, job_store: Storage, next_action: str, claim_coordinator: bool
 ):
     """A failed hidden child remains history but cannot occupy the host manifest."""
     from cloud_agent_host.turn.shared_live_attempt import _shared_group_manifest
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -580,13 +538,13 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-fork-recovery", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -595,33 +553,33 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=job["user_id"], idempotency_key="stalled-fork"
     )
     assert operation is not None and operation.get("error") is None
     if claim_coordinator:
-        assert await store.session_fork.claim_session_fork_materialization(
+        assert await job_store.session_fork.claim_session_fork_materialization(
             operation_id=operation["id"],
             coordinator_token="stopped-coordinator",
             lease_seconds=990,
         )
-        assert await store.session_fork.reap_stalled_session_forks(stall_seconds=0) == []
-        async with pool.acquire() as conn:
+        assert await job_store.session_fork.reap_stalled_session_forks(stall_seconds=0) == []
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_session_forks "
                 "SET coordinator_lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
                 operation["id"],
             )
-    actions = await store.session_fork.reap_stalled_session_forks(stall_seconds=0)
+    actions = await job_store.session_fork.reap_stalled_session_forks(stall_seconds=0)
     assert [action["id"] for action in actions] == [operation["id"]]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         tombstone = await conn.fetchrow(
             "SELECT t.deleted_at, m.resident_slot_id FROM agent_threads t "
             "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id WHERE t.id = $1",
@@ -631,7 +589,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
     assert tombstone["resident_slot_id"] is None
 
     if next_action == "fork":
-        observed = await store.session_fork.prepare_session_fork(
+        observed = await job_store.session_fork.prepare_session_fork(
             source_job_id=job["id"], user_id=job["user_id"], idempotency_key="replacement-fork"
         )
         assert observed is not None and observed.get("error") is None
@@ -639,21 +597,21 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         expected_members = {job["thread_id"], observed["target_thread_id"]}
     elif next_action == "follow_up":
         follow = await append_follow_up(
-            pool,
+            job_pool,
             parent_job_id=job["id"],
             user_id=job["user_id"],
             prompt="continue after failed Fork",
         )
         assert follow is not None and follow.get("error") is None
         follow_claim = await _claim(
-            store,
+            job_store,
             worker_id="follow-worker",
             lease_ttl_seconds=60,
             host="shared-runner",
             host_credential_hash="test-credential-hash",
         )
         assert follow_claim is not None and follow_claim["id"] == follow["id"]
-        observed = await store.sandbox.reserve_thread_sandbox(
+        observed = await job_store.sandbox.reserve_thread_sandbox(
             thread_id=job["thread_id"],
             attempt_id=follow_claim["attempt_id"],
             lease_generation=follow_claim["lease_generation"],
@@ -679,12 +637,12 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
 
 @pytest.mark.parametrize("reported_helper_version", [None, "1", "3"])
 async def test_an_existing_group_keeps_its_own_fork_helper_version(
-    store: Storage, pool, reported_helper_version: str | None
+    job_store: Storage, job_pool, reported_helper_version: str | None
 ):
     """A later reservation cannot replace the retained container's helper evidence."""
     helper = SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]
-    job, claim, sandbox = await _reserve_shared_chat(store, fork_helper_version=helper)
-    reserved_again = await store.sandbox.reserve_thread_sandbox(
+    job, claim, sandbox = await _reserve_shared_chat(job_store, fork_helper_version=helper)
+    reserved_again = await job_store.sandbox.reserve_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -698,7 +656,7 @@ async def test_an_existing_group_keeps_its_own_fork_helper_version(
         fork_helper_version=reported_helper_version,
     )
     assert reserved_again is not None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT fork_helper_version FROM agent_sandboxes WHERE id = $1",
@@ -713,7 +671,7 @@ async def test_an_existing_group_keeps_its_own_fork_helper_version(
     [(SHARED_SANDBOX_HELPER_PINS[FORK_HELPER], True), ("1", False), ("3", False), (None, False)],
 )
 async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
-    store: Storage,
+    job_store: Storage,
     fork_helper_version: str | None,
     forkable_after_rebuild: bool,
 ):
@@ -725,7 +683,9 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     and mid-turn input of whether the host still ships the CLI version the
     container runs. An unrecorded or unreviewed helper keeps the old Fork rule.
     """
-    job, claim, sandbox = await _reserve_shared_chat(store, fork_helper_version=fork_helper_version)
+    job, claim, sandbox = await _reserve_shared_chat(
+        job_store, fork_helper_version=fork_helper_version
+    )
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -733,15 +693,15 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-shared-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -750,7 +710,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -761,13 +721,13 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     assert cli == SHARED_SANDBOX_RUNTIME_PINS["claude-code"]
 
     async def host_runs(image: str, versions: list[str]) -> dict:
-        await store.host_pool.record_host_heartbeat(
+        await job_store.host_pool.record_host_heartbeat(
             host="shared-runner",
             capabilities=[*_SHARED_HOST_CAPABILITIES, mid_turn_input_capability("claude-code")],
             sandbox_image_digest=image,
             runtime_versions_available={"claude-code": versions},
         )
-        observed = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+        observed = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
         assert observed is not None
         return observed
 
@@ -781,7 +741,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     moved_on = await host_runs("sha256:next-release", ["0.0.0-elsewhere"])
     assert moved_on["native_fork_capable"] is False
     assert moved_on["mid_turn_input_capable"] is False
-    assert await store.session_fork.prepare_session_fork(
+    assert await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="fork-without-the-cli",
@@ -792,7 +752,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     assert rebuilt["native_fork_capable"] is forkable_after_rebuild
     assert rebuilt["mid_turn_input_capable"] is True
     # The gate that admits the operation agrees with the flag the page reads.
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="fork-after-a-rebuild",
@@ -805,13 +765,13 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
 
 
 async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
     monkeypatch,
 ):
     """The durable saga creates a second session alias, never a Docker clone."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "native-fork-environment-key")
-    environment = await store.environments.save_environment(
+    environment = await job_store.environments.save_environment(
         "user-1",
         repo="example-org/example-repo",
         name="Fork environment",
@@ -822,7 +782,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     saved_plugins = [{"plugin": "reviewer@team-tools", "marketplace": "owner/repo"}]
     job, claim, sandbox = await _reserve_shared_chat(
-        store,
+        job_store,
         disk_limit_mib=16384,
         plugins=saved_plugins,
         environment_selection={
@@ -832,7 +792,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         },
     )
     assert job["plugins"] == claim["plugins"] == saved_plugins
-    await store.environments.save_environment(
+    await job_store.environments.save_environment(
         "user-1",
         repo=environment["repo"],
         name=environment["name"],
@@ -850,7 +810,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             "instructions": "Retain this exact version.",
         }
     ]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET skills = $2::jsonb WHERE id = $1",
             job["id"],
@@ -863,15 +823,15 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-shared-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -880,7 +840,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -891,28 +851,28 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # A newly deployed host may still retain a container created from the v1
     # image. Ordinary follow-ups remain valid, but its old helper must never
     # receive an at-anchor request it would silently interpret as "latest".
-    before_upgrade = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    before_upgrade = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert before_upgrade is not None and before_upgrade["native_fork_capable"] is True
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="shared-runner",
         capabilities=_SHARED_HOST_CAPABILITIES,
         sandbox_image_digest="sha256:new-host-image",
     )
-    after_upgrade = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    after_upgrade = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert after_upgrade is not None and after_upgrade["native_fork_capable"] is False
-    refused = await store.session_fork.prepare_session_fork(
+    refused = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-old-container",
     )
     assert refused == {"error": "native_fork_unavailable"}
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="shared-runner",
         capabilities=_SHARED_HOST_CAPABILITIES,
         sandbox_image_digest="sha256:shared-image",
     )
 
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-one",
@@ -924,22 +884,22 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert operation["container_id"] == "container-shared-one"
     assert operation["disk_limit_mib"] == 16384
     assert operation["target_thread_id"] != job["thread_id"]
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=job["user_id"], archived=True
     )
-    assert (await store.conversation_queries.list_sessions(user_id=job["user_id"], archived=True))[
-        "sessions"
-    ][0]["delete_block_reason"] == "fork_in_progress"
-    assert await store.conversation_commands.delete_sessions(
+    assert (
+        await job_store.conversation_queries.list_sessions(user_id=job["user_id"], archived=True)
+    )["sessions"][0]["delete_block_reason"] == "fork_in_progress"
+    assert await job_store.conversation_commands.delete_sessions(
         thread_ids=[job["thread_id"]], user_id=job["user_id"]
     ) == {"error": "fork_in_progress"}
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=job["user_id"], archived=False
     )
     # The child exists from preparation — its membership already owns a
     # resident slot and can carry a residency — but it has no turns, so the
     # owner cannot see it anywhere until finalization copies the history in.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT COUNT(*) FROM agent_jobs WHERE thread_id = $1",
@@ -955,7 +915,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             )
             == operation["id"]
         )
-    visible = await store.conversation_queries.list_conversations(
+    visible = await job_store.conversation_queries.list_conversations(
         user_id=job["user_id"], include_archived=True
     )
     assert operation["target_thread_id"] not in {
@@ -967,7 +927,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # supervisor as locally quiescent; it must not re-arm a stop while the
     # native mutation is in flight.
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -980,7 +940,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         )
         == "running"
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         group = await conn.fetchrow(
             "SELECT active_operation_count, idle_deadline FROM agent_sandboxes WHERE id = $1",
             sandbox["sandbox_id"],
@@ -989,7 +949,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert group["active_operation_count"] == 1
     assert group["idle_deadline"] is None
     assert (
-        await due_stop(store.sandbox)(
+        await due_stop(job_store.sandbox)(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -1000,18 +960,18 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
 
     coordinator = "coordinator-one"
-    assert await store.session_fork.claim_session_fork_materialization(
+    assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"],
         coordinator_token=coordinator,
         lease_seconds=990,
     )
-    assert await store.session_fork.reap_stalled_session_forks(stall_seconds=0) == []
-    assert not await store.session_fork.claim_session_fork_materialization(
+    assert await job_store.session_fork.reap_stalled_session_forks(stall_seconds=0) == []
+    assert not await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"],
         coordinator_token="competing-coordinator",
         lease_seconds=210,
     )
-    residencies = await store.session_fork.establish_session_fork_residencies(
+    residencies = await job_store.session_fork.establish_session_fork_residencies(
         operation_id=operation["id"],
         coordinator_token=coordinator,
         ttl_seconds=120,
@@ -1021,7 +981,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # rotated the source residency. Its release must share the durable
     # operation fence or it can end the brand-new source process's residency.
     assert (
-        await store.residency.release_shared_residency_if_quiescent(
+        await job_store.residency.release_shared_residency_if_quiescent(
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             process_generation=1,
@@ -1032,14 +992,14 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     assert (
         await heartbeat_one(
-            store.residency,
+            job_store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
         )
         is True
     )
-    retried_residencies = await store.session_fork.establish_session_fork_residencies(
+    retried_residencies = await job_store.session_fork.establish_session_fork_residencies(
         operation_id=operation["id"],
         coordinator_token=coordinator,
         ttl_seconds=120,
@@ -1066,14 +1026,14 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         "target_process_generation": 1,
     }
     assert (
-        await store.session_fork.record_session_fork_materialized(
+        await job_store.session_fork.record_session_fork_materialized(
             operation_id=operation["id"],
             coordinator_token=coordinator,
             receipt={**receipt, "target_native_session_id": " \t\r\n "},
         )
         is None
     )
-    materialized = await store.session_fork.record_session_fork_materialized(
+    materialized = await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation["id"],
         coordinator_token=coordinator,
         receipt=receipt,
@@ -1082,26 +1042,26 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # Queue finalization before an idempotent owner retry while holding the
     # operation lock. A retry that takes thread -> operation would deadlock
     # against finalization's operation -> thread once this lock is released.
-    async with pool.acquire() as conn, conn.transaction():
+    async with job_pool.acquire() as conn, conn.transaction():
         holder = await conn.fetchval("SELECT pg_backend_pid()")
         await conn.fetchrow(
             "SELECT id FROM agent_session_forks WHERE id = $1 FOR UPDATE", operation["id"]
         )
         finalization = asyncio.create_task(
-            store.session_fork.finalize_session_fork(operation_id=operation["id"])
+            job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
         )
         # Start the retry only once finalization waits on this row. Finalization
         # then holds the row's tuple lock, so the retry queues behind it: the
         # second wait looks for what finalization blocks, not this holder.
-        finalizer = await _waiting_on(pool, holder)
+        finalizer = await _waiting_on(job_pool, holder)
         retry = asyncio.create_task(
-            store.session_fork.prepare_session_fork(
+            job_store.session_fork.prepare_session_fork(
                 source_job_id=job["id"],
                 user_id=job["user_id"],
                 idempotency_key="native-fork-one",
             )
         )
-        await _waiting_on(pool, finalizer)
+        await _waiting_on(job_pool, finalizer)
         assert not finalization.done() and not retry.done()
     child, replayed = await asyncio.wait_for(asyncio.gather(finalization, retry), timeout=3)
     assert replayed is not None and replayed["state"] == "ready"
@@ -1109,7 +1069,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert child["thread_id"] == operation["target_thread_id"]
     assert child["fork_source_job_id"] == job["id"]
     assert child["environment_binding_id"] == job["environment_binding_id"]
-    inherited = await store.environments.get_environment_binding(
+    inherited = await job_store.environments.get_environment_binding(
         "user-1", child["environment_binding_id"]
     )
     assert inherited.values("runtime") == {"FORK_TOKEN": "fixed-secret-one"}
@@ -1121,7 +1081,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         {key: value for key, value in skill.items() if key != "instructions"}
         for skill in saved_skills
     ]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             json.loads(
                 await conn.fetchval(
@@ -1136,8 +1096,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
             )
             == saved_skills
         )
-    child_sandbox = await store.sandbox.thread_sandbox(thread_id=child["thread_id"])
-    source_sandbox = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    child_sandbox = await job_store.sandbox.thread_sandbox(thread_id=child["thread_id"])
+    source_sandbox = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert child_sandbox is not None and source_sandbox is not None
     assert child_sandbox["sandbox_id"] == source_sandbox["sandbox_id"] == sandbox["sandbox_id"]
     assert child_sandbox["container_id"] == source_sandbox["container_id"]
@@ -1145,7 +1105,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert source_sandbox["native_session_id"] == "native-source"
     assert child["native_turn_no"] == 1
     assert len(child_sandbox["group_members"]) == 2
-    assert await store.session_fork.finalize_session_fork(operation_id=operation["id"]) == child
+    assert await job_store.session_fork.finalize_session_fork(operation_id=operation["id"]) == child
 
     # A STOPPED heartbeat can be sampled after the fork registered its new
     # residency generation but before the source process was restarted. By the
@@ -1153,7 +1113,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     # newer. Neither reconciliation nor a residency release may roll that
     # process back to stopped after the operation fence itself has cleared.
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -1174,12 +1134,12 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         )
         is None
     )
-    source_after_stale_stop = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    source_after_stale_stop = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert source_after_stale_stop is not None
     assert source_after_stale_stop["process_generation"] == 2
     assert source_after_stale_stop["resident_state"] == "live"
     assert (
-        await store.residency.release_shared_residency_if_quiescent(
+        await job_store.residency.release_shared_residency_if_quiescent(
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             process_generation=1,
@@ -1190,14 +1150,14 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     assert (
         await heartbeat_one(
-            store.residency,
+            job_store.residency,
             thread_id=residencies["source"]["thread_id"],
             generation=residencies["source"]["generation"],
             host="shared-runner",
         )
         is True
     )
-    same_request = await store.session_fork.prepare_session_fork(
+    same_request = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-one",
@@ -1205,13 +1165,13 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert same_request is not None and same_request["state"] == "ready"
 
     source_follow_up = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="continue source",
     )
     child_follow_up = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=child["id"],
         user_id=child["user_id"],
         prompt="continue child",
@@ -1221,7 +1181,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert child_follow_up is not None and child_follow_up["state"] == "queued"
     assert source_follow_up["plugins"] == child_follow_up["plugins"] == saved_plugins
     first_claim = await _claim(
-        store,
+        job_store,
         worker_id="shared-worker-a",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -1229,7 +1189,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         claim_attestation=_shared_claim_attestation(),
     )
     second_claim = await _claim(
-        store,
+        job_store,
         worker_id="shared-worker-b",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -1246,9 +1206,9 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert second_claim["thread_sandbox"]["disk_limit_mib"] == 16384
 
 
-async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage):
+async def test_native_fork_mints_no_residency_on_a_disabled_host(job_store: Storage):
     """Fork hands two fresh member residencies to the group's machine; not a removed one."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -1256,13 +1216,13 @@ async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage)
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-shared-one", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -1271,27 +1231,29 @@ async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage)
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-disabled-host",
     )
     assert operation is not None and operation.get("error") is None
-    assert await store.session_fork.claim_session_fork_materialization(
+    assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=60
     )
 
-    assert await store.host_pool.set_host_status(host="shared-runner", status="disabled") == "ok"
+    assert (
+        await job_store.host_pool.set_host_status(host="shared-runner", status="disabled") == "ok"
+    )
 
     assert (
-        await store.session_fork.establish_session_fork_residencies(
+        await job_store.session_fork.establish_session_fork_residencies(
             operation_id=operation["id"], coordinator_token="coordinator", ttl_seconds=120
         )
         is None
@@ -1299,11 +1261,11 @@ async def test_native_fork_mints_no_residency_on_a_disabled_host(store: Storage)
 
 
 async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A deleted chat's slot serves a new Fork only after its process is gone."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -1311,13 +1273,13 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-shared-one", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -1326,7 +1288,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -1334,27 +1296,27 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         to_state="succeeded",
     )
     # Origin and one child fill the group, so the second Fork needs slot 1.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET resident_slot_capacity = 2 WHERE id = $1",
             sandbox["sandbox_id"],
         )
 
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-deleted-child",
     )
     assert operation is not None and operation.get("error") is None
     assert operation["target_resident_slot_id"] == 1
-    assert await store.session_fork.claim_session_fork_materialization(
+    assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=990
     )
-    residencies = await store.session_fork.establish_session_fork_residencies(
+    residencies = await job_store.session_fork.establish_session_fork_residencies(
         operation_id=operation["id"], coordinator_token="coordinator", ttl_seconds=120
     )
     assert residencies is not None
-    materialized = await store.session_fork.record_session_fork_materialized(
+    materialized = await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation["id"],
         coordinator_token="coordinator",
         receipt={
@@ -1376,11 +1338,11 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         },
     )
     assert materialized is not None and materialized["state"] == "materialized"
-    child = await store.session_fork.finalize_session_fork(operation_id=operation["id"])
+    child = await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
     assert child is not None
 
     # No archive first: deletion releases the child's residency itself.
-    assert await store.conversation_commands.delete_sessions(
+    assert await job_store.conversation_commands.delete_sessions(
         thread_ids=[child["thread_id"]], user_id=job["user_id"]
     ) == {
         "thread_ids": [child["thread_id"]],
@@ -1395,20 +1357,20 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
 
     # Deleted but not yet observed stopped: its member UID may still be
     # running, so the slot must not be handed to a new child yet.
-    assert await store.session_fork.prepare_session_fork(
+    assert await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-while-deleted-child-lives",
     ) == {"error": "resident_capacity_exhausted"}
 
     # The group's stop takes every process down with it.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET idle_deadline = NOW() - INTERVAL '1 second' WHERE id = $1",
             sandbox["sandbox_id"],
         )
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -1422,7 +1384,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         == "stopped"
     )
 
-    second = await store.session_fork.prepare_session_fork(
+    second = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key="native-fork-after-deleted-child-stopped",
@@ -1430,7 +1392,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
     assert second is not None and second.get("error") is None
     assert second["target_resident_slot_id"] == 1
     # The deleted chat keeps its audit row but leaves the host manifest.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT resident_slot_id FROM agent_thread_sandbox_memberships "
@@ -1439,7 +1401,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
             )
             is None
         )
-    source_sandbox = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    source_sandbox = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert source_sandbox is not None
     assert child["thread_id"] not in {
         member["thread_id"] for member in source_sandbox["group_members"]
@@ -1447,11 +1409,11 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
 
 
 async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_failed(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Provider history and platform terminal state cannot drift by one turn."""
-    first, first_claim, sandbox = await _reserve_shared_chat(store, disk_limit_mib=16384)
+    first, first_claim, sandbox = await _reserve_shared_chat(job_store, disk_limit_mib=16384)
     first_fence = {
         "thread_id": first["thread_id"],
         "attempt_id": first_claim["attempt_id"],
@@ -1459,15 +1421,15 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **first_fence,
         container_id="container-native-ordinal",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **first_fence, residency_generation=sandbox["residency_generation"], job_id=first["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **first_fence,
         residency_generation=sandbox["residency_generation"],
         job_id=first["id"],
@@ -1477,7 +1439,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         base_sha=first["base_sha"],
     )
     second = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=first["id"],
         user_id=first["user_id"],
         prompt="continue after a lost final response",
@@ -1485,7 +1447,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert second is not None and second["state"] == "queued"
     # This is the finalization-only failure case: the native exchange is
     # already durable, even though the platform outcome is failed.
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=first["id"],
         attempt_id=first_claim["attempt_id"],
         lease_generation=first_claim["lease_generation"],
@@ -1493,13 +1455,13 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         to_state="failed",
         detail="job finalization failed after native settlement",
     )
-    assert (await store.conversation_queries.get_job(first["id"]))["native_turn_no"] == 1
-    assert (await store.conversation_queries.get_job(second["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(first["id"]))["native_turn_no"] == 1
+    assert (await job_store.conversation_queries.get_job(second["id"]))["state"] == "queued"
 
-    await store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768})
-    assert (await store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
+    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768})
+    assert (await job_store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
     second_claim = await _claim(
-        store,
+        job_store,
         worker_id="shared-worker-second",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -1508,7 +1470,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     )
     assert second_claim is not None and second_claim["id"] == second["id"]
     assert second_claim["thread_sandbox"]["disk_limit_mib"] == 16384
-    activated = await store.sandbox.reserve_thread_sandbox(
+    activated = await job_store.sandbox.reserve_thread_sandbox(
         thread_id=first["thread_id"],
         attempt_id=second_claim["attempt_id"],
         lease_generation=second_claim["lease_generation"],
@@ -1530,15 +1492,15 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         "sandbox_generation": activated["generation"],
         "activation_generation": activated["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **second_fence,
         container_id="container-native-ordinal",
         context_status="restored",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **second_fence, residency_generation=sandbox["residency_generation"], job_id=second["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **second_fence,
         residency_generation=sandbox["residency_generation"],
         job_id=second["id"],
@@ -1547,16 +1509,16 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         idle_timeout_seconds=1800,
         base_sha=first["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=second["id"],
         attempt_id=second_claim["attempt_id"],
         lease_generation=second_claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    assert (await store.conversation_queries.get_job(second["id"]))["native_turn_no"] == 2
+    assert (await job_store.conversation_queries.get_job(second["id"]))["native_turn_no"] == 2
 
-    operation = await store.session_fork.prepare_session_fork(
+    operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=second["id"],
         user_id=second["user_id"],
         idempotency_key="native-fork-after-finalization-failure",
@@ -1566,32 +1528,34 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert operation["disk_limit_mib"] == 16384
 
 
-async def test_create_get_list_round_trip(store: Storage):
+async def test_create_get_list_round_trip(job_store: Storage):
     """create -> get -> list returns the queued job with its fields."""
-    job = await _create_job(store, metadata={"origin": "test"})
+    job = await _create_job(job_store, metadata={"origin": "test"})
     assert job["state"] == "queued"
     assert job["id"].startswith("ajob_")
 
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched is not None
     assert fetched["task_prompt"] == "fix the flaky test"
     assert fetched["metadata"] == {"origin": "test"}
 
-    listed = await store.conversation_queries.list_jobs(user_id="user-1")
+    listed = await job_store.conversation_queries.list_jobs(user_id="user-1")
     assert [item["id"] for item in listed] == [job["id"]]
-    assert await store.conversation_queries.get_job("ajob_missing") is None
+    assert await job_store.conversation_queries.get_job("ajob_missing") is None
 
 
 @pytest.mark.parametrize(
     "plugins",
     [None, [{"plugin": "reviewer@team-tools", "marketplace": "owner/repo"}]],
 )
-async def test_thread_plugins_persist_in_create_and_job_reads(pool, store: Storage, plugins):
+async def test_thread_plugins_persist_in_create_and_job_reads(
+    job_pool, job_store: Storage, plugins
+):
     """Thread plugin selections survive storage and all ordinary job readers."""
-    job = await _create_job(store, plugins=plugins)
+    job = await _create_job(job_store, plugins=plugins)
     expected = plugins or []
     assert job["plugins"] == expected
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             json.loads(
                 await conn.fetchval(
@@ -1601,48 +1565,52 @@ async def test_thread_plugins_persist_in_create_and_job_reads(pool, store: Stora
             == expected
         )
 
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched is not None and fetched["plugins"] == expected
-    listed = await store.conversation_queries.list_jobs(user_id=job["user_id"])
+    listed = await job_store.conversation_queries.list_jobs(user_id=job["user_id"])
     assert len(listed) == 1 and listed[0]["plugins"] == expected
-    conversations = await store.conversation_queries.list_conversations(user_id=job["user_id"])
+    conversations = await job_store.conversation_queries.list_conversations(user_id=job["user_id"])
     assert len(conversations["conversations"]) == 1
     assert conversations["conversations"][0]["job"]["plugins"] == expected
 
 
-async def test_execution_profile_persists_and_is_inherited_by_follow_up(pool, store, monkeypatch):
-    trusted_default = await _create_job(store, task_prompt="trusted default")
+async def test_execution_profile_persists_and_is_inherited_by_follow_up(
+    job_pool, job_store, monkeypatch
+):
+    trusted_default = await _create_job(job_store, task_prompt="trusted default")
     assert trusted_default["execution_profile"] == "trusted-v1"
 
     monkeypatch.setenv("AGENT_DEFAULT_EXECUTION_PROFILE", "untrusted-kata-v1")
-    store_default = await _create_job(store, task_prompt="secure store default")
+    store_default = await _create_job(job_store, task_prompt="secure store default")
     assert store_default["execution_profile"] == "untrusted-kata-v1"
 
     source = await _create_job(
-        store,
+        job_store,
         task_prompt="secure thread",
         execution_profile="untrusted-kata-v1",
         metadata={"execution_profile": "trusted-v1"},
     )
     assert source["execution_profile"] == "untrusted-kata-v1"
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", source["id"])
 
     follow_up = await append_follow_up(
-        pool, parent_job_id=source["id"], user_id="user-1", prompt="continue"
+        job_pool, parent_job_id=source["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
     assert follow_up["execution_profile"] == "untrusted-kata-v1"
-    assert (await store.conversation_queries.get_job(source["id"]))[
+    assert (await job_store.conversation_queries.get_job(source["id"]))[
         "execution_profile"
     ] == "untrusted-kata-v1"
 
 
-async def test_conversations_page_all_history_with_pins_and_equal_activity(pool, store: Storage):
+async def test_conversations_page_all_history_with_pins_and_equal_activity(
+    job_pool, job_store: Storage
+):
     """Keyset pages cross the pinned boundary without missing tied threads."""
-    jobs = [await _create_job(store, task_prompt=f"Historical task {i}") for i in range(61)]
+    jobs = [await _create_job(job_store, task_prompt=f"Historical task {i}") for i in range(61)]
     same_time = datetime(2026, 1, 1, tzinfo=UTC)
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET created_at = $1, updated_at = $1", same_time)
         await conn.execute("UPDATE agent_threads SET created_at = $1, updated_at = $1", same_time)
         await conn.execute(
@@ -1650,11 +1618,11 @@ async def test_conversations_page_all_history_with_pins_and_equal_activity(pool,
             same_time,
             [job["thread_id"] for job in jobs[:3]],
         )
-    first = await store.conversation_queries.list_conversations(user_id="user-1")
+    first = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert len(first["conversations"]) == 50
     assert first["next_cursor"]
     assert all(item["job"]["pinned_at"] for item in first["conversations"][:3])
-    second = await store.conversation_queries.list_conversations(
+    second = await job_store.conversation_queries.list_conversations(
         user_id="user-1", cursor=first["next_cursor"]
     )
     assert len(second["conversations"]) == 11
@@ -1665,7 +1633,7 @@ async def test_conversations_page_all_history_with_pins_and_equal_activity(pool,
     seen = []
     cursor = None
     while True:
-        page = await store.conversation_queries.list_conversations(
+        page = await job_store.conversation_queries.list_conversations(
             user_id="user-1", limit=2, cursor=cursor
         )
         seen.extend(item["job"]["thread_id"] for item in page["conversations"])
@@ -1680,30 +1648,30 @@ async def test_conversations_page_all_history_with_pins_and_equal_activity(pool,
 
 @pytest.mark.parametrize("pinned", [True, False, None])
 async def test_conversations_filter_pins_before_paginating_owned_active_threads(
-    store: Storage, pinned: bool | None
+    job_store: Storage, pinned: bool | None
 ):
     """Each sidebar section pages its own rows without duplicates or omissions."""
-    jobs = [await _create_job(store, task_prompt=f"Sidebar task {i}") for i in range(7)]
+    jobs = [await _create_job(job_store, task_prompt=f"Sidebar task {i}") for i in range(7)]
     for job in jobs[:3]:
-        await store.conversation_commands.set_thread_pinned(
+        await job_store.conversation_commands.set_thread_pinned(
             job_id=job["id"], user_id="user-1", pinned=True
         )
-    archived = await _create_job(store, task_prompt="Sidebar archived")
-    await store.conversation_commands.set_thread_pinned(
+    archived = await _create_job(job_store, task_prompt="Sidebar archived")
+    await job_store.conversation_commands.set_thread_pinned(
         job_id=archived["id"], user_id="user-1", pinned=True
     )
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=archived["id"], user_id="user-1", archived=True
     )
-    foreign = await _create_job(store, user_id="user-2", task_prompt="Sidebar foreign")
-    await store.conversation_commands.set_thread_pinned(
+    foreign = await _create_job(job_store, user_id="user-2", task_prompt="Sidebar foreign")
+    await job_store.conversation_commands.set_thread_pinned(
         job_id=foreign["id"], user_id="user-2", pinned=True
     )
 
     seen = []
     cursor = None
     while True:
-        page = await store.conversation_queries.list_conversations(
+        page = await job_store.conversation_queries.list_conversations(
             user_id="user-1", pinned=pinned, q="Sidebar", limit=2, cursor=cursor
         )
         seen.extend(item["job"]["id"] for item in page["conversations"])
@@ -1718,7 +1686,7 @@ async def test_conversations_filter_pins_before_paginating_owned_active_threads(
     assert len(seen) == len(expected)
     assert set(seen) == {job["id"] for job in expected}
 
-    with_archive = await store.conversation_queries.list_conversations(
+    with_archive = await job_store.conversation_queries.list_conversations(
         user_id="user-1", pinned=pinned, include_archived=True
     )
     expected_ids = {job["id"] for job in expected}
@@ -1728,38 +1696,38 @@ async def test_conversations_filter_pins_before_paginating_owned_active_threads(
 
 
 async def test_conversations_search_canonical_title_and_repo_with_literal_unicode(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Later turns and prompt body text cannot replace the durable task title."""
     original = await _create_job(
-        store, task_prompt="修复 Café 100%_\\Bug\nprivate body-only keyword"
+        job_store, task_prompt="修复 Café 100%_\\Bug\nprivate body-only keyword"
     )
     tip = original
     for _ in range(52):
         tip = await append_follow_up(
-            pool, parent_job_id=tip["id"], user_id="user-1", prompt="later-turn-only keyword"
+            job_pool, parent_job_id=tip["id"], user_id="user-1", prompt="later-turn-only keyword"
         )
         assert tip is not None and "error" not in tip
-    await _create_job(store, task_prompt="Unrelated task")
+    await _create_job(job_store, task_prompt="Unrelated task")
     for query in ["修复", "CAFÉ", "100%_\\bug", "%", "_", "\\", "  修复  "]:
-        result = await store.conversation_queries.list_conversations(user_id="user-1", q=query)
+        result = await job_store.conversation_queries.list_conversations(user_id="user-1", q=query)
         assert len(result["conversations"]) == 1, query
         item = result["conversations"][0]
         assert item["title"] == "修复 Café 100%_\\Bug"
         assert item["job"]["id"] == tip["id"]
         assert item["job"]["turn_no"] == 53
     for query in ["private body-only", "later-turn-only", "missing"]:
-        assert (await store.conversation_queries.list_conversations(user_id="user-1", q=query))[
+        assert (await job_store.conversation_queries.list_conversations(user_id="user-1", q=query))[
             "conversations"
         ] == []
-    by_repo = await store.conversation_queries.list_conversations(
+    by_repo = await job_store.conversation_queries.list_conversations(
         user_id="user-1", q="EXAMPLE-ORG/EXAMPLE"
     )
     assert len(by_repo["conversations"]) == 2
     assert (
         len(
-            (await store.conversation_queries.list_conversations(user_id="user-1", q="  "))[
+            (await job_store.conversation_queries.list_conversations(user_id="user-1", q="  "))[
                 "conversations"
             ]
         )
@@ -1767,24 +1735,28 @@ async def test_conversations_search_canonical_title_and_repo_with_literal_unicod
     )
 
 
-async def test_conversations_archive_repo_and_tenant_filters_are_independent(pool, store: Storage):
+async def test_conversations_archive_repo_and_tenant_filters_are_independent(
+    job_pool, job_store: Storage
+):
     """Including archives widens state visibility without crossing ownership."""
-    active = await _create_job(store, task_prompt="shared search title")
-    archived = await _create_job(store, task_prompt="shared search title")
-    elsewhere = await _create_job(store, repo="other/project", task_prompt="shared search title")
-    foreign = await _create_job(store, user_id="user-2", task_prompt="shared search title")
-    await store.conversation_commands.set_thread_archived(
+    active = await _create_job(job_store, task_prompt="shared search title")
+    archived = await _create_job(job_store, task_prompt="shared search title")
+    elsewhere = await _create_job(
+        job_store, repo="other/project", task_prompt="shared search title"
+    )
+    foreign = await _create_job(job_store, user_id="user-2", task_prompt="shared search title")
+    await job_store.conversation_commands.set_thread_archived(
         job_id=archived["id"], user_id="user-1", archived=True
     )
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=foreign["id"], user_id="user-2", archived=True
     )
-    normal = await store.conversation_queries.list_conversations(user_id="user-1", q="shared")
+    normal = await job_store.conversation_queries.list_conversations(user_id="user-1", q="shared")
     assert {item["job"]["id"] for item in normal["conversations"]} == {
         active["id"],
         elsewhere["id"],
     }
-    both = await store.conversation_queries.list_conversations(
+    both = await job_store.conversation_queries.list_conversations(
         user_id="user-1", q="shared", repo=active["repo"], include_archived=True
     )
     assert {item["job"]["id"]: item["archived"] for item in both["conversations"]} == {
@@ -1792,20 +1764,24 @@ async def test_conversations_archive_repo_and_tenant_filters_are_independent(poo
         archived["id"]: True,
     }
     assert (
-        await store.conversation_queries.list_conversations(user_id="nobody", include_archived=True)
+        await job_store.conversation_queries.list_conversations(
+            user_id="nobody", include_archived=True
+        )
     ) == {
         "conversations": [],
         "next_cursor": None,
     }
     assert (
-        await store.conversation_queries.list_conversations(user_id="user-1", repo="missing/repo")
+        await job_store.conversation_queries.list_conversations(
+            user_id="user-1", repo="missing/repo"
+        )
     )["conversations"] == []
     # A job cannot be re-owned apart from its thread, nor a thread apart from
     # its jobs: the composite owner keys refuse the malformed association the
     # list read used to have to defend against.
     import asyncpg
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         with pytest.raises(asyncpg.ForeignKeyViolationError):
             await conn.execute(
                 "UPDATE agent_jobs SET user_id = 'user-2' WHERE id = $1", active["id"]
@@ -1815,7 +1791,7 @@ async def test_conversations_archive_repo_and_tenant_filters_are_independent(poo
                 "UPDATE agent_threads SET user_id = 'user-2' WHERE id = $1",
                 elsewhere["thread_id"],
             )
-    everything = await store.conversation_queries.list_conversations(
+    everything = await job_store.conversation_queries.list_conversations(
         user_id="user-1", include_archived=True
     )
     assert {item["job"]["id"] for item in everything["conversations"]} == {
@@ -1825,30 +1801,30 @@ async def test_conversations_archive_repo_and_tenant_filters_are_independent(poo
     }
 
 
-async def test_conversations_cannot_hold_a_foreign_turn(pool, store: Storage):
+async def test_conversations_cannot_hold_a_foreign_turn(job_pool, job_store: Storage):
     """A turn's owner is its thread's owner; the schema refuses any other row."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="turn body"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="turn body"
     )
     assert child is not None
     import asyncpg
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         with pytest.raises(asyncpg.ForeignKeyViolationError):
             await conn.execute(
                 "UPDATE agent_jobs SET user_id = 'user-2' WHERE id = $1", child["id"]
             )
-    page = await store.conversation_queries.list_conversations(user_id="user-1")
+    page = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert [item["job"]["id"] for item in page["conversations"]] == [child["id"]]
-    assert (await store.conversation_queries.list_conversations(user_id="user-2"))[
+    assert (await job_store.conversation_queries.list_conversations(user_id="user-2"))[
         "conversations"
     ] == []
 
 
 @pytest.mark.parametrize("pinned", [None, True, False])
 async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
-    store: Storage,
+    job_store: Storage,
     pinned: bool | None,
 ):
     """Cursor data never broadens owner, repo, archive, or text search scope."""
@@ -1856,12 +1832,12 @@ async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
     import json
 
     for _ in range(2):
-        job = await _create_job(store)
+        job = await _create_job(job_store)
         if pinned:
-            await store.conversation_commands.set_thread_pinned(
+            await job_store.conversation_commands.set_thread_pinned(
                 job_id=job["id"], user_id="user-1", pinned=True
             )
-    page = await store.conversation_queries.list_conversations(
+    page = await job_store.conversation_queries.list_conversations(
         user_id="user-1", limit=1, pinned=pinned
     )
     cursor = page["next_cursor"]
@@ -1873,7 +1849,7 @@ async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
         {"include_archived": True},
     ] + [{"pinned": value} for value in [None, True, False] if value is not pinned]:
         with pytest.raises(ValueError, match="Invalid conversation cursor"):
-            await store.conversation_queries.list_conversations(
+            await job_store.conversation_queries.list_conversations(
                 **{"user_id": "user-1", "cursor": cursor, "pinned": pinned, **changed}
             )
     data = json.loads(base64.urlsafe_b64decode(cursor))
@@ -1884,61 +1860,63 @@ async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
         )
     for invalid in malformed:
         with pytest.raises(ValueError, match="Invalid conversation cursor"):
-            await store.conversation_queries.list_conversations(
+            await job_store.conversation_queries.list_conversations(
                 user_id="user-1", cursor=invalid, pinned=pinned
             )
     with pytest.raises(ValueError, match="Invalid conversation search"):
-        await store.conversation_queries.list_conversations(user_id="user-1", q="\x00")
+        await job_store.conversation_queries.list_conversations(user_id="user-1", q="\x00")
 
 
 async def test_conversation_activity_counts_messages_and_transitions_without_lease_noise(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Running work rises on meaningful changes without every heartbeat reordering it."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="activity-worker", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="activity-worker", lease_ttl_seconds=60)
     assert claim is not None
-    before = (await store.conversation_queries.list_conversations(user_id="user-1"))[
+    before = (await job_store.conversation_queries.list_conversations(user_id="user-1"))[
         "conversations"
     ][0]
-    assert await store.attempt_commands.heartbeat(
+    assert await job_store.attempt_commands.heartbeat(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         lease_ttl_seconds=60,
     )
-    heartbeat = (await store.conversation_queries.list_conversations(user_id="user-1"))[
+    heartbeat = (await job_store.conversation_queries.list_conversations(user_id="user-1"))[
         "conversations"
     ][0]
     assert heartbeat["last_activity_at"] == before["last_activity_at"]
-    assert await store.attempt_commands.append_event(
+    assert await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="message",
         payload={"text": "meaningful assistant reply"},
     )
-    after = (await store.conversation_queries.list_conversations(user_id="user-1"))[
+    after = (await job_store.conversation_queries.list_conversations(user_id="user-1"))[
         "conversations"
     ][0]
     assert after["last_activity_at"] > before["last_activity_at"]
     assert after["job"]["id"] == job["id"]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'failed', updated_at = NOW() WHERE id = $1", job["id"]
         )
-    final = (await store.conversation_queries.list_conversations(user_id="user-1"))[
+    final = (await job_store.conversation_queries.list_conversations(user_id="user-1"))[
         "conversations"
     ][0]
     assert final["job"]["state"] == "failed"
     assert final["last_activity_at"] > after["last_activity_at"]
 
 
-async def test_projects_sort_by_message_and_job_activity_preserving_pins(pool, store: Storage):
+async def test_projects_sort_by_message_and_job_activity_preserving_pins(
+    job_pool, job_store: Storage
+):
     """An older project's new reply or completion changes its recency."""
-    older = await _create_job(store, repo="owner/older")
-    newer = await _create_job(store, repo="owner/newer")
+    older = await _create_job(job_store, repo="owner/older")
+    newer = await _create_job(job_store, repo="owner/newer")
     dates = [datetime(2026, 1, day, tzinfo=UTC) for day in range(1, 5)]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         for job, timestamp in zip((older, newer), dates[:2], strict=True):
             await conn.execute(
                 "UPDATE agent_jobs SET created_at = $2, updated_at = $2 WHERE id = $1",
@@ -1951,57 +1929,59 @@ async def test_projects_sort_by_message_and_job_activity_preserving_pins(pool, s
                 timestamp,
             )
     assert [
-        p["repo"] for p in await store.conversation_queries.list_projects(user_id="user-1")
+        p["repo"] for p in await job_store.conversation_queries.list_projects(user_id="user-1")
     ] == [
         "owner/newer",
         "owner/older",
     ]
     # Assistant messages advance the thread timestamp, without a new job.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET updated_at = $2 WHERE id = $1", older["thread_id"], dates[2]
         )
-    projects = await store.conversation_queries.list_projects(user_id="user-1")
+    projects = await job_store.conversation_queries.list_projects(user_id="user-1")
     assert [p["repo"] for p in projects] == ["owner/older", "owner/newer"]
     assert projects[0]["last_activity_at"] == dates[2]
     # A completion advances the job timestamp, without another user turn.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET updated_at = $2, state = 'succeeded', native_turn_no = 1 "
             "WHERE id = $1",
             newer["id"],
             dates[3],
         )
-    projects = await store.conversation_queries.list_projects(user_id="user-1")
+    projects = await job_store.conversation_queries.list_projects(user_id="user-1")
     assert [p["repo"] for p in projects] == ["owner/newer", "owner/older"]
-    conversations = await store.conversation_queries.list_conversations(user_id="user-1")
+    conversations = await job_store.conversation_queries.list_conversations(user_id="user-1")
     assert (
         projects[0]["last_activity_at"]
         == conversations["conversations"][0]["last_activity_at"]
         == dates[3]
     )
-    await store.conversation_commands.set_thread_pinned(
+    await job_store.conversation_commands.set_thread_pinned(
         job_id=older["id"], user_id="user-1", pinned=True
     )
     assert [
-        p["repo"] for p in await store.conversation_queries.list_projects(user_id="user-1")
+        p["repo"] for p in await job_store.conversation_queries.list_projects(user_id="user-1")
     ] == [
         "owner/older",
         "owner/newer",
     ]
 
 
-async def test_projects_summarize_a_user_s_repos_and_page_one_at_a_time(pool, store: Storage):
+async def test_projects_summarize_a_user_s_repos_and_page_one_at_a_time(
+    job_pool, job_store: Storage
+):
     """The sidebar's task tree: a folder per repo, and a page inside one."""
-    first = await _create_job(store)
+    first = await _create_job(job_store)
     follow_up = await append_follow_up(
-        pool, parent_job_id=first["id"], user_id="user-1", prompt="and the docs"
+        job_pool, parent_job_id=first["id"], user_id="user-1", prompt="and the docs"
     )
     assert follow_up is not None
-    other = await _create_job(store, repo="example-org/other-repo")
-    await _create_job(store, user_id="user-2", repo="example-org/not-mine")
+    other = await _create_job(job_store, repo="example-org/other-repo")
+    await _create_job(job_store, user_id="user-2", repo="example-org/not-mine")
 
-    projects = await store.conversation_queries.list_projects(user_id="user-1")
+    projects = await job_store.conversation_queries.list_projects(user_id="user-1")
 
     by_repo = {project["repo"]: project for project in projects}
     assert set(by_repo) == {"example-org/example-repo", "example-org/other-repo"}
@@ -2011,155 +1991,157 @@ async def test_projects_summarize_a_user_s_repos_and_page_one_at_a_time(pool, st
     # Most recently active first.
     assert projects[0]["repo"] == "example-org/other-repo"
 
-    paged = await store.conversation_queries.list_jobs(
+    paged = await job_store.conversation_queries.list_jobs(
         user_id="user-1", repo="example-org/other-repo"
     )
     assert [job["id"] for job in paged] == [other["id"]]
     # No filter still means every project.
-    assert len(await store.conversation_queries.list_jobs(user_id="user-1")) == 3
+    assert len(await job_store.conversation_queries.list_jobs(user_id="user-1")) == 3
 
 
-async def test_archived_threads_leave_the_active_project_tree(store: Storage):
+async def test_archived_threads_leave_the_active_project_tree(job_store: Storage):
     """A repo whose only thread is archived is not an active folder."""
-    job = await _create_job(store)
-    await store.conversation_commands.set_thread_archived(
+    job = await _create_job(job_store)
+    await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id="user-1", archived=True
     )
 
-    assert await store.conversation_queries.list_projects(user_id="user-1") == []
-    archived = await store.conversation_queries.list_projects(user_id="user-1", archived=True)
+    assert await job_store.conversation_queries.list_projects(user_id="user-1") == []
+    archived = await job_store.conversation_queries.list_projects(user_id="user-1", archived=True)
     assert [project["repo"] for project in archived] == ["example-org/example-repo"]
 
 
 async def test_archive_and_restore_filter_owned_threads_without_cancelling(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """One owned job id archives every turn without changing run state."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
     )
     assert child is not None
     foreign = await _create_job(
-        store,
+        job_store,
         user_id="user-2",
         repo="example-org/other-repo",
         task_prompt="unrelated task",
     )
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     assert claim["id"] == parent["id"]
 
-    archived = await store.conversation_commands.set_thread_archived(
+    archived = await job_store.conversation_commands.set_thread_archived(
         job_id=child["id"], user_id="user-1", archived=True
     )
 
     assert archived is not None
     assert archived["thread_id"] == parent["thread_id"]
     assert archived["archived_at"] is not None
-    archived_again = await store.conversation_commands.set_thread_archived(
+    archived_again = await job_store.conversation_commands.set_thread_archived(
         job_id=parent["id"], user_id="user-1", archived=True
     )
     assert archived_again == archived
-    archived_thread = await store.conversation_queries.get_thread_for_job(
+    archived_thread = await job_store.conversation_queries.get_thread_for_job(
         job_id=child["id"], user_id="user-1"
     )
     assert archived_thread["archived_at"] == archived["archived_at"]
-    assert await store.conversation_queries.list_jobs(user_id="user-1") == []
+    assert await job_store.conversation_queries.list_jobs(user_id="user-1") == []
     assert {
         job["id"]
-        for job in await store.conversation_queries.list_jobs(user_id="user-1", archived=True)
+        for job in await job_store.conversation_queries.list_jobs(user_id="user-1", archived=True)
     } == {
         parent["id"],
         child["id"],
     }
-    live_parent = await store.conversation_queries.get_job(parent["id"])
+    live_parent = await job_store.conversation_queries.get_job(parent["id"])
     assert live_parent is not None
     assert live_parent["state"] == "running"
     assert live_parent["cancel_requested"] is False
 
     assert (
-        await store.conversation_commands.set_thread_archived(
+        await job_store.conversation_commands.set_thread_archived(
             job_id=foreign["id"], user_id="user-1", archived=True
         )
         is None
     )
     assert (
-        await store.conversation_commands.set_thread_archived(
+        await job_store.conversation_commands.set_thread_archived(
             job_id="ajob_missing", user_id="user-1", archived=True
         )
         is None
     )
-    assert [job["id"] for job in await store.conversation_queries.list_jobs(user_id="user-2")] == [
-        foreign["id"]
-    ]
+    assert [
+        job["id"] for job in await job_store.conversation_queries.list_jobs(user_id="user-2")
+    ] == [foreign["id"]]
 
-    restored = await store.conversation_commands.set_thread_archived(
+    restored = await job_store.conversation_commands.set_thread_archived(
         job_id=parent["id"], user_id="user-1", archived=False
     )
 
     assert restored == {"thread_id": parent["thread_id"], "archived_at": None}
-    restored_thread = await store.conversation_queries.get_thread_for_job(
+    restored_thread = await job_store.conversation_queries.get_thread_for_job(
         job_id=parent["id"], user_id="user-1"
     )
     assert restored_thread["archived_at"] is None
-    assert await store.conversation_queries.list_jobs(user_id="user-1", archived=True) == []
-    assert {job["id"] for job in await store.conversation_queries.list_jobs(user_id="user-1")} == {
+    assert await job_store.conversation_queries.list_jobs(user_id="user-1", archived=True) == []
+    assert {
+        job["id"] for job in await job_store.conversation_queries.list_jobs(user_id="user-1")
+    } == {
         parent["id"],
         child["id"],
     }
 
 
 async def test_rename_persists_across_turns_and_search_without_changing_prompts(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """The canonical thread title survives reads, follow-ups, and owner isolation."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
     )
-    foreign = await _create_job(store, user_id="user-2")
+    foreign = await _create_job(job_store, user_id="user-2")
     title = "Renamed CSV conversation"
-    result = await store.conversation_commands.set_thread_title(
+    result = await job_store.conversation_commands.set_thread_title(
         job_id=child["id"], user_id="user-1", title=title
     )
     assert result == {"thread_id": parent["thread_id"], "title": title}
     for original in (parent, child):
-        job = await store.conversation_queries.get_job(original["id"])
+        job = await job_store.conversation_queries.get_job(original["id"])
         assert job["title"] == title
         assert job["task_prompt"] == original["task_prompt"]
-        thread = await store.conversation_queries.get_thread_for_job(
+        thread = await job_store.conversation_queries.get_thread_for_job(
             job_id=original["id"], user_id="user-1"
         )
         assert thread["title"] == title
         assert all(turn["title"] == title for turn in thread["jobs"])
     assert all(
         job["title"] == title
-        for job in await store.conversation_queries.list_jobs(user_id="user-1")
+        for job in await job_store.conversation_queries.list_jobs(user_id="user-1")
     )
-    conversations = await store.conversation_queries.list_conversations(
+    conversations = await job_store.conversation_queries.list_conversations(
         user_id="user-1", q="Renamed CSV"
     )
     assert [item["title"] for item in conversations["conversations"]] == [title]
     next_turn = await append_follow_up(
-        pool, parent_job_id=child["id"], user_id="user-1", prompt="one more change"
+        job_pool, parent_job_id=child["id"], user_id="user-1", prompt="one more change"
     )
     assert next_turn["title"] == title
     for job_id in (foreign["id"], "ajob_missing"):
         assert (
-            await store.conversation_commands.set_thread_title(
+            await job_store.conversation_commands.set_thread_title(
                 job_id=job_id, user_id="user-1", title="no"
             )
             is None
         )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", parent["thread_id"]
         )
     assert (
-        await store.conversation_commands.set_thread_title(
+        await job_store.conversation_commands.set_thread_title(
             job_id=parent["id"], user_id="user-1", title="no"
         )
         is None
@@ -2167,18 +2149,18 @@ async def test_rename_persists_across_turns_and_search_without_changing_prompts(
 
 
 async def test_pin_and_unpin_owned_threads_are_idempotent_and_reorder_lists(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A pin covers every turn and its project, while foreign jobs remain private."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="also update the docs"
     )
     assert child is not None
-    newer = await _create_job(store, repo="example-org/newer-repo")
-    foreign = await _create_job(store, user_id="user-2", repo="example-org/foreign")
-    async with pool.acquire() as conn:
+    newer = await _create_job(job_store, repo="example-org/newer-repo")
+    foreign = await _create_job(job_store, user_id="user-2", repo="example-org/foreign")
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET created_at = $2 WHERE id = $1",
             parent["id"],
@@ -2195,7 +2177,7 @@ async def test_pin_and_unpin_owned_threads_are_idempotent_and_reorder_lists(
             datetime(2026, 7, 3, tzinfo=UTC),
         )
 
-    pinned = await store.conversation_commands.set_thread_pinned(
+    pinned = await job_store.conversation_commands.set_thread_pinned(
         job_id=child["id"], user_id="user-1", pinned=True
     )
 
@@ -2203,15 +2185,15 @@ async def test_pin_and_unpin_owned_threads_are_idempotent_and_reorder_lists(
     assert pinned["thread_id"] == parent["thread_id"]
     assert pinned["pinned_at"] is not None
     assert (
-        await store.conversation_commands.set_thread_pinned(
+        await job_store.conversation_commands.set_thread_pinned(
             job_id=parent["id"], user_id="user-1", pinned=True
         )
         == pinned
     )
-    jobs = await store.conversation_queries.list_jobs(user_id="user-1")
+    jobs = await job_store.conversation_queries.list_jobs(user_id="user-1")
     assert [job["id"] for job in jobs] == [child["id"], parent["id"], newer["id"]]
     assert jobs[0]["pinned_at"] == jobs[1]["pinned_at"] == pinned["pinned_at"]
-    projects = await store.conversation_queries.list_projects(user_id="user-1")
+    projects = await job_store.conversation_queries.list_projects(user_id="user-1")
     assert [project["repo"] for project in projects] == [
         "example-org/example-repo",
         "example-org/newer-repo",
@@ -2219,46 +2201,48 @@ async def test_pin_and_unpin_owned_threads_are_idempotent_and_reorder_lists(
     assert projects[0]["pinned_count"] == 1
     assert projects[0]["pinned_at"] == pinned["pinned_at"]
     assert (
-        await store.conversation_commands.set_thread_pinned(
+        await job_store.conversation_commands.set_thread_pinned(
             job_id=foreign["id"], user_id="user-1", pinned=True
         )
         is None
     )
     assert (
-        await store.conversation_commands.set_thread_pinned(
+        await job_store.conversation_commands.set_thread_pinned(
             job_id="ajob_missing", user_id="user-1", pinned=True
         )
         is None
     )
 
-    unpinned = await store.conversation_commands.set_thread_pinned(
+    unpinned = await job_store.conversation_commands.set_thread_pinned(
         job_id=parent["id"], user_id="user-1", pinned=False
     )
 
     assert unpinned == {"thread_id": parent["thread_id"], "pinned_at": None}
-    assert [job["id"] for job in await store.conversation_queries.list_jobs(user_id="user-1")] == [
+    assert [
+        job["id"] for job in await job_store.conversation_queries.list_jobs(user_id="user-1")
+    ] == [
         newer["id"],
         child["id"],
         parent["id"],
     ]
     assert [
         project["repo"]
-        for project in await store.conversation_queries.list_projects(user_id="user-1")
+        for project in await job_store.conversation_queries.list_projects(user_id="user-1")
     ] == [
         "example-org/newer-repo",
         "example-org/example-repo",
     ]
 
 
-async def test_concurrent_follow_ups_form_one_linear_thread(pool, store: Storage):
+async def test_concurrent_follow_ups_form_one_linear_thread(job_pool, job_store: Storage):
     """The thread lock serializes simultaneous sends instead of forking."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     children = await asyncio.gather(
         append_follow_up(
-            pool, parent_job_id=parent["id"], user_id="user-1", prompt="first concurrent turn"
+            job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="first concurrent turn"
         ),
         append_follow_up(
-            pool, parent_job_id=parent["id"], user_id="user-1", prompt="second concurrent turn"
+            job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="second concurrent turn"
         ),
     )
     ordered = sorted(
@@ -2270,9 +2254,9 @@ async def test_concurrent_follow_ups_form_one_linear_thread(pool, store: Storage
     assert [job["state"] for job in ordered] == ["queued", "queued"]
 
 
-async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store: Storage):
+async def test_shared_queued_follow_up_runs_before_snapshot_publish(job_pool, job_store: Storage):
     """A queued live turn never waits for the asynchronous group publisher."""
-    parent, claim, sandbox = await _reserve_shared_chat(store)
+    parent, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": parent["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -2280,21 +2264,21 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-shared-waiting",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=parent["id"]
     )
     child = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id=parent["user_id"], prompt="already waiting"
+        job_pool, parent_job_id=parent["id"], user_id=parent["user_id"], prompt="already waiting"
     )
     assert child is not None and child["state"] == "queued"
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="other-worker",
             lease_ttl_seconds=60,
             host="shared-runner",
@@ -2302,7 +2286,7 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
         )
         is None
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=parent["id"],
@@ -2315,7 +2299,7 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
     # its attempt until its terminal transition commits.
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="other-worker",
             lease_ttl_seconds=60,
             host="shared-runner",
@@ -2323,7 +2307,7 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
         )
         is None
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -2331,11 +2315,11 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
         to_state="succeeded",
     )
 
-    released = await store.conversation_queries.get_job(child["id"])
+    released = await job_store.conversation_queries.get_job(child["id"])
     assert released is not None
     assert released["state"] == "queued"
     next_claim = await _claim(
-        store,
+        job_store,
         worker_id="other-worker",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -2344,25 +2328,25 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(pool, store:
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
-async def test_concurrent_claims_keep_queued_turns_in_order(pool, store: Storage):
+async def test_concurrent_claims_keep_queued_turns_in_order(job_pool, job_store: Storage):
     """SKIP LOCKED must never turn the next row in one chat into parallel work."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     first = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="second turn"
     )
     second = await append_follow_up(
-        pool, parent_job_id=parent["id"], user_id="user-1", prompt="third turn"
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="third turn"
     )
-    other = await _create_job(store, task_prompt="an independent chat")
+    other = await _create_job(job_store, task_prompt="an independent chat")
     assert first is not None and second is not None
     # Enroll before racing claims, so host registration is not the race under test.
-    await store.host_pool.register_host(
+    await job_store.host_pool.register_host(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
         slots_total=128,
         capabilities=_SHARED_HOST_CAPABILITIES,
     )
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         capabilities=_SHARED_HOST_CAPABILITIES,
         sandbox_image_digest="sha256:shared-image",
@@ -2371,7 +2355,7 @@ async def test_concurrent_claims_keep_queued_turns_in_order(pool, store: Storage
     async def race_claims() -> list[dict]:
         results = await asyncio.gather(
             *(
-                _claim(store, worker_id=f"worker-{number}", lease_ttl_seconds=60)
+                _claim(job_store, worker_id=f"worker-{number}", lease_ttl_seconds=60)
                 for number in range(8)
             )
         )
@@ -2380,9 +2364,9 @@ async def test_concurrent_claims_keep_queued_turns_in_order(pool, store: Storage
     claims = await race_claims()
     assert {claim["id"] for claim in claims} == {parent["id"], other["id"]}
     assert len(claims) == 2
-    assert (await store.host_pool.get_host(host="runner-a"))["slots_used"] == 2
+    assert (await job_store.host_pool.get_host(host="runner-a"))["slots_used"] == 2
     parent_claim = next(claim for claim in claims if claim["id"] == parent["id"])
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=parent["id"],
         attempt_id=parent_claim["attempt_id"],
         lease_generation=parent_claim["lease_generation"],
@@ -2392,7 +2376,7 @@ async def test_concurrent_claims_keep_queued_turns_in_order(pool, store: Storage
     )
     claims = await race_claims()
     assert len(claims) == 1 and claims[0]["id"] == first["id"]
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=first["id"],
         attempt_id=claims[0]["attempt_id"],
         lease_generation=claims[0]["lease_generation"],
@@ -2402,12 +2386,12 @@ async def test_concurrent_claims_keep_queued_turns_in_order(pool, store: Storage
     )
     claims = await race_claims()
     assert len(claims) == 1 and claims[0]["id"] == second["id"]
-    assert (await store.host_pool.get_host(host="runner-a"))["slots_used"] == 2
+    assert (await job_store.host_pool.get_host(host="runner-a"))["slots_used"] == 2
 
 
-async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(store: Storage):
-    job = await _create_job(store, task_prompt="archive-fenced work")
-    configured = await store.host_pool.set_sandbox_archive_settings(
+async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(job_store: Storage):
+    job = await _create_job(job_store, task_prompt="archive-fenced work")
+    configured = await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=0,
         settings={
             "enabled": True,
@@ -2424,8 +2408,8 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert configured is not None and configured["revision"] == 1
 
     # A legacy host cannot claim while the deployment requires archiving.
-    assert await _claim(store, worker_id="legacy", lease_ttl_seconds=60) is None
-    await store.host_pool.record_host_heartbeat(
+    assert await _claim(job_store, worker_id="legacy", lease_ttl_seconds=60) is None
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
@@ -2433,7 +2417,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
         sandbox_archive_settings_revision_reported=True,
     )
     # An old process cannot borrow the supporting sibling's mutable host row.
-    assert await _claim(store, worker_id="old-replica", lease_ttl_seconds=60) is None
+    assert await _claim(job_store, worker_id="old-replica", lease_ttl_seconds=60) is None
     replica = {
         **_shared_claim_attestation(),
         "runner_capabilities": [*_SHARED_HOST_CAPABILITIES],
@@ -2441,7 +2425,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     for revision in (None, 0, 2):
         assert (
             await _claim(
-                store,
+                job_store,
                 worker_id=f"wrong-revision-{revision}",
                 lease_ttl_seconds=60,
                 claim_attestation={
@@ -2453,15 +2437,15 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
         )
     exact = {**replica, "sandbox_archive_settings_applied_revision": 1}
     claim = await _claim(
-        store,
+        job_store,
         worker_id="current-replica",
         lease_ttl_seconds=60,
         claim_attestation=exact,
     )
     assert claim is not None and claim["id"] == job["id"]
 
-    next_job = await _create_job(store, task_prompt="archive revision changed")
-    next_policy = await store.host_pool.set_sandbox_archive_settings(
+    next_job = await _create_job(job_store, task_prompt="archive revision changed")
+    next_policy = await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=1,
         settings={
             "enabled": True,
@@ -2478,21 +2462,21 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert next_policy is not None and next_policy["revision"] == 2
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="prior-policy",
             lease_ttl_seconds=60,
             claim_attestation=exact,
         )
         is None
     )
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="runner-a-credential-hash",
         sandbox_archive_settings_applied_revision=2,
         sandbox_archive_settings_revision_reported=True,
     )
     current = await _claim(
-        store,
+        job_store,
         worker_id="next-policy",
         lease_ttl_seconds=60,
         claim_attestation={**replica, "sandbox_archive_settings_applied_revision": 2},
@@ -2500,49 +2484,49 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(s
     assert current is not None and current["id"] == next_job["id"]
 
 
-async def test_disabled_archive_policy_allows_legacy_host_and_replica(store: Storage):
-    job = await _create_job(store, task_prompt="archives disabled")
+async def test_disabled_archive_policy_allows_legacy_host_and_replica(job_store: Storage):
+    job = await _create_job(job_store, task_prompt="archives disabled")
 
-    claim = await _claim(store, worker_id="legacy", lease_ttl_seconds=60)
+    claim = await _claim(job_store, worker_id="legacy", lease_ttl_seconds=60)
 
     assert claim is not None and claim["id"] == job["id"]
 
 
 @pytest.mark.parametrize("parent_already_running", [False, True])
 async def test_cancelled_intermediate_turns_do_not_bypass_unfinished_ancestor(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
     parent_already_running: bool,
 ):
     """A terminal direct parent does not imply all previous turns are finished."""
-    parent = await _create_job(store)
+    parent = await _create_job(job_store)
     parent_claim = (
-        await _claim(store, worker_id="parent-worker", lease_ttl_seconds=60)
+        await _claim(job_store, worker_id="parent-worker", lease_ttl_seconds=60)
         if parent_already_running
         else None
     )
     children = []
     for number in range(3):
         child = await append_follow_up(
-            pool, parent_job_id=parent["id"], user_id="user-1", prompt=f"follow-up {number}"
+            job_pool, parent_job_id=parent["id"], user_id="user-1", prompt=f"follow-up {number}"
         )
         assert child is not None and child["state"] == "queued"
         children.append(child)
     for child in children[:2]:
         assert (
-            await store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
+            await job_store.attempt_commands.request_cancel(job_id=child["id"], user_id="user-1")
             == "cancelled"
         )
-    other = await _create_job(store, task_prompt="runnable behind blocked follow-ups")
+    other = await _create_job(job_store, task_prompt="runnable behind blocked follow-ups")
     if parent_claim is None:
-        parent_claim = await _claim(store, worker_id="parent-worker", lease_ttl_seconds=60)
+        parent_claim = await _claim(job_store, worker_id="parent-worker", lease_ttl_seconds=60)
     assert parent_claim is not None and parent_claim["id"] == parent["id"]
-    other_claim = await _claim(store, worker_id="other-worker", lease_ttl_seconds=60)
+    other_claim = await _claim(job_store, worker_id="other-worker", lease_ttl_seconds=60)
     assert other_claim is not None and other_claim["id"] == other["id"]
-    assert await _claim(store, worker_id="third-worker", lease_ttl_seconds=60) is None
-    assert (await store.conversation_queries.get_job(children[-1]["id"]))["state"] == "queued"
+    assert await _claim(job_store, worker_id="third-worker", lease_ttl_seconds=60) is None
+    assert (await job_store.conversation_queries.get_job(children[-1]["id"]))["state"] == "queued"
 
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=parent["id"],
         attempt_id=parent_claim["attempt_id"],
         lease_generation=parent_claim["lease_generation"],
@@ -2550,12 +2534,12 @@ async def test_cancelled_intermediate_turns_do_not_bypass_unfinished_ancestor(
         to_state="failed",
         detail="failed before sandbox admission",
     )
-    next_claim = await _claim(store, worker_id="third-worker", lease_ttl_seconds=60)
+    next_claim = await _claim(job_store, worker_id="third-worker", lease_ttl_seconds=60)
     assert next_claim is not None and next_claim["id"] == children[-1]["id"]
 
 
-async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, store: Storage):
-    parent, claim, sandbox = await _reserve_shared_chat(store)
+async def test_settlement_and_concurrent_follow_up_use_one_lock_order(job_pool, job_store: Storage):
+    parent, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": parent["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -2563,16 +2547,16 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, stor
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-lock-order",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=parent["id"]
     )
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "DROP TRIGGER IF EXISTS test_delay_membership_update "
             "ON agent_thread_sandbox_memberships"
@@ -2597,7 +2581,7 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, stor
         )
     try:
         settlement = asyncio.create_task(
-            store.sandbox.settle_thread_sandbox(
+            job_store.sandbox.settle_thread_sandbox(
                 **fence,
                 residency_generation=sandbox["residency_generation"],
                 job_id=parent["id"],
@@ -2610,7 +2594,7 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, stor
         await asyncio.sleep(0.05)
         follow_up = asyncio.create_task(
             append_follow_up(
-                pool,
+                job_pool,
                 parent_job_id=parent["id"],
                 user_id=parent["user_id"],
                 prompt="send while settlement holds its locks",
@@ -2621,7 +2605,7 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, stor
             timeout=3,
         )
     finally:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "DROP TRIGGER IF EXISTS test_delay_membership_update "
                 "ON agent_thread_sandbox_memberships"
@@ -2632,8 +2616,8 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(pool, stor
     assert child is not None and child["state"] == "queued"
 
 
-async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store: Storage):
-    parent, claim, sandbox = await _reserve_shared_chat(store)
+async def test_settlement_and_host_reconciliation_use_one_lock_order(job_pool, job_store: Storage):
+    parent, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": parent["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -2641,16 +2625,16 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-reconcile-lock-order",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=parent["id"]
     )
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "DROP TRIGGER IF EXISTS test_delay_membership_update "
             "ON agent_thread_sandbox_memberships"
@@ -2675,7 +2659,7 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store
         )
     try:
         settlement = asyncio.create_task(
-            store.sandbox.settle_thread_sandbox(
+            job_store.sandbox.settle_thread_sandbox(
                 **fence,
                 residency_generation=sandbox["residency_generation"],
                 job_id=parent["id"],
@@ -2687,7 +2671,7 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store
         )
         await asyncio.sleep(0.05)
         reconciliation = asyncio.create_task(
-            store.sandbox.reconcile_thread_sandbox_observation(
+            job_store.sandbox.reconcile_thread_sandbox_observation(
                 thread_id=parent["thread_id"],
                 host="shared-runner",
                 sandbox_id=sandbox["sandbox_id"],
@@ -2711,7 +2695,7 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store
             timeout=3,
         )
     finally:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "DROP TRIGGER IF EXISTS test_delay_membership_update "
                 "ON agent_thread_sandbox_memberships"
@@ -2723,11 +2707,11 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(pool, store
 
 
 async def test_stopped_reconciliation_locks_even_unreported_members_first(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    parent, _, sandbox = await _reserve_shared_chat(store)
-    async with pool.acquire() as conn:
+    parent, _, sandbox = await _reserve_shared_chat(job_store)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             UPDATE agent_thread_sandbox_memberships
@@ -2764,7 +2748,7 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
         )
 
     async def membership_then_group() -> None:
-        async with pool.acquire() as conn, conn.transaction():
+        async with job_pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "UPDATE agent_thread_sandbox_memberships "
                 "SET updated_at = NOW() WHERE thread_id = $1",
@@ -2779,7 +2763,7 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
         lifecycle = asyncio.create_task(membership_then_group())
         await asyncio.sleep(0.05)
         reconciliation = asyncio.create_task(
-            store.sandbox.reconcile_thread_sandbox_observation(
+            job_store.sandbox.reconcile_thread_sandbox_observation(
                 thread_id=parent["thread_id"],
                 host="shared-runner",
                 sandbox_id=sandbox["sandbox_id"],
@@ -2794,7 +2778,7 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
             timeout=3,
         )
     finally:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "DROP TRIGGER IF EXISTS test_delay_membership_update "
                 "ON agent_thread_sandbox_memberships"
@@ -2804,10 +2788,10 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
     assert reconciled == "stopped"
 
 
-async def test_claim_creates_fenced_attempt(store: Storage):
+async def test_claim_creates_fenced_attempt(job_store: Storage):
     """Claiming moves the job to running with attempt_no = generation = 1."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     assert claim["id"] == job["id"]
     assert claim["state"] == "running"
@@ -2815,15 +2799,15 @@ async def test_claim_creates_fenced_attempt(store: Storage):
     assert claim["lease_generation"] == 1
 
     # The job is no longer queued, so a second claim finds nothing.
-    assert await _claim(store, worker_id="w2", lease_ttl_seconds=60) is None
+    assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is None
 
 
-async def test_heartbeat_extends_and_fences(store: Storage):
+async def test_heartbeat_extends_and_fences(job_store: Storage):
     """Heartbeat succeeds with the right generation and fences the wrong one."""
-    await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
-    beat = await store.attempt_commands.heartbeat(
+    beat = await job_store.attempt_commands.heartbeat(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         lease_ttl_seconds=60,
@@ -2831,7 +2815,7 @@ async def test_heartbeat_extends_and_fences(store: Storage):
     assert beat["ok"] is True
     assert beat["cancel_requested"] is False
 
-    stale = await store.attempt_commands.heartbeat(
+    stale = await job_store.attempt_commands.heartbeat(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"] + 1,
         lease_ttl_seconds=60,
@@ -2841,14 +2825,14 @@ async def test_heartbeat_extends_and_fences(store: Storage):
 
 @pytest.mark.parametrize("operation", ["heartbeat", "transition", "release"])
 async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
-    pool, store: Storage, operation: str
+    job_pool, job_store: Storage, operation: str
 ):
     """A transaction snapshot from before expiry cannot revive a blocked attempt."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     attempt_id = int(claim["attempt_id"])
     generation = int(claim["lease_generation"])
-    async with pool.acquire() as setup:
+    async with job_pool.acquire() as setup:
         await setup.execute(
             "UPDATE agent_attempts "
             "SET lease_expires_at = clock_timestamp() + INTERVAL '400 milliseconds' "
@@ -2857,12 +2841,12 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
         )
 
     pending = None
-    async with pool.acquire() as blocker, blocker.transaction():
+    async with job_pool.acquire() as blocker, blocker.transaction():
         blocker_pid = await blocker.fetchval("SELECT pg_backend_pid()")
         await blocker.fetchval("SELECT id FROM agent_attempts WHERE id = $1 FOR UPDATE", attempt_id)
         if operation == "heartbeat":
             pending = asyncio.create_task(
-                store.attempt_commands.heartbeat(
+                job_store.attempt_commands.heartbeat(
                     attempt_id=attempt_id,
                     lease_generation=generation,
                     lease_ttl_seconds=60,
@@ -2870,7 +2854,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
             )
         elif operation == "transition":
             pending = asyncio.create_task(
-                store.attempt_commands.transition(
+                job_store.attempt_commands.transition(
                     job_id=job["id"],
                     attempt_id=attempt_id,
                     lease_generation=generation,
@@ -2880,7 +2864,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
             )
         else:
             pending = asyncio.create_task(
-                store.attempt_commands.release_claim(
+                job_store.attempt_commands.release_claim(
                     job_id=job["id"],
                     attempt_id=attempt_id,
                     lease_generation=generation,
@@ -2902,7 +2886,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
     assert pending is not None
     result = await asyncio.wait_for(pending, timeout=2)
     assert result == ({"ok": False} if operation == "heartbeat" else False)
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT status, lease_expires_at <= clock_timestamp() AS expired "
             "FROM agent_attempts WHERE id = $1",
@@ -2910,17 +2894,17 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
         )
     assert row["status"] == "running"
     assert row["expired"] is True
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "running"
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
 
 
-async def test_event_seq_and_global_cursor(store: Storage):
+async def test_event_seq_and_global_cursor(job_store: Storage):
     """Events get per-attempt seq 1..n and a strictly increasing global id."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
     ids = []
     for index in range(3):
-        event_id = await store.attempt_commands.append_event(
+        event_id = await job_store.attempt_commands.append_event(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             event_type="message",
@@ -2930,19 +2914,19 @@ async def test_event_seq_and_global_cursor(store: Storage):
         ids.append(event_id)
     assert ids == sorted(ids)
 
-    events = await store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
+    events = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
     assert [event["seq"] for event in events] == [1, 2, 3]
     assert [event["payload"]["index"] for event in events] == [0, 1, 2]
 
-    tail = await store.execution_queries.list_events_after(job_id=job["id"], after_id=ids[1])
+    tail = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=ids[1])
     assert [event["id"] for event in tail] == [ids[2]]
 
 
 async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
-    store: Storage,
+    job_store: Storage,
 ):
     """Old turn URLs cannot mutate while an activation or fork owns the chat."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -2951,35 +2935,35 @@ async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
         "activation_generation": sandbox["activation_generation"],
     }
 
-    assert await store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-retained-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
     )
-    assert await store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
+    assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
 
-    assert await store.attempt_commands.append_event(
+    assert await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="lifecycle",
         payload={"phase": "workspace_ready"},
     )
-    assert await store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
-    assert await store.attempt_commands.append_event(
+    assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
+    assert await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="lifecycle",
         payload={"phase": "workspace_finalizing"},
     )
-    assert await store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
+    assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
 
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -2987,22 +2971,22 @@ async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
         native_session_id="native-session-one",
         idle_timeout_seconds=1800,
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="succeeded",
     )
-    assert await store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
+    assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
 
 
-async def test_zombie_worker_is_fenced_out_after_reap(pool, store: Storage):
+async def test_zombie_worker_is_fenced_out_after_reap(job_pool, job_store: Storage):
     """After a reap, every write path of the old attempt is rejected."""
-    job = await _create_job(store)
-    old = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    old = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert (
-        await store.attempt_commands.append_event(
+        await job_store.attempt_commands.append_event(
             attempt_id=old["attempt_id"],
             lease_generation=old["lease_generation"],
             event_type="message",
@@ -3011,17 +2995,17 @@ async def test_zombie_worker_is_fenced_out_after_reap(pool, store: Storage):
         is not None
     )
 
-    await _expire_attempt(pool, store, old["attempt_id"])
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    await _expire_attempt(job_pool, job_store, old["attempt_id"])
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
     assert actions == [{"job_id": job["id"], "attempt_id": old["attempt_id"], "action": "queued"}]
 
     # The supersede is announced as an append-only control event.
-    events = await store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
+    events = await job_store.execution_queries.list_events_after(job_id=job["id"], after_id=0)
     assert events[-1]["event_type"] == "attempt_superseded"
     assert events[-1]["payload"]["reason"] == "lease_expired"
 
     # A new worker claims attempt 2 / generation 2.
-    new = await _claim(store, worker_id="w2", lease_ttl_seconds=60)
+    new = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60)
     assert new is not None
     assert new["attempt_no"] == 2
     assert new["lease_generation"] == 2
@@ -3032,14 +3016,16 @@ async def test_zombie_worker_is_fenced_out_after_reap(pool, store: Storage):
         "lease_generation": old["lease_generation"],
     }
     assert (
-        await store.attempt_commands.append_event(**zombie_kwargs, event_type="message", payload={})
+        await job_store.attempt_commands.append_event(
+            **zombie_kwargs, event_type="message", payload={}
+        )
         is None
     )
-    assert (await store.attempt_commands.heartbeat(**zombie_kwargs, lease_ttl_seconds=60))[
+    assert (await job_store.attempt_commands.heartbeat(**zombie_kwargs, lease_ttl_seconds=60))[
         "ok"
     ] is False
     assert (
-        await store.attempt_commands.transition(
+        await job_store.attempt_commands.transition(
             job_id=job["id"],
             **zombie_kwargs,
             from_states=("running",),
@@ -3049,7 +3035,7 @@ async def test_zombie_worker_is_fenced_out_after_reap(pool, store: Storage):
     )
     # The live attempt keeps working.
     assert (
-        await store.attempt_commands.append_event(
+        await job_store.attempt_commands.append_event(
             attempt_id=new["attempt_id"],
             lease_generation=new["lease_generation"],
             event_type="message",
@@ -3060,10 +3046,10 @@ async def test_zombie_worker_is_fenced_out_after_reap(pool, store: Storage):
 
 
 async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_fences(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3071,12 +3057,12 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-retained-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
     request = dict(
@@ -3087,11 +3073,11 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
         native_session_id="claude-session-one",
         idle_timeout_seconds=1800,
     )
-    original = await store.sandbox.settle_thread_sandbox(**request)
+    original = await job_store.sandbox.settle_thread_sandbox(**request)
     assert original is not None
 
     async def snapshot_state():
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             return (
                 await conn.fetchrow(
                     "SELECT workspace_epoch, idle_deadline FROM agent_sandboxes WHERE id = $1",
@@ -3103,7 +3089,7 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
             )
 
     before = await snapshot_state()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships "
             "SET residency_lease_expires_at = NOW() - INTERVAL '1 second' "
@@ -3124,13 +3110,13 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
             )
             == "hot"
         )
-    replay = await store.sandbox.settle_thread_sandbox(**request)
+    replay = await job_store.sandbox.settle_thread_sandbox(**request)
     assert replay is not None
     assert replay["native_session_id"] == original["native_session_id"]
     assert await snapshot_state() == before
     # A retry that cannot restate the locator still replays the recorded one;
     # the attempt, lease and activation fences already pin the boundary.
-    locator_free = await store.sandbox.settle_thread_sandbox(
+    locator_free = await job_store.sandbox.settle_thread_sandbox(
         **(request | {"native_session_id": None})
     )
     assert locator_free is not None
@@ -3143,20 +3129,20 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
         {"native_session_id": "a-different-session"},
         {"context_status": "restored"},
     ]:
-        assert await store.sandbox.settle_thread_sandbox(**(request | change)) is None
+        assert await job_store.sandbox.settle_thread_sandbox(**(request | change)) is None
     assert await snapshot_state() == before
 
 
 @pytest.mark.parametrize("operation", ["residency_record", "process", "admission", "settlement"])
 @pytest.mark.parametrize("lost_authority", ["expired", "superseded"])
 async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
     operation: str,
     lost_authority: str,
 ):
     """The status bit cannot outlive its clock or let an old generation write."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3164,27 +3150,27 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-residency-fence",
         context_status="new",
     )
     generation = sandbox["residency_generation"]
     if operation == "process":
-        assert await store.sandbox.record_thread_sandbox_process(
+        assert await job_store.sandbox.record_thread_sandbox_process(
             **fence,
             residency_generation=generation,
             process_generation=1,
         )
     if operation == "settlement":
-        assert await store.sandbox.admit_thread_sandbox_turn(
+        assert await job_store.sandbox.admit_thread_sandbox_turn(
             **fence,
             residency_generation=generation,
             job_id=job["id"],
         )
 
     if lost_authority == "expired":
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_thread_sandbox_memberships "
                 "SET residency_lease_expires_at = NOW() - INTERVAL '1 second' "
@@ -3192,7 +3178,7 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
                 job["thread_id"],
             )
     else:
-        replacement = await store.residency.establish_residency(
+        replacement = await job_store.residency.establish_residency(
             thread_id=job["thread_id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -3205,7 +3191,7 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
         assert replacement is not None and replacement["generation"] > generation
 
     if operation == "residency_record":
-        result = await store.sandbox.record_shared_thread_residency(
+        result = await job_store.sandbox.record_shared_thread_residency(
             thread_id=job["thread_id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -3214,21 +3200,21 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
         )
         assert result is False
     elif operation == "process":
-        result = await store.sandbox.record_thread_sandbox_process(
+        result = await job_store.sandbox.record_thread_sandbox_process(
             **fence,
             residency_generation=generation,
             process_generation=99,
         )
         assert result is False
     elif operation == "admission":
-        result = await store.sandbox.admit_thread_sandbox_turn(
+        result = await job_store.sandbox.admit_thread_sandbox_turn(
             **fence,
             residency_generation=generation,
             job_id=job["id"],
         )
         assert result is False
     else:
-        result = await store.sandbox.settle_thread_sandbox(
+        result = await job_store.sandbox.settle_thread_sandbox(
             **fence,
             residency_generation=generation,
             job_id=job["id"],
@@ -3238,7 +3224,7 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
         )
         assert result is None
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         member = await conn.fetchrow(
             "SELECT residency_status, residency_generation, process_generation, "
             "admitted_job_id, last_settled_job_id, active_attempt_id "
@@ -3260,11 +3246,11 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
 
 
 async def test_process_generation_cannot_move_backwards_or_release_a_newer_process(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A delayed report from process N cannot revoke already-recorded N+1."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3272,28 +3258,28 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-process-generation",
         context_status="new",
     )
     residency_generation = sandbox["residency_generation"]
-    assert await store.sandbox.record_thread_sandbox_process(
+    assert await job_store.sandbox.record_thread_sandbox_process(
         **fence,
         residency_generation=residency_generation,
         process_generation=3,
     )
-    assert not await store.sandbox.record_thread_sandbox_process(
+    assert not await job_store.sandbox.record_thread_sandbox_process(
         **fence,
         residency_generation=residency_generation,
         process_generation=2,
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence,
         residency_generation=residency_generation,
         job_id=job["id"],
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=residency_generation,
         job_id=job["id"],
@@ -3302,7 +3288,7 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
         idle_timeout_seconds=1800,
     )
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT process_generation FROM agent_thread_sandbox_memberships "
@@ -3321,7 +3307,7 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
         )
 
     assert (
-        await store.residency.release_shared_residency_if_quiescent(
+        await job_store.residency.release_shared_residency_if_quiescent(
             thread_id=job["thread_id"],
             generation=residency_generation,
             process_generation=2,
@@ -3330,7 +3316,7 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
         )
         is False
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         member = await conn.fetchrow(
             "SELECT process_generation, residency_status "
             "FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -3342,12 +3328,12 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
 
 @pytest.mark.parametrize("terminal_state", ["stopped", "lost"])
 async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
     terminal_state: str,
 ):
     """An equal receipt is idempotent, not authority to undo a later observation."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3356,7 +3342,7 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
         "activation_generation": sandbox["activation_generation"],
     }
     container_id = "container-equal-process-receipt"
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id=container_id,
         context_status="new",
@@ -3365,7 +3351,7 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
 
     async def observe(state: str, process_generation: int) -> None:
         assert (
-            await store.sandbox.reconcile_thread_sandbox_observation(
+            await job_store.sandbox.reconcile_thread_sandbox_observation(
                 thread_id=job["thread_id"],
                 host="runner-a",
                 sandbox_id=sandbox["sandbox_id"],
@@ -3389,7 +3375,7 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
     # first process receipt is still in flight. The equal receipt legitimately
     # completes STARTING -> LIVE.
     await observe("starting", 1)
-    assert await store.sandbox.record_thread_sandbox_process(
+    assert await job_store.sandbox.record_thread_sandbox_process(
         **fence,
         residency_generation=residency_generation,
         process_generation=1,
@@ -3399,12 +3385,12 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
     # the receipt must not resurrect it. A real replacement has a larger
     # generation and may still establish LIVE.
     await observe(terminal_state, 1)
-    assert not await store.sandbox.record_thread_sandbox_process(
+    assert not await job_store.sandbox.record_thread_sandbox_process(
         **fence,
         residency_generation=residency_generation,
         process_generation=1,
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         terminal = await conn.fetchrow(
             "SELECT process_generation, resident_state "
             "FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -3412,12 +3398,12 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
         )
     assert dict(terminal) == {"process_generation": 1, "resident_state": terminal_state}
 
-    assert await store.sandbox.record_thread_sandbox_process(
+    assert await job_store.sandbox.record_thread_sandbox_process(
         **fence,
         residency_generation=residency_generation,
         process_generation=2,
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         replacement = await conn.fetchrow(
             "SELECT process_generation, resident_state "
             "FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -3427,10 +3413,10 @@ async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
 
 
 async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3438,16 +3424,16 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    running = await store.sandbox.mark_thread_sandbox_running(
+    running = await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-retained-one",
         context_status="new",
     )
     assert running is not None
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    settled = await store.sandbox.settle_thread_sandbox(
+    settled = await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -3466,42 +3452,44 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
         "sandbox_generation": sandbox["generation"],
         "running": True,
     }
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=True,
     )
-    assert (await store.sandbox.thread_sandbox(thread_id=job["thread_id"]))["idle_deadline"] is None
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    assert (await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"]))[
+        "idle_deadline"
+    ] is None
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=False,
         idle_remaining_seconds=120,
     )
-    rearmed = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    rearmed = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert rearmed["idle_deadline"] > datetime.now(UTC)
 
     # A sandbox manager can restart between turns, reconstruct the immutable container
     # identity from Docker, and know no activation generation. A terminal that
     # wakes the stopped container must still promote the durable row and own
     # its idle clock, but only while no worker attempt owns it.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET idle_deadline = NOW() - INTERVAL '1 second' WHERE id = $1",
             sandbox["sandbox_id"],
         )
     observation["running"] = False
-    assert await store.sandbox.reconcile_thread_sandbox_observation(**observation) == "stopped"
+    assert await job_store.sandbox.reconcile_thread_sandbox_observation(**observation) == "stopped"
     observation["running"] = True
-    promoted = await store.sandbox.reconcile_thread_sandbox_observation(
+    promoted = await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=True,
     )
     assert promoted == "running"
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=False,
         idle_remaining_seconds=120,
     )
-    rearmed_after_restart = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    rearmed_after_restart = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert rearmed_after_restart["state"] == "running"
     assert rearmed_after_restart["idle_deadline"] > datetime.now(UTC)
 
@@ -3509,26 +3497,26 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
     # deadline, it reports activity as unknown. The control plane grants one
     # recovery window only; repeated healthy heartbeats must not keep an idle
     # container alive forever by moving that deadline forward.
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=True,
     )
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=None,
         idle_remaining_seconds=None,
     )
-    first_recovery = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    first_recovery = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert first_recovery["idle_deadline"] is not None
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=None,
         idle_remaining_seconds=None,
     )
-    second_recovery = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    second_recovery = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert second_recovery["idle_deadline"] == first_recovery["idle_deadline"]
 
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3536,7 +3524,7 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
         to_state="succeeded",
     )
 
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["state"] == "running"
     assert durable["active_attempt_id"] is None
@@ -3546,9 +3534,9 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
 
 
 async def test_retained_container_identity_cannot_be_replaced_or_reimaged(
-    store: Storage,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3557,7 +3545,7 @@ async def test_retained_container_identity_cannot_be_replaced_or_reimaged(
         "activation_generation": sandbox["activation_generation"],
     }
     assert (
-        await store.sandbox.mark_thread_sandbox_running(
+        await job_store.sandbox.mark_thread_sandbox_running(
             **fence,
             container_id="container-retained-one",
             context_status="new",
@@ -3565,7 +3553,7 @@ async def test_retained_container_identity_cannot_be_replaced_or_reimaged(
         is not None
     )
     assert (
-        await store.sandbox.mark_thread_sandbox_running(
+        await job_store.sandbox.mark_thread_sandbox_running(
             **fence,
             container_id="container-retained-replacement",
             context_status="new",
@@ -3573,7 +3561,7 @@ async def test_retained_container_identity_cannot_be_replaced_or_reimaged(
         is None
     )
     with pytest.raises(ValueError, match="immutable identity"):
-        await store.sandbox.reserve_thread_sandbox(
+        await job_store.sandbox.reserve_thread_sandbox(
             thread_id=job["thread_id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -3588,12 +3576,12 @@ async def test_retained_container_identity_cannot_be_replaced_or_reimaged(
 
 
 async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool_switch(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     original = await _claim(
-        store,
+        job_store,
         worker_id="w1",
         lease_ttl_seconds=60,
         host="runner-a",
@@ -3605,7 +3593,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         },
     )
     assert original is not None
-    sandbox = await store.sandbox.reserve_thread_sandbox(
+    sandbox = await job_store.sandbox.reserve_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=original["attempt_id"],
         lease_generation=original["lease_generation"],
@@ -3625,12 +3613,12 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-pinned",
         context_status="new",
     )
-    residency = await store.residency.establish_residency(
+    residency = await job_store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=original["attempt_id"],
         lease_generation=original["lease_generation"],
@@ -3641,10 +3629,10 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         ttl_seconds=1800,
     )
     assert residency is not None
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=residency["generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=residency["generation"],
         job_id=job["id"],
@@ -3652,7 +3640,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         native_session_id="session-pinned",
         idle_timeout_seconds=1800,
     )
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=original["attempt_id"],
         lease_generation=original["lease_generation"],
@@ -3664,29 +3652,29 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
     # only workspace and native state are still in runner-a's Docker layer.
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="enrol-runner-b",
             lease_ttl_seconds=60,
             host="runner-b",
         )
         is None
     )
-    assert await store.host_pool.set_active_runner_host(host="runner-b")
+    assert await job_store.host_pool.set_active_runner_host(host="runner-b")
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="continue",
     )
     assert child is not None and child["state"] == "queued"
 
-    _, active_host, _, retained_hosts = await store.host_pool.deployment_runner_pool()
+    _, active_host, _, retained_hosts = await job_store.host_pool.deployment_runner_pool()
     assert active_host == "runner-b"
     assert "runner-a" in retained_hosts
 
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="wrong-host",
             lease_ttl_seconds=60,
             host="runner-b",
@@ -3695,7 +3683,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
     )
 
     follow_up = await _claim(
-        store,
+        job_store,
         worker_id="w2",
         lease_ttl_seconds=60,
         host="runner-a",
@@ -3715,10 +3703,10 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
     assert follow_up["sandbox_image_digest"] == "sha256:original-image"
     assert follow_up["thread_sandbox"]["container_id"] == "container-pinned"
 
-    fresh = await _create_job(store, task_prompt="new chat after the host switch")
+    fresh = await _create_job(job_store, task_prompt="new chat after the host switch")
     assert (
         await _claim(
-            store,
+            job_store,
             worker_id="old-host-new-chat",
             lease_ttl_seconds=60,
             host="runner-a",
@@ -3726,7 +3714,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         is None
     )
     new_claim = await _claim(
-        store,
+        job_store,
         worker_id="selected-host-new-chat",
         lease_ttl_seconds=60,
         host="runner-b",
@@ -3735,12 +3723,12 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
 
 
 async def test_a_runner_of_the_previous_release_cannot_materialize_a_new_group(
-    store: Storage,
+    job_store: Storage,
 ):
-    fresh = await _create_job(store)
+    fresh = await _create_job(job_store)
 
     refused = await _claim(
-        store,
+        job_store,
         worker_id="previous-release-runner",
         lease_ttl_seconds=60,
         host="runner-a",
@@ -3748,15 +3736,15 @@ async def test_a_runner_of_the_previous_release_cannot_materialize_a_new_group(
     )
 
     assert refused is None
-    assert (await store.conversation_queries.get_job(fresh["id"]))["state"] == "queued"
-    claim = await _claim(store, worker_id="current-runner", lease_ttl_seconds=60)
+    assert (await job_store.conversation_queries.get_job(fresh["id"]))["state"] == "queued"
+    claim = await _claim(job_store, worker_id="current-runner", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == fresh["id"]
 
 
 async def test_failed_preadmission_activation_requests_an_immediate_stop(
-    store: Storage,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3765,7 +3753,7 @@ async def test_failed_preadmission_activation_requests_an_immediate_stop(
         "activation_generation": sandbox["activation_generation"],
     }
     assert (
-        await store.sandbox.mark_thread_sandbox_running(
+        await job_store.sandbox.mark_thread_sandbox_running(
             **fence,
             container_id="container-retained-one",
             context_status="new",
@@ -3773,7 +3761,7 @@ async def test_failed_preadmission_activation_requests_an_immediate_stop(
         is not None
     )
 
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         **fence,
         lost=False,
         detail="checkout failed",
@@ -3787,9 +3775,9 @@ async def test_failed_preadmission_activation_requests_an_immediate_stop(
 
 
 async def test_terminal_preadmission_container_without_locator_stops_member(
-    store: Storage,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3797,13 +3785,13 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-terminal-before-admission",
         context_status="new",
     )
 
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3812,7 +3800,7 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
         detail="runner exited before prompt admission",
     )
 
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["state"] == "stopping"
     assert durable["active_attempt_id"] is None
@@ -3823,11 +3811,11 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
 
 
 async def test_failed_preadmission_before_container_creation_can_be_reprovisioned(
-    store: Storage,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
 
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3849,8 +3837,8 @@ async def test_failed_preadmission_before_container_creation_can_be_reprovisione
 
 
 async def test_an_activation_whose_lease_lapsed_cannot_be_released_as_intact(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """Once the lease lapses the reaper decides, and it fails the activation closed.
 
@@ -3859,10 +3847,10 @@ async def test_an_activation_whose_lease_lapsed_cannot_be_released_as_intact(
     is safe. A release saying the opposite after the lapse was still accepted:
     it asked the attempt for nothing but its generation.
     """
-    job, claim, sandbox = await _reserve_retained_chat(store)
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3874,31 +3862,31 @@ async def test_an_activation_whose_lease_lapsed_cannot_be_released_as_intact(
     )
 
     assert abandoned is None
-    held = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    held = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert held is not None and held["active_attempt_id"] == claim["attempt_id"]
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
     assert [(action["attempt_id"], action["action"]) for action in actions] == [
         (claim["attempt_id"], "failed")
     ]
-    lost = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    lost = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert lost is not None and lost["context_status"] == "lost"
 
 
 async def test_invalid_context_before_admission_marks_chat_and_queued_turns_lost(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A missing native locator fails closed before any new prompt is sent."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="do not leave this turn waiting forever",
     )
     assert child is not None and child["state"] == "queued"
 
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3912,11 +3900,11 @@ async def test_invalid_context_before_admission_marks_chat_and_queued_turns_lost
     assert abandoned is not None
     assert abandoned["state"] == "lost"
     assert abandoned["context_status"] == "lost"
-    queued = await store.conversation_queries.get_job(child["id"])
+    queued = await job_store.conversation_queries.get_job(child["id"])
     assert queued["state"] == "failed"
     assert "lost the retained sandbox context" in queued["detail"]
     assert await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=child["id"],
         user_id=job["user_id"],
         prompt="still must not be accepted",
@@ -3924,11 +3912,11 @@ async def test_invalid_context_before_admission_marks_chat_and_queued_turns_lost
 
 
 async def test_failed_admitted_turn_fails_queued_follow_up(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A terminal job and a LOST context are different scheduling signals."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -3936,23 +3924,23 @@ async def test_failed_admitted_turn_fails_queued_follow_up(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-retained-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="this cannot run after an ambiguous turn",
     )
     assert child is not None and child["state"] == "queued"
 
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3961,21 +3949,21 @@ async def test_failed_admitted_turn_fails_queued_follow_up(
         detail="agent exited after prompt admission",
     )
 
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable["state"] == "stopping"
     assert durable["context_status"] == "lost"
     assert durable["idle_deadline"] is None
-    blocked = await store.conversation_queries.get_job(child["id"])
+    blocked = await job_store.conversation_queries.get_job(child["id"])
     assert blocked["state"] == "failed"
     assert "lost the retained sandbox context" in blocked["detail"]
 
 
 async def test_failed_preadmission_late_container_observation_is_stopped(
-    store: Storage,
+    job_store: Storage,
 ):
     """A Docker create that outran /running cannot become an immortal orphan."""
-    job, claim, sandbox = await _reserve_retained_chat(store)
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -3987,7 +3975,7 @@ async def test_failed_preadmission_late_container_observation_is_stopped(
     )
     assert abandoned is not None and abandoned["state"] == "provisioning"
 
-    recovered = await store.sandbox.reconcile_thread_sandbox_observation(
+    recovered = await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id="asbx_test",
@@ -4000,11 +3988,11 @@ async def test_failed_preadmission_late_container_observation_is_stopped(
     )
 
     assert recovered == "stopping"
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["container_id"] == "container-created-before-response-loss"
     assert durable["state"] == "stopping"
-    due = await due_stop(store.sandbox)(
+    due = await due_stop(job_store.sandbox)(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id="asbx_test",
@@ -4020,11 +4008,11 @@ async def test_failed_preadmission_late_container_observation_is_stopped(
 
 
 async def test_orphan_stop_fence_snapshots_every_shared_member_activation(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_shared_chat(store)
-    sibling = await _create_job(store, task_prompt="shared sibling")
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    sibling = await _create_job(job_store, task_prompt="shared sibling")
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4032,14 +4020,14 @@ async def test_orphan_stop_fence_snapshots_every_shared_member_activation(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    running = await store.sandbox.mark_thread_sandbox_running(
+    running = await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-orphan-fence",
         context_status="live",
     )
     assert running is not None
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (
@@ -4067,7 +4055,7 @@ async def test_orphan_stop_fence_snapshots_every_shared_member_activation(
             sandbox["sandbox_id"],
         )
 
-    due = await due_stop(store.sandbox)(
+    due = await due_stop(job_store.sandbox)(
         thread_id=job["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
@@ -4084,9 +4072,9 @@ async def test_orphan_stop_fence_snapshots_every_shared_member_activation(
 
 
 async def test_stopped_observation_normalizes_a_reported_restarting_member(
-    store: Storage,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4095,12 +4083,12 @@ async def test_stopped_observation_normalizes_a_reported_restarting_member(
         "activation_generation": sandbox["activation_generation"],
     }
     container_id = "container-stopped-restart-observation"
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id=container_id,
         context_status="new",
     )
-    abandoned = await store.sandbox.abandon_thread_sandbox(
+    abandoned = await job_store.sandbox.abandon_thread_sandbox(
         **fence,
         lost=False,
         detail="activation ended before a native locator was reported",
@@ -4115,10 +4103,10 @@ async def test_stopped_observation_normalizes_a_reported_restarting_member(
         "sandbox_generation": sandbox["generation"],
         "running": False,
     }
-    assert await store.sandbox.reconcile_thread_sandbox_observation(**observation) == "stopped"
+    assert await job_store.sandbox.reconcile_thread_sandbox_observation(**observation) == "stopped"
 
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await job_store.sandbox.reconcile_thread_sandbox_observation(
             **observation,
             members=[
                 {
@@ -4132,18 +4120,18 @@ async def test_stopped_observation_normalizes_a_reported_restarting_member(
         )
         is None
     )
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["state"] == "stopped"
     assert durable["resident_state"] == "stopped"
 
 
 async def test_expired_shared_admission_loses_only_that_member_and_residency(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """One ambiguous fork member cannot poison its siblings or keep spending."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4151,12 +4139,12 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-shared-one",
         context_status="new",
     )
-    residency = await store.residency.establish_residency(
+    residency = await job_store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -4167,28 +4155,28 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
         ttl_seconds=1800,
     )
     assert residency is not None
-    assert await store.sandbox.record_shared_thread_residency(
+    assert await job_store.sandbox.record_shared_thread_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         sandbox_id=sandbox["sandbox_id"],
         residency_generation=residency["generation"],
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence,
         residency_generation=residency["generation"],
         job_id=job["id"],
     )
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="must not run after an ambiguous shared turn",
     )
     assert child is not None and child["state"] == "queued"
 
-    sibling = await _create_job(store, task_prompt="independent fork sibling")
-    async with pool.acquire() as conn:
+    sibling = await _create_job(job_store, task_prompt="independent fork sibling")
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_thread_sandbox_memberships (
@@ -4200,9 +4188,9 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
             sibling["thread_id"],
             sandbox["sandbox_id"],
         )
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert actions == [
         {
@@ -4216,8 +4204,8 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
             },
         }
     ]
-    failed = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
-    surviving = await store.sandbox.thread_sandbox(thread_id=sibling["thread_id"])
+    failed = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    surviving = await job_store.sandbox.thread_sandbox(thread_id=sibling["thread_id"])
     assert failed is not None and surviving is not None
     assert failed["native_state"] == "lost"
     assert failed["context_status"] == "lost"
@@ -4229,8 +4217,8 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
     assert surviving["resident_state"] == "live"
     assert surviving["state"] == "running"
     assert surviving["idle_deadline"] is not None
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "failed"
-    async with pool.acquire() as conn:
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "failed"
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT residency_status FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -4241,7 +4229,7 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
 
     # A late host census can report the orphan process, but LOST is durable
     # and may not be promoted back to LIVE by observation alone.
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
@@ -4260,18 +4248,18 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
             }
         ],
     )
-    still_lost = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    still_lost = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert still_lost is not None
     assert still_lost["resident_state"] == "lost"
     assert still_lost["native_state"] == "lost"
 
 
 async def test_expired_shared_finalization_preserves_its_settled_context(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
     """A settled prompt is never replayed, and its follow-up still waits its turn."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4279,15 +4267,15 @@ async def test_expired_shared_finalization_preserves_its_settled_context(
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence,
         container_id="container-shared-one",
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await job_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -4297,18 +4285,18 @@ async def test_expired_shared_finalization_preserves_its_settled_context(
         base_sha=job["base_sha"],
     )
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="continue from the settled shared context",
     )
     assert child is not None and child["state"] == "queued"
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert actions == [{"job_id": job["id"], "attempt_id": claim["attempt_id"], "action": "failed"}]
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["native_state"] == "ready"
     assert durable["context_status"] == "live"
@@ -4317,14 +4305,14 @@ async def test_expired_shared_finalization_preserves_its_settled_context(
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is not None
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
 
 
 async def test_expired_job_finalization_preserves_an_already_settled_context(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4333,24 +4321,24 @@ async def test_expired_job_finalization_preserves_an_already_settled_context(
         "activation_generation": sandbox["activation_generation"],
     }
     assert (
-        await store.sandbox.mark_thread_sandbox_running(
+        await job_store.sandbox.mark_thread_sandbox_running(
             **fence,
             container_id="container-retained-one",
             context_status="new",
         )
         is not None
     )
-    assert await store.attempt_commands.record_continuity_mode(
+    assert await job_store.attempt_commands.record_continuity_mode(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         mode=None,
         context_status="new",
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
     assert (
-        await store.sandbox.settle_thread_sandbox(
+        await job_store.sandbox.settle_thread_sandbox(
             **fence,
             residency_generation=sandbox["residency_generation"],
             job_id=job["id"],
@@ -4361,38 +4349,38 @@ async def test_expired_job_finalization_preserves_an_already_settled_context(
         is not None
     )
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="continue from the already-settled context",
     )
     assert child is not None and child["state"] == "queued"
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert actions == [{"job_id": job["id"], "attempt_id": claim["attempt_id"], "action": "failed"}]
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["state"] == "running"
     assert durable["context_status"] == "new"
     assert durable["last_settled_job_id"] == job["id"]
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is not None
-    assert (await store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
+    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
         "context_status"
     ] == "new"
-    failed = await store.conversation_queries.get_job(job["id"])
+    failed = await job_store.conversation_queries.get_job(job["id"])
     assert failed["state"] == "failed"
     assert "prompt was not replayed" in failed["detail"]
-    assert (await store.conversation_queries.get_job(child["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
 
 
 async def test_expired_retained_admission_fails_closed_instead_of_replaying(
-    pool,
-    store: Storage,
+    job_pool,
+    job_store: Storage,
 ):
-    job, claim, sandbox = await _reserve_retained_chat(store)
+    job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4401,26 +4389,26 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
         "activation_generation": sandbox["activation_generation"],
     }
     assert (
-        await store.sandbox.mark_thread_sandbox_running(
+        await job_store.sandbox.mark_thread_sandbox_running(
             **fence,
             container_id="container-retained-one",
             context_status="new",
         )
         is not None
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
     child = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="must not run after an expired admitted turn",
     )
     assert child is not None and child["state"] == "queued"
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert actions == [
         {
@@ -4434,22 +4422,22 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
             },
         }
     ]
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "failed"
-    durable = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "failed"
+    durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
     assert durable["state"] == "stopping"
     assert durable["context_status"] == "lost"
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is None
-    assert (await store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
+    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
         "context_status"
     ] == "lost"
-    failed_child = await store.conversation_queries.get_job(child["id"])
+    failed_child = await job_store.conversation_queries.get_job(child["id"])
     assert failed_child["state"] == "failed"
     assert "lost the retained sandbox context" in failed_child["detail"]
 
-    observed = await store.sandbox.reconcile_thread_sandbox_observation(
+    observed = await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
@@ -4469,12 +4457,12 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
         terminal_count=0,
     )
     assert observed == "stopping"
-    durable_after_observation = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable_after_observation = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable_after_observation is not None
     assert durable_after_observation["state"] == "stopping"
     assert durable_after_observation["context_status"] == "lost"
     assert durable_after_observation["idle_deadline"] is None
-    due = await due_stop(store.sandbox)(
+    due = await due_stop(job_store.sandbox)(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
@@ -4488,7 +4476,7 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
         job["thread_id"]: sandbox["activation_generation"]
     }
 
-    stopped = await store.sandbox.reconcile_thread_sandbox_observation(
+    stopped = await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
@@ -4508,13 +4496,13 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
         terminal_count=0,
     )
     assert stopped == "stopped"
-    durable_stopped = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable_stopped = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable_stopped is not None
     assert durable_stopped["state"] == "stopped"
     assert durable_stopped["context_status"] == "lost"
     assert durable_stopped["active_attempt_id"] is None
     assert durable_stopped["idle_deadline"] is None
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT active_operation_count FROM agent_sandboxes WHERE id=$1",
@@ -4523,7 +4511,7 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
             == 0
         )
 
-    replayed = await store.sandbox.reconcile_thread_sandbox_observation(
+    replayed = await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
@@ -4543,12 +4531,12 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
         terminal_count=0,
     )
     assert replayed is None
-    durable_replayed = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    durable_replayed = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable_replayed is not None
     assert durable_replayed["state"] == "stopped"
     assert durable_replayed["context_status"] == "lost"
     assert (
-        await due_stop(store.sandbox)(
+        await due_stop(job_store.sandbox)(
             thread_id=job["thread_id"],
             host="runner-a",
             sandbox_id=sandbox["sandbox_id"],
@@ -4559,43 +4547,45 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     )
 
 
-async def test_reap_fails_job_after_max_attempts(pool, store: Storage):
+async def test_reap_fails_job_after_max_attempts(job_pool, job_store: Storage):
     """Exhausting the attempt budget fails the job instead of requeueing."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=1)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=1)
     assert actions[0]["action"] == "failed"
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "failed"
     assert "exhausted" in fetched["detail"]
-    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
-    assert await store.sandbox.mark_terminal_resume_complete(job_id=job["id"]) is True
-    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == []
+    assert [row["id"] for row in await job_store.sandbox.terminal_resume_page()] == [job["id"]]
+    assert await job_store.sandbox.mark_terminal_resume_complete(job_id=job["id"]) is True
+    assert [row["id"] for row in await job_store.sandbox.terminal_resume_page()] == []
 
 
-async def test_cancel_queued_and_running(store: Storage):
+async def test_cancel_queued_and_running(job_store: Storage):
     """Queued jobs cancel immediately; running jobs cancel via the worker."""
-    queued = await _create_job(store)
-    assert await store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
-    assert (await store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
-    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [queued["id"]]
-    assert await store.sandbox.mark_terminal_resume_complete(job_id=queued["id"]) is True
+    queued = await _create_job(job_store)
+    assert await job_store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
+    assert [row["id"] for row in await job_store.sandbox.terminal_resume_page()] == [queued["id"]]
+    assert await job_store.sandbox.mark_terminal_resume_complete(job_id=queued["id"]) is True
 
     # Owner scoping: the wrong user cannot cancel.
-    running = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    running = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert (
-        await store.attempt_commands.request_cancel(job_id=running["id"], user_id="someone-else")
+        await job_store.attempt_commands.request_cancel(
+            job_id=running["id"], user_id="someone-else"
+        )
         is None
     )
 
     assert (
-        await store.attempt_commands.request_cancel(job_id=running["id"], user_id="user-1")
+        await job_store.attempt_commands.request_cancel(job_id=running["id"], user_id="user-1")
         == "running"
     )
-    beat = await store.attempt_commands.heartbeat(
+    beat = await job_store.attempt_commands.heartbeat(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         lease_ttl_seconds=60,
@@ -4605,7 +4595,7 @@ async def test_cancel_queued_and_running(store: Storage):
 
     # The worker performs the fenced terminal transition.
     assert (
-        await store.attempt_commands.transition(
+        await job_store.attempt_commands.transition(
             job_id=running["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -4614,49 +4604,49 @@ async def test_cancel_queued_and_running(store: Storage):
         )
         is True
     )
-    assert (await store.conversation_queries.get_job(running["id"]))["state"] == "cancelled"
+    assert (await job_store.conversation_queries.get_job(running["id"]))["state"] == "cancelled"
 
     # Cancelling a terminal job is a no-op that reports the state.
-    assert await store.attempt_commands.request_cancel(job_id=running["id"]) == "cancelled"
+    assert await job_store.attempt_commands.request_cancel(job_id=running["id"]) == "cancelled"
 
 
-async def test_model_credential_follows_the_fence(pool, store: Storage):
+async def test_model_credential_follows_the_fence(job_pool, job_store: Storage):
     """A worker token buys inference only while its attempt owns the job.
 
     This is the revocation mechanism for the sandbox's model access: there is
     no key to revoke, so the checks that matter are that a live fence resolves
     and that every way of losing the fence stops resolving.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
 
-    identity = await store.credential_queries.resolve_model_credential(**fence)
+    identity = await job_store.credential_queries.resolve_model_credential(**fence)
     assert identity is not None
     assert identity["user_id"] == "user-1"
 
     # A different generation never resolves.
     assert (
-        await store.credential_queries.resolve_model_credential(
+        await job_store.credential_queries.resolve_model_credential(
             job_id=job["id"], attempt_id=claim["attempt_id"], lease_generation=99
         )
         is None
     )
 
     # Lease expiry alone stops it, even before the reaper runs.
-    await _expire_attempt(pool, store, claim["attempt_id"])
-    assert await store.credential_queries.resolve_model_credential(**fence) is None
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
+    assert await job_store.credential_queries.resolve_model_credential(**fence) is None
 
     # After the reap the new attempt resolves and the old one stays dead.
-    await store.attempt_commands.reap_expired(max_attempts=3)
-    retry = await _claim(store, worker_id="w2", lease_ttl_seconds=60)
-    assert await store.credential_queries.resolve_model_credential(**fence) is None
+    await job_store.attempt_commands.reap_expired(max_attempts=3)
+    retry = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60)
+    assert await job_store.credential_queries.resolve_model_credential(**fence) is None
     assert (
-        await store.credential_queries.resolve_model_credential(
+        await job_store.credential_queries.resolve_model_credential(
             job_id=job["id"],
             attempt_id=retry["attempt_id"],
             lease_generation=retry["lease_generation"],
@@ -4665,28 +4655,30 @@ async def test_model_credential_follows_the_fence(pool, store: Storage):
     )
 
 
-async def test_model_credential_dies_with_a_terminal_job(pool, store: Storage):
+async def test_model_credential_dies_with_a_terminal_job(job_pool, job_store: Storage):
     """Finishing the job stops its token from buying more inference."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
-    assert await store.credential_queries.resolve_model_credential(**fence) is not None
+    assert await job_store.credential_queries.resolve_model_credential(**fence) is not None
 
-    await _settled(pool, store, fence["job_id"])
-    await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
-    assert await store.credential_queries.resolve_model_credential(**fence) is None
+    await _settled(job_pool, job_store, fence["job_id"])
+    await job_store.attempt_commands.transition(
+        **fence, from_states=("running",), to_state="succeeded"
+    )
+    assert await job_store.credential_queries.resolve_model_credential(**fence) is None
 
 
 @pytest.mark.parametrize("users_surface", ["absent", "unrelated", "unreadable", "other_profile"])
 async def test_model_credential_uses_only_agent_owned_metadata(
-    pool, store: Storage, users_surface: str
+    job_pool, job_store: Storage, users_surface: str
 ):
     """Local objects named users cannot change or break fenced MCP resolution."""
-    connection = await store.mcp.create_mcp_connection(
+    connection = await job_store.mcp.create_mcp_connection(
         user_id="user-1",
         label="Docs",
         transport="streamable-http",
@@ -4698,7 +4690,7 @@ async def test_model_credential_uses_only_agent_owned_metadata(
         template="docs",
     )
     job = await _create_job(
-        store,
+        job_store,
         mcp_bindings=[
             {
                 "connection_id": int(connection["id"]),
@@ -4711,13 +4703,13 @@ async def test_model_credential_uses_only_agent_owned_metadata(
             }
         ],
     )
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         transaction = conn.transaction()
         await transaction.start()
         try:
@@ -4817,7 +4809,7 @@ async def test_model_credential_uses_only_agent_owned_metadata(
             await transaction.rollback()
 
 
-async def test_an_expired_lease_is_dead_before_the_reaper_runs(pool, store: Storage):
+async def test_an_expired_lease_is_dead_before_the_reaper_runs(job_pool, job_store: Storage):
     """Expiry must take effect immediately, not when the reaper next passes.
 
     Previously every fenced write checked only generation and status, so a
@@ -4825,37 +4817,40 @@ async def test_an_expired_lease_is_dead_before_the_reaper_runs(pool, store: Stor
     lease ran out — it could renew, write events, or finish the job. The
     reaper is a cleanup mechanism, not the thing that revokes.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
     # Everything works while the lease is live.
     assert (
-        await store.attempt_commands.append_event(**fence, event_type="message", payload={})
+        await job_store.attempt_commands.append_event(**fence, event_type="message", payload={})
         is not None
     )
 
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
     # Deliberately do NOT run the reaper.
 
-    assert (await store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=60))["ok"] is False
+    assert (await job_store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=60))[
+        "ok"
+    ] is False
     assert (
-        await store.attempt_commands.append_event(**fence, event_type="message", payload={}) is None
+        await job_store.attempt_commands.append_event(**fence, event_type="message", payload={})
+        is None
     )
     assert (
-        await store.attempt_commands.transition(
+        await job_store.attempt_commands.transition(
             job_id=job["id"], **fence, from_states=("running",), to_state="succeeded"
         )
         is False
     )
     # And the job is untouched: still running with no terminal state.
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "running"
 
 
-async def test_a_released_claim_costs_no_retry(pool, store: Storage):
+async def test_a_released_claim_costs_no_retry(job_pool, job_store: Storage):
     """A claim the platform gave up on must not spend the job's retry budget.
 
     The regression this pins: the budget was read off ``attempt_no``, which
@@ -4864,51 +4859,51 @@ async def test_a_released_claim_costs_no_retry(pool, store: Storage):
     an agent ever having started — while the whole point of releasing the claim
     is that the job never got its turn.
     """
-    job = await _create_job(store)
+    job = await _create_job(job_store)
 
     # Three claims the platform abandons before the agent starts.
     for _ in range(3):
-        claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+        claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
         assert claim is not None, "a released job must be claimable again"
-        assert await store.attempt_commands.release_claim(
+        assert await job_store.attempt_commands.release_claim(
             job_id=job["id"], attempt_id=claim["attempt_id"]
         )
-        assert (await store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+        assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
 
     # The budget is untouched: a real attempt still gets to run and be reaped.
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    await _expire_attempt(pool, store, claim["attempt_id"])
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    await _expire_attempt(job_pool, job_store, claim["attempt_id"])
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert actions[0]["action"] == "queued", "aborted claims must not count as attempts"
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
 
 
-async def test_delayed_credential_retry_does_not_block_later_jobs(pool, store: Storage):
+async def test_delayed_credential_retry_does_not_block_later_jobs(job_pool, job_store: Storage):
     """A single executor can serve another owner while credentials recover."""
-    oldest = await _create_job(store)
-    later = await _create_job(store, user_id="another-owner")
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    oldest = await _create_job(job_store)
+    later = await _create_job(job_store, user_id="another-owner")
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim["id"] == oldest["id"]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_runner_hosts SET slots_total=1 WHERE host='runner-a'")
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=oldest["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         retry_after_seconds=3600,
     )
-    other = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    other = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert other["id"] == later["id"]
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=later["id"],
         attempt_id=other["attempt_id"],
         lease_generation=other["lease_generation"],
         from_states=("running",),
         to_state="failed",
     )
-    assert await _claim(store, worker_id="w1", lease_ttl_seconds=60) is None
-    async with pool.acquire() as conn:
+    assert await _claim(job_store, worker_id="w1", lease_ttl_seconds=60) is None
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT count(*) FROM agent_attempts WHERE job_id=$1 AND status<>'aborted'",
@@ -4920,34 +4915,36 @@ async def test_delayed_credential_retry_does_not_block_later_jobs(pool, store: S
             "UPDATE agent_jobs SET claim_retry_at=NOW()-INTERVAL '1 second' WHERE id=$1",
             oldest["id"],
         )
-    retry = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    retry = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert retry["id"] == oldest["id"]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval("SELECT claim_retry_at FROM agent_jobs WHERE id=$1", oldest["id"])
             is None
         )
 
 
-async def test_cancel_during_a_delayed_claim_release_finishes_cancelled(pool, store: Storage):
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    await store.attempt_commands.request_cancel(job_id=job["id"])
-    assert await store.attempt_commands.release_claim(
+async def test_cancel_during_a_delayed_claim_release_finishes_cancelled(
+    job_pool, job_store: Storage
+):
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    await job_store.attempt_commands.request_cancel(job_id=job["id"])
+    assert await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         retry_after_seconds=3600,
     )
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
-    async with pool.acquire() as conn:
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval("SELECT claim_retry_at FROM agent_jobs WHERE id=$1", job["id"])
             is None
         )
 
 
-async def test_an_admitted_turn_is_never_handed_back_to_the_queue(store: Storage):
+async def test_an_admitted_turn_is_never_handed_back_to_the_queue(job_store: Storage):
     """The guard that keeps a user's instruction from running twice.
 
     A host returns a turn it could not start, and the only thing standing
@@ -4957,7 +4954,7 @@ async def test_an_admitted_turn_is_never_handed_back_to_the_queue(store: Storage
     prompt has been admitted to the CLI, the lease and the retained-session
     rules decide, and they may end the conversation rather than repeat it.
     """
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -4965,14 +4962,14 @@ async def test_an_admitted_turn_is_never_handed_back_to_the_queue(store: Storage
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await job_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="release-guard-container", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
 
-    released = await store.attempt_commands.release_claim(
+    released = await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -4981,19 +4978,19 @@ async def test_an_admitted_turn_is_never_handed_back_to_the_queue(store: Storage
 
     assert released is False
     # Nothing moved: the attempt is still the live one and the job still running.
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "running"
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
 
 
-async def test_a_turn_reserved_but_not_admitted_can_still_be_handed_back(store: Storage):
+async def test_a_turn_reserved_but_not_admitted_can_still_be_handed_back(job_store: Storage):
     """The window the release exists for, and the line it stops at.
 
     A sandbox reserved for a turn is not the turn having started — the prompt
     has not reached the CLI — so this is exactly the case a host that failed to
     start its child is in, and requeueing costs the user nothing.
     """
-    job, claim, _sandbox = await _reserve_shared_chat(store)
+    job, claim, _sandbox = await _reserve_shared_chat(job_store)
 
-    released = await store.attempt_commands.release_claim(
+    released = await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -5001,10 +4998,10 @@ async def test_a_turn_reserved_but_not_admitted_can_still_be_handed_back(store: 
     )
 
     assert released is True
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
 
 
-async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(store: Storage):
+async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(job_store: Storage):
     """The aborted attempt takes its activation of the chat's member with it.
 
     A claim handed back because its credentials could not be prepared may
@@ -5013,26 +5010,26 @@ async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(st
     clears once the attempt is no longer running: every later reservation
     of the chat was refused, and its group never counted as idle.
     """
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
 
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
     )
 
-    member = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    member = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert member is not None
     assert (member["active_attempt_id"], member["resident_state"]) == (None, "stopped")
     retry = await _claim(
-        store,
+        job_store,
         worker_id="shared-worker",
         lease_ttl_seconds=60,
         host="shared-runner",
         host_credential_hash="test-credential-hash",
     )
     assert retry is not None and retry["id"] == job["id"]
-    reserved = await store.sandbox.reserve_thread_sandbox(
+    reserved = await job_store.sandbox.reserve_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=retry["attempt_id"],
         lease_generation=retry["lease_generation"],
@@ -5048,70 +5045,72 @@ async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(st
     assert reserved["active_attempt_id"] == retry["attempt_id"]
 
 
-async def test_a_release_records_the_reason_it_was_given(store: Storage):
+async def test_a_release_records_the_reason_it_was_given(job_store: Storage):
     """'This host cannot start turns' is what the trail is read for."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
-    await store.attempt_commands.release_claim(
+    await job_store.attempt_commands.release_claim(
         job_id=job["id"], attempt_id=claim["attempt_id"], reason="launch_failed"
     )
 
-    events = await store.execution_queries.list_events_after(job_id=job["id"])
+    events = await job_store.execution_queries.list_events_after(job_id=job["id"])
     aborted = [e for e in events if e["event_type"] == "attempt_aborted"]
     assert aborted and aborted[0]["payload"]["reason"] == "launch_failed"
 
 
-async def test_releasing_records_why_rather_than_erasing_the_attempt(store: Storage):
+async def test_releasing_records_why_rather_than_erasing_the_attempt(job_store: Storage):
     """History stays append-only: the abandoned attempt is marked, not deleted."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
-    await store.attempt_commands.release_claim(job_id=job["id"], attempt_id=claim["attempt_id"])
+    await job_store.attempt_commands.release_claim(job_id=job["id"], attempt_id=claim["attempt_id"])
 
-    events = await store.execution_queries.list_events_after(job_id=job["id"])
+    events = await job_store.execution_queries.list_events_after(job_id=job["id"])
     aborted = [e for e in events if e["event_type"] == "attempt_aborted"]
     assert aborted, "an operator must be able to see the platform dropped this one"
     assert aborted[0]["attempt_id"] == claim["attempt_id"]
 
 
-async def test_releasing_a_job_that_moved_on_is_a_no_op(store: Storage):
+async def test_releasing_a_job_that_moved_on_is_a_no_op(job_store: Storage):
     """A late release must never drag a running job back to the queue."""
-    job = await _create_job(store)
-    first = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    await store.attempt_commands.release_claim(job_id=job["id"], attempt_id=first["attempt_id"])
-    second = await _claim(store, worker_id="w2", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    first = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    await job_store.attempt_commands.release_claim(job_id=job["id"], attempt_id=first["attempt_id"])
+    second = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60)
 
     # The first attempt is already finished, so releasing it again changes nothing.
     assert (
-        await store.attempt_commands.release_claim(job_id=job["id"], attempt_id=first["attempt_id"])
+        await job_store.attempt_commands.release_claim(
+            job_id=job["id"], attempt_id=first["attempt_id"]
+        )
         is False
     )
 
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "running"
     assert fetched["current_attempt_id"] == second["attempt_id"]
 
 
-async def test_releasing_with_the_wrong_generation_is_refused(store: Storage):
+async def test_releasing_with_the_wrong_generation_is_refused(job_store: Storage):
     """The weakest fence in the store was this one; it now matches the others.
 
     Releasing a claim returns the job to the queue, so an unfenced release is a
     way to yank a job out from under the attempt that legitimately holds it.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
     assert (
-        await store.attempt_commands.release_claim(
+        await job_store.attempt_commands.release_claim(
             job_id=job["id"], attempt_id=claim["attempt_id"], lease_generation=999
         )
         is False
     )
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "running"
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
 
     assert (
-        await store.attempt_commands.release_claim(
+        await job_store.attempt_commands.release_claim(
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -5120,26 +5119,26 @@ async def test_releasing_with_the_wrong_generation_is_refused(store: Storage):
     )
 
 
-async def test_a_release_writes_its_event_into_the_right_job(store: Storage):
+async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage):
     """agent_job_events.job_id has no foreign key, so a mismatched pair would land
     a control event in another job's stream — possibly another tenant's."""
-    victim = await _create_job(store)
-    target = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    victim = await _create_job(job_store)
+    target = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
     # Deliberately name the wrong job alongside the real attempt id.
     wrong = victim["id"] if claim["id"] != victim["id"] else target["id"]
-    await store.attempt_commands.release_claim(job_id=wrong, attempt_id=claim["attempt_id"])
+    await job_store.attempt_commands.release_claim(job_id=wrong, attempt_id=claim["attempt_id"])
 
-    stray = await store.execution_queries.list_events_after(job_id=wrong)
+    stray = await job_store.execution_queries.list_events_after(job_id=wrong)
     assert not [e for e in stray if e["event_type"] == "attempt_aborted"], (
         "the event must follow the attempt's real job, not the caller's claim"
     )
-    owned = await store.execution_queries.list_events_after(job_id=claim["id"])
+    owned = await job_store.execution_queries.list_events_after(job_id=claim["id"])
     assert [e for e in owned if e["event_type"] == "attempt_aborted"]
 
 
-async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(store: Storage):
+async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(job_store: Storage):
     """Requeueing a cancelled job put it somewhere nothing could ever reach.
 
     `claim_job` skips queued rows with `cancel_requested`, and the reaper only
@@ -5147,56 +5146,56 @@ async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(store: Stora
     does not. So the job sat in `queued` permanently, invisible to its owner's
     cancellation and to every worker.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
 
-    await store.attempt_commands.release_claim(
+    await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
     )
 
-    fetched = await store.conversation_queries.get_job(job["id"])
+    fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "cancelled", "a cancelled job must not be requeued"
-    assert [row["id"] for row in await store.sandbox.terminal_resume_page()] == [job["id"]]
+    assert [row["id"] for row in await job_store.sandbox.terminal_resume_page()] == [job["id"]]
 
 
-async def test_an_uncancelled_job_still_returns_to_the_queue(store: Storage):
+async def test_an_uncancelled_job_still_returns_to_the_queue(job_store: Storage):
     """The ordinary release path is unchanged."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
-    await store.attempt_commands.release_claim(
+    await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
     )
 
-    assert (await store.conversation_queries.get_job(job["id"]))["state"] == "queued"
-    assert await _claim(store, worker_id="w2", lease_ttl_seconds=60) is not None
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is not None
 
 
-async def test_a_replayed_event_seq_is_answered_with_the_stored_row(pool, store: Storage):
+async def test_a_replayed_event_seq_is_answered_with_the_stored_row(job_pool, job_store: Storage):
     """A retry after a dropped response duplicates neither event nor message."""
-    await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
-    first = await store.attempt_commands.append_event(
+    first = await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="message",
         payload={"text": "the answer"},
         event_seq=1,
     )
-    replay = await store.attempt_commands.append_event(
+    replay = await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="message",
         payload={"text": "the answer"},
         event_seq=1,
     )
-    second = await store.attempt_commands.append_event(
+    second = await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="tool_use",
@@ -5206,7 +5205,7 @@ async def test_a_replayed_event_seq_is_answered_with_the_stored_row(pool, store:
 
     assert replay == first
     assert second is not None and second != first
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         events = await conn.fetchval(
             "SELECT COUNT(*) FROM agent_job_events WHERE attempt_id = $1", claim["attempt_id"]
         )

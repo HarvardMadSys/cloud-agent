@@ -10,37 +10,35 @@ the row lock; after it, it answers None without waiting.
 import asyncio
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (  # noqa: F401
+from tests.integration.storage.test_agent_job_store import (
     _SHARED_HOST_CAPABILITIES,
     _shared_claim_attestation,
-    pool,
-    store,
 )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_an_empty_queue_answers_before_the_host_row_lock(store, pool):  # noqa: F811
-    await store.host_pool.register_host(
+async def test_an_empty_queue_answers_before_the_host_row_lock(job_store, job_pool):
+    await job_store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
         slots_total=1,
     )
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="environment-host",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_image_digest="sha256:shared-image",
     )
     async with (
-        pool.acquire() as blocker,
+        job_pool.acquire() as blocker,
         blocker.transaction(),
     ):
         await blocker.execute(
             "SELECT * FROM agent_runner_hosts WHERE host='environment-host' FOR UPDATE"
         )
         claiming = asyncio.ensure_future(
-            store.environments.claim_environment_run(
+            job_store.environments.claim_environment_run(
                 "environment-host", "credential", _shared_claim_attestation()
             )
         )

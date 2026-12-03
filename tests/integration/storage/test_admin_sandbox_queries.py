@@ -11,7 +11,7 @@ from tests.integration.storage.test_agent_job_store import (
     _reserve_shared_chat,
     _shared_claim_attestation,
 )
-from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.integration.storage.test_attempt_ledger import _seed_attempt
 from tests.support.db import due_stop
 from tests.support.follow_ups import append_follow_up
 from tests.support.usage import END, START
@@ -130,28 +130,32 @@ async def archive_request(store, sandbox_id, *, archived=True, **overrides):
     )
 
 
-async def test_inventory_removal_is_reversible_audited_and_preserves_native_state(db, store):
-    origin = await seed(db, store, "asbx_remove", state="stopped")
-    await member(db, "asbx_remove", origin, 0)
-    before = await store.sandbox.thread_sandbox(thread_id=origin["thread_id"])
+async def test_inventory_removal_is_reversible_audited_and_preserves_native_state(
+    ledger_db, ledger_store
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_remove", state="stopped")
+    await member(ledger_db, "asbx_remove", origin, 0)
+    before = await ledger_store.sandbox.thread_sandbox(thread_id=origin["thread_id"])
     assert before is not None
-    assert await archive_request(store, "asbx_remove") == "accepted"
-    assert await archive_request(store, "asbx_remove") == "accepted"
-    hidden = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
+    assert await archive_request(ledger_store, "asbx_remove") == "accepted"
+    assert await archive_request(ledger_store, "asbx_remove") == "accepted"
+    hidden = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
     assert hidden.sandboxes == [] and hidden.total_count == 0
-    visible = await store.admin_sandboxes.list_sandboxes(
+    visible = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=None, limit=100, state="all", include_archived=True
     )
     assert visible.total_count == 1 and visible.sandboxes[0].archived_at is not None
-    removed = await store.sandbox.thread_sandbox(thread_id=origin["thread_id"])
+    removed = await ledger_store.sandbox.thread_sandbox(thread_id=origin["thread_id"])
     assert removed is not None
     for field in ("container_id", "native_session_id", "state", "generation", "resident_slot_id"):
         assert removed[field] == before[field]
-    assert await archive_request(store, "asbx_remove", archived=False) == "accepted"
-    assert await archive_request(store, "asbx_remove", archived=False) == "accepted"
-    restored = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="stopped")
+    assert await archive_request(ledger_store, "asbx_remove", archived=False) == "accepted"
+    assert await archive_request(ledger_store, "asbx_remove", archived=False) == "accepted"
+    restored = await ledger_store.admin_sandboxes.list_sandboxes(
+        cursor=None, limit=100, state="stopped"
+    )
     assert restored.total_count == 1 and restored.sandboxes[0].archived_at is None
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         logs = await conn.fetch("SELECT * FROM agent_admin_audit_log ORDER BY id")
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_jobs WHERE id=$1", origin["id"]) == 1
     assert [row["action"] for row in logs] == ["agent.sandbox.archive", "agent.sandbox.restore"]
@@ -175,11 +179,11 @@ async def test_inventory_removal_is_reversible_audited_and_preserves_native_stat
     ],
 )
 async def test_stale_host_removal_only_changes_audited_inventory_visibility(
-    db, store, state, host_observation
+    ledger_db, ledger_store, state, host_observation
 ):
-    origin = await seed(db, store, "asbx_stale_host", state=state)
-    await member(db, "asbx_stale_host", origin, 0)
-    async with db.acquire() as conn:
+    origin = await seed(ledger_db, ledger_store, "asbx_stale_host", state=state)
+    await member(ledger_db, "asbx_stale_host", origin, 0)
+    async with ledger_db.acquire() as conn:
         if host_observation != "missing":
             await conn.execute(
                 """
@@ -197,15 +201,17 @@ async def test_stale_host_removal_only_changes_audited_inventory_visibility(
         )
         job_before = await conn.fetchrow("SELECT * FROM agent_jobs WHERE id=$1", origin["id"])
 
-    assert await archive_request(store, "asbx_stale_host", allow_stale_host=True) == "accepted"
-    hidden = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
+    assert (
+        await archive_request(ledger_store, "asbx_stale_host", allow_stale_host=True) == "accepted"
+    )
+    hidden = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
     assert hidden.sandboxes == [] and hidden.total_count == 0
-    included = await store.admin_sandboxes.list_sandboxes(
+    included = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=None, limit=100, state="all", include_archived=True
     )
     assert included.total_count == 1 and included.sandboxes[0].state == state
 
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         group_after = dict(
             await conn.fetchrow("SELECT * FROM agent_sandboxes WHERE id='asbx_stale_host'")
         )
@@ -232,19 +238,19 @@ async def test_stale_host_removal_only_changes_audited_inventory_visibility(
     assert group_after == group_before
     assert json.loads(audit)["stale_host_removal"] is True
     assert json.loads(trajectory)["stale_host_removal"] is True
-    assert await archive_request(store, "asbx_stale_host", archived=False) == "accepted"
+    assert await archive_request(ledger_store, "asbx_stale_host", archived=False) == "accepted"
 
 
 @pytest.mark.parametrize(
     ("heartbeat_age", "result"), [(0, "host_online"), (89, "host_online"), (91, "accepted")]
 )
 async def test_stale_host_removal_rechecks_heartbeat_freshness_in_storage(
-    db, store, heartbeat_age, result
+    ledger_db, ledger_store, heartbeat_age, result
 ):
-    await seed(db, store, "asbx_heartbeat")
+    await seed(ledger_db, ledger_store, "asbx_heartbeat")
     # An offline status does not establish staleness: the actual heartbeat is
     # the authority, including observations immediately around the 90s cutoff.
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_runner_hosts (host, status, last_heartbeat_at)
@@ -252,30 +258,32 @@ async def test_stale_host_removal_rechecks_heartbeat_freshness_in_storage(
             """,
             heartbeat_age,
         )
-    assert await archive_request(store, "asbx_heartbeat", allow_stale_host=True) == result
-    detail = await store.admin_sandboxes.detail("asbx_heartbeat")
+    assert await archive_request(ledger_store, "asbx_heartbeat", allow_stale_host=True) == result
+    detail = await ledger_store.admin_sandboxes.detail("asbx_heartbeat")
     assert detail is not None
     assert (detail.sandbox.archived_at is not None) == (result == "accepted")
 
 
-async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(db, store):
-    await seed(db, store, "asbx_host_returned")
-    async with db.acquire() as conn:
+async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(
+    ledger_db, ledger_store
+):
+    await seed(ledger_db, ledger_store, "asbx_host_returned")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """
             INSERT INTO agent_runner_hosts (host, status, last_heartbeat_at)
             VALUES ('runner-one', 'offline', clock_timestamp() - INTERVAL '2 minutes')
             """
         )
-    reviewed = await store.admin_sandboxes.detail("asbx_host_returned")
+    reviewed = await ledger_store.admin_sandboxes.detail("asbx_host_returned")
     assert reviewed is not None
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_runner_hosts SET last_heartbeat_at=clock_timestamp(), status='online' "
             "WHERE host='runner-one'"
         )
     assert (
-        await store.sandbox.set_admin_archived(
+        await ledger_store.sandbox.set_admin_archived(
             sandbox_id=reviewed.sandbox.id,
             generation=reviewed.sandbox.generation,
             container_id=reviewed.sandbox.container_id,
@@ -287,7 +295,7 @@ async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(db
         )
         == "host_online"
     )
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT archived_at FROM agent_sandboxes WHERE id='asbx_host_returned'"
@@ -304,12 +312,14 @@ async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(db
         "deletion_state='pending'",
     ],
 )
-async def test_stale_host_removal_keeps_operation_and_deletion_fences(db, store, change):
-    await seed(db, store, "asbx_stale_busy")
-    async with db.acquire() as conn:
+async def test_stale_host_removal_keeps_operation_and_deletion_fences(
+    ledger_db, ledger_store, change
+):
+    await seed(ledger_db, ledger_store, "asbx_stale_busy")
+    async with ledger_db.acquire() as conn:
         await conn.execute(f"UPDATE agent_sandboxes SET {change} WHERE id='asbx_stale_busy'")
-    assert await archive_request(store, "asbx_stale_busy", allow_stale_host=True) == "busy"
-    async with db.acquire() as conn:
+    assert await archive_request(ledger_store, "asbx_stale_busy", allow_stale_host=True) == "busy"
+    async with ledger_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT archived_at FROM agent_sandboxes WHERE id='asbx_stale_busy'"
@@ -319,49 +329,56 @@ async def test_stale_host_removal_keeps_operation_and_deletion_fences(db, store,
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-async def test_stale_host_removal_keeps_claimed_job_and_active_membership_fences(db, store):
-    origin = await seed(db, store, "asbx_stale_claimed")
-    await member(db, "asbx_stale_claimed", origin, 0)
-    _, attempt_id = await _seed_attempt(db, store, job=origin)
-    async with db.acquire() as conn:
+async def test_stale_host_removal_keeps_claimed_job_and_active_membership_fences(
+    ledger_db, ledger_store
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_stale_claimed")
+    await member(ledger_db, "asbx_stale_claimed", origin, 0)
+    _, attempt_id = await _seed_attempt(ledger_db, ledger_store, job=origin)
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state='running' WHERE id=$1", origin["id"])
-    assert await archive_request(store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
-    async with db.acquire() as conn:
+    assert (
+        await archive_request(ledger_store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
+    )
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state='queued' WHERE id=$1", origin["id"])
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships SET active_attempt_id=$1 "
             "WHERE sandbox_id='asbx_stale_claimed'",
             attempt_id,
         )
-    assert await archive_request(store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
-    async with db.acquire() as conn:
+    assert (
+        await archive_request(ledger_store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
+    )
+    async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
 @pytest.mark.parametrize(
     "fence", [{"generation": 2}, {"container_id": "replacement"}, {"last_activity_at": START}]
 )
-async def test_stale_host_removal_keeps_reviewed_identity_fence(db, store, fence):
-    await seed(db, store, "asbx_stale_review")
+async def test_stale_host_removal_keeps_reviewed_identity_fence(ledger_db, ledger_store, fence):
+    await seed(ledger_db, ledger_store, "asbx_stale_review")
     assert (
-        await archive_request(store, "asbx_stale_review", allow_stale_host=True, **fence) == "stale"
+        await archive_request(ledger_store, "asbx_stale_review", allow_stale_host=True, **fence)
+        == "stale"
     )
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-async def test_removed_inventory_pagination_and_counts_use_same_visibility(db, store):
+async def test_removed_inventory_pagination_and_counts_use_same_visibility(ledger_db, ledger_store):
     for sandbox_id in ("asbx_a", "asbx_b", "asbx_c"):
-        await seed(db, store, sandbox_id, state="stopped")
-    assert await archive_request(store, "asbx_a") == "accepted"
-    default = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=1, state="all")
+        await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
+    assert await archive_request(ledger_store, "asbx_a") == "accepted"
+    default = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=1, state="all")
     assert default.total_count == 2 and default.sandboxes[0].id == "asbx_b"
-    included = await store.admin_sandboxes.list_sandboxes(
+    included = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=None, limit=1, state="all", include_archived=True
     )
     assert included.total_count == 3 and included.sandboxes[0].id == "asbx_a"
     cursor = decode_cursor(included.next_cursor, SandboxCursor, sandbox_cursor_scope("all", True))
-    continuation = await store.admin_sandboxes.list_sandboxes(
+    continuation = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=cursor, limit=100, state="all", include_archived=True
     )
     assert [row.id for row in continuation.sandboxes] == ["asbx_b", "asbx_c"]
@@ -378,47 +395,53 @@ async def test_removed_inventory_pagination_and_counts_use_same_visibility(db, s
         ("active_operation_count = 1", "busy"),
     ],
 )
-async def test_inventory_removal_refuses_live_or_busy_groups(db, store, change, reason):
-    await seed(db, store, "asbx_refuse", state="stopped")
-    async with db.acquire() as conn:
+async def test_inventory_removal_refuses_live_or_busy_groups(
+    ledger_db, ledger_store, change, reason
+):
+    await seed(ledger_db, ledger_store, "asbx_refuse", state="stopped")
+    async with ledger_db.acquire() as conn:
         await conn.execute(f"UPDATE agent_sandboxes SET {change} WHERE id='asbx_refuse'")
-    assert await archive_request(store, "asbx_refuse") == reason
-    async with db.acquire() as conn:
+    assert await archive_request(ledger_store, "asbx_refuse") == reason
+    async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-async def test_inventory_removal_refuses_claimed_work_before_member_reservation(db, store):
-    origin = await seed(db, store, "asbx_claimed", state="stopped")
-    await member(db, "asbx_claimed", origin, 0)
-    await _seed_attempt(db, store, job=origin)
-    async with db.acquire() as conn:
+async def test_inventory_removal_refuses_claimed_work_before_member_reservation(
+    ledger_db, ledger_store
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_claimed", state="stopped")
+    await member(ledger_db, "asbx_claimed", origin, 0)
+    await _seed_attempt(ledger_db, ledger_store, job=origin)
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state='running' WHERE id=$1", origin["id"])
-    assert await archive_request(store, "asbx_claimed") == "busy"
+    assert await archive_request(ledger_store, "asbx_claimed") == "busy"
 
 
 @pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize(
     "fence", [{"generation": 2}, {"container_id": None}, {"last_activity_at": START}]
 )
-async def test_inventory_controls_reject_stale_review(db, store, archived, fence):
-    await seed(db, store, "asbx_stale", state="stopped")
-    assert await archive_request(store, "asbx_stale", archived=archived, **fence) == "stale"
+async def test_inventory_controls_reject_stale_review(ledger_db, ledger_store, archived, fence):
+    await seed(ledger_db, ledger_store, "asbx_stale", state="stopped")
+    assert await archive_request(ledger_store, "asbx_stale", archived=archived, **fence) == "stale"
 
 
 @pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize("allow_stale_host", [False, True])
 async def test_inventory_visibility_changes_even_when_its_audit_fails(
-    db, store, archived, allow_stale_host
+    ledger_db, ledger_store, archived, allow_stale_host
 ):
     """Recording never fails the action: visibility changes and the miss is counted."""
-    await seed(db, store, "asbx_audit", state="running" if allow_stale_host else "stopped")
+    await seed(
+        ledger_db, ledger_store, "asbx_audit", state="running" if allow_stale_host else "stopped"
+    )
     if not archived:
         assert (
-            await archive_request(store, "asbx_audit", allow_stale_host=allow_stale_host)
+            await archive_request(ledger_store, "asbx_audit", allow_stale_host=allow_stale_host)
             == "accepted"
         )
     action = "agent.sandbox.archive" if archived else "agent.sandbox.restore"
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             f"ALTER TABLE agent_admin_audit_log ADD CONSTRAINT reject_archive_test "
             f"CHECK (action <> '{action}')"
@@ -426,18 +449,18 @@ async def test_inventory_visibility_changes_even_when_its_audit_fails(
     try:
         assert (
             await archive_request(
-                store, "asbx_audit", archived=archived, allow_stale_host=allow_stale_host
+                ledger_store, "asbx_audit", archived=archived, allow_stale_host=allow_stale_host
             )
             == "accepted"
         )
-        detail = await store.admin_sandboxes.detail("asbx_audit")
+        detail = await ledger_store.admin_sandboxes.detail("asbx_audit")
         assert detail is not None and (detail.sandbox.archived_at is not None) == archived
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             assert (
                 await conn.fetchval("SELECT action FROM agent_admin_audit_write_failures") == action
             )
     finally:
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "ALTER TABLE agent_admin_audit_log DROP CONSTRAINT reject_archive_test"
             )
@@ -445,12 +468,12 @@ async def test_inventory_visibility_changes_even_when_its_audit_fails(
 
 @pytest.mark.parametrize(("state", "allow_stale_host"), [("stopped", False), ("running", True)])
 async def test_only_fenced_running_observation_restores_removed_group(
-    db, store, state, allow_stale_host
+    ledger_db, ledger_store, state, allow_stale_host
 ):
-    origin = await seed(db, store, "asbx_resumed", state=state)
-    await member(db, "asbx_resumed", origin, 0)
+    origin = await seed(ledger_db, ledger_store, "asbx_resumed", state=state)
+    await member(ledger_db, "asbx_resumed", origin, 0)
     assert (
-        await archive_request(store, "asbx_resumed", allow_stale_host=allow_stale_host)
+        await archive_request(ledger_store, "asbx_resumed", allow_stale_host=allow_stale_host)
         == "accepted"
     )
     observation = {
@@ -462,52 +485,54 @@ async def test_only_fenced_running_observation_restores_removed_group(
     }
     for changed in ({"host": "other-host"}, {"sandbox_generation": 2}, {"container_id": "other"}):
         assert (
-            await store.sandbox.reconcile_thread_sandbox_observation(
+            await ledger_store.sandbox.reconcile_thread_sandbox_observation(
                 **(observation | changed), running=True
             )
             is None
         )
-    assert await store.sandbox.reconcile_thread_sandbox_observation(
+    assert await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation, running=False
     ) == ("stopped" if state == "running" else None)
-    detail = await store.admin_sandboxes.detail("asbx_resumed")
+    detail = await ledger_store.admin_sandboxes.detail("asbx_resumed")
     assert detail is not None and detail.sandbox.archived_at is not None
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(**observation, running=True)
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(**observation, running=True)
         == "running"
     )
-    detail = await store.admin_sandboxes.detail("asbx_resumed")
+    detail = await ledger_store.admin_sandboxes.detail("asbx_resumed")
     assert detail is not None and detail.sandbox.archived_at is None
-    assert [row.id for row in (await listing(db)).sandboxes] == ["asbx_resumed"]
+    assert [row.id for row in (await listing(ledger_db)).sandboxes] == ["asbx_resumed"]
 
 
-async def test_all_states_and_detail_include_safe_current_members(db, store):
-    origin = await seed(db, store, "asbx_stopped", state="stopped")
-    await seed(db, store, "asbx_lost", state="lost")
-    await member(db, "asbx_stopped", origin, 0)
-    page = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=1, state="all")
+async def test_all_states_and_detail_include_safe_current_members(ledger_db, ledger_store):
+    origin = await seed(ledger_db, ledger_store, "asbx_stopped", state="stopped")
+    await seed(ledger_db, ledger_store, "asbx_lost", state="lost")
+    await member(ledger_db, "asbx_stopped", origin, 0)
+    page = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=1, state="all")
     assert page.total_count == 2 and page.next_cursor is not None
-    only_stopped = await store.admin_sandboxes.list_sandboxes(
+    only_stopped = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=None, limit=100, state="stopped"
     )
     assert [row.id for row in only_stopped.sandboxes] == ["asbx_stopped"]
-    detail = await store.admin_sandboxes.detail("asbx_stopped")
+    detail = await ledger_store.admin_sandboxes.detail("asbx_stopped")
     assert detail is not None and detail.sandbox.state == "stopped"
     assert detail.members[0].thread_id == origin["thread_id"]
     assert "PRIVATE" not in detail.model_dump_json()
-    assert await store.admin_sandboxes.detail("missing") is None
+    assert await ledger_store.admin_sandboxes.detail("missing") is None
 
 
-async def test_trajectory_pages_stably_with_member_history_and_retained_tombstones(db, store):
-    origin = await seed(db, store, "asbx_trajectory")
-    historical = await _create_job(store, user_id=origin["user_id"], repo=origin["repo"])
-    await member(db, "asbx_trajectory", origin, 0)
-    await member(db, "asbx_trajectory", historical, None)
-    async with db.acquire() as conn:
+async def test_trajectory_pages_stably_with_member_history_and_retained_tombstones(
+    ledger_db, ledger_store
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_trajectory")
+    historical = await _create_job(ledger_store, user_id=origin["user_id"], repo=origin["repo"])
+    await member(ledger_db, "asbx_trajectory", origin, 0)
+    await member(ledger_db, "asbx_trajectory", historical, None)
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_sandboxes SET state='stopping' WHERE id='asbx_trajectory'")
         await conn.execute("UPDATE agent_sandboxes SET state='stopped' WHERE id='asbx_trajectory'")
 
-    first = await store.admin_sandboxes.trajectory("asbx_trajectory", cursor=None, limit=2)
+    first = await ledger_store.admin_sandboxes.trajectory("asbx_trajectory", cursor=None, limit=2)
     assert first is not None and len(first.events) == 2
     assert [event.id for event in first.events] == sorted(
         [event.id for event in first.events], reverse=True
@@ -530,16 +555,20 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
 
     # Archive creates newer events, but continuation remains fixed to the
     # snapshot selected by the first page.
-    assert await archive_request(store, "asbx_trajectory") == "accepted"
-    second = await store.admin_sandboxes.trajectory("asbx_trajectory", cursor=cursor, limit=100)
+    assert await archive_request(ledger_store, "asbx_trajectory") == "accepted"
+    second = await ledger_store.admin_sandboxes.trajectory(
+        "asbx_trajectory", cursor=cursor, limit=100
+    )
     assert second is not None
     assert all(event.id <= cursor.snapshot_id for event in second.events)
     assert not ({event.id for event in first.events} & {event.id for event in second.events})
 
-    archived = await store.admin_sandboxes.trajectory("asbx_trajectory", cursor=None, limit=100)
+    archived = await ledger_store.admin_sandboxes.trajectory(
+        "asbx_trajectory", cursor=None, limit=100
+    )
     assert archived is not None and archived.sandbox.archived_at is not None
     assert any(event.event_type == "admin_inventory_archived" for event in archived.events)
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """
             UPDATE agent_sandboxes
@@ -550,9 +579,13 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
             """,
             "a" * 64,
         )
-    inventory = await store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
+    inventory = await ledger_store.admin_sandboxes.list_sandboxes(
+        cursor=None, limit=100, state="all"
+    )
     assert "asbx_trajectory" not in {sandbox.id for sandbox in inventory.sandboxes}
-    tombstone = await store.admin_sandboxes.trajectory("asbx_trajectory", cursor=None, limit=100)
+    tombstone = await ledger_store.admin_sandboxes.trajectory(
+        "asbx_trajectory", cursor=None, limit=100
+    )
     assert tombstone is not None
     assert tombstone.sandbox.archived_at is not None
     assert tombstone.sandbox.deleted_at is not None
@@ -565,13 +598,13 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
     assert "PRIVATE" not in tombstone.model_dump_json()
 
 
-async def test_trajectory_bounds_member_history_and_keeps_origin_first(db, store):
-    origin = await seed(db, store, "asbx_many_members")
-    await member(db, "asbx_many_members", origin, 0)
+async def test_trajectory_bounds_member_history_and_keeps_origin_first(ledger_db, ledger_store):
+    origin = await seed(ledger_db, ledger_store, "asbx_many_members")
+    await member(ledger_db, "asbx_many_members", origin, 0)
     historical_thread_ids = [
         f"athr_historical_{index:03d}" for index in range(SANDBOX_TRAJECTORY_MEMBER_LIMIT)
     ]
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.executemany(
             """
             INSERT INTO agent_threads (id, user_id, repo, title, execution_profile)
@@ -597,7 +630,9 @@ async def test_trajectory_bounds_member_history_and_keeps_origin_first(db, store
             [(thread_id, origin["user_id"], START) for thread_id in historical_thread_ids],
         )
 
-    trajectory = await store.admin_sandboxes.trajectory("asbx_many_members", cursor=None, limit=100)
+    trajectory = await ledger_store.admin_sandboxes.trajectory(
+        "asbx_many_members", cursor=None, limit=100
+    )
 
     assert trajectory is not None
     assert trajectory.member_history_count == SANDBOX_TRAJECTORY_MEMBER_LIMIT + 1
@@ -606,12 +641,14 @@ async def test_trajectory_bounds_member_history_and_keeps_origin_first(db, store
     assert trajectory.members[0].thread_id == origin["thread_id"]
 
 
-async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation(db, store):
-    origin = await seed(db, store, "asbx_stop")
-    await member(db, "asbx_stop", origin, 0)
-    assert await stop_request(db, store, "asbx_stop") == "accepted"
-    assert await stop_request(db, store, "asbx_stop") == "accepted"
-    assert not await store.sandbox.thread_workspace_ready(thread_id=origin["thread_id"])
+async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation(
+    ledger_db, ledger_store
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_stop")
+    await member(ledger_db, "asbx_stop", origin, 0)
+    assert await stop_request(ledger_db, ledger_store, "asbx_stop") == "accepted"
+    assert await stop_request(ledger_db, ledger_store, "asbx_stop") == "accepted"
+    assert not await ledger_store.sandbox.thread_workspace_ready(thread_id=origin["thread_id"])
     observed = {
         "thread_id": origin["thread_id"],
         "host": "runner-one",
@@ -621,7 +658,7 @@ async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation
     }
     for _ in range(2):
         assert (
-            await store.sandbox.reconcile_thread_sandbox_observation(
+            await ledger_store.sandbox.reconcile_thread_sandbox_observation(
                 **observed,
                 running=True,
                 activity_active=False,
@@ -630,23 +667,23 @@ async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation
             )
             == "stopping"
         )
-        command = await due_stop(store.sandbox)(**observed)
+        command = await due_stop(ledger_store.sandbox)(**observed)
         assert command is not None and command["reason"] == "orphaned_attempt"
         assert command["member_activation_generations"] == {origin["thread_id"]: 0}
-    detail = await store.admin_sandboxes.detail("asbx_stop")
+    detail = await ledger_store.admin_sandboxes.detail("asbx_stop")
     assert detail is not None and detail.sandbox.stop_requested_at is not None
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observed,
             running=False,
             terminal_count=0,
         )
         == "stopped"
     )
-    detail = await store.admin_sandboxes.detail("asbx_stop")
+    detail = await ledger_store.admin_sandboxes.detail("asbx_stop")
     assert detail is not None and detail.sandbox.stop_requested_at is None
-    assert await store.sandbox.thread_workspace_ready(thread_id=origin["thread_id"])
-    async with db.acquire() as conn:
+    assert await ledger_store.sandbox.thread_workspace_ready(thread_id=origin["thread_id"])
+    async with ledger_db.acquire() as conn:
         logs = await conn.fetch(
             "SELECT * FROM agent_admin_audit_log WHERE action = 'agent.sandbox.stop'"
         )
@@ -664,52 +701,54 @@ async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation
         ("state = 'stopped'", "not_running"),
     ],
 )
-async def test_stop_refuses_busy_or_unobservable_groups(db, store, change, reason):
-    await seed(db, store, "asbx_refuse")
-    async with db.acquire() as conn:
+async def test_stop_refuses_busy_or_unobservable_groups(ledger_db, ledger_store, change, reason):
+    await seed(ledger_db, ledger_store, "asbx_refuse")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET terminal_count=0, terminal_count_observed_at=NOW()"
         )
         await conn.execute(f"UPDATE agent_sandboxes SET {change} WHERE id='asbx_refuse'")
-    assert await stop_request(db, store, "asbx_refuse") == reason
-    async with db.acquire() as conn:
+    assert await stop_request(ledger_db, ledger_store, "asbx_refuse") == reason
+    async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
 @pytest.mark.parametrize(
     "fence", [{"generation": 2}, {"container_id": "replacement"}, {"last_activity_at": START}]
 )
-async def test_stop_rejects_stale_review(db, store, fence):
-    await seed(db, store, "asbx_stale")
-    assert await stop_request(db, store, "asbx_stale", **fence) == "stale"
+async def test_stop_rejects_stale_review(ledger_db, ledger_store, fence):
+    await seed(ledger_db, ledger_store, "asbx_stale")
+    assert await stop_request(ledger_db, ledger_store, "asbx_stale", **fence) == "stale"
 
 
-async def test_a_stop_is_requested_even_when_its_audit_fails(db, store):
+async def test_a_stop_is_requested_even_when_its_audit_fails(ledger_db, ledger_store):
     """Recording never fails the action: the stop is requested and the miss is counted."""
-    await seed(db, store, "asbx_audit")
-    async with db.acquire() as conn:
+    await seed(ledger_db, ledger_store, "asbx_audit")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "ALTER TABLE agent_admin_audit_log ADD CONSTRAINT reject_stop_test "
             "CHECK (action <> 'agent.sandbox.stop')"
         )
     try:
-        assert await stop_request(db, store, "asbx_audit") == "accepted"
-        detail = await store.admin_sandboxes.detail("asbx_audit")
+        assert await stop_request(ledger_db, ledger_store, "asbx_audit") == "accepted"
+        detail = await ledger_store.admin_sandboxes.detail("asbx_audit")
         assert detail is not None and detail.sandbox.state == "stopping"
         assert detail.sandbox.stop_requested_at is not None
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             assert (
                 await conn.fetchval("SELECT action FROM agent_admin_audit_write_failures")
                 == "agent.sandbox.stop"
             )
     finally:
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute("ALTER TABLE agent_admin_audit_log DROP CONSTRAINT reject_stop_test")
 
 
 @pytest.mark.parametrize("archived", [False, True])
-async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(db, store, archived):
-    job, claim, sandbox = await _reserve_shared_chat(store)
+async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(
+    ledger_db, ledger_store, archived
+):
+    job, claim, sandbox = await _reserve_shared_chat(ledger_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -717,14 +756,14 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await ledger_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-controlled", context_status="new"
     )
-    assert await stop_request(db, store, sandbox["sandbox_id"]) == "busy"
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await stop_request(ledger_db, ledger_store, sandbox["sandbox_id"]) == "busy"
+    assert await ledger_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await ledger_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -733,7 +772,7 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await ledger_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -741,13 +780,13 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         to_state="succeeded",
     )
     follow_up = await append_follow_up(
-        db,
+        ledger_db,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="Resume after the administrator stop",
     )
     assert follow_up is not None
-    assert await stop_request(db, store, sandbox["sandbox_id"]) == "accepted"
+    assert await stop_request(ledger_db, ledger_store, sandbox["sandbox_id"]) == "accepted"
     claim_options = {
         "worker_id": "admin-control",
         "lease_ttl_seconds": 60,
@@ -755,9 +794,9 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         "host_credential_hash": "test-credential-hash",
         "claim_attestation": _shared_claim_attestation(),
     }
-    assert await _claim(store, **claim_options) is None
+    assert await _claim(ledger_store, **claim_options) is None
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
@@ -769,16 +808,16 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         == "stopped"
     )
     if archived:
-        assert await archive_request(store, sandbox["sandbox_id"]) == "accepted"
-    resumed = await _claim(store, **claim_options)
+        assert await archive_request(ledger_store, sandbox["sandbox_id"]) == "accepted"
+    resumed = await _claim(ledger_store, **claim_options)
     assert resumed is not None and resumed["id"] == follow_up["id"]
     # Claim has committed before reservation: the membership still has no
     # active_attempt_id, but it is already too late to accept a stop.
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET state='running' WHERE id=$1", sandbox["sandbox_id"]
         )
-    assert await stop_request(db, store, sandbox["sandbox_id"]) == "busy"
+    assert await stop_request(ledger_db, ledger_store, sandbox["sandbox_id"]) == "busy"
     reserve = {
         key: sandbox[key]
         for key in (
@@ -791,7 +830,7 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
             "host",
         )
     }
-    reserved = await store.sandbox.reserve_thread_sandbox(
+    reserved = await ledger_store.sandbox.reserve_thread_sandbox(
         **reserve,
         thread_id=job["thread_id"],
         attempt_id=resumed["attempt_id"],
@@ -801,18 +840,20 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(d
         reserved is not None
         and reserved["activation_generation"] > sandbox["activation_generation"]
     )
-    detail = await store.admin_sandboxes.detail(sandbox["sandbox_id"])
+    detail = await ledger_store.admin_sandboxes.detail(sandbox["sandbox_id"])
     assert detail is not None and detail.sandbox.archived_at is None
     assert reserved["native_session_id"] == "native-control"
 
 
-async def test_running_idle_groups_include_all_owners_and_missing_hosts(db, store):
-    idle = await seed(db, store, "asbx_idle", host="forgotten-host", user_id="owner-one")
-    busy = await seed(db, store, "asbx_busy", host="known-host", user_id="owner-two")
-    _, attempt = await _seed_attempt(db, store, job=busy)
-    await member(db, "asbx_idle", idle, 0)
-    await member(db, "asbx_busy", busy, 0, attempt=attempt)
-    async with db.acquire() as conn:
+async def test_running_idle_groups_include_all_owners_and_missing_hosts(ledger_db, ledger_store):
+    idle = await seed(
+        ledger_db, ledger_store, "asbx_idle", host="forgotten-host", user_id="owner-one"
+    )
+    busy = await seed(ledger_db, ledger_store, "asbx_busy", host="known-host", user_id="owner-two")
+    _, attempt = await _seed_attempt(ledger_db, ledger_store, job=busy)
+    await member(ledger_db, "asbx_idle", idle, 0)
+    await member(ledger_db, "asbx_busy", busy, 0, attempt=attempt)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = turn_no WHERE id = $1",
             idle["id"],
@@ -827,7 +868,7 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(db, stor
             START,
             END,
         )
-    page = await store.admin_sandboxes.list_running(cursor=None, limit=100)
+    page = await ledger_store.admin_sandboxes.list_running(cursor=None, limit=100)
     assert page.total_count == 2
     assert {row.user_id for row in page.sandboxes} == {"owner-one", "owner-two"}
     by_id = {row.id: row for row in page.sandboxes}
@@ -847,19 +888,21 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(db, stor
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_only_running_sandbox_state_is_included(db, store):
-    await seed(db, store, "asbx_running")
+async def test_only_running_sandbox_state_is_included(ledger_db, ledger_store):
+    await seed(ledger_db, ledger_store, "asbx_running")
     for state in ["provisioning", "starting", "stopping", "stopped", "stopped_dirty", "lost"]:
-        await seed(db, store, f"asbx_{state}", state=state)
-    page = await listing(db)
+        await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
+    page = await listing(ledger_db)
     assert [row.id for row in page.sandboxes] == ["asbx_running"]
     assert page.total_count == 1
 
 
 @pytest.mark.parametrize("container_state", ["running", "stopped"])
-async def test_follow_up_reservation_keeps_running_container_visible(db, store, container_state):
+async def test_follow_up_reservation_keeps_running_container_visible(
+    ledger_db, ledger_store, container_state
+):
     """Member startup preserves a live group without claiming a stopped one is running."""
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(ledger_store)
     fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -867,13 +910,13 @@ async def test_follow_up_reservation_keeps_running_container_visible(db, store, 
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await ledger_store.sandbox.mark_thread_sandbox_running(
         **fence, container_id="container-retained-inventory", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await ledger_store.sandbox.admit_thread_sandbox_turn(
         **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    settled = await store.sandbox.settle_thread_sandbox(
+    settled = await ledger_store.sandbox.settle_thread_sandbox(
         **fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -883,7 +926,7 @@ async def test_follow_up_reservation_keeps_running_container_visible(db, store, 
         base_sha=job["base_sha"],
     )
     assert settled is not None and settled["idle_deadline"] is not None
-    assert await store.attempt_commands.transition(
+    assert await ledger_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -891,20 +934,20 @@ async def test_follow_up_reservation_keeps_running_container_visible(db, store, 
         to_state="succeeded",
     )
     if container_state == "stopped":
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL WHERE id = $1",
                 sandbox["sandbox_id"],
             )
     follow_up = await append_follow_up(
-        db,
+        ledger_db,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="Continue in the retained container",
     )
     assert follow_up is not None and follow_up.get("error") is None
     activated = await _claim(
-        store,
+        ledger_store,
         worker_id="inventory-follow-up",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -924,17 +967,17 @@ async def test_follow_up_reservation_keeps_running_container_visible(db, store, 
         "sandbox_image_digest": sandbox["sandbox_image_digest"],
         "execution_profile": sandbox["execution_profile"],
     }
-    reserved = await store.sandbox.reserve_thread_sandbox(**reserve)
+    reserved = await ledger_store.sandbox.reserve_thread_sandbox(**reserve)
     assert reserved is not None
     assert reserved["state"] == ("running" if container_state == "running" else "starting")
     assert reserved["container_id"] == "container-retained-inventory"
     assert reserved["idle_deadline"] is None
     assert reserved["active_attempt_id"] == activated["attempt_id"]
     assert reserved["activation_generation"] > sandbox["activation_generation"]
-    repeated = await store.sandbox.reserve_thread_sandbox(**reserve)
+    repeated = await ledger_store.sandbox.reserve_thread_sandbox(**reserve)
     assert repeated is not None
     assert repeated["activation_generation"] == reserved["activation_generation"]
-    page = await store.admin_sandboxes.list_running(cursor=None, limit=100)
+    page = await ledger_store.admin_sandboxes.list_running(cursor=None, limit=100)
     assert page.total_count == (1 if container_state == "running" else 0)
     if container_state == "running":
         assert [row.id for row in page.sandboxes] == [sandbox["sandbox_id"]]
@@ -943,45 +986,45 @@ async def test_follow_up_reservation_keeps_running_container_visible(db, store, 
         assert page.sandboxes == []
 
 
-async def test_forks_share_one_row_and_counts_use_current_reserved_slots(db, store):
-    origin = await seed(db, store, "asbx_group")
-    fork = await _create_job(store)
-    historical = await _create_job(store)
-    _, origin_attempt = await _seed_attempt(db, store, job=origin)
-    _, fork_attempt = await _seed_attempt(db, store, job=fork)
-    await member(db, "asbx_group", origin, 0, attempt=origin_attempt)
-    await member(db, "asbx_group", fork, 1, attempt=fork_attempt, fork_from=origin)
-    await member(db, "asbx_group", historical, None, fork_from=origin)
-    async with db.acquire() as conn:
+async def test_forks_share_one_row_and_counts_use_current_reserved_slots(ledger_db, ledger_store):
+    origin = await seed(ledger_db, ledger_store, "asbx_group")
+    fork = await _create_job(ledger_store)
+    historical = await _create_job(ledger_store)
+    _, origin_attempt = await _seed_attempt(ledger_db, ledger_store, job=origin)
+    _, fork_attempt = await _seed_attempt(ledger_db, ledger_store, job=fork)
+    await member(ledger_db, "asbx_group", origin, 0, attempt=origin_attempt)
+    await member(ledger_db, "asbx_group", fork, 1, attempt=fork_attempt, fork_from=origin)
+    await member(ledger_db, "asbx_group", historical, None, fork_from=origin)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_thread_sandbox_memberships
                SET native_state = 'lost', resident_state = 'lost' WHERE thread_id = $1""",
             historical["thread_id"],
         )
-    page = await listing(db)
+    page = await listing(ledger_db)
     assert len(page.sandboxes) == page.total_count == 1
     row = page.sandboxes[0]
     assert row.origin_thread_id == origin["thread_id"]
     assert row.member_count == 2  # Reserved slots count even while a member starts.
     assert row.active_attempt_count == 2
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships SET active_attempt_id = NULL WHERE thread_id = $1",
             fork["thread_id"],
         )
-    row = (await listing(db)).sandboxes[0]
+    row = (await listing(ledger_db)).sandboxes[0]
     assert row.member_count == 2
     assert row.active_attempt_count == 1
 
 
-async def test_id_pagination_is_complete_without_duplicate_groups(db, store):
+async def test_id_pagination_is_complete_without_duplicate_groups(ledger_db, ledger_store):
     for sandbox_id in ["asbx_c", "asbx_a", "asbx_b"]:
-        await seed(db, store, sandbox_id)
-    await seed(db, store, "asbx_stopped", state="stopped")
+        await seed(ledger_db, ledger_store, sandbox_id)
+    await seed(ledger_db, ledger_store, "asbx_stopped", state="stopped")
     seen = []
     cursor = None
     while True:
-        page = await listing(db, cursor=cursor, limit=1)
+        page = await listing(ledger_db, cursor=cursor, limit=1)
         assert page.total_count == 3
         assert len(page.sandboxes) == 1
         seen.extend(row.id for row in page.sandboxes)
@@ -991,15 +1034,15 @@ async def test_id_pagination_is_complete_without_duplicate_groups(db, store):
         assert cursor.after_id == seen[-1]
     assert seen == ["asbx_a", "asbx_b", "asbx_c"]
     exhausted = await listing(
-        db, cursor=SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_z")
+        ledger_db, cursor=SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_z")
     )
     assert exhausted.sandboxes == []
     assert exhausted.total_count == 3
     assert exhausted.next_cursor is None
 
 
-async def test_empty_inventory_is_a_successful_observation(db, store):
-    page = await listing(db)
+async def test_empty_inventory_is_a_successful_observation(ledger_db, ledger_store):
+    page = await listing(ledger_db)
     assert page.sandboxes == []
     assert page.total_count == 0
     assert page.next_cursor is None
@@ -1007,17 +1050,17 @@ async def test_empty_inventory_is_a_successful_observation(db, store):
 
 
 @pytest.mark.parametrize("source", ["generated", "manual", "fallback", "inherited"])
-async def test_titles_require_safe_provenance_and_are_bounded(db, store, source):
-    job = await seed(db, store, "asbx_title")
+async def test_titles_require_safe_provenance_and_are_bounded(ledger_db, ledger_store, source):
+    job = await seed(ledger_db, ledger_store, "asbx_title")
     title = "Approved title " + "x" * 500 if source in ["generated", "manual"] else "PRIVATE title"
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET title = $2, title_source = $3 WHERE id = $1",
             job["thread_id"],
             title,
             source,
         )
-    page = await listing(db)
+    page = await listing(ledger_db)
     assert page.sandboxes[0].title == (title[:160] if source in ["generated", "manual"] else None)
     assert "PRIVATE" not in page.model_dump_json()
 
@@ -1050,34 +1093,38 @@ async def stored_resources(db, sandbox_id="asbx_resources"):
 
 
 @pytest.mark.parametrize("count", [0, 4096])
-async def test_direct_terminal_observation_accepts_observed_count_bounds(db, store, count):
-    await seed(db, store, "asbx_resources")
-    assert await store.sandbox.record_terminal_observation(
+async def test_direct_terminal_observation_accepts_observed_count_bounds(
+    ledger_db, ledger_store, count
+):
+    await seed(ledger_db, ledger_store, "asbx_resources")
+    assert await ledger_store.sandbox.record_terminal_observation(
         sandbox_id="asbx_resources",
         host="runner-one",
         generation=1,
         container_id="container-asbx_resources",
         terminal_count=count,
     )
-    row = await stored_resources(db)
+    row = await stored_resources(ledger_db)
     assert row["terminal_count"] == count
     assert row["terminal_count_observed_at"] is not None
     assert row["resource_snapshot"] is None
 
 
 @pytest.mark.parametrize("count", [None, True, -1, 4097, 1.0, "1"])
-async def test_direct_terminal_observation_rejects_invalid_counts_without_writes(db, store, count):
-    await seed(db, store, "asbx_resources")
-    previous = await stored_resources(db)
+async def test_direct_terminal_observation_rejects_invalid_counts_without_writes(
+    ledger_db, ledger_store, count
+):
+    await seed(ledger_db, ledger_store, "asbx_resources")
+    previous = await stored_resources(ledger_db)
     with pytest.raises(ValueError, match="Invalid terminal count"):
-        await store.sandbox.record_terminal_observation(
+        await ledger_store.sandbox.record_terminal_observation(
             sandbox_id="asbx_resources",
             host="runner-one",
             generation=1,
             container_id="container-asbx_resources",
             terminal_count=count,
         )
-    assert await stored_resources(db) == previous
+    assert await stored_resources(ledger_db) == previous
 
 
 @pytest.mark.parametrize(
@@ -1095,16 +1142,18 @@ async def test_direct_terminal_observation_rejects_invalid_counts_without_writes
     ],
 )
 async def test_direct_terminal_observation_requires_exact_running_container(
-    db, store, bad_fence, state
+    ledger_db, ledger_store, bad_fence, state
 ):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(**observation(job), terminal_count=2)
-    async with db.acquire() as conn:
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
+        **observation(job), terminal_count=2
+    )
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET state = $1 WHERE id = 'asbx_resources'", state
         )
-    previous = await stored_resources(db)
-    assert not await store.sandbox.record_terminal_observation(
+    previous = await stored_resources(ledger_db)
+    assert not await ledger_store.sandbox.record_terminal_observation(
         **(
             {
                 "sandbox_id": "asbx_resources",
@@ -1116,29 +1165,31 @@ async def test_direct_terminal_observation_requires_exact_running_container(
             | bad_fence
         )
     )
-    assert await stored_resources(db) == previous
+    assert await stored_resources(ledger_db) == previous
 
 
-async def test_container_resources_include_source_age_and_current_group_stats(db, store):
-    job = await seed(db, store, "asbx_resources")
-    await member(db, "asbx_resources", job, 0)
+async def test_container_resources_include_source_age_and_current_group_stats(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await member(ledger_db, "asbx_resources", job, 0)
     measured = sample(sample_age_ms=12345.0)
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET resident_slot_capacity = 16, active_operation_count = 2
                WHERE id = 'asbx_resources'"""
         )
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observation(job), resource_usage=measured, terminal_count=3
         )
         == "running"
     )
-    raw = await stored_resources(db)
+    raw = await stored_resources(ledger_db)
     assert raw["resource_snapshot"] == measured
     assert raw["resource_received_at"] - raw["resource_sampled_at"] == timedelta(milliseconds=12345)
-    page = await listing(db)
+    page = await listing(ledger_db)
     row = page.sandboxes[0]
     usage = row.resource_usage
     assert usage is not None
@@ -1168,27 +1219,29 @@ async def test_container_resources_include_source_age_and_current_group_stats(db
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_duplicate_and_older_samples_cannot_freshen_or_replace_resources(db, store):
-    job = await seed(db, store, "asbx_resources")
+async def test_duplicate_and_older_samples_cannot_freshen_or_replace_resources(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
     measured = sample(sample_age_ms=10000.0)
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=measured
     )
-    first = await stored_resources(db)
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    first = await stored_resources(ledger_db)
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(sample_age_ms=0.0, memory_bytes=1)
     )
-    assert await stored_resources(db) == first
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    assert await stored_resources(ledger_db) == first
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job),
         resource_usage=sample(sample_id="older-sample", sample_age_ms=100000.0, memory_bytes=2),
     )
-    assert await stored_resources(db) == first
+    assert await stored_resources(ledger_db) == first
     newer = sample(sample_id="newer-sample", sample_age_ms=0.0, memory_bytes=3)
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=newer
     )
-    replaced = await stored_resources(db)
+    replaced = await stored_resources(ledger_db)
     assert replaced["resource_snapshot"] == newer
     assert replaced["resource_sampled_at"] > first["resource_sampled_at"]
     assert replaced["resource_received_at"] > first["resource_received_at"]
@@ -1204,72 +1257,74 @@ async def test_duplicate_and_older_samples_cannot_freshen_or_replace_resources(d
         {"container_id": "different-container"},
     ],
 )
-async def test_resource_writes_obey_every_sandbox_identity_fence(db, store, bad_fence):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(
+async def test_resource_writes_obey_every_sandbox_identity_fence(
+    ledger_db, ledger_store, bad_fence
+):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(), terminal_count=1
     )
-    previous = await stored_resources(db)
+    previous = await stored_resources(ledger_db)
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observation(job, **bad_fence),
             resource_usage=sample(sample_id="forged-sample", memory_bytes=999),
             terminal_count=99,
         )
         is None
     )
-    assert await stored_resources(db) == previous
+    assert await stored_resources(ledger_db) == previous
 
 
 @pytest.mark.parametrize("invalid", [None, {}, {"source": "host"}, sample(memory_bytes=-1)])
 async def test_missing_or_bad_resource_samples_preserve_age_and_clear_unknown_terminal_count(
-    db, store, invalid
+    ledger_db, ledger_store, invalid
 ):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(sample_age_ms=120000.0), terminal_count=2
     )
-    previous = await stored_resources(db)
+    previous = await stored_resources(ledger_db)
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observation(job), resource_usage=invalid
         )
         == "running"
     )
-    current = await stored_resources(db)
+    current = await stored_resources(ledger_db)
     for field in ("resource_snapshot", "resource_sampled_at", "resource_received_at"):
         assert current[field] == previous[field]
     assert current["terminal_count"] is None
     assert current["terminal_count_observed_at"] is None
-    row = (await listing(db)).sandboxes[0]
+    row = (await listing(ledger_db)).sandboxes[0]
     assert row.resource_usage is not None
     assert row.resource_usage.stale is True
     assert row.resource_usage.age_seconds >= 120
     assert row.terminal_count is None
 
 
-async def test_stopped_observation_clears_previous_container_measurements(db, store):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(
+async def test_stopped_observation_clears_previous_container_measurements(ledger_db, ledger_store):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(), terminal_count=2
     )
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observation(job, running=False),
             resource_usage=sample(sample_id="late-stopped-sample"),
             terminal_count=2,
         )
         == "stopped"
     )
-    row = await stored_resources(db)
+    row = await stored_resources(ledger_db)
     assert row["resource_snapshot"] is None
     assert row["resource_sampled_at"] is None
     assert row["resource_received_at"] is None
     assert row["terminal_count"] is None
     assert row["terminal_count_observed_at"] is None
-    assert (await listing(db)).sandboxes == []
-    await store.sandbox.reconcile_thread_sandbox_observation(**observation(job))
-    assert (await listing(db)).sandboxes[0].resource_usage is None
+    assert (await listing(ledger_db)).sandboxes == []
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(**observation(job))
+    assert (await listing(ledger_db)).sandboxes[0].resource_usage is None
 
 
 @pytest.mark.parametrize(
@@ -1282,39 +1337,41 @@ async def test_stopped_observation_clears_previous_container_measurements(db, st
     ],
 )
 async def test_corrupt_persisted_resources_do_not_break_or_leak_through_inventory(
-    db, store, corrupt
+    ledger_db, ledger_store, corrupt
 ):
-    await seed(db, store, "asbx_resources")
-    await seed(db, store, "asbx_other")
-    async with db.acquire() as conn:
+    await seed(ledger_db, ledger_store, "asbx_resources")
+    await seed(ledger_db, ledger_store, "asbx_other")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes SET resource_snapshot = $1::jsonb,
                       resource_sampled_at = NOW(), resource_received_at = NOW()
                WHERE id = 'asbx_resources'""",
             json.dumps(corrupt),
         )
-    page = await listing(db)
+    page = await listing(ledger_db)
     assert page.total_count == 2
     assert len(page.sandboxes) == 2
     assert all(row.resource_usage is None for row in page.sandboxes)
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_database_rejects_non_object_resource_snapshots(db, store):
-    await seed(db, store, "asbx_resources")
-    async with db.acquire() as conn:
+async def test_database_rejects_non_object_resource_snapshots(ledger_db, ledger_store):
+    await seed(ledger_db, ledger_store, "asbx_resources")
+    async with ledger_db.acquire() as conn:
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute(
                 "UPDATE agent_sandboxes SET resource_snapshot = $1::jsonb WHERE id = $2",
                 json.dumps("PRIVATE malformed snapshot"),
                 "asbx_resources",
             )
-    assert (await listing(db)).sandboxes[0].resource_usage is None
+    assert (await listing(ledger_db)).sandboxes[0].resource_usage is None
 
 
-async def test_valid_measurement_repairs_corrupt_snapshot_without_sample_identity(db, store):
-    job = await seed(db, store, "asbx_resources")
-    async with db.acquire() as conn:
+async def test_valid_measurement_repairs_corrupt_snapshot_without_sample_identity(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes SET resource_snapshot = $1::jsonb,
                       resource_sampled_at = NOW() - INTERVAL '1 minute',
@@ -1322,14 +1379,14 @@ async def test_valid_measurement_repairs_corrupt_snapshot_without_sample_identit
                WHERE id = 'asbx_resources'""",
             json.dumps({"credential": "PRIVATE token"}),
         )
-    assert (await listing(db)).sandboxes[0].resource_usage is None
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    assert (await listing(ledger_db)).sandboxes[0].resource_usage is None
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(sample_age_ms=0.0)
     )
-    row = (await listing(db)).sandboxes[0]
+    row = (await listing(ledger_db)).sandboxes[0]
     assert row.resource_usage is not None
     assert row.resource_usage.sample_id == "resource-sample-1"
-    assert (await stored_resources(db))["resource_snapshot"] == sample(sample_age_ms=0.0)
+    assert (await stored_resources(ledger_db))["resource_snapshot"] == sample(sample_age_ms=0.0)
     assert "PRIVATE" not in row.model_dump_json()
 
 
@@ -1341,9 +1398,9 @@ async def test_valid_measurement_repairs_corrupt_snapshot_without_sample_identit
     ],
 )
 async def test_observation_database_failures_do_not_roll_back_container_lifecycle(
-    db, store, monkeypatch, method, invalid_update
+    ledger_db, ledger_store, monkeypatch, method, invalid_update
 ):
-    job = await seed(db, store, "asbx_resources")
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
 
     async def unavailable_telemetry(conn, *, sandbox_id, **_kwargs):
         await conn.execute(
@@ -1351,19 +1408,19 @@ async def test_observation_database_failures_do_not_roll_back_container_lifecycl
             sandbox_id,
         )
 
-    monkeypatch.setattr(store.sandbox, method, unavailable_telemetry)
+    monkeypatch.setattr(ledger_store.sandbox, method, unavailable_telemetry)
     assert (
-        await store.sandbox.reconcile_thread_sandbox_observation(
+        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             **observation(job, running=False), resource_usage=sample()
         )
         == "stopped"
     )
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         assert (
             await conn.fetchval("SELECT state FROM agent_sandboxes WHERE id = 'asbx_resources'")
             == "stopped"
         )
-    assert (await stored_resources(db))["terminal_count"] is None
+    assert (await stored_resources(ledger_db))["terminal_count"] is None
 
 
 @pytest.mark.parametrize(
@@ -1371,14 +1428,14 @@ async def test_observation_database_failures_do_not_roll_back_container_lifecycl
     [(None, 0, "accepted"), (0, 1, "terminals_open")],
 )
 async def test_resource_sql_failure_preserves_fresh_terminal_stop_safety(
-    db, store, previous_count, observed_count, stop_result
+    ledger_db, ledger_store, previous_count, observed_count, stop_result
 ):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job), resource_usage=sample(), terminal_count=previous_count
     )
-    previous = await stored_resources(db)
-    detail = await store.admin_sandboxes.detail("asbx_resources")
+    previous = await stored_resources(ledger_db)
+    detail = await ledger_store.admin_sandboxes.detail("asbx_resources")
     assert detail is not None
     request = {
         "sandbox_id": detail.sandbox.id,
@@ -1389,46 +1446,48 @@ async def test_resource_sql_failure_preserves_fresh_terminal_stop_safety(
         "admin_ip": "127.0.0.1",
     }
     if previous_count is None:
-        assert await store.sandbox.request_admin_stop(**request) == "activity_unknown"
-    async with db.acquire() as conn:
+        assert await ledger_store.sandbox.request_admin_stop(**request) == "activity_unknown"
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "ALTER TABLE agent_sandboxes ADD CONSTRAINT test_reject_resource_sample "
             "CHECK (resource_snapshot->>'sample_id' IS DISTINCT FROM 'unavailable-sample')"
         )
     try:
         assert (
-            await store.sandbox.reconcile_thread_sandbox_observation(
+            await ledger_store.sandbox.reconcile_thread_sandbox_observation(
                 **observation(job),
                 resource_usage=sample(sample_id="unavailable-sample", sample_age_ms=0.0),
                 terminal_count=observed_count,
             )
             == "running"
         )
-        current = await stored_resources(db)
+        current = await stored_resources(ledger_db)
         for field in ("resource_snapshot", "resource_sampled_at", "resource_received_at"):
             assert current[field] == previous[field]
         assert current["terminal_count"] == observed_count
         assert current["terminal_count_observed_at"] is not None
         if previous["terminal_count_observed_at"] is not None:
             assert current["terminal_count_observed_at"] > previous["terminal_count_observed_at"]
-        assert await store.sandbox.request_admin_stop(**request) == stop_result
+        assert await ledger_store.sandbox.request_admin_stop(**request) == stop_result
     finally:
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "ALTER TABLE agent_sandboxes DROP CONSTRAINT test_reject_resource_sample"
             )
 
 
-async def test_nullable_resource_measurements_remain_unknown_in_admin_inventory(db, store):
-    job = await seed(db, store, "asbx_resources")
-    await store.sandbox.reconcile_thread_sandbox_observation(
+async def test_nullable_resource_measurements_remain_unknown_in_admin_inventory(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_resources")
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
         **observation(job),
         resource_usage=sample(
             cpu_cores=None, memory_limit_bytes=None, net_rx_bytes_per_second=None
         ),
         terminal_count=0,
     )
-    row = (await listing(db)).sandboxes[0]
+    row = (await listing(ledger_db)).sandboxes[0]
     assert row.terminal_count == 0
     assert row.resource_usage is not None
     assert row.resource_usage.cpu_cores is None

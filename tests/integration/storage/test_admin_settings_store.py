@@ -8,42 +8,43 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from tests.integration.storage.test_host_pool_store import db as db, store as store
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_revision_poll_returns_only_new_committed_snapshots(store):
-    assert await store.settings.read_settings(after_revision=-1) == (-1, {})
-    await store.settings.seed_settings({"limit": 20})
-    assert await store.settings.read_settings(after_revision=0) == (1, {"limit": 20})
-    assert await store.settings.read_settings(after_revision=1) == (-1, {})
-    await store.settings.update_settings({"limit": 21})
-    assert await store.settings.read_settings(after_revision=1) == (2, {"limit": 21})
-    assert await store.settings.read_settings(after_revision=3) == (-1, {})
+async def test_revision_poll_returns_only_new_committed_snapshots(host_pool_store):
+    assert await host_pool_store.settings.read_settings(after_revision=-1) == (-1, {})
+    await host_pool_store.settings.seed_settings({"limit": 20})
+    assert await host_pool_store.settings.read_settings(after_revision=0) == (1, {"limit": 20})
+    assert await host_pool_store.settings.read_settings(after_revision=1) == (-1, {})
+    await host_pool_store.settings.update_settings({"limit": 21})
+    assert await host_pool_store.settings.read_settings(after_revision=1) == (2, {"limit": 21})
+    assert await host_pool_store.settings.read_settings(after_revision=3) == (-1, {})
 
 
-async def test_first_import_is_persisted_once_and_later_imports_preserve_admin_values(store):
-    assert await store.settings.read_settings() == (-1, {})
-    assert await store.settings.seed_settings({"limit": 20, "secret": "ciphertext"}) == (
+async def test_first_import_is_persisted_once_and_later_imports_preserve_admin_values(
+    host_pool_store,
+):
+    assert await host_pool_store.settings.read_settings() == (-1, {})
+    assert await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"}) == (
         1,
         {"limit": 20, "secret": "ciphertext"},
     )
-    await store.settings.update_settings({"limit": 7})
-    assert await store.settings.seed_settings({"limit": 99, "secret": "other"}) == (
+    await host_pool_store.settings.update_settings({"limit": 7})
+    assert await host_pool_store.settings.seed_settings({"limit": 99, "secret": "other"}) == (
         2,
         {"limit": 7, "secret": "ciphertext"},
     )
 
 
-async def test_concurrent_patches_preserve_both_changes_and_advance_revision(store):
-    await store.settings.seed_settings({"first": 1, "second": 2, "unchanged": 3})
+async def test_concurrent_patches_preserve_both_changes_and_advance_revision(host_pool_store):
+    await host_pool_store.settings.seed_settings({"first": 1, "second": 2, "unchanged": 3})
     results = await asyncio.gather(
-        store.settings.update_settings({"first": 10}),
-        store.settings.update_settings({"second": 20}),
+        host_pool_store.settings.update_settings({"first": 10}),
+        host_pool_store.settings.update_settings({"second": 20}),
     )
     assert {result[0] for result in results} == {2, 3}
-    assert await store.settings.read_settings() == (
+    assert await host_pool_store.settings.read_settings() == (
         3,
         {"first": 10, "second": 20, "unchanged": 3},
     )
@@ -52,33 +53,33 @@ async def test_concurrent_patches_preserve_both_changes_and_advance_revision(sto
     assert second[2] == first[1]
 
 
-async def test_a_reviewed_patch_is_refused_after_another_admin_saved(store):
+async def test_a_reviewed_patch_is_refused_after_another_admin_saved(host_pool_store):
     from cloud_agent.settings import SettingsRevisionConflict
 
-    await store.settings.seed_settings({"first": 1, "second": 2})
-    reviewed, _ = await store.settings.read_settings()
-    await store.settings.update_settings({"first": 10})
+    await host_pool_store.settings.seed_settings({"first": 1, "second": 2})
+    reviewed, _ = await host_pool_store.settings.read_settings()
+    await host_pool_store.settings.update_settings({"first": 10})
 
     with pytest.raises(SettingsRevisionConflict):
-        await store.settings.update_settings({"first": 99}, expected_revision=reviewed)
+        await host_pool_store.settings.update_settings({"first": 99}, expected_revision=reviewed)
 
-    assert await store.settings.read_settings() == (2, {"first": 10, "second": 2})
-    assert await store.settings.update_settings({"first": 99}, expected_revision=2) == (
+    assert await host_pool_store.settings.read_settings() == (2, {"first": 10, "second": 2})
+    assert await host_pool_store.settings.update_settings({"first": 99}, expected_revision=2) == (
         3,
         {"first": 99, "second": 2},
         {"first": 10, "second": 2},
     )
 
 
-async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(store):
+async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_pool_store):
     from cloud_agent.settings import SettingsRevisionConflict
 
-    await store.settings.seed_settings({"first": 1})
-    reviewed, _ = await store.settings.read_settings()
+    await host_pool_store.settings.seed_settings({"first": 1})
+    reviewed, _ = await host_pool_store.settings.read_settings()
 
     results = await asyncio.gather(
-        store.settings.update_settings({"first": 10}, expected_revision=reviewed),
-        store.settings.update_settings({"first": 20}, expected_revision=reviewed),
+        host_pool_store.settings.update_settings({"first": 10}, expected_revision=reviewed),
+        host_pool_store.settings.update_settings({"first": 20}, expected_revision=reviewed),
         return_exceptions=True,
     )
 
@@ -87,59 +88,63 @@ async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(store
     assert [type(result) for result in results if not isinstance(result, tuple)] == [
         SettingsRevisionConflict
     ]
-    assert await store.settings.read_settings() == applied[0][:2]
+    assert await host_pool_store.settings.read_settings() == applied[0][:2]
 
 
-async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset(store):
-    await store.settings.seed_settings({"limit": 20, "secret": "ciphertext"})
-    assert await store.settings.update_settings({"limit": 20}) == (
+async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset(host_pool_store):
+    await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"})
+    assert await host_pool_store.settings.update_settings({"limit": 20}) == (
         1,
         {"limit": 20, "secret": "ciphertext"},
         {"limit": 20, "secret": "ciphertext"},
     )
-    revision, current, previous = await store.settings.update_settings({"secret": None})
+    revision, current, previous = await host_pool_store.settings.update_settings({"secret": None})
     assert revision == 2
     assert current == {"limit": 20, "secret": None}
     assert previous == {"limit": 20, "secret": "ciphertext"}
 
 
-async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combination(store):
-    await store.settings.seed_settings(
+async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combination(host_pool_store):
+    await host_pool_store.settings.seed_settings(
         {"attachments.max_file_bytes": 2, "attachments.max_total_bytes": 4}
     )
     results = await asyncio.gather(
-        store.settings.update_settings({"attachments.max_file_bytes": 4}),
-        store.settings.update_settings({"attachments.max_total_bytes": 2}),
+        host_pool_store.settings.update_settings({"attachments.max_file_bytes": 4}),
+        host_pool_store.settings.update_settings({"attachments.max_total_bytes": 2}),
         return_exceptions=True,
     )
     assert sum(isinstance(result, ValueError) for result in results) == 1
-    revision, encoded = await store.settings.read_settings()
+    revision, encoded = await host_pool_store.settings.read_settings()
     assert revision == 2
     assert encoded["attachments.max_file_bytes"] <= encoded["attachments.max_total_bytes"]
 
 
-async def test_new_fields_are_imported_atomically_without_replacing_a_concurrent_admin_edit(store):
-    await store.settings.seed_settings({"publish_base_branch": "saved"})
+async def test_new_fields_are_imported_atomically_without_replacing_a_concurrent_admin_edit(
+    host_pool_store,
+):
+    await host_pool_store.settings.seed_settings({"publish_base_branch": "saved"})
     await asyncio.gather(
-        store.settings.seed_settings(
+        host_pool_store.settings.seed_settings(
             {"publish_base_branch": "stale", "gateway_issuer": "https://identity.example"}
         ),
-        store.settings.update_settings({"publish_base_branch": "admin-edit"}),
+        host_pool_store.settings.update_settings({"publish_base_branch": "admin-edit"}),
     )
-    revision, values = await store.settings.read_settings()
+    revision, values = await host_pool_store.settings.read_settings()
     assert revision == 3
     assert values == {
         "publish_base_branch": "admin-edit",
         "gateway_issuer": "https://identity.example",
     }
-    assert await store.settings.seed_settings({"gateway_issuer": "https://stale.example"}) == (
+    assert await host_pool_store.settings.seed_settings(
+        {"gateway_issuer": "https://stale.example"}
+    ) == (
         revision,
         values,
     )
 
 
 async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_replaces_one(
-    db, monkeypatch
+    host_pool_db, monkeypatch
 ):
     from cloud_agent import settings
     from cloud_agent.app import create_app, create_mcp_app
@@ -161,7 +166,7 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
     password = quote(os.environ.get("TEST_DB_PASSWORD", "postgres"), safe="")
     # Startup must use the database the fixture reset, including xdist's
     # worker suffix. The unsuffixed database can retain an earlier run's keys.
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         database = quote(await conn.fetchval("SELECT current_database()"), safe="")
     monkeypatch.setenv(
         "AGENT_DATABASE_URL",
