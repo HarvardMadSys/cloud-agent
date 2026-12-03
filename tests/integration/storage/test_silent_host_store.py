@@ -16,8 +16,6 @@ from tests.integration.storage.test_sandbox_restore_store import (
     _settled_stopped_group,
     _shared_claim_attestation,
     _state,
-    pool as pool,
-    store as store,
 )
 from tests.support.follow_ups import append_follow_up
 
@@ -46,57 +44,57 @@ async def _follow_up(pool, job: dict) -> dict:
 
 
 async def test_another_host_takes_a_long_silent_hosts_covered_group_at_its_claim(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """A machine that died does not keep its chats waiting for its return."""
-    job, _ = await _covered(pool, store)
-    follow_up = await _follow_up(pool, job)
-    await _host(store, "runner-c", _RESTORE_HOST)
+    job, _ = await _covered(job_pool, job_store)
+    follow_up = await _follow_up(job_pool, job)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
 
-    await _silent_for(pool, 600)
-    assert await _claim(store, "runner-c", _RESTORE_HOST) is None
-    assert (await _state(pool))["state"] == "stopped"
+    await _silent_for(job_pool, 600)
+    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
+    assert (await _state(job_pool))["state"] == "stopped"
 
-    await _silent_for(pool, 7200)
-    claim = await _claim(store, "runner-c", _RESTORE_HOST)
+    await _silent_for(job_pool, 7200)
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
 
     assert claim is not None and claim["id"] == follow_up["id"]
-    state = await _state(pool)
+    state = await _state(job_pool)
     assert state["state"] == "restoring" and state["host"] == "runner-c"
     # It keeps its credential: it may only be partitioned.
-    assert (await store.host_pool.get_host(host="runner-a"))["enrolled"]
+    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
 
 
 async def test_a_silent_host_with_no_other_host_continues_with_its_group_on_return(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """Nothing moves without a taker, so the Host that comes back still has it."""
-    job, group = await _covered(pool, store)
-    follow_up = await _follow_up(pool, job)
-    await _silent_for(pool, 7200)
+    job, group = await _covered(job_pool, job_store)
+    follow_up = await _follow_up(job_pool, job)
+    await _silent_for(job_pool, 7200)
     # A host that cannot restore takes nothing.
-    await _host(store, "runner-b", _ROW_NOT_SHARED_LIVE)
-    assert await _claim(store, "runner-b", _ARCHIVE_HOST) is None
+    await _host(job_store, "runner-b", _ROW_NOT_SHARED_LIVE)
+    assert await _claim(job_store, "runner-b", _ARCHIVE_HOST) is None
 
-    await _silent_for(pool, 0)
-    claim = await _claim(store, "runner-a", _ARCHIVE_HOST)
+    await _silent_for(job_pool, 0)
+    claim = await _claim(job_store, "runner-a", _ARCHIVE_HOST)
 
     assert claim is not None and claim["id"] == follow_up["id"]
-    state = await _state(pool)
+    state = await _state(job_pool)
     assert state["state"] == "stopped" and state["host"] == "runner-a"
     assert state["container_id"] == group["container_id"]
 
 
 async def test_a_claim_that_finds_no_slot_leaves_the_group_with_its_silent_host(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
-    job, _ = await _covered(pool, store)
-    await _follow_up(pool, job)
-    await _host(store, "runner-c", _RESTORE_HOST)
-    await _silent_for(pool, 7200)
+    job, _ = await _covered(job_pool, job_store)
+    await _follow_up(job_pool, job)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await _silent_for(job_pool, 7200)
 
     # A stale credential is refused at the slot, after the hand-over.
-    refused = await store.attempt_commands.claim_job(
+    refused = await job_store.attempt_commands.claim_job(
         worker_id="runner-c-worker",
         lease_ttl_seconds=60,
         host="runner-c",
@@ -110,28 +108,32 @@ async def test_a_claim_that_finds_no_slot_leaves_the_group_with_its_silent_host(
     )
 
     assert refused is None
-    state = await _state(pool)
+    state = await _state(job_pool)
     assert state["state"] == "stopped" and state["host"] == "runner-a"
 
 
-async def test_a_silent_hosts_group_without_a_covering_checkpoint_stays(pool, store: Storage):
-    job, _ = await _settled_stopped_group(pool, store)
-    await _follow_up(pool, job)
-    await _host(store, "runner-c", _RESTORE_HOST)
-    await _silent_for(pool, 7200)
+async def test_a_silent_hosts_group_without_a_covering_checkpoint_stays(
+    job_pool, job_store: Storage
+):
+    job, _ = await _settled_stopped_group(job_pool, job_store)
+    await _follow_up(job_pool, job)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await _silent_for(job_pool, 7200)
 
-    assert await _claim(store, "runner-c", _RESTORE_HOST) is None
-    assert (await _state(pool))["state"] == "stopped"
+    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
+    assert (await _state(job_pool))["state"] == "stopped"
 
 
-async def test_a_turn_a_host_claimed_before_going_silent_keeps_its_group(pool, store: Storage):
+async def test_a_turn_a_host_claimed_before_going_silent_keeps_its_group(
+    job_pool, job_store: Storage
+):
     """The reaper requeues that turn first; only then may the group move."""
-    job, _ = await _covered(pool, store)
-    await _follow_up(pool, job)
-    assert await _claim(store, "runner-a", _ARCHIVE_HOST) is not None
-    await _host(store, "runner-c", _RESTORE_HOST)
+    job, _ = await _covered(job_pool, job_store)
+    await _follow_up(job_pool, job)
+    assert await _claim(job_store, "runner-a", _ARCHIVE_HOST) is not None
+    await _host(job_store, "runner-c", _RESTORE_HOST)
 
-    await _silent_for(pool, 7200)
+    await _silent_for(job_pool, 7200)
 
-    assert await _claim(store, "runner-c", _RESTORE_HOST) is None
-    assert (await _state(pool))["state"] == "stopped"
+    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
+    assert (await _state(job_pool))["state"] == "stopped"

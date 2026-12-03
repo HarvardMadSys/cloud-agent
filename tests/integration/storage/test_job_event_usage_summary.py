@@ -13,12 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    pool as pool,
-    store as store,
-)
+from tests.integration.storage.test_agent_job_store import _claim, _create_job
 from tests.support.usage import job_usage_inputs
 
 from cloud_agent.storage._sql.ledger import USAGE_SUMMARY_VERSION
@@ -98,9 +93,9 @@ async def _reads(store, pool, job: dict) -> tuple[dict, list, dict]:
     return await job_usage_inputs(pool, job_id=job["id"]), usage["rollups"], thread
 
 
-async def test_an_appended_event_stores_what_a_read_would_project(store, pool):
-    job = await _turn_with_events(store)
-    async with pool.acquire() as conn:
+async def test_an_appended_event_stores_what_a_read_would_project(job_store, job_pool):
+    job = await _turn_with_events(job_store)
+    async with job_pool.acquire() as conn:
         stored = await conn.fetch(
             "SELECT event_type, usage_summary FROM agent_job_events WHERE job_id = $1 ORDER BY id",
             job["id"],
@@ -111,13 +106,13 @@ async def test_an_appended_event_stores_what_a_read_would_project(store, pool):
         assert summary.pop("_usage_projection") == USAGE_SUMMARY_VERSION
         # Only what the summaries read: never the bulky fields.
         assert not {"text", "input", "content", "signature", "name"} & summary.keys(), row
-    from_summaries = await _reads(store, pool, job)
+    from_summaries = await _reads(job_store, job_pool, job)
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_job_events SET usage_summary = NULL WHERE job_id = $1", job["id"]
         )
-    from_payloads = await _reads(store, pool, job)
+    from_payloads = await _reads(job_store, job_pool, job)
 
     assert from_summaries == from_payloads
     usage_events = from_summaries[0]["events"]
@@ -133,14 +128,14 @@ async def test_an_appended_event_stores_what_a_read_would_project(store, pool):
     ]
 
 
-async def test_a_summary_stored_under_another_projection_is_not_trusted(store, pool):
-    job = await _turn_with_events(store)
-    async with pool.acquire() as conn:
+async def test_a_summary_stored_under_another_projection_is_not_trusted(job_store, job_pool):
+    job = await _turn_with_events(job_store)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_job_events SET usage_summary = NULL WHERE job_id = $1", job["id"]
         )
-    projected = await _reads(store, pool, job)
-    async with pool.acquire() as conn:
+    projected = await _reads(job_store, job_pool, job)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             """
             UPDATE agent_job_events
@@ -153,4 +148,4 @@ async def test_a_summary_stored_under_another_projection_is_not_trusted(store, p
             job["id"],
         )
 
-    assert await _reads(store, pool, job) == projected
+    assert await _reads(job_store, job_pool, job) == projected

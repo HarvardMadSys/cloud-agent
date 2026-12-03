@@ -16,13 +16,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import db as db
 from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.api import context as context_api, owner_usage as owner_usage_api
@@ -30,7 +29,6 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.context.context_insights import ContextInsightsCursor, context_cursor_scope
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.domain.thread_stats import ATTEMPT_ROLLUP_VERSION
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.usage.admin_usage import MAX_USAGE_RUNS
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
@@ -43,13 +41,10 @@ OTHER = "context-other"
 BASE = datetime(2026, 1, 5, 9, tzinfo=UTC)
 
 
-@pytest_asyncio.fixture
-async def store(db):
-    _TEMPLATE.clear()
-    return Storage(db)
-
-
-_TEMPLATE: dict[str, str] = {}
+#: The template conversation and the pool it was created over. Each test has a
+#: pool of its own over a database emptied for it, so a template created over
+#: any other pool is gone.
+_TEMPLATE: dict[str, Any] = {}
 
 
 async def _template(db, store) -> tuple[str, str]:
@@ -58,9 +53,9 @@ async def _template(db, store) -> tuple[str, str]:
     Copying a real row keeps every column the schema requires without this
     test restating them; each copy overrides only its identity and history.
     """
-    if not _TEMPLATE:
+    if _TEMPLATE.get("db") is not db:
         job = await _create_job(store, user_id="context-template")
-        _TEMPLATE.update(thread=job["thread_id"], job=job["id"])
+        _TEMPLATE.update(db=db, thread=job["thread_id"], job=job["id"])
     return _TEMPLATE["thread"], _TEMPLATE["job"]
 
 
@@ -166,10 +161,10 @@ def _claude(usage_id: str, cached: int, **extra) -> tuple[str, dict]:
     )
 
 
-async def test_thread_context_is_the_owners_and_reads_real_payloads(db, store):
-    [first, second] = await _thread(db, store, "athr_ctx", turns=2)
+async def test_thread_context_is_the_owners_and_reads_real_payloads(ledger_db, ledger_store):
+    [first, second] = await _thread(ledger_db, ledger_store, "athr_ctx", turns=2)
     await _events(
-        db,
+        ledger_db,
         first,
         [
             ("lifecycle", {"phase": "init", "model": "m"}),
@@ -181,7 +176,7 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(db, store):
         ],
     )
     await _events(
-        db,
+        ledger_db,
         second,
         [
             (
@@ -202,10 +197,13 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(db, store):
             ),
         ],
     )
-    other_thread = await _thread(db, store, "athr_stranger", user_id=OTHER)
+    other_thread = await _thread(ledger_db, ledger_store, "athr_stranger", user_id=OTHER)
 
-    assert await store.context_queries.thread_context(job_id=other_thread[0], user_id=OWNER) is None
-    result = await store.context_queries.thread_context(job_id=second, user_id=OWNER)
+    assert (
+        await ledger_store.context_queries.thread_context(job_id=other_thread[0], user_id=OWNER)
+        is None
+    )
+    result = await ledger_store.context_queries.thread_context(job_id=second, user_id=OWNER)
     assert result is not None and result["thread_id"] == "athr_ctx"
     [p1, p2] = [attempt["profile"] for attempt in result["attempts"]]
     assert [point[3] for point in p1["requests"]] == [1010, 30_010]
@@ -217,7 +215,7 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(db, store):
     assert p2["compactions"][0]["pre_tokens"] == 30_020
     assert [job["prompt_chars"] for job in result["jobs"]] == [400, 400]
 
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         stored = await conn.fetch(
             "SELECT attempt_id, event_seq, reducer_version, main_requests, peak_prompt_tokens,"
             " compactions FROM agent_attempt_context_profiles ORDER BY attempt_id"
@@ -229,25 +227,27 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(db, store):
     assert {row["reducer_version"] for row in stored} == {CONTEXT_PROFILE_VERSION}
 
     # A new event invalidates only its attempt's profile.
-    await _events(db, second, [_claude("msg_d", 9_000)])
-    again = await store.context_queries.thread_context(job_id=first, user_id=OWNER)
+    await _events(ledger_db, second, [_claude("msg_d", 9_000)])
+    again = await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER)
     assert again is not None
     assert again["attempts"][1]["profile"]["summary"]["main_requests"] == 2
 
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_threads SET deleted_at = NOW() WHERE id = 'athr_ctx'")
-    assert await store.context_queries.thread_context(job_id=first, user_id=OWNER) is None
+    assert await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER) is None
 
 
-async def test_insights_rank_page_and_report_unprofiled_attempts(db, store):
+async def test_insights_rank_page_and_report_unprofiled_attempts(ledger_db, ledger_store):
     for index, peak in enumerate([5_000, 90_000, 40_000]):
-        [job] = await _thread(db, store, f"athr_r{index}", at=BASE + timedelta(hours=index))
-        await _events(db, job, [_claude(f"m{index}", peak)])
-    [stranger] = await _thread(db, store, "athr_x", user_id=OTHER)
-    await _events(db, stranger, [_claude("mx", 999_999)])
+        [job] = await _thread(
+            ledger_db, ledger_store, f"athr_r{index}", at=BASE + timedelta(hours=index)
+        )
+        await _events(ledger_db, job, [_claude(f"m{index}", peak)])
+    [stranger] = await _thread(ledger_db, ledger_store, "athr_x", user_id=OTHER)
+    await _events(ledger_db, stranger, [_claude("mx", 999_999)])
     since, until = BASE - timedelta(days=1), BASE + timedelta(days=1)
 
-    first = await store.context_queries.insights_page(
+    first = await ledger_store.context_queries.insights_page(
         user_id=OWNER,
         since=since,
         until=until,
@@ -263,7 +263,7 @@ async def test_insights_rank_page_and_report_unprofiled_attempts(db, store):
 
     drained = None
     for _ in range(3):
-        drained = await store.context_queries.insights_page(
+        drained = await ledger_store.context_queries.insights_page(
             user_id=OWNER,
             since=since,
             until=until,
@@ -291,7 +291,7 @@ async def test_insights_rank_page_and_report_unprofiled_attempts(db, store):
         at=last["last_turn_at"],
         thread_id=last["thread_id"],
     )
-    rest = await store.context_queries.insights_page(
+    rest = await ledger_store.context_queries.insights_page(
         user_id=OWNER,
         since=since,
         until=until,
@@ -397,7 +397,7 @@ async def _bulk_history(
     return BULK_OUTPUT_TOKENS * runs
 
 
-async def test_all_sums_every_run_beyond_one_selections_bound(db, store, monkeypatch):
+async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_store, monkeypatch):
     # This is about the sums across selections, not their speed: locally the
     # usage read takes about 0.6 s of each statement's 5 s and the context page
     # about 1 s, and a busy CI database ran each of them past it.
@@ -407,15 +407,17 @@ async def test_all_sums_every_run_beyond_one_selections_bound(db, store, monkeyp
     )
     runs = MAX_USAGE_RUNS + 250
     expected = await _bulk_history(
-        db, store, user_id=OWNER, runs=runs, span_days=400, reported=True
+        ledger_db, ledger_store, user_id=OWNER, runs=runs, span_days=400, reported=True
     )
-    await _bulk_history(db, store, user_id=OTHER, runs=40, span_days=10, reported=True)
-    first = await store.owner_usage.first_record_at(OWNER)
+    await _bulk_history(
+        ledger_db, ledger_store, user_id=OTHER, runs=40, span_days=10, reported=True
+    )
+    first = await ledger_store.owner_usage.first_record_at(OWNER)
     assert first is not None and first < BASE + timedelta(days=1)
 
     since = first.replace(hour=0, minute=0, second=0, microsecond=0)
     usage = await owner_usage(
-        store.admin_usage, user_id=OWNER, since=since, until=datetime.now(UTC), size="week"
+        ledger_store.admin_usage, user_id=OWNER, since=since, until=datetime.now(UTC), size="week"
     )
     assert usage.batches >= 2
     assert usage.summary.run_count == runs
@@ -434,8 +436,8 @@ async def test_all_sums_every_run_beyond_one_selections_bound(db, store, monkeyp
             return {"user_id": owner, "allowed": True, "permissions": ["agent.use"]}
 
     app.dependency_overrides[get_owner_directory] = lambda: _Owners()
-    store.local_accounts = SESSIONS
-    app.dependency_overrides[get_storage] = lambda: store
+    ledger_store.local_accounts = SESSIONS
+    app.dependency_overrides[get_storage] = lambda: ledger_store
     headers = {"Authorization": f"Bearer {SESSIONS.sign_in(OWNER)}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         tokens = (
@@ -473,11 +475,13 @@ async def _event_id(db, job_id: str, seq: int) -> int:
         )
 
 
-async def test_request_composition_reads_carried_content_and_the_cli_account(db, store):
-    [first, second] = await _thread(db, store, "athr_req", turns=2)
+async def test_request_composition_reads_carried_content_and_the_cli_account(
+    ledger_db, ledger_store
+):
+    [first, second] = await _thread(ledger_db, ledger_store, "athr_req", turns=2)
     big = "def f():\n    return '中文'\n" * 400
     await _events(
-        db,
+        ledger_db,
         first,
         [
             # A bridge's turn-start read, as OpenCode and Kilo send it.
@@ -502,7 +506,7 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
         ],
     )
     await _events(
-        db,
+        ledger_db,
         second,
         [
             # Claude's start-up line: its tool menu and MCP servers, no sizes.
@@ -524,11 +528,11 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
             _claude("msg_3", 6000),
         ],
     )
-    [stranger] = await _thread(db, store, "athr_req_x", user_id=OTHER)
-    await _events(db, stranger, [_claude("msg_x", 1)])
+    [stranger] = await _thread(ledger_db, ledger_store, "athr_req_x", user_id=OTHER)
+    await _events(ledger_db, stranger, [_claude("msg_x", 1)])
 
-    request_event = await _event_id(db, second, 6)
-    composition = await store.context_queries.request_composition(
+    request_event = await _event_id(ledger_db, second, 6)
+    composition = await ledger_store.context_queries.request_composition(
         job_id=first, user_id=OWNER, event_id=request_event
     )
     assert composition is not None
@@ -552,8 +556,8 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
     relation = composition.native_relation
     assert relation is not None and relation.requests_before == 1 and relation.compacted_since
 
-    earlier = await store.context_queries.request_composition(
-        job_id=first, user_id=OWNER, event_id=await _event_id(db, first, 2)
+    earlier = await ledger_store.context_queries.request_composition(
+        job_id=first, user_id=OWNER, event_id=await _event_id(ledger_db, first, 2)
     )
     assert earlier is not None and earlier.native is not None
     assert earlier.native["observed"] == "turn_start"
@@ -562,13 +566,13 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
     assert [e.label for e in earlier.reconstructed.entries] == ["prompt"]
 
     # The CJK-aware estimate is computed from Postgres's own counts.
-    middle = await store.context_queries.request_composition(
-        job_id=first, user_id=OWNER, event_id=await _event_id(db, second, 4)
+    middle = await ledger_store.context_queries.request_composition(
+        job_id=first, user_id=OWNER, event_id=await _event_id(ledger_db, second, 4)
     )
     assert middle is not None and middle.native_relation is not None
     assert middle.native_relation.requests_before == 0
-    whole = await store.context_queries.request_composition(
-        job_id=first, user_id=OWNER, event_id=await _event_id(db, first, 5)
+    whole = await ledger_store.context_queries.request_composition(
+        job_id=first, user_id=OWNER, event_id=await _event_id(ledger_db, first, 5)
     )
     assert whole is not None
     big_entry = next(e for e in whole.reconstructed.entries if e.category == "tool_results")
@@ -577,21 +581,21 @@ async def test_request_composition_reads_carried_content_and_the_cli_account(db,
 
     # Stranger and wrong-conversation reads answer None.
     assert (
-        await store.context_queries.request_composition(
+        await ledger_store.context_queries.request_composition(
             job_id=stranger, user_id=OWNER, event_id=request_event
         )
         is None
     )
     assert (
-        await store.context_queries.request_composition(
+        await ledger_store.context_queries.request_composition(
             job_id=first, user_id=OTHER, event_id=request_event
         )
         is None
     )
 
 
-async def test_request_composition_names_the_tools_its_meter_measured(db, store):
-    [job] = await _thread(db, store, "athr_prefix")
+async def test_request_composition_names_the_tools_its_meter_measured(ledger_db, ledger_store):
+    [job] = await _thread(ledger_db, ledger_store, "athr_prefix")
     body = {
         "system": "You are a coding agent.",
         "tools": [{"name": "Bash", "input_schema": {}}, {"name": "mcp__session__x", "d": "y" * 99}],
@@ -599,48 +603,48 @@ async def test_request_composition_names_the_tools_its_meter_measured(db, store)
     record = measure("anthropic_messages", body, mode="passthrough")
     assert record is not None
     await _events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "request_prefix", "prefix": record}),
             _claude("msg_1", 1000),
         ],
     )
-    composition = await store.context_queries.request_composition(
-        job_id=job, user_id=OWNER, event_id=await _event_id(db, job, 2)
+    composition = await ledger_store.context_queries.request_composition(
+        job_id=job, user_id=OWNER, event_id=await _event_id(ledger_db, job, 2)
     )
     assert composition is not None and composition.prefix is not None
     prefix = composition.prefix
     assert prefix.system_chars == len("You are a coding agent.") and prefix.tool_count == 2
     # The stored record names the tools, the largest first.
     assert [tool.label for tool in prefix.tools] == ["mcp__session__x", "Bash"]
-    assert prefix.mode == "passthrough" and prefix.event_id == await _event_id(db, job, 1)
+    assert prefix.mode == "passthrough" and prefix.event_id == await _event_id(ledger_db, job, 1)
 
 
-async def test_event_content_is_windowed_and_owner_scoped(db, store):
-    [job] = await _thread(db, store, "athr_content")
+async def test_event_content_is_windowed_and_owner_scoped(ledger_db, ledger_store):
+    [job] = await _thread(ledger_db, ledger_store, "athr_content")
     text = "中文行 line\n" * 5000
-    await _events(db, job, [("tool_result", {"tool_use_id": "t", "content": text})])
-    [stranger] = await _thread(db, store, "athr_content_x", user_id=OTHER)
-    event_id = await _event_id(db, job, 1)
-    first = await store.context_queries.event_content(
+    await _events(ledger_db, job, [("tool_result", {"tool_use_id": "t", "content": text})])
+    [stranger] = await _thread(ledger_db, ledger_store, "athr_content_x", user_id=OTHER)
+    event_id = await _event_id(ledger_db, job, 1)
+    first = await ledger_store.context_queries.event_content(
         job_id=job, user_id=OWNER, event_id=event_id, offset=0, limit=1000
     )
     assert first is not None and first["total_chars"] == len(text)
     assert first["text"] == text[:1000]
-    later = await store.context_queries.event_content(
+    later = await ledger_store.context_queries.event_content(
         job_id=job, user_id=OWNER, event_id=event_id, offset=1000, limit=1000
     )
     assert later is not None and later["text"] == text[1000:2000]
     # Another owner, or the owner through another conversation, reads nothing.
     assert (
-        await store.context_queries.event_content(
+        await ledger_store.context_queries.event_content(
             job_id=job, user_id=OTHER, event_id=event_id, offset=0, limit=10
         )
         is None
     )
     assert (
-        await store.context_queries.event_content(
+        await ledger_store.context_queries.event_content(
             job_id=stranger, user_id=OWNER, event_id=event_id, offset=0, limit=10
         )
         is None

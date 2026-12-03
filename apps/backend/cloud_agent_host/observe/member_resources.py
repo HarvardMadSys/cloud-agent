@@ -1215,7 +1215,10 @@ class MemberWindowSampler:
 
         A census has to finish inside a cycle or the next one overlaps it, so
         waiting longer would only queue work that no longer describes the
-        window it was asked about.
+        window it was asked about. The census channel still waits at least the
+        helper's own wait for the observer
+        (:data:`~cloud_agent_host.container.census_channel.MIN_REQUEST_TIMEOUT_S`),
+        which only an interval under a second makes longer than this.
         """
         return max(0.5, min(2.0, self._interval_s * 2))
 

@@ -297,7 +297,9 @@ export function TerminalWorkspace({
           return;
         }
       } catch {
-        // Preserve the original kill error when reconciliation is unavailable.
+        // Preserve the original kill error when reconciliation is unavailable,
+        // unless the owner has moved to another workspace while it was out.
+        if (!requestIsCurrent(requestWorkspace, generation)) return;
       }
       setError(failure(cause, 'terminal.killFailed'));
     } finally {

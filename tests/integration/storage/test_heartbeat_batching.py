@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.integration.storage.test_admin_sandbox_queries import seed
 from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.integration.storage.test_attempt_ledger import _seed_attempt
 from tests.integration.storage.test_host_heartbeat_store import (
     HOST,
     _beat,
@@ -121,11 +121,13 @@ async def _census(db, store) -> tuple[list[dict[str, Any]], list[tuple[str, int]
     return [entry for entry, _ in entries], [outcome for _, outcome in entries]
 
 
-async def test_one_statement_answers_every_listed_group_as_checking_it_alone_does(db, store):
-    listing, outcomes = await _census(db, store)
+async def test_one_statement_answers_every_listed_group_as_checking_it_alone_does(
+    ledger_db, ledger_store
+):
+    listing, outcomes = await _census(ledger_db, ledger_store)
 
-    batched = await store.sandbox.due_thread_sandbox_stops(host=HOST, observations=listing)
-    alone = [await due_stop(store.sandbox)(host=HOST, **entry) for entry in listing]
+    batched = await ledger_store.sandbox.due_thread_sandbox_stops(host=HOST, observations=listing)
+    alone = [await due_stop(ledger_store.sandbox)(host=HOST, **entry) for entry in listing]
 
     assert batched == alone
     assert [
@@ -139,27 +141,29 @@ async def test_one_statement_answers_every_listed_group_as_checking_it_alone_doe
     for answer in batched:
         if answer is not None:
             assert answer["generation"] == 1
-    assert await store.sandbox.due_thread_sandbox_stops(host=HOST, observations=[]) == []
+    assert await ledger_store.sandbox.due_thread_sandbox_stops(host=HOST, observations=[]) == []
 
 
-async def test_a_beat_checks_every_running_groups_due_stop_in_one_call(db, store, monkeypatch):
-    await _enrolled(store)
-    due = await _group(db, store, "asbx_due", activation=4)
-    later = await _group(db, store, "asbx_not_yet")
-    await _set(db, "asbx_not_yet", "idle_deadline = NOW() + INTERVAL '1 hour'")
-    also_due = await _group(db, store, "asbx_due_too")
-    resting = await _group(db, store, "asbx_resting", state="stopped")
+async def test_a_beat_checks_every_running_groups_due_stop_in_one_call(
+    ledger_db, ledger_store, monkeypatch
+):
+    await _enrolled(ledger_store)
+    due = await _group(ledger_db, ledger_store, "asbx_due", activation=4)
+    later = await _group(ledger_db, ledger_store, "asbx_not_yet")
+    await _set(ledger_db, "asbx_not_yet", "idle_deadline = NOW() + INTERVAL '1 hour'")
+    also_due = await _group(ledger_db, ledger_store, "asbx_due_too")
+    resting = await _group(ledger_db, ledger_store, "asbx_resting", state="stopped")
     checked: list[dict[str, Any]] = []
-    check = store.sandbox.due_thread_sandbox_stops
+    check = ledger_store.sandbox.due_thread_sandbox_stops
 
     async def recorded(**kwargs: Any) -> list[dict[str, Any] | None]:
         checked.append(kwargs)
         return await check(**kwargs)
 
-    monkeypatch.setattr(store.sandbox, "due_thread_sandbox_stops", recorded)
+    monkeypatch.setattr(ledger_store.sandbox, "due_thread_sandbox_stops", recorded)
 
     reply = await _beat(
-        store,
+        ledger_store,
         [
             _retained(due, "asbx_due", running=True, activation_generation=6),
             _retained(later, "asbx_not_yet", running=True),
@@ -217,11 +221,13 @@ async def _reconcile_recorded(db, observation: dict[str, Any]) -> list[str]:
     return pool.statements
 
 
-async def test_a_running_beat_reads_its_members_once_and_writes_none_that_stayed(db, store):
-    job = await seed(db, store, "asbx_steady")
-    await _member(db, "asbx_steady", job, **_hot())
-    sibling = await _create_job(store)
-    await _member(db, "asbx_steady", sibling, slot=1, **_hot())
+async def test_a_running_beat_reads_its_members_once_and_writes_none_that_stayed(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_steady")
+    await _member(ledger_db, "asbx_steady", job, **_hot())
+    sibling = await _create_job(ledger_store)
+    await _member(ledger_db, "asbx_steady", sibling, slot=1, **_hot())
     observation = _observed(
         job,
         "asbx_steady",
@@ -235,11 +241,11 @@ async def test_a_running_beat_reads_its_members_once_and_writes_none_that_stayed
         ],
     )
     before = {
-        thread: (await _membership(db, thread))["version"]
+        thread: (await _membership(ledger_db, thread))["version"]
         for thread in (job["thread_id"], sibling["thread_id"])
     }
 
-    statements = await _reconcile_recorded(db, observation)
+    statements = await _reconcile_recorded(ledger_db, observation)
 
     # The lock is the one statement about members: it returns what the
     # reconcile decides on, and nothing the host reported moves a member.
@@ -247,18 +253,18 @@ async def test_a_running_beat_reads_its_members_once_and_writes_none_that_stayed
         statements[1]
     ]
     assert "FOR UPDATE" in statements[1]
-    after = {thread: (await _membership(db, thread))["version"] for thread in before}
+    after = {thread: (await _membership(ledger_db, thread))["version"] for thread in before}
     assert after == before
 
 
-async def test_a_running_beat_still_writes_the_members_that_moved(db, store):
-    job = await seed(db, store, "asbx_moving")
-    await _member(db, "asbx_moving", job, **_hot())
-    lost = await _create_job(store)
-    await _member(db, "asbx_moving", lost, slot=1, **_hot(native_state="lost"))
+async def test_a_running_beat_still_writes_the_members_that_moved(ledger_db, ledger_store):
+    job = await seed(ledger_db, ledger_store, "asbx_moving")
+    await _member(ledger_db, "asbx_moving", job, **_hot())
+    lost = await _create_job(ledger_store)
+    await _member(ledger_db, "asbx_moving", lost, slot=1, **_hot(native_state="lost"))
 
     statements = await _reconcile_recorded(
-        db,
+        ledger_db,
         _observed(
             job,
             "asbx_moving",
@@ -271,20 +277,22 @@ async def test_a_running_beat_still_writes_the_members_that_moved(db, store):
     )
 
     assert sum("UPDATE agent_thread_sandbox_memberships" in text for text in statements) == 1
-    origin = await _membership(db, job["thread_id"])
+    origin = await _membership(ledger_db, job["thread_id"])
     assert (origin["process_generation"], origin["resident_state"]) == (2, "live")
     # A lost member is marked so, whatever the host says of it.
-    assert (await _membership(db, lost["thread_id"]))["resident_state"] == "lost"
+    assert (await _membership(ledger_db, lost["thread_id"]))["resident_state"] == "lost"
 
 
-async def test_a_running_members_turn_keeps_an_idle_beat_from_arming_the_deadline(db, store):
-    job = await seed(db, store, "asbx_turning")
-    await _set(db, "asbx_turning", "idle_deadline = NULL")
-    _, attempt = await _seed_attempt(db, store, job=job)
-    await _member(db, "asbx_turning", job, active_attempt_id=attempt, **_hot())
+async def test_a_running_members_turn_keeps_an_idle_beat_from_arming_the_deadline(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, "asbx_turning")
+    await _set(ledger_db, "asbx_turning", "idle_deadline = NULL")
+    _, attempt = await _seed_attempt(ledger_db, ledger_store, job=job)
+    await _member(ledger_db, "asbx_turning", job, active_attempt_id=attempt, **_hot())
 
     await _reconcile_recorded(
-        db,
+        ledger_db,
         _observed(
             job,
             "asbx_turning",
@@ -295,21 +303,23 @@ async def test_a_running_members_turn_keeps_an_idle_beat_from_arming_the_deadlin
         ),
     )
 
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         group = await conn.fetchrow(
             "SELECT state, idle_deadline FROM agent_sandboxes WHERE id = 'asbx_turning'"
         )
     assert (group["state"], group["idle_deadline"]) == ("running", None)
 
 
-async def test_a_running_group_whose_members_are_all_lost_is_stopped(db, store):
-    job = await seed(db, store, "asbx_forlorn")
-    await _set(db, "asbx_forlorn", "idle_deadline = NULL")
-    await _member(db, "asbx_forlorn", job, context_status="lost", resident_state="lost")
-    gone = await _create_job(store)
-    await _member(db, "asbx_forlorn", gone, slot=1, native_state="lost", resident_state="lost")
+async def test_a_running_group_whose_members_are_all_lost_is_stopped(ledger_db, ledger_store):
+    job = await seed(ledger_db, ledger_store, "asbx_forlorn")
+    await _set(ledger_db, "asbx_forlorn", "idle_deadline = NULL")
+    await _member(ledger_db, "asbx_forlorn", job, context_status="lost", resident_state="lost")
+    gone = await _create_job(ledger_store)
+    await _member(
+        ledger_db, "asbx_forlorn", gone, slot=1, native_state="lost", resident_state="lost"
+    )
 
-    assert await store.sandbox.reconcile_thread_sandbox_observations(
+    assert await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST,
         observations=[
             _observed(job, "asbx_forlorn", running=True, activity_active=True, members=[])

@@ -28,6 +28,18 @@ export const PUSH_BATCH_MS = 300;
 export interface AgentRecordsChange {
   jobs: AgentJobChangeApi[];
   threads: AgentThreadChangeApi[];
+  /**
+   * Conversations in `threads` whose pushes in this batch moved only their
+   * activity time, as each stored answer does: a page that reads a
+   * conversation's rows for what a push leaves out can skip these.
+   *
+   * A goal written elsewhere moves the activity time too, but also the goal's
+   * revision, so it is never one. Nor is a push more than one revision on from
+   * the last: it merged an answer with another write, which may have changed
+   * what the push leaves out. Nor is the first push for a conversation, or the
+   * first after a gap: there is nothing to compare it with.
+   */
+  activityOnly: string[];
   /** Jobs whose usage changed. */
   usage: string[];
   /**
@@ -54,6 +66,19 @@ const liveListeners = new Set<() => void>();
 const recordListeners = new Set<(change: AgentRecordsChange) => void>();
 const latestJobs = new Map<string, AgentJobChangeApi>();
 const latestThreads = new Map<string, AgentThreadChangeApi>();
+
+/** A value `===` compares whole. */
+type Flat = string | number | boolean | null | undefined;
+
+/**
+ * A conversation's push as `onlyActivityMoved` compares it: field by field,
+ * with `===`. That is enough only while every field is a flat value, and a
+ * field that is not one fails to compile here.
+ */
+type ComparedThread<T extends { [K in keyof T]: Flat } = AgentThreadChangeApi> = T;
+
+/** What each conversation's last push showed, since the last gap. */
+const shownThreads = new Map<string, ComparedThread>();
 let pending: AgentRecordsChange | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -69,6 +94,7 @@ function queue(update: (change: AgentRecordsChange) => void): void {
   pending ??= {
     jobs: [],
     threads: [],
+    activityOnly: [],
     usage: [],
     usageValues: {},
     queues: [],
@@ -125,7 +151,39 @@ export function receiveJobChange(change: AgentJobChangeApi): void {
 }
 
 export function receiveThreadChange(change: AgentThreadChangeApi): void {
-  if (newer(latestThreads, change)) queue((batch) => batch.threads.push(change));
+  if (!newer(latestThreads, change)) return;
+  const activity = onlyActivityMoved(shownThreads.get(change.id), change);
+  shownThreads.set(change.id, change);
+  queue((batch) => {
+    const first = !batch.threads.some((thread) => thread.id === change.id);
+    batch.threads.push(change);
+    if (!activity) batch.activityOnly = batch.activityOnly.filter((id) => id !== change.id);
+    else if (first) batch.activityOnly.push(change.id);
+  });
+}
+
+/** What a conversation's push says about when it was last active, and nothing else. */
+const ACTIVITY_FIELDS: ReadonlySet<string> = new Set(['revision', 'updated_at']);
+
+/**
+ * Whether `change` moved the activity time `shown` had, and showed nothing new besides.
+ *
+ * Each stored answer moves its conversation's revision by exactly one. A write
+ * that changes nothing the push shows, such as the queue resumed while a turn
+ * runs, moves it too: a push further on than one merged an answer with
+ * another write, and is not an answer's.
+ */
+function onlyActivityMoved(shown: ComparedThread | undefined, change: ComparedThread): boolean {
+  if (!shown || shown.deleted || change.deleted) return false;
+  if (shown.revision === undefined || change.revision !== shown.revision + 1) return false;
+  if (!change.updated_at || change.updated_at === shown.updated_at) return false;
+  const fields = new Set([...Object.keys(shown), ...Object.keys(change)]);
+  return [...fields].every(
+    (field) =>
+      ACTIVITY_FIELDS.has(field) ||
+      // `===` compares each field whole: `ComparedThread` holds flat values only.
+      shown[field as keyof ComparedThread] === change[field as keyof ComparedThread],
+  );
 }
 
 export function receiveHint(kind: AgentChangeHint, id: string, usage?: AgentJobUsageApi): void {
@@ -140,6 +198,8 @@ export function receiveHint(kind: AgentChangeHint, id: string, usage?: AgentJobU
 }
 
 export function receiveSync(): void {
+  // Pushes may have been missed, so the next one is compared with nothing.
+  shownThreads.clear();
   queue((batch) => {
     batch.resync = true;
   });
@@ -212,6 +272,7 @@ export function resetAgentPush(): void {
   pending = null;
   latestJobs.clear();
   latestThreads.clear();
+  shownThreads.clear();
   setAgentPushLive(false);
 }
 

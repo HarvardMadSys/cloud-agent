@@ -12,8 +12,6 @@ from tests.integration.storage.test_agent_job_store import (
     _create_job,
     _reserve_shared_chat,
     _shared_claim_attestation,
-    pool as pool,
-    store as store,
 )
 from tests.support.follow_ups import append_follow_up
 
@@ -146,62 +144,68 @@ class _AutoscalingObservationBarrierPool:
             )
 
 
-async def test_queue_health_ignores_new_jobs_and_blocked_followups(pool, store):
-    parent = await _create_job(store)
+async def test_queue_health_ignores_new_jobs_and_blocked_followups(job_pool, job_store):
+    parent = await _create_job(job_store)
     await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=parent["id"],
         user_id=parent["user_id"],
         prompt="Later",
     )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["queued"] == 0
-    await _age(pool)
-    assert await store.host_pool.queue_health(
+    await _age(job_pool)
+    assert await job_store.host_pool.queue_health(
         expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
     ) == {
         "queued": 1,
         "unavailable": 1,
         "running": 0,
     }
-    await pool.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", parent["id"])
+    await job_pool.execute(
+        "UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", parent["id"]
+    )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["queued"] == 0
 
 
-async def test_missing_stale_wrong_generation_and_wrong_pin_are_not_serving(pool, store):
-    await _create_job(store, execution_profile="untrusted-kata-v1")
-    await _age(pool)
-    await _host(store)
+async def test_missing_stale_wrong_generation_and_wrong_pin_are_not_serving(job_pool, job_store):
+    await _create_job(job_store, execution_profile="untrusted-kata-v1")
+    await _age(job_pool)
+    await _host(job_store)
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 0
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="different", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
-    await store.host_pool.register_host(host="other", credential_hash="other-test", slots_total=3)
-    await pool.execute("UPDATE agent_runner_policy SET active_host = 'other' WHERE id")
+    await job_store.host_pool.register_host(
+        host="other", credential_hash="other-test", slots_total=3
+    )
+    await job_pool.execute("UPDATE agent_runner_policy SET active_host = 'other' WHERE id")
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
 
 
-async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(pool, store):
-    await _create_job(store)
-    await _age(pool)
-    await _host(store)
+async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
+    job_pool, job_store
+):
+    await _create_job(job_store)
+    await _age(job_pool)
+    await _host(job_store)
     policy = {
         "enabled": True,
         "region": "us-east-1",
@@ -213,18 +217,18 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         "multipart_threshold_bytes": 8 * 1024**2,
         "multipart_part_bytes": 8 * 1024**2,
     }
-    first = await store.host_pool.set_sandbox_archive_settings(
+    first = await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=0,
         settings=policy,
     )
     assert first is not None and first["revision"] == 1
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
 
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="test",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
@@ -232,73 +236,73 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         sandbox_archive_settings_revision_reported=True,
     )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 0
 
-    second = await store.host_pool.set_sandbox_archive_settings(
+    second = await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=1,
         settings={**policy, "max_archive_bytes": 1024**3},
     )
     assert second is not None and second["revision"] == 2
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
 
-    await pool.execute(
+    await job_pool.execute(
         "UPDATE agent_runner_policy SET sandbox_archive_settings = '{\"enabled\": true}'::jsonb"
     )
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="test",
         sandbox_archive_settings_applied_revision=2,
         sandbox_archive_settings_revision_reported=True,
     )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
-    await pool.execute("UPDATE agent_runner_policy SET active_host = NULL WHERE id")
-    await pool.execute(
+    await job_pool.execute("UPDATE agent_runner_policy SET active_host = NULL WHERE id")
+    await job_pool.execute(
         "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '2 minutes'"
     )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
 
 
-async def test_retained_owner_is_used_even_when_new_chats_are_pinned_elsewhere(pool, store):
-    parent, _, _ = await _reserve_shared_chat(store)
+async def test_retained_owner_is_used_even_when_new_chats_are_pinned_elsewhere(job_pool, job_store):
+    parent, _, _ = await _reserve_shared_chat(job_store)
     # The task is queued again on its retained owner, as after a lease retry.
-    await pool.execute("UPDATE agent_jobs SET state = 'queued' WHERE id = $1", parent["id"])
-    await _age(pool)
-    await store.host_pool.register_host(host="new-host", credential_hash="new", slots_total=3)
-    await pool.execute("UPDATE agent_runner_policy SET active_host = 'new-host' WHERE id")
-    snapshot = await store.host_pool.queue_health(
+    await job_pool.execute("UPDATE agent_jobs SET state = 'queued' WHERE id = $1", parent["id"])
+    await _age(job_pool)
+    await job_store.host_pool.register_host(host="new-host", credential_hash="new", slots_total=3)
+    await job_pool.execute("UPDATE agent_runner_policy SET active_host = 'new-host' WHERE id")
+    snapshot = await job_store.host_pool.queue_health(
         expected_deployment_sha="new-generation", queue_alert_after_s=QUEUE_ALERT_AFTER_S
     )
     assert snapshot["queued"] == 1
     assert snapshot["unavailable"] == 0
-    await pool.execute(
+    await job_pool.execute(
         "UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'shared-runner'"
     )
     assert (
-        await store.host_pool.queue_health(
+        await job_store.host_pool.queue_health(
             expected_deployment_sha="new-generation", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
 
 
-async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(pool, store):
-    await _create_job(store)
-    await _host(store)
-    initial = await store.host_pool.autoscaling_observation(
+async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job_pool, job_store):
+    await _create_job(job_store)
+    await _host(job_store)
+    initial = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert initial["active_host"] is None
@@ -309,33 +313,35 @@ async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(poo
     assert initial["observed_at"] is not None
     assert [row["host"] for row in initial["hosts"]] == ["runner-a"]
 
-    await store.host_pool.set_host_slots_desired(host="runner-a", slots=2)
-    await pool.execute("UPDATE agent_runner_hosts SET slots_used=1 WHERE host='runner-a'")
-    limited = await store.host_pool.autoscaling_observation(
+    await job_store.host_pool.set_host_slots_desired(host="runner-a", slots=2)
+    await job_pool.execute("UPDATE agent_runner_hosts SET slots_used=1 WHERE host='runner-a'")
+    limited = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert limited["fresh_effective_free_slots"] == 1
 
-    await pool.execute(
+    await job_pool.execute(
         "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '91 seconds' "
         "WHERE host='runner-a'"
     )
-    stale = await store.host_pool.autoscaling_observation(expected_deployment_sha="test-deployment")
+    stale = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
     assert stale["fresh_effective_free_slots"] == 0
     assert stale["unmatched_new_group_jobs"] == 1
     assert stale["autoscaling_template_hosts"] == []
 
 
 async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_key(
-    pool, store, monkeypatch
+    job_pool, job_store, monkeypatch
 ):
     """The stored key is sealed, and the observation opens it as the claim does (#984)."""
     monkeypatch.setenv(
         "AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-root-key-over-thirty-two-bytes"
     )
-    await _create_job(store, execution_profile="trusted-v1")
-    await _host(store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES])
-    saved = await store.host_pool.set_sandbox_archive_settings(
+    await _create_job(job_store, execution_profile="trusted-v1")
+    await _host(job_store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES])
+    saved = await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=0,
         settings={
             "enabled": True,
@@ -345,37 +351,37 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
         },
     )
     assert saved is not None and saved["revision"] == 1
-    sealed = await pool.fetchval(
+    sealed = await job_pool.fetchval(
         "SELECT jsonb_typeof(sandbox_archive_settings->'aws_secret_access_key') "
         "FROM agent_runner_policy WHERE id"
     )
     assert sealed == "object"
-    behind = await store.host_pool.autoscaling_observation(
+    behind = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert behind["fresh_effective_free_slots"] == 0
     assert behind["unmatched_new_group_jobs"] == 1
 
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         credential_hash="test",
         sandbox_archive_settings_applied_revision=1,
         sandbox_archive_settings_revision_reported=True,
     )
-    applied = await store.host_pool.autoscaling_observation(
+    applied = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert applied["fresh_effective_free_slots"] == 2
     assert applied["unmatched_new_group_jobs"] == 0
 
 
-async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(pool, store):
-    job = await _create_job(store)
-    await _host(store, slots=1)
+async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(job_pool, job_store):
+    job = await _create_job(job_store)
+    await _host(job_store, slots=1)
     jobs_read = asyncio.Event()
     resume = asyncio.Event()
     observation_repository = PostgresHostPoolRepository(
-        _AutoscalingObservationBarrierPool(pool, jobs_read=jobs_read, resume=resume)
+        _AutoscalingObservationBarrierPool(job_pool, jobs_read=jobs_read, resume=resume)
     )
     observation_task = asyncio.create_task(
         observation_repository.autoscaling_observation(expected_deployment_sha="test-deployment")
@@ -385,7 +391,7 @@ async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(poo
     claim = None
     committed = None
     try:
-        claim = await store.attempt_commands.claim_job(
+        claim = await job_store.attempt_commands.claim_job(
             worker_id="snapshot-race-worker",
             lease_ttl_seconds=60,
             host="runner-a",
@@ -393,7 +399,7 @@ async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(poo
             claim_attestation=_shared_claim_attestation(),
             expected_deployment_sha="test-deployment",
         )
-        committed = await pool.fetchrow(
+        committed = await job_pool.fetchrow(
             """SELECT j.state, h.slots_used
                FROM agent_jobs j CROSS JOIN agent_runner_hosts h
                WHERE j.id=$1 AND h.host='runner-a'""",
@@ -414,11 +420,11 @@ async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(poo
     assert snapshot["unmatched_new_group_jobs"] == 0
 
 
-async def test_retained_queue_never_creates_autoscaling_pressure(pool, store):
-    parent, _, _ = await _reserve_shared_chat(store)
-    await pool.execute("UPDATE agent_jobs SET state='queued' WHERE id=$1", parent["id"])
+async def test_retained_queue_never_creates_autoscaling_pressure(job_pool, job_store):
+    parent, _, _ = await _reserve_shared_chat(job_store)
+    await job_pool.execute("UPDATE agent_jobs SET state='queued' WHERE id=$1", parent["id"])
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -426,54 +432,56 @@ async def test_retained_queue_never_creates_autoscaling_pressure(pool, store):
     assert snapshot["unmatched_new_group_jobs"] == 0
 
 
-async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(pool, store):
+async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(job_pool, job_store):
     """A turn waiting out its claim backoff, or a goal round in a deleted chat, is no demand.
 
     No claim hands either one out, so a new Host would only sit idle beside it.
     The turn in backoff still waits for a Host and is counted apart; the round
     in the deleted chat never runs, so it is counted nowhere.
     """
-    backoff = await _create_job(store, execution_profile="trusted-v1")
-    await pool.execute(
+    backoff = await _create_job(job_store, execution_profile="trusted-v1")
+    await job_pool.execute(
         "UPDATE agent_jobs SET claim_retry_at = clock_timestamp() + INTERVAL '1 hour' "
         "WHERE id = $1",
         backoff["id"],
     )
-    deleted = await _create_job(store, execution_profile="trusted-v1")
-    assert await store.goals.set_goal(
+    deleted = await _create_job(job_store, execution_profile="trusted-v1")
+    assert await job_store.goals.set_goal(
         thread_id=deleted["thread_id"],
         user_id=deleted["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=5),
     )
-    await pool.execute(
+    await job_pool.execute(
         """UPDATE agent_jobs j
            SET turn_source = 'goal', goal_id = t.goal_id, goal_revision = t.goal_revision
            FROM agent_threads t WHERE j.id = $1 AND t.id = j.thread_id""",
         deleted["id"],
     )
-    await pool.execute(
+    await job_pool.execute(
         "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", deleted["thread_id"]
     )
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert snapshot["runnable_new_group_jobs"] == 0
     assert snapshot["backoff_new_group_jobs"] == 1
 
-    await pool.execute("UPDATE agent_jobs SET claim_retry_at = NULL WHERE id = $1", backoff["id"])
-    snapshot = await store.host_pool.autoscaling_observation(
+    await job_pool.execute(
+        "UPDATE agent_jobs SET claim_retry_at = NULL WHERE id = $1", backoff["id"]
+    )
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert snapshot["runnable_new_group_jobs"] == 1
     assert snapshot["backoff_new_group_jobs"] == 0
 
 
-async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(store):
-    await _create_job(store, execution_profile="untrusted-kata-v1")
-    await _host(store, slots=3, sandbox_runtime="runc")
+async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(job_store):
+    await _create_job(job_store, execution_profile="untrusted-kata-v1")
+    await _host(job_store, slots=3, sandbox_runtime="runc")
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -482,31 +490,33 @@ async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(
     assert snapshot["autoscaling_template_hosts"] == []
 
 
-async def test_autoscaling_requires_kata_for_untrusted_work(store):
-    await _create_job(store, execution_profile="untrusted-kata-v1")
-    await _host(store, slots=1, sandbox_runtime="runc")
+async def test_autoscaling_requires_kata_for_untrusted_work(job_store):
+    await _create_job(job_store, execution_profile="untrusted-kata-v1")
+    await _host(job_store, slots=1, sandbox_runtime="runc")
 
-    docker = await store.host_pool.autoscaling_observation(
+    docker = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
     assert docker["fresh_effective_free_slots"] == 1
     assert docker["unmatched_new_group_jobs"] == 1
 
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="runner-a",
         capabilities=_SHARED_HOST_CAPABILITIES,
         sandbox_runtime=KATA_RUNTIME,
     )
-    kata = await store.host_pool.autoscaling_observation(expected_deployment_sha="test-deployment")
+    kata = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
     assert kata["unmatched_new_group_jobs"] == 0
 
 
-async def test_autoscaling_matches_capacity_not_just_host_presence(store):
-    await _create_job(store, execution_profile="trusted-v1")
-    await _create_job(store, execution_profile="trusted-v1")
-    await _host(store, slots=1)
+async def test_autoscaling_matches_capacity_not_just_host_presence(job_store):
+    await _create_job(job_store, execution_profile="trusted-v1")
+    await _create_job(job_store, execution_profile="trusted-v1")
+    await _host(job_store, slots=1)
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -515,14 +525,14 @@ async def test_autoscaling_matches_capacity_not_just_host_presence(store):
     assert snapshot["unmatched_new_group_jobs"] == 1
 
 
-async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_work(store):
+async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_work(job_store):
     # The trusted turn runs anywhere; the Kata one only on the Kata host.
-    await _create_job(store, execution_profile="trusted-v1")
-    await _create_job(store, execution_profile="untrusted-kata-v1")
-    await _host(store, host="flexible", slots=1, sandbox_runtime=KATA_RUNTIME)
-    await _host(store, host="runc-only", slots=1, sandbox_runtime="runc")
+    await _create_job(job_store, execution_profile="trusted-v1")
+    await _create_job(job_store, execution_profile="untrusted-kata-v1")
+    await _host(job_store, host="flexible", slots=1, sandbox_runtime=KATA_RUNTIME)
+    await _host(job_store, host="runc-only", slots=1, sandbox_runtime="runc")
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -531,11 +541,11 @@ async def test_autoscaling_uses_maximum_matching_for_generic_and_constrained_wor
     assert snapshot["unmatched_new_group_jobs"] == 0
 
 
-async def test_owned_template_filters_demand_that_identical_nodes_cannot_run(pool, store):
-    await _create_job(store, execution_profile="untrusted-kata-v1")
-    await _owned_host(pool, store, sandbox_runtime="runc")
+async def test_owned_template_filters_demand_that_identical_nodes_cannot_run(job_pool, job_store):
+    await _create_job(job_store, execution_profile="untrusted-kata-v1")
+    await _owned_host(job_pool, job_store, sandbox_runtime="runc")
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -544,15 +554,15 @@ async def test_owned_template_filters_demand_that_identical_nodes_cannot_run(poo
     assert snapshot["unmatched_new_group_jobs"] == 0
 
 
-async def test_launch_failing_owned_host_is_not_capacity_or_template(pool, store):
-    await _create_job(store, execution_profile="trusted-v1")
-    await _owned_host(pool, store, slots=1)
-    await store.host_pool.record_host_heartbeat(
+async def test_launch_failing_owned_host_is_not_capacity_or_template(job_pool, job_store):
+    await _create_job(job_store, execution_profile="trusted-v1")
+    await _owned_host(job_pool, job_store, slots=1)
+    await job_store.host_pool.record_host_heartbeat(
         host="autoscaled-a",
         launch_error="executor launch failed",
     )
 
-    snapshot = await store.host_pool.autoscaling_observation(
+    snapshot = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
     )
 
@@ -561,31 +571,35 @@ async def test_launch_failing_owned_host_is_not_capacity_or_template(pool, store
     assert snapshot["unmatched_new_group_jobs"] == 1
 
 
-async def test_stale_and_held_owned_hosts_are_not_capacity_or_templates(pool, store):
-    await _create_job(store, execution_profile="trusted-v1")
-    allocation_id = await _owned_host(pool, store, slots=1)
-    await pool.execute(
+async def test_stale_and_held_owned_hosts_are_not_capacity_or_templates(job_pool, job_store):
+    await _create_job(job_store, execution_profile="trusted-v1")
+    allocation_id = await _owned_host(job_pool, job_store, slots=1)
+    await job_pool.execute(
         "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '91 seconds' "
         "WHERE host='autoscaled-a'"
     )
 
-    stale = await store.host_pool.autoscaling_observation(expected_deployment_sha="test-deployment")
+    stale = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
     assert stale["fresh_effective_free_slots"] == 0
     assert stale["autoscaling_template_hosts"] == []
     assert stale["unmatched_new_group_jobs"] == 1
 
-    await store.host_pool.record_host_heartbeat(
+    await job_store.host_pool.record_host_heartbeat(
         host="autoscaled-a",
         capabilities=_SHARED_HOST_CAPABILITIES,
         sandbox_runtime=KATA_RUNTIME,
     )
-    await pool.execute(
+    await job_pool.execute(
         """INSERT INTO agent_host_admission_holds
                (host,allocation_id,purpose,source_id,scope)
            VALUES ('autoscaled-a',$1,'autoscaling_slots','test-hold','all_claims')""",
         allocation_id,
     )
-    held = await store.host_pool.autoscaling_observation(expected_deployment_sha="test-deployment")
+    held = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
     assert held["fresh_effective_free_slots"] == 0
     assert held["autoscaling_template_hosts"] == []
     assert held["unmatched_new_group_jobs"] == 1

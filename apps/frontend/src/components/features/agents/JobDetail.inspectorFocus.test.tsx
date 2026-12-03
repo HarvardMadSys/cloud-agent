@@ -179,4 +179,20 @@ describe('the step details in Chinese', () => {
     expect(inspector).toHaveTextContent('Running the tests.');
     expect(close).toHaveFocus();
   });
+
+  it('keep focus when the reader clears the search that hid their step', async () => {
+    const { inspector, close } = await openCallDetails();
+    // Only the message says "Running", so the search hides the Bash call.
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
+      target: { value: 'Running' },
+    });
+    const clear = within(inspector).getByRole('button', { name: '清除搜索' });
+    clear.focus();
+    fireEvent.click(clear);
+
+    // The note goes, the button with it; the reader stays in the details.
+    expect(clear).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveValue('');
+    expect(close).toHaveFocus();
+  });
 });

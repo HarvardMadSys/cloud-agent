@@ -185,6 +185,7 @@ export function agentConfig(fields: Record<string, unknown>) {
     model_connections_enabled: true,
     model_sign_in: null,
     model_connection_required: false,
+    disabled_model_connections: 0,
     github_connected: false,
     github_install_url: null,
     github_load_status: 'ready',

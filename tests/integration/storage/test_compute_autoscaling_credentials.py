@@ -8,7 +8,6 @@ from uuid import uuid4
 import httpx
 import pytest
 from pydantic import SecretStr
-from tests.integration.storage.test_host_pool_store import db as db, store as store
 
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
@@ -35,9 +34,11 @@ class _BarrierResolver:
         return await self.secrets.resolve(reference)
 
 
-async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(db, store):
+async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
+    host_pool_db, host_pool_store
+):
     """A paused policy still cannot rotate credentials while its POST is in flight."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     secrets = ComputeSecretStore(repo, key="credential-fence-test-key-material")
     cloudlab_id = "race-cloudlab"
     ssh_id = "race-ssh"

@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-
-# ruff: noqa: F811 -- imported pytest fixtures remain parameters
 import secrets
 from contextlib import suppress
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (  # noqa: F401
+from tests.integration.storage.test_agent_job_store import (
     _SHARED_HOST_CAPABILITIES,
     _claim as _claim_job,
     _expire_attempt,
     _shared_claim_attestation,
-    pool,
-    store,
 )
 from tests.integration.storage.test_environment_store import _job, _save
 from tests.support.db import assert_pool_idle
@@ -177,10 +173,12 @@ async def _running(store, pool, binding):
     }
 
 
-async def test_environment_maintenance_worker_retires_expired_snapshots(store, pool, monkeypatch):
+async def test_environment_maintenance_worker_retires_expired_snapshots(
+    job_store, job_pool, monkeypatch
+):
     """The periodic worker runs snapshot maintenance, not only environment-run cleanup."""
-    snapshot_id, _binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    async with pool.acquire() as conn:
+    snapshot_id, _binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET ready_at=NOW()-INTERVAL '8 days' WHERE id=$1",
             snapshot_id,
@@ -188,8 +186,8 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(store, p
 
     task = asyncio.create_task(
         run_environment_maintenance(
-            store.environments,
-            store.environment_snapshots,
+            job_store.environments,
+            job_store.environment_snapshots,
             interval_seconds=0.001,
             deadline_seconds=5,
         )
@@ -197,7 +195,7 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(store, p
     try:
         async with asyncio.timeout(3):
             while (
-                await pool.fetchval(
+                await job_pool.fetchval(
                     "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
                 )
                 != "deleting"
@@ -208,7 +206,7 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(store, p
         with suppress(asyncio.CancelledError):
             await task
 
-    await assert_pool_idle(pool)
+    await assert_pool_idle(job_pool)
 
 
 @pytest.mark.parametrize(
@@ -219,10 +217,10 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(store, p
     ],
 )
 async def test_cancelling_a_blocked_maintenance_pass_returns_its_connection(
-    store, pool, table: str, query_pattern: str
+    job_store, job_pool, table: str, query_pattern: str
 ):
     """Cancellation in either database pass returns the checked-out connection."""
-    lock_connection = await pool.acquire()
+    lock_connection = await job_pool.acquire()
     transaction = lock_connection.transaction()
     await transaction.start()
     lock_statement = {
@@ -234,15 +232,15 @@ async def test_cancelling_a_blocked_maintenance_pass_returns_its_connection(
     await lock_connection.execute(lock_statement)
     task = asyncio.create_task(
         run_environment_maintenance(
-            store.environments,
-            store.environment_snapshots,
+            job_store.environments,
+            job_store.environment_snapshots,
             interval_seconds=0.001,
             deadline_seconds=30,
         )
     )
     try:
         async with asyncio.timeout(3):
-            while not await pool.fetchval(
+            while not await job_pool.fetchval(
                 """
                 SELECT EXISTS (
                     SELECT 1 FROM pg_stat_activity
@@ -264,18 +262,18 @@ async def test_cancelling_a_blocked_maintenance_pass_returns_its_connection(
             await asyncio.gather(task, return_exceptions=True)
         with suppress(Exception):
             await transaction.rollback()
-        await pool.release(lock_connection)
+        await job_pool.release(lock_connection)
 
-    await assert_pool_idle(pool)
+    await assert_pool_idle(job_pool)
 
 
-async def test_a_prebuild_never_takes_the_owners_test(store, pool, monkeypatch):
+async def test_a_prebuild_never_takes_the_owners_test(job_store, job_pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    await _enable_archives(store)
-    await _host(store)
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    snapshots = store.environment_snapshots
+    await _enable_archives(job_store)
+    await _host(job_store)
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    snapshots = job_store.environment_snapshots
 
     snapshot_id = await snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
@@ -289,32 +287,32 @@ async def test_a_prebuild_never_takes_the_owners_test(store, pool, monkeypatch):
         is None
     )
     # A queued prebuild is not the owner's one test.
-    test = await store.environments.create_environment_run(
+    test = await job_store.environments.create_environment_run(
         "alice",
         repo="org/repo",
         base_sha=SOURCE,
         selection={"environment_id": env["id"], "environment_id_provided": True},
         key="test",
     )
-    assert (await _claim(store))["id"] == test["id"]
-    prebuild = await _claim(store)
+    assert (await _claim(job_store))["id"] == test["id"]
+    prebuild = await _claim(job_store)
     assert prebuild["purpose"] == "prebuild" and prebuild["snapshot_id"] == snapshot_id
     # A test never saves its container.
     assert await snapshots.capture_target({**test, "purpose": "test"}, "environment-host") is None
     assert await snapshots.capture_target(prebuild, "environment-host") is not None
 
 
-async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(store, pool, monkeypatch):
+async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    await _enable_archives(store)
-    await _host(store)
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    snapshots = store.environment_snapshots
+    await _enable_archives(job_store)
+    await _host(job_store)
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    snapshots = job_store.environment_snapshots
     snapshot_id = await snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
     )
-    run = await _claim(store)
+    run = await _claim(job_store)
     await snapshots.capture_target(run, "environment-host")
 
     def record(**overrides):
@@ -368,37 +366,42 @@ async def _save_scripts(store, env, edits=(), **scripts):
     )
 
 
-async def test_a_changed_installation_is_never_matched(store, pool, monkeypatch):
-    snapshot_id, _, _run = await _ready_snapshot(store, pool, monkeypatch)
-    env = (await store.environments.list_environments("alice"))[0]
+async def test_a_changed_installation_is_never_matched(job_store, job_pool, monkeypatch):
+    snapshot_id, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    env = (await job_store.environments.list_environments("alice"))[0]
     # A start script change installs the same thing, so the snapshot still serves.
-    start_only = await _save_scripts(store, env, setup_script="npm ci", start_script="npm start")
-    same = await _binding(store, pool, start_only)
+    start_only = await _save_scripts(
+        job_store, env, setup_script="npm ci", start_script="npm start"
+    )
+    same = await _binding(job_store, job_pool, start_only)
     assert (
-        await store.environment_snapshots.snapshot_for_claim(
+        await job_store.environment_snapshots.snapshot_for_claim(
             user_id="alice", binding_id=same, base_image=IMAGE
         )
     )["snapshot_id"] == snapshot_id
     changed = await _save(
-        store, environment_id=env["id"], revision=start_only["revision"], script="npm ci --force"
+        job_store,
+        environment_id=env["id"],
+        revision=start_only["revision"],
+        script="npm ci --force",
     )
-    newer = await _binding(store, pool, changed)
+    newer = await _binding(job_store, job_pool, changed)
     assert (
-        await store.environment_snapshots.snapshot_for_claim(
+        await job_store.environment_snapshots.snapshot_for_claim(
             user_id="alice", binding_id=newer, base_image=IMAGE
         )
         is None
     )
-    current = await store.environments.current_setup_fingerprints("alice", [env["id"]])
-    summaries = await store.environment_snapshots.summaries("alice", current)
+    current = await job_store.environments.current_setup_fingerprints("alice", [env["id"]])
+    summaries = await job_store.environment_snapshots.summaries("alice", current)
     assert summaries[env["id"]] is None
     # The change retired it: changing back installs in full and builds anew.
     restored = await _save(
-        store, environment_id=env["id"], revision=changed["revision"], script="npm ci"
+        job_store, environment_id=env["id"], revision=changed["revision"], script="npm ci"
     )
-    again = await _binding(store, pool, restored)
+    again = await _binding(job_store, job_pool, restored)
     assert (
-        await store.environment_snapshots.snapshot_for_claim(
+        await job_store.environment_snapshots.snapshot_for_claim(
             user_id="alice", binding_id=again, base_image=IMAGE
         )
         is None
@@ -406,35 +409,35 @@ async def test_a_changed_installation_is_never_matched(store, pool, monkeypatch)
 
 
 async def test_a_summary_shows_only_a_snapshot_of_that_environments_installation(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
-    _snapshot_id, _, _run = await _ready_snapshot(store, pool, monkeypatch)
-    env = (await store.environments.list_environments("alice"))[0]
+    _snapshot_id, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    env = (await job_store.environments.list_environments("alice"))[0]
     # A copy installs exactly what the original did, so it has the same fingerprint.
-    copy = await store.environments.copy_environment(
+    copy = await job_store.environments.copy_environment(
         "alice", env["id"], repo="org/other", name="Copy", revision=env["revision"]
     )
     changed = await _save(
-        store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
+        job_store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
     )
-    current = await store.environments.current_setup_fingerprints(
+    current = await job_store.environments.current_setup_fingerprints(
         "alice", [changed["id"], copy["id"]]
     )
     assert current[changed["id"]] != current[copy["id"]]
-    summaries = await store.environment_snapshots.summaries("alice", current)
+    summaries = await job_store.environment_snapshots.summaries("alice", current)
     # The original's snapshot is of the installation the copy has now, not of
     # its own: new tasks of the original install in full.
     assert summaries == {changed["id"]: None, copy["id"]: None}
 
 
-async def test_use_keeps_a_snapshot_and_shortfalls_queue_a_build(store, pool, monkeypatch):
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    snapshots = store.environment_snapshots
-    job_id, fence = await _running(store, pool, binding)
+async def test_use_keeps_a_snapshot_and_shortfalls_queue_a_build(job_store, job_pool, monkeypatch):
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    snapshots = job_store.environment_snapshots
+    job_id, fence = await _running(job_store, job_pool, binding)
     assert await snapshots.record_use(
         job_id=job_id, **fence, snapshot_id=snapshot_id, outcome="used", base_sha=SOURCE
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT use_count, last_used_at FROM agent_environment_snapshots WHERE id=$1",
             snapshot_id,
@@ -447,7 +450,7 @@ async def test_use_keeps_a_snapshot_and_shortfalls_queue_a_build(store, pool, mo
         outcome="lockfiles_changed",
         base_sha="f" * 40,
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         queued = await conn.fetchrow(
             "SELECT s.state, r.base_sha FROM agent_environment_snapshots s "
             "JOIN agent_environment_runs r ON r.id=s.run_id WHERE s.state='queued'"
@@ -456,7 +459,7 @@ async def test_use_keeps_a_snapshot_and_shortfalls_queue_a_build(store, pool, mo
     await snapshots.record_use(
         job_id=job_id, **fence, snapshot_id=snapshot_id, outcome="invalid", base_sha=None
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         state = await conn.fetchval(
             "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
@@ -479,7 +482,9 @@ async def _snapshot_and_builds(pool, snapshot_id) -> tuple[str, int, int]:
     return row["state"], row["use_count"], queued
 
 
-async def test_only_the_attempt_holding_the_lease_reports_on_a_snapshot(store, pool, monkeypatch):
+async def test_only_the_attempt_holding_the_lease_reports_on_a_snapshot(
+    job_store, job_pool, monkeypatch
+):
     """A worker token is a signature over its attempt's fence: no host, no expiry.
 
     Without asking whether that attempt still holds the task's lease, any
@@ -487,66 +492,68 @@ async def test_only_the_attempt_holding_the_lease_reports_on_a_snapshot(store, p
     its environment starts from, or queue a build at a commit of its choosing,
     at any later time.
     """
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    job_id, old = await _running(store, pool, binding)
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    job_id, old = await _running(job_store, job_pool, binding)
 
     def report(fence, outcome, *, snapshot=snapshot_id, base_sha=None):
-        return store.environment_snapshots.record_use(
+        return job_store.environment_snapshots.record_use(
             job_id=job_id, **fence, snapshot_id=snapshot, outcome=outcome, base_sha=base_sha
         )
 
     assert not await report({**old, "lease_generation": old["lease_generation"] + 1}, "invalid")
-    await _expire_attempt(pool, store, old["attempt_id"])
+    await _expire_attempt(job_pool, job_store, old["attempt_id"])
     assert not await report(old, "invalid")
     # Superseded: the task runs again, under a new attempt.
-    await store.attempt_commands.reap_expired(max_attempts=3)
-    claim = await _claim_task(store, pool, "w2")
+    await job_store.attempt_commands.reap_expired(max_attempts=3)
+    claim = await _claim_task(job_store, job_pool, "w2")
     assert claim is not None and claim["id"] == job_id
     new = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
     assert not await report(old, "invalid")
     assert not await report(old, "absent", snapshot=None, base_sha="f" * 40)
-    assert await _snapshot_and_builds(pool, snapshot_id) == ("ready", 0, 0)
+    assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 0, 0)
 
     assert await report(new, "used")
-    assert await _snapshot_and_builds(pool, snapshot_id) == ("ready", 1, 0)
+    assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 1, 0)
     # A finished turn reports nothing more.
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=job_id, **new, from_states=("running",), to_state="failed", detail="setup failed"
     )
     assert not await report(new, "invalid")
-    assert await _snapshot_and_builds(pool, snapshot_id) == ("ready", 1, 0)
+    assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 1, 0)
 
 
-async def test_a_removed_hosts_attempt_reports_nothing_on_a_snapshot(store, pool, monkeypatch):
+async def test_a_removed_hosts_attempt_reports_nothing_on_a_snapshot(
+    job_store, job_pool, monkeypatch
+):
     """Disabling the machine changes neither the attempt nor the task: the host fence refuses."""
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    job_id, fence = await _running(store, pool, binding)
-    assert await store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    job_id, fence = await _running(job_store, job_pool, binding)
+    assert await job_store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
 
-    assert not await store.environment_snapshots.record_use(
+    assert not await job_store.environment_snapshots.record_use(
         job_id=job_id, **fence, snapshot_id=snapshot_id, outcome="invalid", base_sha=None
     )
-    assert await _snapshot_and_builds(pool, snapshot_id) == ("ready", 0, 0)
+    assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 0, 0)
 
 
-async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monkeypatch):
-    first, _, _run = await _ready_snapshot(store, pool, monkeypatch)
-    snapshots = store.environment_snapshots
-    env = (await store.environments.list_environments("alice"))[0]
+async def test_a_passing_test_queues_the_build_that_supersedes(job_store, job_pool, monkeypatch):
+    first, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    snapshots = job_store.environment_snapshots
+    env = (await job_store.environments.list_environments("alice"))[0]
 
     async def passing_test(base_sha: str, key: str) -> str | None:
-        test = await store.environments.create_environment_run(
+        test = await job_store.environments.create_environment_run(
             "alice",
             repo="org/repo",
             base_sha=base_sha,
             selection={"environment_id": env["id"], "environment_id_provided": True},
             key=key,
         )
-        run = await _claim(store)
+        run = await _claim(job_store)
         assert run["id"] == test["id"]
         # A test's start script ran with runtime values: its container is never saved.
         assert await snapshots.capture_target(run, "environment-host") is None
-        assert await store.environments.update_environment_run(
+        assert await job_store.environments.update_environment_run(
             run["id"],
             "environment-host",
             run["lease_generation"],
@@ -558,7 +565,7 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
     assert await passing_test(SOURCE, "same-commit") is None
     newer = await passing_test("f" * 40, "newer-commit")
     assert newer is not None
-    prebuild = await _claim(store)
+    prebuild = await _claim(job_store)
     assert prebuild["purpose"] == "prebuild" and prebuild["snapshot_id"] == newer
     assert prebuild["base_sha"] == "f" * 40
     assert await snapshots.capture_target(prebuild, "environment-host") is not None
@@ -568,7 +575,7 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
         generation=prebuild["lease_generation"],
         receipt=_receipt(newer, source_sha="f" * 40),
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         states = dict(
             await conn.fetch(
                 "SELECT id, state FROM agent_environment_snapshots ORDER BY created_at"
@@ -576,7 +583,7 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
         )
     assert states == {first: "superseded", newer: "ready"}
     # A prebuild's own success queues nothing more.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_runs SET state='succeeded' WHERE id=$1", prebuild["id"]
         )
@@ -584,7 +591,7 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
     # Workspaces already starting from the old one get a grace period.
     await snapshots.maintain()
     assert await snapshots.deletions("host-a") == []
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             first,
@@ -603,10 +610,10 @@ async def test_a_passing_test_queues_the_build_that_supersedes(store, pool, monk
     ]
 
 
-async def test_unused_old_and_archived_snapshots_are_retired(store, pool, monkeypatch):
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    snapshots = store.environment_snapshots
-    async with pool.acquire() as conn:
+async def test_unused_old_and_archived_snapshots_are_retired(job_store, job_pool, monkeypatch):
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    snapshots = job_store.environment_snapshots
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET ready_at=NOW()-INTERVAL '8 days' WHERE id=$1",
             snapshot_id,
@@ -616,19 +623,21 @@ async def test_unused_old_and_archived_snapshots_are_retired(store, pool, monkey
         is not None
     )
     await snapshots.maintain()
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT state, detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
     assert row["state"] == "deleting" and "Not used" in row["detail"]
 
 
-async def test_an_owner_can_delete_and_the_quota_retires_the_least_used(store, pool, monkeypatch):
-    snapshot_id, _, _run = await _ready_snapshot(store, pool, monkeypatch)
-    env = (await store.environments.list_environments("alice"))[0]
-    assert await store.environment_snapshots.discard("alice", env["id"]) == 1
-    assert await store.environment_snapshots.discard("bob", env["id"]) == 0
-    async with pool.acquire() as conn:
+async def test_an_owner_can_delete_and_the_quota_retires_the_least_used(
+    job_store, job_pool, monkeypatch
+):
+    snapshot_id, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    env = (await job_store.environments.list_environments("alice"))[0]
+    assert await job_store.environment_snapshots.discard("alice", env["id"]) == 1
+    assert await job_store.environment_snapshots.discard("bob", env["id"]) == 0
+    async with job_pool.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
@@ -637,11 +646,11 @@ async def test_an_owner_can_delete_and_the_quota_retires_the_least_used(store, p
         )
 
 
-async def test_snapshots_off_queue_and_hand_out_nothing(store, pool, monkeypatch):
+async def test_snapshots_off_queue_and_hand_out_nothing(job_store, job_pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    snapshots = store.environment_snapshots
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    snapshots = job_store.environment_snapshots
     assert not await snapshots.enabled()
     assert (
         await snapshots.queue_prebuild(
@@ -655,31 +664,31 @@ async def test_snapshots_off_queue_and_hand_out_nothing(store, pool, monkeypatch
     )
 
 
-async def test_a_build_whose_run_failed_is_marked_failed(store, pool, monkeypatch):
+async def test_a_build_whose_run_failed_is_marked_failed(job_store, job_pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    await _enable_archives(store)
-    await _host(store)
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    snapshot_id = await store.environment_snapshots.queue_prebuild(
+    await _enable_archives(job_store)
+    await _host(job_store)
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    snapshot_id = await job_store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
     )
-    run = await _claim(store)
-    await store.environment_snapshots.capture_target(run, "environment-host")
-    await store.environment_snapshots.fail_capture(run_id=run["id"], detail="install failed")
-    async with pool.acquire() as conn:
+    run = await _claim(job_store)
+    await job_store.environment_snapshots.capture_target(run, "environment-host")
+    await job_store.environment_snapshots.fail_capture(run_id=run["id"], detail="install failed")
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT state, detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
     assert dict(row) == {"state": "failed", "detail": "install failed"}
     # Tasks do not queue it again for a while; the owner still can.
     assert (
-        await store.environment_snapshots.queue_prebuild(
+        await job_store.environment_snapshots.queue_prebuild(
             user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
         )
         is None
     )
-    assert await store.environment_snapshots.queue_prebuild(
+    assert await job_store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE, requested=True
     )
 
@@ -709,36 +718,36 @@ async def _building(store, pool, monkeypatch):
     ],
 )
 async def test_a_receipt_from_a_run_that_may_no_longer_report_is_refused(
-    store, pool, monkeypatch, ended
+    job_store, job_pool, monkeypatch, ended
 ):
-    snapshot_id, run, _env, binding = await _building(store, pool, monkeypatch)
-    async with pool.acquire() as conn:
+    snapshot_id, run, _env, binding = await _building(job_store, job_pool, monkeypatch)
+    async with job_pool.acquire() as conn:
         await conn.execute(f"UPDATE agent_environment_runs SET {ended} WHERE id=$1", run["id"])
-    assert not await store.environment_snapshots.record_capture(
+    assert not await job_store.environment_snapshots.record_capture(
         run_id=run["id"],
         host="environment-host",
         generation=run["lease_generation"],
         receipt=_receipt(snapshot_id),
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         state = await conn.fetchval(
             "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
     assert state == "building"
     assert (
-        await store.environment_snapshots.snapshot_for_claim(
+        await job_store.environment_snapshots.snapshot_for_claim(
             user_id="alice", binding_id=binding, base_image=IMAGE
         )
         is None
     )
 
 
-async def test_deleting_snapshots_cancels_their_prebuilds(store, pool, monkeypatch):
-    _snapshot_id, running, env, binding = await _building(store, pool, monkeypatch)
-    snapshots = store.environment_snapshots
+async def test_deleting_snapshots_cancels_their_prebuilds(job_store, job_pool, monkeypatch):
+    _snapshot_id, running, env, binding = await _building(job_store, job_pool, monkeypatch)
+    snapshots = job_store.environment_snapshots
     assert await snapshots.discard("alice", env["id"]) == 1
     # The running build's host is refused at its next report, and stops.
-    assert not await store.environments.update_environment_run(
+    assert not await job_store.environments.update_environment_run(
         running["id"], "environment-host", running["lease_generation"], {"steps": []}
     )
     queued = await snapshots.queue_prebuild(
@@ -746,7 +755,7 @@ async def test_deleting_snapshots_cancels_their_prebuilds(store, pool, monkeypat
     )
     assert queued is not None
     assert await snapshots.discard("alice", env["id"]) == 1
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         runs = await conn.fetch(
             "SELECT state, cancel_requested, cleanup_complete, host FROM agent_environment_runs "
             "WHERE purpose='prebuild' ORDER BY created_at"
@@ -757,26 +766,28 @@ async def test_deleting_snapshots_cancels_their_prebuilds(store, pool, monkeypat
     ]
     # Nothing ran the queued one, so nothing is left to clean up.
     assert runs[1]["host"] is None and runs[1]["cleanup_complete"]
-    assert await _claim(store) is None
+    assert await _claim(job_store) is None
 
 
-async def test_a_prebuild_whose_snapshot_ended_is_never_claimed(store, pool, monkeypatch):
+async def test_a_prebuild_whose_snapshot_ended_is_never_claimed(job_store, job_pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    await _enable_archives(store)
-    await _host(store)
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    snapshot_id = await store.environment_snapshots.queue_prebuild(
+    await _enable_archives(job_store)
+    await _host(job_store)
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    snapshot_id = await job_store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET state='failed' WHERE id=$1", snapshot_id
         )
-    assert await _claim(store) is None
+    assert await _claim(job_store) is None
 
 
-async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, pool, monkeypatch):
+async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(
+    job_store, job_pool, monkeypatch
+):
     """A build no host took within a day is given up on, and so is the run that would build it.
 
     Maintenance fails the snapshot, and a claim never takes a prebuild whose
@@ -786,17 +797,17 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, poo
     read as idle again and its nodes were never released.
     """
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    await _enable_archives(store)
-    await _host(store)
-    env = await _save(store, script="npm ci")
-    binding = await _binding(store, pool, env)
-    waiting = (await store.host_pool.autoscaling_observation(expected_deployment_sha=""))[
+    await _enable_archives(job_store)
+    await _host(job_store)
+    env = await _save(job_store, script="npm ci")
+    binding = await _binding(job_store, job_pool, env)
+    waiting = (await job_store.host_pool.autoscaling_observation(expected_deployment_sha=""))[
         "runnable_new_group_jobs"
     ]
-    snapshot_id = await store.environment_snapshots.queue_prebuild(
+    snapshot_id = await job_store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha=SOURCE
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         # A day in which no host was free to take it, as a busy pool's are:
         # hosts look for environment runs only when no task is waiting.
         await conn.execute(
@@ -806,10 +817,10 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, poo
         )
 
     # What the attempt reaper runs on every pass.
-    await store.environments.maintain_environments()
-    await store.environment_snapshots.maintain()
+    await job_store.environments.maintain_environments()
+    await job_store.environment_snapshots.maintain()
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         snapshot = await conn.fetchval(
             "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
@@ -820,29 +831,29 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(store, poo
         )
     assert snapshot == "failed"
     assert dict(run) == {"state": "failed", "cleanup_complete": True, "finished": True}
-    assert (await store.host_pool.autoscaling_observation(expected_deployment_sha=""))[
+    assert (await job_store.host_pool.autoscaling_observation(expected_deployment_sha=""))[
         "runnable_new_group_jobs"
     ] == waiting
-    assert await _claim(store) is None
+    assert await _claim(job_store) is None
 
 
-async def test_a_snapshot_saved_by_a_test_is_never_handed_out(store, pool, monkeypatch):
+async def test_a_snapshot_saved_by_a_test_is_never_handed_out(job_store, job_pool, monkeypatch):
     """Only a prebuild's container is an installation alone; a test's ran with runtime values."""
-    _snapshot_id, binding, run = await _ready_snapshot(store, pool, monkeypatch)
-    async with pool.acquire() as conn:
+    _snapshot_id, binding, run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_runs SET purpose='test' WHERE id=$1", run["id"]
         )
-    snapshots = store.environment_snapshots
+    snapshots = job_store.environment_snapshots
     assert (
         await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
         is None
     )
 
 
-async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, pool):
+async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(job_store, job_pool):
     ids = [f"{index:032x}" for index in range(25)]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         for index, snapshot_id in enumerate(ids):
             await conn.execute(
                 "INSERT INTO agent_environment_snapshots "
@@ -853,14 +864,14 @@ async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, 
                 snapshot_object_key(owner_hash("alice"), snapshot_id),
                 25 - index,
             )
-    snapshots = store.environment_snapshots
+    snapshots = job_store.environment_snapshots
     first = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
     assert first == set(ids[:20])
     # Those just handed out are leased, so the ones not yet tried come next…
     second = {d["snapshot_id"] for d in await snapshots.deletions("host-a")}
     assert second == set(ids[20:])
     # …and once the leases end, the ones a bucket kept are tried again.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
             "WHERE id = ANY($1::text[])",
@@ -870,10 +881,10 @@ async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(store, 
     assert third == set(ids[:20])
 
 
-async def test_a_deletion_is_leased_to_one_host_then_handed_on(store, pool, monkeypatch):
-    snapshot_id, _binding, _run = await _ready_snapshot(store, pool, monkeypatch)
-    snapshots = store.environment_snapshots
-    async with pool.acquire() as conn:
+async def test_a_deletion_is_leased_to_one_host_then_handed_on(job_store, job_pool, monkeypatch):
+    snapshot_id, _binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    snapshots = job_store.environment_snapshots
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET state='deleting' WHERE id=$1", snapshot_id
         )
@@ -883,7 +894,7 @@ async def test_a_deletion_is_leased_to_one_host_then_handed_on(store, pool, monk
     # Within host-a's lease another host is not handed it, so the two never
     # delete one object at once and host-a's confirmation still counts.
     assert await snapshots.deletions("host-b") == []
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '16 minutes' "
             "WHERE id=$1",
@@ -970,7 +981,7 @@ async def _change(store, env, change) -> None:
 
 @pytest.mark.parametrize("change", list(_RETIRING))
 async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
-    store, pool, monkeypatch, change
+    job_store, job_pool, monkeypatch, change
 ):
     """A snapshot of an installation its owner has changed is retired, then deleted.
 
@@ -981,11 +992,11 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
     longer handed out, even to a task bound before the change, and is deleted
     after the grace a snapshot replaced by a newer build gets.
     """
-    env = await _configured(store, monkeypatch)
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch, env=env)
-    snapshots = store.environment_snapshots
-    await _change(store, env, _RETIRING[change])
-    async with pool.acquire() as conn:
+    env = await _configured(job_store, monkeypatch)
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
+    snapshots = job_store.environment_snapshots
+    await _change(job_store, env, _RETIRING[change])
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT state, detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
@@ -997,7 +1008,7 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
     # Workspaces already starting from it get the same grace period.
     await snapshots.maintain()
     assert await snapshots.deletions("host-a") == []
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             snapshot_id,
@@ -1007,7 +1018,7 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
     assert await snapshots.retired_images([snapshot_id]) == [
         {"snapshot_id": snapshot_id, "owner": owner_hash("alice")}
     ]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         detail = await conn.fetchval(
             "SELECT detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
         )
@@ -1015,27 +1026,33 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
 
 
 @pytest.mark.parametrize("change", list(_KEEPING))
-async def test_a_change_that_installs_the_same_keeps_the_snapshot(store, pool, monkeypatch, change):
-    env = await _configured(store, monkeypatch)
-    snapshot_id, _binding_id, _run = await _ready_snapshot(store, pool, monkeypatch, env=env)
-    await _change(store, env, _KEEPING[change])
-    later = await _binding(store, pool, (await store.environments.list_environments("alice"))[0])
-    found = await store.environment_snapshots.snapshot_for_claim(
+async def test_a_change_that_installs_the_same_keeps_the_snapshot(
+    job_store, job_pool, monkeypatch, change
+):
+    env = await _configured(job_store, monkeypatch)
+    snapshot_id, _binding_id, _run = await _ready_snapshot(
+        job_store, job_pool, monkeypatch, env=env
+    )
+    await _change(job_store, env, _KEEPING[change])
+    later = await _binding(
+        job_store, job_pool, (await job_store.environments.list_environments("alice"))[0]
+    )
+    found = await job_store.environment_snapshots.snapshot_for_claim(
         user_id="alice", binding_id=later, base_image=IMAGE
     )
     assert found is not None and found["snapshot_id"] == snapshot_id
 
 
 async def test_a_global_change_retires_the_changed_installations_of_its_owner_alone(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
     """Global variables feed every environment of their owner, and no one else's."""
-    env = await _configured(store, monkeypatch)
-    first, _binding_id, _run = await _ready_snapshot(store, pool, monkeypatch, env=env)
-    other = await _save(store, repo="org/other", name="Other", script="pip install -r reqs.txt")
-    second = await _build(store, await _binding(store, pool, other), repo="org/other")
+    env = await _configured(job_store, monkeypatch)
+    first, _binding_id, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
+    other = await _save(job_store, repo="org/other", name="Other", script="pip install -r reqs.txt")
+    second = await _build(job_store, await _binding(job_store, job_pool, other), repo="org/other")
     bobs = "0" * 32
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_environment_snapshots (id, user_id, environment_id, revision, "
             "setup_fingerprint, state, base_image, source_sha, object_key, sha256, size_bytes, "
@@ -1048,14 +1065,14 @@ async def test_a_global_change_retires_the_changed_installations_of_its_owner_al
             snapshot_object_key(owner_hash("bob"), bobs),
             "e" * 64,
         )
-    await _change(store, env, _RETIRING["global setup variable"])
-    async with pool.acquire() as conn:
+    await _change(job_store, env, _RETIRING["global setup variable"])
+    async with job_pool.acquire() as conn:
         states = dict(await conn.fetch("SELECT id, state FROM agent_environment_snapshots"))
     assert states == {first: "superseded", second: "superseded", bobs: "ready"}
 
 
 async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_receipt(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
     """A prebuild that installed with the old values never becomes a usable snapshot.
 
@@ -1063,15 +1080,17 @@ async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_rec
     so its receipt arrives after the change was published. The object is
     recorded, so the usual cleanup deletes it, but it is retired at once.
     """
-    snapshot_id, run, env, binding = await _building(store, pool, monkeypatch)
-    await _save(store, environment_id=env["id"], revision=env["revision"], script="npm ci --force")
-    assert await store.environment_snapshots.record_capture(
+    snapshot_id, run, env, binding = await _building(job_store, job_pool, monkeypatch)
+    await _save(
+        job_store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
+    )
+    assert await job_store.environment_snapshots.record_capture(
         run_id=run["id"],
         host="environment-host",
         generation=run["lease_generation"],
         receipt=_receipt(snapshot_id),
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT state, detail, object_key FROM agent_environment_snapshots WHERE id=$1",
             snapshot_id,
@@ -1079,7 +1098,7 @@ async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_rec
     assert (row["state"], row["detail"]) == ("superseded", "The installation changed")
     assert row["object_key"] == snapshot_object_key(owner_hash("alice"), snapshot_id)
     assert (
-        await store.environment_snapshots.snapshot_for_claim(
+        await job_store.environment_snapshots.snapshot_for_claim(
             user_id="alice", binding_id=binding, base_image=IMAGE
         )
         is None
@@ -1087,7 +1106,7 @@ async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_rec
 
 
 async def test_a_snapshot_of_a_tasks_own_install_script_follows_that_script(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
     """A task may replace its environment's install script, and its snapshot installs that.
 
@@ -1095,10 +1114,10 @@ async def test_a_snapshot_of_a_tasks_own_install_script_follows_that_script(
     checked against the task's own script with the current values: a new
     environment script leaves it, a rotated setup Secret retires it.
     """
-    env = await _configured(store, monkeypatch)
-    await _enable_archives(store)
-    await _host(store)
-    job = await store.conversation_commands.create_job(
+    env = await _configured(job_store, monkeypatch)
+    await _enable_archives(job_store)
+    await _host(job_store)
+    job = await job_store.conversation_commands.create_job(
         user_id="alice",
         repo=env["repo"],
         task_prompt="work",
@@ -1112,12 +1131,12 @@ async def test_a_snapshot_of_a_tasks_own_install_script_follows_that_script(
             "setup_override": "npm ci --ignore-scripts",
         },
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         binding = await conn.fetchval(
             "SELECT environment_binding_id FROM agent_threads WHERE id=$1", job["thread_id"]
         )
-    snapshot_id = await _build(store, binding)
-    snapshots = store.environment_snapshots
+    snapshot_id = await _build(job_store, binding)
+    snapshots = job_store.environment_snapshots
 
     async def handed_out() -> str | None:
         found = await snapshots.snapshot_for_claim(
@@ -1127,10 +1146,10 @@ async def test_a_snapshot_of_a_tasks_own_install_script_follows_that_script(
 
     assert await handed_out() == snapshot_id
     changed = await _save(
-        store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
+        job_store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
     )
     assert await handed_out() == snapshot_id
-    await _change(store, changed, _RETIRING["setup Secret rotated"])
+    await _change(job_store, changed, _RETIRING["setup Secret rotated"])
     assert await handed_out() is None
 
 
@@ -1168,7 +1187,7 @@ async def _stale_snapshot(pool, owner: str, environment_id: str) -> str:
 
 @pytest.mark.parametrize("change", list(_RETIRING))
 async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
-    store, pool, monkeypatch, change
+    job_store, job_pool, monkeypatch, change
 ):
     """A snapshot an earlier release left stale is retired by maintenance, then deleted.
 
@@ -1180,12 +1199,12 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
     maintenance pass retires it, and the grace every retired snapshot gets ends
     in its deletion.
     """
-    env = await _configured(store, monkeypatch)
-    snapshot_id, binding, _run = await _ready_snapshot(store, pool, monkeypatch, env=env)
-    snapshots = store.environment_snapshots
+    env = await _configured(job_store, monkeypatch)
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
+    snapshots = job_store.environment_snapshots
     with monkeypatch.context() as earlier_release:
         earlier_release.setattr(environments_module, "retire_changed_snapshots", _retires_nothing)
-        await _change(store, env, _RETIRING[change])
+        await _change(job_store, env, _RETIRING[change])
 
     async def handed_out() -> str | None:
         found = await snapshots.snapshot_for_claim(
@@ -1195,13 +1214,13 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
 
     assert await handed_out() == snapshot_id
     await snapshots.maintain()
-    assert await _state_of(pool, snapshot_id) == {
+    assert await _state_of(job_pool, snapshot_id) == {
         "state": "superseded",
         "detail": "The installation changed",
     }
     assert await handed_out() is None
     assert await snapshots.deletions("host-a") == []
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET updated_at=NOW()-INTERVAL '25 hours' WHERE id=$1",
             snapshot_id,
@@ -1215,28 +1234,28 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
 
 @pytest.mark.parametrize("change", list(_KEEPING))
 async def test_maintenance_keeps_a_snapshot_whose_installation_did_not_change(
-    store, pool, monkeypatch, change
+    job_store, job_pool, monkeypatch, change
 ):
     """Maintenance retires a snapshot only once its fingerprint no longer matches.
 
     A change that installs the same thing leaves the fingerprint current, even
     published with no retirement, and so does an environment nobody changed.
     """
-    env = await _configured(store, monkeypatch)
-    first, _binding_id, _run = await _ready_snapshot(store, pool, monkeypatch, env=env)
-    other = await _save(store, repo="org/other", name="Other", script="pip install -r reqs.txt")
-    second = await _build(store, await _binding(store, pool, other), repo="org/other")
+    env = await _configured(job_store, monkeypatch)
+    first, _binding_id, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
+    other = await _save(job_store, repo="org/other", name="Other", script="pip install -r reqs.txt")
+    second = await _build(job_store, await _binding(job_store, job_pool, other), repo="org/other")
     with monkeypatch.context() as earlier_release:
         earlier_release.setattr(environments_module, "retire_changed_snapshots", _retires_nothing)
-        await _change(store, env, _KEEPING[change])
-    await store.environment_snapshots.maintain()
-    async with pool.acquire() as conn:
+        await _change(job_store, env, _KEEPING[change])
+    await job_store.environment_snapshots.maintain()
+    async with job_pool.acquire() as conn:
         states = dict(await conn.fetch("SELECT id, state FROM agent_environment_snapshots"))
     assert states == {first: "ready", second: "ready"}
 
 
 async def test_maintenance_checks_a_bounded_batch_of_owners_and_comes_back_around(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
     """Each pass checks the next few owners, so it stays short however many there are.
 
@@ -1247,12 +1266,12 @@ async def test_maintenance_checks_a_bounded_batch_of_owners_and_comes_back_aroun
     monkeypatch.setattr(snapshots_module, "OWNERS_CHECKED_PER_PASS", 2)
     environments = {}
     for owner in ("alice", "bob", "carol"):
-        environments[owner] = (await _save(store, owner=owner, script="npm ci"))["id"]
-        await _stale_snapshot(pool, owner, environments[owner])
-    snapshots = store.environment_snapshots
+        environments[owner] = (await _save(job_store, owner=owner, script="npm ci"))["id"]
+        await _stale_snapshot(job_pool, owner, environments[owner])
+    snapshots = job_store.environment_snapshots
 
     async def ready() -> set[str]:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT user_id FROM agent_environment_snapshots WHERE state='ready'"
             )
@@ -1262,6 +1281,6 @@ async def test_maintenance_checks_a_bounded_batch_of_owners_and_comes_back_aroun
     assert await ready() == {"carol"}
     await snapshots.maintain()
     assert await ready() == set()
-    await _stale_snapshot(pool, "alice", environments["alice"])
+    await _stale_snapshot(job_pool, "alice", environments["alice"])
     await snapshots.maintain()
     assert await ready() == set()

@@ -4,6 +4,8 @@ The chat list, the sidebar and an open conversation used to ask for state,
 title and pull request link every few seconds. A tab now holds this stream, and
 it sends each changed job or thread the moment Postgres says it changed
 (migration ``0031``): its id, its ``revision`` and the values the tab shows.
+A thread also carries its goal's ``goal_revision``, so a tab can tell a goal
+written elsewhere from a stored answer (see :func:`_thread`).
 A job's usage is sent when it changes (migration ``0032``), as its usage read
 returns it. The message queue and tool approvals are named as hints, and the
 tab reads that one thing again: both are lists. A pull request a turn opened
@@ -91,6 +93,21 @@ def _job(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _thread(row: dict[str, Any]) -> dict[str, Any]:
+    """A conversation's push.
+
+    A tab skips its reads for a push one revision after the last it was sent
+    in which only ``revision`` and ``updated_at`` moved: that is a stored
+    answer (``onlyActivityMoved`` in the web app's ``agentPush.ts``). So a
+    write that moves ``updated_at`` and changes something a tab reads must
+    change a value here too, or come with a job's push or a hint. Every goal
+    write moves ``updated_at``, and ``goal_revision`` is what it changes here.
+    A write that leaves ``updated_at`` alone still moves ``revision``, so a
+    push that merged it with an answer is more than one revision on, and is
+    read for.
+
+    The tab compares two pushes field by field with ``===``, so each value
+    here is flat: a string, a number, a boolean or ``None``.
+    """
     return {
         "id": row["id"],
         "revision": row["revision"],
@@ -100,6 +117,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
         "archived_at": _iso(row.get("archived_at")),
         "deleted_at": _iso(row.get("deleted_at")),
         "updated_at": _iso(row.get("updated_at")),
+        "goal_revision": row["goal_revision"],
     }
 
 

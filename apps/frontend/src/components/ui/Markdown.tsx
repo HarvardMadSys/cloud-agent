@@ -1,12 +1,19 @@
 'use client';
 
-import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import { createContext, Fragment, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { highlightFence, TOKEN_CLASS } from '@/lib/codeHighlight';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
+
+import {
+  blockPlugins,
+  outlineMarkdown,
+  type MarkdownBlock,
+  type MarkdownOutline,
+} from './markdownBlocks';
 
 const WorkspaceLinkContext = createContext<((path: string) => void) | null>(null);
 
@@ -164,29 +171,71 @@ const components: Components = {
   ),
 };
 
+/**
+ * What every rendering of Markdown here hands react-markdown. Each block of a
+ * longer text renders with it too, which is what makes the blocks together
+ * render exactly what the whole text renders.
+ */
+export function markdownOptions(workspaceLinks: boolean): Options {
+  return {
+    remarkPlugins: [remarkGfm],
+    components,
+    // An image's source is only ever a link target (see MarkdownImage),
+    // so it may name a workspace file exactly as a link may.
+    urlTransform: (url, key) =>
+      (key === 'href' || key === 'src') && workspaceLinks && workspaceLinkPath(url)
+        ? url
+        : defaultUrlTransform(url),
+  };
+}
+
+/** One block of a text, from its tree when it has one, otherwise from its text. */
+function MarkdownSectionView({
+  block,
+  workspaceLinks,
+}: {
+  block: MarkdownBlock;
+  workspaceLinks: boolean;
+}) {
+  return (
+    <ReactMarkdown {...markdownOptions(workspaceLinks)} remarkPlugins={blockPlugins(block)}>
+      {block.source}
+    </ReactMarkdown>
+  );
+}
+
+// A block's tree follows from its text, so the same text renders the same.
+const MarkdownSection = memo(
+  MarkdownSectionView,
+  (previous, next) =>
+    previous.block.source === next.block.source && previous.workspaceLinks === next.workspaceLinks,
+);
+
 /** Render a Markdown string (GitHub-flavored) as styled HTML. */
 export function Markdown({ text }: { text: string }) {
   const workspaceLinks = useContext(WorkspaceLinkContext) !== null;
   // Settled messages should not be parsed and highlighted again when the
-  // composer or a live sibling updates. Link actions still receive the current
+  // composer or a live sibling updates, and a streaming answer parses only the
+  // blocks it is still writing. Link actions still receive the current
   // workspace callback through MarkdownLink's own context subscription.
-  const content = useMemo(
-    () => (
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={components}
-        // An image's source is only ever a link target (see MarkdownImage),
-        // so it may name a workspace file exactly as a link may.
-        urlTransform={(url, key) =>
-          (key === 'href' || key === 'src') && workspaceLinks && workspaceLinkPath(url)
-            ? url
-            : defaultUrlTransform(url)
-        }
-      >
-        {text}
-      </ReactMarkdown>
-    ),
-    [text, workspaceLinks],
+  //
+  // The outline is a function of the previous one and the text, and is used
+  // only when the text extends it, so a render React discards leaves nothing
+  // wrong behind in the ref.
+  const outline = useRef<MarkdownOutline | null>(null);
+  const blocks = useMemo(() => {
+    outline.current = outlineMarkdown(outline.current, text);
+    return outline.current.blocks;
+  }, [text]);
+  return (
+    <div className="break-words text-sm leading-relaxed [&>*:last-child]:mb-0">
+      {blocks.map((block, index) => (
+        // The line break is the one react-markdown puts between top-level elements.
+        <Fragment key={block.key}>
+          {index > 0 ? '\n' : null}
+          <MarkdownSection block={block} workspaceLinks={workspaceLinks} />
+        </Fragment>
+      ))}
+    </div>
   );
-  return <div className="break-words text-sm leading-relaxed [&>*:last-child]:mb-0">{content}</div>;
 }
