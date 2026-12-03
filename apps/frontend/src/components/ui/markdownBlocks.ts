@@ -16,8 +16,15 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified, type PluggableList, type Processor } from 'unified';
 
-/** The parser react-markdown builds for `remarkPlugins={[remarkGfm]}`. */
-const parser = unified().use(remarkParse).use(remarkGfm).freeze();
+/**
+ * The remark plugins all Markdown here renders with. Blocks are parsed with
+ * them too, so a block's tree is the one react-markdown would build from its
+ * text.
+ */
+export const REMARK_PLUGINS: PluggableList = [remarkGfm];
+
+/** The parser react-markdown builds for `remarkPlugins={REMARK_PLUGINS}`. */
+const parser = unified().use(remarkParse).use(REMARK_PLUGINS).freeze();
 
 type MarkdownTree = ReturnType<typeof parser.parse>;
 type MarkdownNode = MarkdownTree['children'][number];
@@ -48,10 +55,23 @@ const BLANK = /^[ \t]*$/;
 const LINE_END = /[\n\r]/;
 const CONTAINERS = new Set(['blockquote', 'list', 'listItem']);
 
-/** Where the line holding `offset` starts. */
-function lineStart(text: string, offset: number): number {
-  if (offset <= 0) return 0;
-  return Math.max(text.lastIndexOf('\n', offset - 1), text.lastIndexOf('\r', offset - 1)) + 1;
+/**
+ * Where `node`'s line starts. The parser counts columns from 1 on each line, so
+ * this takes no scan back through the text for the line break before it.
+ */
+function lineOf(node: MarkdownNode): number | undefined {
+  const start = node.position?.start;
+  return start?.offset === undefined ? undefined : start.offset - (start.column - 1);
+}
+
+/** Whether the line that ends at `end` holds nothing but spaces and tabs. */
+function blankLineEndingAt(text: string, end: number): boolean {
+  for (let index = end - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    if (char === '\n' || char === '\r') return true;
+    if (char !== ' ' && char !== '\t') return false;
+  }
+  return true;
 }
 
 /**
@@ -68,11 +88,11 @@ function lineStart(text: string, offset: number): number {
  */
 function settledLine(text: string, node: MarkdownNode): number | null {
   const start = node.position?.start.offset;
-  if (start === undefined) return null;
-  const line = lineStart(text, start);
+  const line = lineOf(node);
+  if (start === undefined || line === undefined) return null;
   if (line === 0 || text[line - 1] !== '\n' || !BLANK.test(text.slice(line, start))) return null;
   const previousEnd = text[line - 2] === '\r' ? line - 2 : line - 1;
-  if (!BLANK.test(text.slice(lineStart(text, previousEnd), previousEnd))) return null;
+  if (!blankLineEndingAt(text, previousEnd)) return null;
   return LINE_END.test(text.slice(start)) ? line : null;
 }
 
@@ -117,7 +137,7 @@ function tailBlocks(
   starts: readonly number[],
   grouped: number,
 ): MarkdownBlock[] {
-  const lines = starts.map((start) => lineStart(tail, start));
+  const lines = nodes.map((node) => lineOf(node) as number);
   const block = (from: number, to: number): MarkdownBlock => ({
     // The text's first block keeps the key the whole text rendered under.
     key: offset === 0 && from === 0 ? 0 : offset + starts[from],
@@ -171,5 +191,7 @@ function preparsedTree(this: Processor, tree: MarkdownTree): undefined {
 
 /** The remark plugins that render `block`: the usual ones, and its tree when it has one. */
 export function blockPlugins(block: MarkdownBlock): PluggableList {
-  return block.tree === undefined ? [remarkGfm] : [remarkGfm, [preparsedTree, block.tree]];
+  return block.tree === undefined
+    ? REMARK_PLUGINS
+    : [...REMARK_PLUGINS, [preparsedTree, block.tree]];
 }
