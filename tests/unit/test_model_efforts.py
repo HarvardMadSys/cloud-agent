@@ -505,6 +505,62 @@ async def test_a_listing_nested_deeper_than_the_parser_goes_is_unreadable_and_ne
     assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": {"message": "upstream busy"}},
+        {"code": 503, "msg": "busy"},
+        {"data": None},
+        [],
+        None,
+    ],
+    ids=["error-object", "status-object", "data-not-a-list", "array", "null"],
+)
+async def test_a_200_that_is_not_a_model_list_reads_nothing_and_keeps_what_was_declared(body):
+    """A 200 whose body is not a model list says nothing about any model."""
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def read(*, openai: Any) -> efforts_io.EffortRead:
+        def answer(request: httpx.Request) -> httpx.Response:
+            listing = body if "anthropic-version" in request.headers else openai
+            return httpx.Response(200, content=json.dumps(listing).encode())
+
+        return await efforts_io.read_effort_facts(
+            base_url="https://provider.example/v1",
+            api_key="k",
+            models=[MAPPED],
+            resolve=resolve,
+            transport=httpx.MockTransport(answer),
+        )
+
+    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
+
+    one = await read(openai=_gateway("openai"))
+    assert (one.openai_failure, one.anthropic_failure) == ("", "invalid_response")
+    assert one.anthropic_status == 200
+    assert _status(one.facts[MAPPED]["efforts"]["anthropic_messages"]) == (
+        "unknown",
+        [],
+        "listing_unavailable",
+    )
+    # Not "not listed": a refresh keeps what that listing declared before.
+    refreshed = efforts_io.refreshed_efforts(checks, one.facts)
+    assert refreshed is not None
+    assert refreshed.checks[MAPPED]["efforts"]["anthropic_messages"] == declared
+    assert refreshed.kept_previous
+
+    # Neither answer is a model list: there is nothing to write.
+    neither = await read(openai=body)
+    assert (neither.openai_failure, neither.anthropic_failure) == (
+        "invalid_response",
+        "invalid_response",
+    )
+    assert efforts_io.refreshed_efforts(checks, neither.facts) is None
+
+
 async def test_a_blocked_address_reads_nothing():
     calls: list[httpx.Request] = []
 

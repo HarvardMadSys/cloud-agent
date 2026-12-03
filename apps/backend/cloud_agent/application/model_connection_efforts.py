@@ -107,10 +107,16 @@ async def _listing(
     except CheckStop as stop:
         return ListingRead(failure=stop.category, status=stop.http_status)
     try:
-        return ListingRead(body=json.loads(body))
+        listing = json.loads(body)
     except (ValueError, UnicodeDecodeError, RecursionError):
         # Not JSON, or nested deeper than the parser recurses: no model list.
-        return ListingRead(failure="invalid_response")
+        listing = None
+    if not isinstance(listing, dict) or not isinstance(listing.get("data"), list):
+        # An error object in a 200, or anything else that is not a model list,
+        # says nothing about any model (``discover_listing`` reads it the same
+        # way): the APIs it describes are unread, not "not listed".
+        return ListingRead(failure="invalid_response", status=200)
+    return ListingRead(body=listing)
 
 
 async def read_effort_facts(
