@@ -12,7 +12,13 @@ import ReactMarkdown from 'react-markdown';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { Markdown, markdownOptions } from './Markdown';
-import { blockPlugins, outlineMarkdown, type MarkdownOutline } from './markdownBlocks';
+import {
+  blockPlugins,
+  outlineMarkdown,
+  REMARK_PLUGINS,
+  type MarkdownBlock,
+  type MarkdownOutline,
+} from './markdownBlocks';
 
 const SAMPLES: Record<string, string> = {
   prose: [
@@ -223,6 +229,16 @@ const SAMPLES: Record<string, string> = {
     '',
     'Last.',
   ].join('\r\n'),
+  'byte order marks': [
+    'Text before a line that starts with U+FEFF.',
+    '',
+    '\uFEFF```python',
+    'not a fence: inside a text the mark is a character',
+    '',
+    '\uFEFF# not a heading either',
+    '',
+    'Last.',
+  ].join('\n'),
   'reference definitions': [
     'See [the docs][docs] and [docs].',
     '',
@@ -279,6 +295,27 @@ function renderStreamed(text: string, strict: boolean): string {
   const markdown = <Markdown text={text} />;
   flushSync(() => root.render(strict ? <StrictMode>{markdown}</StrictMode> : markdown));
   return (host.firstElementChild as HTMLElement).innerHTML;
+}
+
+/** Freeze `value` and everything it holds. */
+function deepFreeze(value: unknown) {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+}
+
+/** What `block` renders from its tree, or from its text, under StrictMode (which renders twice). */
+function renderBlock(block: MarkdownBlock, workspaceLinks: boolean, fromTree = true): string {
+  const options = markdownOptions(workspaceLinks);
+  if (fromTree) options.remarkPlugins = blockPlugins(block);
+  flushSync(() =>
+    root.render(
+      <StrictMode>
+        <ReactMarkdown {...options}>{block.source}</ReactMarkdown>
+      </StrictMode>,
+    ),
+  );
+  return host.innerHTML;
 }
 
 function streamInPieces(sample: string, size: number, strict = false) {
@@ -413,9 +450,78 @@ describe('what is parsed again', () => {
     expect(table.settledBlocks).toBe(0);
   });
 
+  it('splits CRLF and CR text at the lines it splits LF text', () => {
+    // Blank lines may hold spaces and tabs. A block settles only behind a line
+    // that ends in LF, so text with lone CRs settles nothing but still splits.
+    const lines = ['# A', '', 'Para one.', ' \t', 'Para two.', '', 'Para three.', ''];
+    for (const [eol, settledBlocks] of [
+      ['\n', 3],
+      ['\r\n', 3],
+      ['\r', 0],
+    ] as const) {
+      let outline: MarkdownOutline | null = null;
+      for (let count = 1; count <= lines.length; count += 1) {
+        outline = outlineMarkdown(outline, lines.slice(0, count).join(eol));
+      }
+      const { blocks, text, settledLength } = outline!;
+      expect(blocks.map((block) => block.source.replaceAll(eol, '\n'))).toEqual([
+        '# A\n\n',
+        'Para one.\n \t\n',
+        'Para two.\n\n',
+        'Para three.\n',
+      ]);
+      expect(outline!.settledBlocks, JSON.stringify(eol)).toBe(settledBlocks);
+      expect(text.length - settledLength).toBe(
+        settledBlocks ? `Para three.${eol}`.length : text.length,
+      );
+    }
+  });
+
+  it('renders a text holding U+FEFF whole', () => {
+    // The parser drops a U+FEFF that starts what it parses: parsed on its own,
+    // a block starting with one would be a heading here.
+    const text = 'Text.\n\n\uFEFF# Not a heading\n';
+    const outline = outlineMarkdown(outlineMarkdown(null, 'Text.'), text);
+    expect([outline.whole, outline.blocks]).toEqual([true, [{ key: 0, source: text }]]);
+    const first = outlineMarkdown(outlineMarkdown(null, '\uFEFFText.'), '\uFEFFText.\n\nMore.\n');
+    expect(first.whole).toBe(true);
+  });
+
   it('renders a text that defines references whole', () => {
     const defined = outlineMarkdown(outlineMarkdown(null, 'See [x].'), 'See [x].\n\n[x]: /x\n');
     expect(defined.whole).toBe(true);
     expect(defined.blocks).toEqual([{ key: 0, source: 'See [x].\n\n[x]: /x\n' }]);
+  });
+});
+
+describe('rendering a block from its tree', () => {
+  it('uses the plugins that render the whole text', () => {
+    // A block's plugins replace markdownOptions' own, so a plugin added to
+    // markdownOptions alone would be dropped from every streamed block.
+    expect(markdownOptions(false).remarkPlugins).toEqual(REMARK_PLUGINS);
+    expect(markdownOptions(true).remarkPlugins).toEqual(REMARK_PLUGINS);
+    const [parsed] = outlineMarkdown(outlineMarkdown(null, '# A'), '# A\n\nB.\n').blocks;
+    expect(parsed.tree).toBeDefined();
+    expect(blockPlugins(parsed).slice(0, -1)).toEqual(REMARK_PLUGINS);
+    expect(blockPlugins({ key: 0, source: '# A' })).toEqual(REMARK_PLUGINS);
+  });
+
+  it('leaves the tree as it was, however often it renders', () => {
+    // A block renders from one tree again and again: twice under StrictMode,
+    // and once more when the workspace links change. Frozen, a transformer that
+    // changed the tree would fail here instead of running again on its output.
+    let trees = 0;
+    for (const sample of Object.values(SAMPLES)) {
+      const outline = outlineMarkdown(outlineMarkdown(null, sample.slice(0, 1)), sample);
+      for (const block of outline.blocks.filter((block) => block.tree !== undefined)) {
+        deepFreeze(block.tree);
+        trees += 1;
+        for (const workspaceLinks of [false, true]) {
+          const parsed = renderBlock(block, workspaceLinks, false);
+          expect(renderBlock(block, workspaceLinks), block.source).toBe(parsed);
+        }
+      }
+    }
+    expect(trees).toBeGreaterThan(20);
   });
 });
