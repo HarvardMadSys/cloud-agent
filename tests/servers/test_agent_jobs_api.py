@@ -36,7 +36,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.job_reads import read_job
+from tests.support.job_reads import read_job, stream_events
 from tests.support.narrow_fakes import newest_turn_preferences
 from tests.support.owners import (
     CONNECTION_ID,
@@ -1501,7 +1501,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if job is None or job["user_id"] != user_id:
             return None
         events = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
-        return events, JobStreamState(job["state"], job.get("published_pr_url"))
+        return stream_events(events), JobStreamState(job["state"], job.get("published_pr_url"))
 
     async def latest_assistant_message_state(self, *, job_id: str) -> dict[str, Any] | None:
         said = [
@@ -5341,8 +5341,8 @@ async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeSt
     ) as response:
         body = "".join([chunk async for chunk in response.aiter_text()])
 
-    assert '"text":"one"' not in body
-    assert '"text":"two"' in body
+    assert '"text": "one"' not in body
+    assert '"text": "two"' in body
 
 
 async def test_missing_store_returns_503(store: FakeStorage):
@@ -5499,7 +5499,7 @@ async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store
         body = "".join([chunk async for chunk in response.aiter_text()])
 
     assert body.count("event: message\n") == total
-    assert f'"index":{total - 1}' in body
+    assert f'"index": {total - 1}' in body
     assert "event: job_finished" in body
     tail = json.loads(body.split("event: job_finished\ndata: ")[1].split("\n")[0])
     assert tail["last_event_id"] == total

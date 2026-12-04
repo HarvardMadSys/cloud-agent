@@ -471,7 +471,7 @@ class PostgresExecutionQueries:
                 after_id,
                 limit,
             )
-        return [_stream_event(row) for row in rows]
+        return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
@@ -482,6 +482,10 @@ class PostgresExecutionQueries:
         the state apart cost two pool checkouts and two statements a wake-up.
         One statement also gives both from the same snapshot. ``None`` when the
         job is not this owner's.
+
+        Each payload comes back undecoded, as the text asyncpg hands over for
+        ``jsonb``: the stream writes it into its frame as it is
+        (:func:`_stream_event`).
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -511,13 +515,27 @@ class PostgresExecutionQueries:
 
 
 def _stream_event(row: Any) -> dict[str, Any]:
-    """One stored event as the job's event stream sends it."""
+    """One stored event as the job's event stream sends it.
+
+    ``payload_json`` is the stored payload as asyncpg hands ``jsonb`` over
+    (``None`` for SQL ``NULL``), which the stream splices into the frame's
+    data. That is the text PostgreSQL prints for the value: its send function
+    writes a version byte, then what its output function writes, and asyncpg
+    drops the byte. That text is one line: a string escapes its line feeds,
+    carriage returns and every other control character, and only ``", "``
+    and ``": "`` separate tokens.
+
+    The statement selects the column as stored, not ``payload::text``. A cast
+    in the page's subquery runs for every row its scan reads, before the sort
+    and the limit, and a plan that reads all of a job's remaining events
+    would then print every one of their payloads to send one page.
+    """
     return {
         "id": row["id"],
         "job_id": row["job_id"],
         "attempt_id": row["attempt_id"],
         "seq": row["seq"],
         "event_type": row["event_type"],
-        "payload": load_json(row["payload"]),
+        "payload_json": row["payload"],
         "created_at": row["created_at"],
     }
