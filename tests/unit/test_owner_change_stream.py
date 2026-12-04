@@ -19,7 +19,9 @@ What has to hold:
   pushes are flowing;
 * where nothing pushes, the endpoint says so (404) and the tab polls;
 * no stream outlives the owner-stream cap: the tab's reconnect is admitted
-  again, and its ``hello`` has it read its lists.
+  again, and its ``hello`` has it read its lists. Each ends at the deadline
+  drawn for it within the cap, so tabs that connected together do not all
+  reconnect together.
 
 The endpoint's generator is driven directly: an HTTP client test transport
 collects the whole body before returning.
@@ -696,6 +698,31 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
 
     assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
     assert subscribers(signal, OWNER) == 0, "an ended stream leaves no subscription behind"
+
+
+async def test_a_stream_ends_at_the_deadline_drawn_within_its_cap(monkeypatch):
+    """The stream asks for its own end within this module's cap, and keeps to it.
+
+    The cap is left long, so only the drawn deadline can end the stream in time.
+    """
+    asked: list[float] = []
+
+    def closes_at(opened_at: float, cap: float) -> float:
+        asked.append(cap)
+        return opened_at + 0.05
+
+    monkeypatch.setattr(changes, "OWNER_STREAM_MAX_S", 123.0)
+    monkeypatch.setattr(changes, "owner_stream_closes_at", closes_at)
+    signal = _listening()
+    stream = await _open(Queries(), signal)
+    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))[0] == "hello"
+
+    async def drain() -> list[str]:
+        return [rest async for rest in stream]
+
+    assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
+    assert asked == [123.0], "the deadline is drawn within this module's cap"
+    assert subscribers(signal, OWNER) == 0
 
 
 async def test_where_nothing_pushes_the_tab_is_told_to_poll():

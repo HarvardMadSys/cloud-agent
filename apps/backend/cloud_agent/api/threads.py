@@ -38,6 +38,7 @@ from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     _owned_job,
     _require_owned_job,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -385,7 +386,7 @@ async def stream_agent_job_events(
         last_frame = clock()
         # Admission was checked once, for this connection, so the connection
         # does not outlive the cap.
-        closes_at = clock() + OWNER_STREAM_MAX_S
+        closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, str(user["user_id"]))
         # Between reads the stream waits for its job to notify that it stored
         # an event or changed state, and reads again at once. The notification

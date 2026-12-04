@@ -44,9 +44,10 @@ and the web app denies access when that field is missing.
 
 Owner streams (job events, the change feed, terminal output) re-read the
 session and the admission every 30 seconds between frames, and end on a
-refusal. Every stream also ends after 15 minutes; the client reconnects and is
-admitted again. An MCP OAuth callback that returns after the account lost
-`agent.use` is refused without consuming the authorization.
+refusal. Every stream also ends within 15 minutes, at a random point in the
+last 135 seconds, so streams opened together do not end together; the client
+reconnects and is admitted again. An MCP OAuth callback that returns after the
+account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
 (`application/owner_access.py`): a goal's automatic round, a waiting message
