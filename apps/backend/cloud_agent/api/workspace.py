@@ -38,6 +38,7 @@ from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     _no_such_job,
     _owned_job,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -754,7 +755,7 @@ async def _relay_terminal_stream(
     stream every 15 seconds, so a boundary is never far off.
     """
     clock = asyncio.get_running_loop().time
-    closes_at = clock() + OWNER_STREAM_MAX_S
+    closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
     tail = b""
     try:
         async for chunk in upstream:

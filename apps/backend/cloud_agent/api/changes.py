@@ -23,7 +23,7 @@ changes, so a tab that reads its lists after that misses none, and
 listening. ``live`` in both says whether pushes are flowing at all; while it is
 false a tab keeps reading on its own clock.
 
-It ends after ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
+It ends within ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
 checked when it opens, and the tab's reconnect, whose ``hello`` has it read its
 lists again, is admitted afresh.
 """
@@ -40,6 +40,7 @@ from fastapi.responses import StreamingResponse
 from cloud_agent.api._job_views import _iso
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -202,7 +203,7 @@ async def stream_owner_changes(
         clock = asyncio.get_running_loop().time
         # Admission was checked once, for this connection, so the connection
         # does not outlive the cap.
-        closes_at = clock() + OWNER_STREAM_MAX_S
+        closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
             yield _frame("hello", {"live": signal.listening})

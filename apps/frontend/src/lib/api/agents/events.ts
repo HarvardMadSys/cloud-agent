@@ -1,6 +1,6 @@
 // Authenticated streams use fetchWithAuth and ReadableStream. Global event
 // IDs let reconnects resume after the last received event without losing history.
-// The control plane ends each owner SSE stream after a fixed time (15 minutes),
+// The control plane ends each owner SSE stream within a fixed cap (15 minutes),
 // so a job that outlives one connection is normal, not exceptional.
 import {
   reportJobStreamClosed,

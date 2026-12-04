@@ -11,7 +11,8 @@ resets, or after ``_IDLE_READ_S`` as a backstop. What has to hold:
 * a job that ends closes its stream as soon as it says so;
 * nothing listening means the old one-second clock, not a stalled stream;
 * another job's notification costs this stream nothing;
-* no stream outlives the owner-stream cap, however long its job runs.
+* no stream outlives the owner-stream cap, however long its job runs, and each
+  ends at the deadline drawn for it within the cap.
 
 The endpoint's generator is driven directly: an HTTP client test transport
 collects the whole body before returning, so it cannot see when a frame left.
@@ -333,6 +334,32 @@ async def test_a_running_jobs_stream_ends_at_the_cap_for_the_client_to_resume(
     assert queries.job["state"] == "running"
     if signal is not None:
         assert subscribers(signal, JOB) == 0, "an ended stream leaves no subscription behind"
+
+
+async def test_a_stream_ends_at_the_deadline_drawn_within_its_cap(idle_read_never, monkeypatch):
+    """Streams opened together do not end together: each asks for its own end.
+
+    The cap is left long, so only the drawn deadline can end the stream in time.
+    """
+    asked: list[float] = []
+
+    def closes_at(opened_at: float, cap: float) -> float:
+        asked.append(cap)
+        return opened_at + 0.05
+
+    monkeypatch.setattr(threads, "OWNER_STREAM_MAX_S", 123.0)
+    monkeypatch.setattr(threads, "owner_stream_closes_at", closes_at)
+    queries = Queries()
+    queries.store("before the deadline")
+    stream = await _open(queries, _listening())
+
+    async def drain() -> list[str]:
+        return [frame async for frame in stream]
+
+    frames = await asyncio.wait_for(drain(), 2)
+
+    assert [frame.split("\n")[0] for frame in frames] == ["id: 1"]
+    assert asked == [123.0], "the deadline is drawn within this module's cap"
 
 
 async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):
