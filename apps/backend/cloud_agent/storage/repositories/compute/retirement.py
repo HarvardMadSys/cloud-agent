@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.domain.compute import provider_resource_absent
+from cloud_agent.domain.compute import provider_resource_absent, reserved_start_pending
 from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -52,11 +52,16 @@ class RetirementMixin(ComputeRepositoryBase):
             raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
         hosts = [h["host"] for h in allocation["hosts"]]
         reasons: list[str] = []
+        now = await conn.fetchval("SELECT NOW()")
         # A create that never received an experiment has no scope to adopt and
         # no observation that can become fresh. Those checks would wait forever.
         uncreated = provider_resource_absent(allocation)
+        # Nor has an experiment still waiting for its reserved start any node:
+        # no scope to complete and nothing to scan before the start. It can be
+        # observed, though, and only a fresh observation shows it still waits.
+        no_machine = uncreated or reserved_start_pending(allocation, now=now)
         if allocation["management_mode"] != "manage" or (
-            not uncreated and not allocation["scope_complete"]
+            not no_machine and not allocation["scope_complete"]
         ):
             reasons.append("unmanaged_scope")
         if any(not n["managed"] for n in allocation["nodes"]):
@@ -97,9 +102,8 @@ class RetirementMixin(ComputeRepositoryBase):
         # Inventory verification comes from a trusted provider + sandbox manager scan,
         # not from heartbeat slot counts. Even zero registered hosts may hide
         # unadopted containers, so absence is not proof of an empty resource.
-        now = await conn.fetchval("SELECT NOW()")
         verified = allocation["inventory_verified_at"]
-        if not uncreated and (verified is None or (now - verified).total_seconds() > 120):
+        if not no_machine and (verified is None or (now - verified).total_seconds() > 120):
             reasons.append("inventory_unverified")
         if not uncreated and (
             allocation["observed_at"] is None

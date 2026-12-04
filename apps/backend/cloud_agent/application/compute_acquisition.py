@@ -69,17 +69,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _administrator_requested(operation: dict[str, Any]) -> bool:
-    """Whether an administrator asked for this operation, not the control plane itself.
-
-    The admin API records its actor as ``admin-token`` or ``admin:<user>``;
-    automatic work names its own component (``system:cloudlab-autoscaler``,
-    ``compute-rotation``, ``compute-host-release``).
-    """
-    requested_by = str(operation.get("requested_by") or "")
-    return requested_by == "admin-token" or requested_by.startswith("admin:")
-
-
 def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
     """Reject stale provider snapshots before using them to authorize bootstrap."""
     observed_at = observation.observed_at
@@ -530,10 +519,6 @@ class ComputeAcquisition:
                 request = request.model_copy(
                     update={"registration": await self.open_registration(operation, allocation)}
                 )
-            if request.mode == "provision" and _administrator_requested(operation):
-                # An administrator asked for this server: when nothing is free
-                # now, a reservation for the earliest slot beats a refusal.
-                request = request.model_copy(update={"schedule_when_unavailable": True})
             await self.repository.assert_autoscale_acquire_connections_verified(
                 allocation_id=allocation["id"], **self.reconciler._fence(operation)
             )

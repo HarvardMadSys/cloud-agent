@@ -93,7 +93,8 @@ Change the list in **Admin → Settings → CloudLab**, or override it for one
 server or autoscaling policy; each allocation saves the list it used. Free
 counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
 the next type, an uncertain answer pauses acquisition for review, and when every
-type lacks capacity the operation waits and retries from the top. A nonempty
+type lacks capacity the operation waits and retries from the top five minutes
+later. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
@@ -105,14 +106,17 @@ shows "Resource reservation violation". So before creating an experiment,
 Cloud Agent asks CloudLab's reservation search when one node of each listed type
 fits for the experiment's duration, and submits the first type that fits now. A
 type it cannot check is submitted as before: one whose cluster the adapter does
-not know, or whose search fails. When no listed type fits now, a server an
-administrator adds reserves one node of the type with the earliest slot, up to a
-week ahead, and creates its experiment scheduled for that slot. CloudLab starts
-the experiment then; until it does, the server shows **Reserved: the provider
-starts this server at …**, and the node's host-key registration stays open
-until it boots. Autoscaling and replacement nodes do not wait: they name the
-earliest slot and retry. Releasing the server deletes its experiment and the
-reservation, also before the start: a release does not wait for it.
+not know, or whose search fails. Cloud Agent never reserves a node. When no
+listed type fits now, the operation names the earliest slot it found, waits,
+and checks every listed type again five minutes later, for a server an
+administrator adds as for autoscaling and replacement nodes.
+
+Servers added by an earlier release may still hold a reservation and an
+experiment scheduled for it. Until CloudLab starts it, such a server shows
+**Reserved: the provider starts this server at …**, and the node's host-key
+registration stays open until it boots. Removing the server deletes its
+experiment and the reservation before the start: neither the release nor its
+checks wait for a machine that does not exist yet.
 
 ### Sandbox storage path
 
