@@ -21,7 +21,7 @@ import type {
   AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
-import { resumeAfter } from './conversation/threadHistory';
+import { resumeAfter, type HeldThreadLog } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -160,14 +160,9 @@ export function useAgentJob(
     lifecycleEvents: Map<number, AgentThreadEventApi>;
   } | null>(null);
   const generation = useRef(0);
-  // The conversation's log as of its last complete read. A follow-up turn, a
-  // turn's end and a stream reconnect read the same conversation again; this
-  // lets them read what was added instead of the whole log.
-  const heldLog = useRef<{
-    threadId: string;
-    reads: typeof reads;
-    events: AgentThreadEventApi[];
-  } | null>(null);
+  // The conversation's log as of its last complete read: reading it again
+  // reads only what was added since and what could still change.
+  const heldLog = useRef<HeldThreadLog | null>(null);
   const loadedStreamCursor = useRef<{
     jobId: string;
     reads: typeof reads;
@@ -254,19 +249,20 @@ export function useAgentJob(
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
-        const held =
+        const kept =
           foundThread &&
           heldLog.current?.reads === reads &&
           heldLog.current.threadId === foundThread.thread_id
-            ? heldLog.current.events
-            : [];
+            ? heldLog.current
+            : null;
+        const held = kept?.events ?? [];
         if (progressive && seen.current.size === 0) {
           setEvents(held.filter((event) => event.job_id === jobId));
           setThreadEvents(held);
         }
         setThread(foundThread);
         const added = await listAllAgentThreadEvents(jobId, {
-          after: resumeAfter(held),
+          after: kept?.after ?? 0,
           signal: controller.signal,
           onPage: (page) => publishEvents([...held, ...page]),
         });
@@ -286,9 +282,13 @@ export function useAgentJob(
         }
         for (const [id, event] of read.events) merged.set(id, event);
         const completeEvents = [...merged.values()].sort((left, right) => left.id - right.id);
-        heldLog.current = foundThread
-          ? { threadId: foundThread.thread_id, reads, events: completeEvents }
-          : null;
+        heldLog.current = foundThread && {
+          threadId: foundThread.thread_id,
+          reads,
+          events: completeEvents,
+          // The rows as read before these events, not as a push or frame moved them since.
+          after: resumeAfter(completeEvents, [job, ...foundThread.jobs]),
+        };
         if (historyRead.current === read) historyRead.current = null;
         const ownEvents = completeEvents.filter((event) => event.job_id === jobId);
         let cursor = 0;
