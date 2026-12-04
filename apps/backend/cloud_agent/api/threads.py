@@ -105,7 +105,11 @@ _IDLE_READ_S = 15.0
 #: listener first connects, while it is lost, and where there is no signal.
 _POLL_INTERVAL_S = 1.0
 #: A comment frame after this long without one keeps proxies from reaping an
-#: idle connection.
+#: idle connection. It goes out at the first read after that, and reads come at
+#: least every ``_IDLE_READ_S``, so two frames can be up to the sum of the two
+#: apart. The web client gives up a stream that delivers nothing for 45 s
+#: (``STREAM_IDLE_TIMEOUT_MS`` in ``apps/frontend/src/lib/api/streamWatchdog.ts``).
+#: Keep that sum well under it, and raise both together.
 _KEEPALIVE_S = 15.0
 #: A catch-up page is up to ``_EVENT_PAGE_SIZE`` frames with nothing to wait
 #: for between them. After this many frames, or this many characters, the

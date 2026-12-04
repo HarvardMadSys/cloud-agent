@@ -63,7 +63,10 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/v1/agent")
 
 #: A comment frame after this long without a frame keeps proxies from reaping
-#: an idle connection.
+#: an idle connection. It is also how the web client tells a live connection
+#: from a dead one: it gives up a stream that delivers nothing for 45 s
+#: (``STREAM_IDLE_TIMEOUT_MS`` in ``apps/frontend/src/lib/api/streamWatchdog.ts``).
+#: Keep this well under that, and raise both together.
 _KEEPALIVE_S = 15.0
 
 _SSE_HEADERS = {
