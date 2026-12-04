@@ -118,6 +118,23 @@ describe('the Models tab of admin Settings', () => {
     expect(screen.queryByRole('region', { name: 'Models this deployment provides' })).toBeNull();
   });
 
+  it('is not opened first when no category sits before the integrations', async () => {
+    const snapshot = applicationSnapshot();
+    vi.mocked(getAgentAdminSettings).mockResolvedValue({
+      ...snapshot,
+      definitions: snapshot.definitions.map((definition) => ({
+        ...definition,
+        category: 'Security',
+      })),
+    });
+    render(<AdminSettingsPage />);
+    const security = await screen.findByRole('tab', { name: 'Security' });
+    expect(tabNames()[0]).toBe('Models');
+    expect(security).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'false');
+    expect(listOperatorModelConnections).not.toHaveBeenCalled();
+  });
+
   it('shows the provided connections as the one visible panel when selected', async () => {
     render(<AdminSettingsPage />);
     const tab = screen.getByRole('tab', { name: 'Models' });

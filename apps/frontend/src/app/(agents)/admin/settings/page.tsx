@@ -237,7 +237,11 @@ function SettingsView() {
       // A malformed category link falls back to the first available page.
     }
   }
-  const selectedTab = settingsTabs.find(({ id }) => id === requestedTab)?.id ?? settingsTabs[0].id;
+  // Without a requested tab, open the first application settings tab, never a
+  // tab such as Models that reads the server when it is shown.
+  const firstApplicationTab = settingsTabs.find(({ id }) => id.startsWith('application'))!;
+  const selectedTab =
+    settingsTabs.find(({ id }) => id === requestedTab)?.id ?? firstApplicationTab.id;
   const activeCategory = applicationCategories.find(
     (category) => categoryTabId(category) === selectedTab,
   );
