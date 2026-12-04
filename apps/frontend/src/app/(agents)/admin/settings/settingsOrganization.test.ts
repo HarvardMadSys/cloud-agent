@@ -50,7 +50,7 @@ describe('application settings organization', () => {
     expect(applicationCategoryName(category)).toBe(expected);
   });
 
-  it('orders tabs as administrators reach for them, with unknown categories after', () => {
+  it('orders tabs as the settings navigation groups them, with unknown categories after', () => {
     const categories = [
       'Operations',
       'Future',
@@ -66,10 +66,10 @@ describe('application settings organization', () => {
     expect([...categories].sort(compareCategories)).toEqual([
       'General',
       'Accounts',
+      'Content',
       'Source control',
       'MCP',
       'Web search',
-      'Content',
       'Security',
       'Operations',
       'Future',

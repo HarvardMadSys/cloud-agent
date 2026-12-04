@@ -95,17 +95,24 @@ afterEach(() => {
 });
 
 function tabNames(): (string | null)[] {
-  return within(screen.getByRole('tablist', { name: 'Settings sections' }))
+  return within(screen.getByRole('navigation', { name: 'Settings sections' }))
     .getAllByRole('tab')
     .map((tab) => tab.textContent);
 }
 
 describe('the Models tab of admin Settings', () => {
-  it('sits after Sandbox, and reads nothing until it is opened', async () => {
+  it('sits last among the integrations, and reads nothing until it is opened', async () => {
     render(<AdminSettingsPage />);
     await waitFor(() => expect(getAgentAdminSettings).toHaveBeenCalled());
     const names = tabNames();
-    expect(names.slice(-4)).toEqual(['Agent versions', 'Sandbox', 'Models', 'CloudLab']);
+    expect(names.slice(names.indexOf('Models'), names.indexOf('Models') + 2)).toEqual([
+      'Models',
+      'Sandbox',
+    ]);
+    const integrations = within(screen.getByRole('tablist', { name: 'Integrations' }))
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent);
+    expect(integrations.at(-1)).toBe('Models');
     expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'false');
     expect(listOperatorModelConnections).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: 'Models this deployment provides' })).toBeNull();
@@ -126,17 +133,17 @@ describe('the Models tab of admin Settings', () => {
     expect(listOperatorModelConnections).toHaveBeenCalledTimes(1);
   });
 
-  it('is reached with the arrow keys between Sandbox and CloudLab', async () => {
+  it('is reached with the arrow keys from the Sandbox tab after it', async () => {
     render(<AdminSettingsPage />);
     const sandbox = screen.getByRole('tab', { name: 'Sandbox' });
     fireEvent.click(sandbox);
     sandbox.focus();
-    fireEvent.keyDown(sandbox, { key: 'ArrowRight' });
+    fireEvent.keyDown(sandbox, { key: 'ArrowUp' });
     const models = screen.getByRole('tab', { name: 'Models' });
     expect(models).toHaveFocus();
     expect(models).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(models, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveFocus();
+    expect(sandbox).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
     expect(models).toHaveFocus();
   });
