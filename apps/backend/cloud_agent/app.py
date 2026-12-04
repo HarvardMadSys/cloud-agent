@@ -347,9 +347,13 @@ def create_app() -> FastAPI:
     # has no other credential yet.
     app.include_router(compute_registration.router)
     app.include_router(admin_conversations.router)
-    app.include_router(admin_database.router)
-    app.include_router(admin_database_backup.router)
-    app.include_router(admin_database_browser.router)
+    # Admin → Database: pgAdmin, the backup download and the row browser.
+    for database_router in (
+        admin_database.router,
+        admin_database_backup.router,
+        admin_database_browser.router,
+    ):
+        app.include_router(database_router)
     app.include_router(admin_runs.router)
     app.include_router(admin_sandboxes.router)
     app.include_router(admin_settings.router)

@@ -176,7 +176,11 @@ async def test_without_pg_dump_or_a_database_url_nothing_runs(backup_api, monkey
         ("postgres+asyncpg://u@db:6543/agent", "postgresql://u@db:6543/agent", None),
         ("postgresql://db/agent", "postgresql://db/agent", None),
         ("postgresql://u:@db/agent", "postgresql://u@db/agent", ""),
-        ("postgresql://u:a%2Fb@db/agent?host=/run/pg", "postgresql://u@db/agent?host=/run/pg", "a/b"),
+        (
+            "postgresql://u:a%2Fb@db/agent?host=/run/pg",
+            "postgresql://u@db/agent?host=/run/pg",
+            "a/b",
+        ),
     ],
 )
 def test_the_connection_drops_only_the_password(dsn, uri, password):
