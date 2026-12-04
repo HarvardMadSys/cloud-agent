@@ -158,11 +158,12 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   return loaded?.jobId === job.id ? loaded : null;
 }
 
-/** The runtime's counters, and who meters the turn: the owner's provider or this deployment. */
+/** The runtime's counters, and, for a turn on a provided model, that this deployment ran it. */
 export function LedgerUsage({ usage }: { usage: LoadedUsage | null }) {
   const t = useT();
   const totals = runtimeTotals(usage?.data?.runtime);
   const hasValues = totals && (known(totals.tokens_in) || known(totals.tokens_out));
+  const sourceKey = usageSourceKey(usage?.data);
   return (
     <section
       aria-label="Usage"
@@ -176,7 +177,7 @@ export function LedgerUsage({ usage }: { usage: LoadedUsage | null }) {
           </span>
         </>
       ) : null}
-      <span>{t(usageSourceKey(usage?.data))}</span>
+      {sourceKey ? <span>{t(sourceKey)}</span> : null}
     </section>
   );
 }

@@ -71,13 +71,12 @@ export function leadingProvidedSource(
 }
 
 /**
- * The line that says whose a turn's usage is: the owner's provider bills a
- * turn on their own connection; one on a provided model runs on this
- * deployment's key. A turn that named no connection has no source, which
- * reads as the owner's own.
+ * The line that says a turn ran on a provided model, on this deployment's
+ * key; `null` for a turn on the owner's own connection, or one that named no
+ * connection, which has no such line.
  */
 export function usageSourceKey(
   usage: { source?: 'personal' | 'provided' | null } | null | undefined,
-): 'modelSource.usageProvided' | 'modelSource.usageExternal' {
-  return usage?.source === 'provided' ? 'modelSource.usageProvided' : 'modelSource.usageExternal';
+): 'modelSource.usageProvided' | null {
+  return usage?.source === 'provided' ? 'modelSource.usageProvided' : null;
 }

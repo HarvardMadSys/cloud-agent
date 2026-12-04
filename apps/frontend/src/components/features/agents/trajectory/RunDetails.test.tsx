@@ -416,7 +416,7 @@ describe('RunDetails', () => {
     expect(onOpenGitDiff).toHaveBeenCalled();
   });
 
-  it('shows what the agent reported and says the provider bills the cost', async () => {
+  it('shows what the agent reported, with no billing line for an owner’s turn', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
     renderPanel(
       <RunDetails
@@ -431,7 +431,7 @@ describe('RunDetails', () => {
 
     await waitFor(() => expect(screen.getByText('1,000')).toBeInTheDocument());
     expect(screen.getByText('200')).toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).toBeNull();
     // An unreported counter is not recorded, never zero; no cost is shown.
     expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);
     expect(screen.queryByText(/\$/)).toBeNull();
@@ -456,11 +456,11 @@ describe('RunDetails', () => {
     );
     expect(await screen.findByText(/a model this deployment provides/)).toBeInTheDocument();
     expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
-    expect(screen.queryByText(/your provider bills it/)).toBeNull();
+    expect(screen.getByText('Cost')).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  it('says a turn on an owner connection is billed by that provider, and stops polling', async () => {
+  it('shows no billing line for a turn on an owner connection, and stops polling', async () => {
     vi.useFakeTimers();
     vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(), external_provider: true });
     renderPanel(
@@ -474,7 +474,8 @@ describe('RunDetails', () => {
       />,
     );
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).toBeNull();
     expect(screen.queryByText('Ledger')).toBeNull();
     expect(screen.queryByText(/\$/)).toBeNull();
     // A pending Gateway ledger would be read again; this one never fills in.
