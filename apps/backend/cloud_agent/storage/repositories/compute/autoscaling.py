@@ -299,6 +299,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 )
                 if manual_owner:
                     raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_IN_USE)
+                await self._require_stored_profile(conn, profile_snapshots[profile_id])
                 reservation = await conn.fetchrow(
                     """SELECT allocation_id
                        FROM agent_cloudlab_autoscaling_profile_reservations

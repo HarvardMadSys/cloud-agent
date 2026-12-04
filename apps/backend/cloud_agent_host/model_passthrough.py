@@ -48,7 +48,6 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
-import select
 import ssl
 import sys
 import threading
@@ -62,6 +61,7 @@ from cloud_agent_host.protocol_translator import (
     IDLE_TIMEOUT_S,
     LaunchError,
     PrefixMeter,
+    closed_while_idle,
     emit_record,
     watch_client,
 )
@@ -213,38 +213,6 @@ def _forwarded(headers: Any) -> list[tuple[str, str]]:
     """Every end-to-end header, in order and with repeats."""
     own = _HOP_HEADERS | _connection_tokens(headers.get("connection"))
     return [(name, value) for name, value in headers.items() if name.lower() not in own]
-
-
-def _closed(sock: socket.socket | None) -> bool:
-    """Whether an idle upstream connection was closed (or spoke out of turn).
-
-    Nothing is owed on an idle connection, so anything readable is its end --
-    except, over TLS, records that carry no data (a TLS 1.3 server's later
-    session ticket), which a non-blocking read consumes and reports as such.
-    """
-    if sock is None:
-        return True
-    try:
-        readable, _, _ = select.select([sock], [], [], 0)
-    except (OSError, ValueError):
-        return True
-    if not readable:
-        return False
-    if not isinstance(sock, ssl.SSLSocket):
-        return True
-    timeout = sock.gettimeout()
-    try:
-        sock.setblocking(False)
-        sock.recv(1)
-    except ssl.SSLWantReadError:
-        return False
-    except OSError:
-        return True
-    finally:
-        with contextlib.suppress(OSError):
-            sock.settimeout(timeout)
-    # Its end, or data nothing asked for: either way not a connection to reuse.
-    return True
 
 
 class _PassthroughHandler(BaseHTTPRequestHandler):
@@ -400,7 +368,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
     # -- upstream --------------------------------------------------------------
 
     def _connection(self) -> http.client.HTTPConnection:
-        if self._upstream is not None and _closed(self._upstream.sock):
+        if self._upstream is not None and closed_while_idle(self._upstream.sock):
             self._drop_upstream()
         if self._upstream is None:
             binding = self.server.binding

@@ -22,7 +22,7 @@ import pytest
 from cloud_agent_host import model_passthrough, protocol_translator
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
-from cloud_agent_host.protocol_translator import LaunchError
+from cloud_agent_host.protocol_translator import LaunchError, closed_while_idle
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.request_prefix import read_record
 
@@ -404,17 +404,17 @@ def test_the_launcher_puts_the_meter_in_front_of_the_cli(tmp_path: Path, provide
 def test_an_idle_connection_is_closed_only_when_it_ended_or_spoke():
     left, right = socket.socketpair()
     try:
-        assert not model_passthrough._closed(left)
+        assert not closed_while_idle(left)
         right.sendall(b"x")
-        assert model_passthrough._closed(left)
+        assert closed_while_idle(left)
     finally:
         left.close()
         right.close()
     left, right = socket.socketpair()
     right.close()
-    assert model_passthrough._closed(left)
+    assert closed_while_idle(left)
     left.close()
-    assert model_passthrough._closed(None)
+    assert closed_while_idle(None)
 
 
 def test_an_answer_that_breaks_off_ends_the_clis_answer_at_once(meter, provider):

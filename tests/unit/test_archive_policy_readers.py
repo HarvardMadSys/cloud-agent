@@ -284,7 +284,7 @@ async def test_environment_snapshots_are_on_only_under_a_policy_they_can_read(
 ) -> None:
     connection = SimpleNamespace(fetchrow=AsyncMock(return_value=stored.row))
 
-    snapshots = PostgresEnvironmentSnapshotRepository(_pool(connection))
+    snapshots = PostgresEnvironmentSnapshotRepository(_pool(connection), RecordedWakes())
     assert await snapshots.enabled() is stored.readable
 
 

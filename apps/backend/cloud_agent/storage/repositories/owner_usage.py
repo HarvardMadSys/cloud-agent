@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.usage.owner_usage import (
     ACTIVE_STATES,
@@ -252,12 +253,17 @@ class PostgresOwnerUsageRepository:
 
         One repeatable-read snapshot, so the counts, the current sums and the
         page describe the same moment.
+
+        Planned for the owner every time (``CUSTOM_PLANS_SQL``): the generic
+        plans went through every conversation of the owner's for each
+        container, and with 10,000 conversations a page took 1 s instead of
+        0.18 s.
         """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+            await conn.execute(f"SET LOCAL statement_timeout = '5s'; {CUSTOM_PLANS_SQL}")
             observed_at = await conn.fetchval("SELECT NOW()")
             count_rows = await conn.fetch(_COUNTS_SQL, user_id)
             running_rows = await conn.fetch(_RUNNING_SQL, user_id)

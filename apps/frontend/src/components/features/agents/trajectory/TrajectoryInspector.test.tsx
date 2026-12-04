@@ -7,9 +7,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentAttemptTelemetry } from '@/lib/api/agents';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { jobRow } from '@/test/agentJobs';
 
 import {
   TrajectoryInspector,
@@ -70,7 +71,7 @@ function Harness({
   initial: InspectorSelection;
   query?: string;
   onClearQuery?: () => void;
-  jobs?: never[];
+  jobs?: AgentJobApi[];
 }) {
   const [selection, setSelection] = useState<InspectorSelection>(initial);
   const steps = buildTrajectorySteps(events);
@@ -496,6 +497,46 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByText(/Event · Turn 7/)).toBeInTheDocument();
   });
 
+  /** One unknown event, recorded by attempt 48213, with its details open. */
+  function renderEventStep(jobs: AgentJobApi[] = []) {
+    const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
+    const key = buildTrajectorySteps(events)[0].key;
+    render(
+      <Harness
+        events={events}
+        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
+        jobs={jobs}
+      />,
+    );
+  }
+
+  it('numbers the attempt that recorded an event within its turn', () => {
+    renderEventStep([
+      jobRow({
+        id: 'ajob_1',
+        attempt_telemetry: [
+          {
+            attempt_id: 48213,
+            attempt_no: 1,
+            continuity_mode: null,
+            context_status: null,
+            duration_ms: null,
+          },
+        ],
+      }),
+    ]);
+
+    expect(screen.getByText('Attempt').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.queryByText('48213')).not.toBeInTheDocument();
+  });
+
+  it('calls the attempt by its id when the page has no number for it', () => {
+    renderEventStep();
+
+    expect(screen.getByText('Attempt ID').nextElementSibling).toHaveTextContent(/^48213$/);
+    expect(screen.queryByText('Attempt')).not.toBeInTheDocument();
+  });
+
   it('reads the harness a lifecycle event reported', () => {
     const events = [
       event({
@@ -594,6 +635,22 @@ describe('TrajectoryInspector in Chinese', () => {
   });
 
   afterEach(() => localStorage.clear());
+
+  it('calls an attempt it has no number for by its id in Chinese', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
+    render(
+      <LocaleProvider>
+        <Harness
+          events={events}
+          initial={{ kind: 'step', stepKey: buildTrajectorySteps(events)[0].key, tab: 'summary' }}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(screen.getByText('运行 ID').nextElementSibling).toHaveTextContent(/^48213$/);
+    expect(screen.queryByText('运行')).not.toBeInTheDocument();
+  });
 
   it('names a tool step, its tabs and its details in Chinese', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');

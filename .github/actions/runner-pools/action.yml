@@ -7,7 +7,7 @@ description: >-
 # Self-hosted is preferred: the persistent pools keep warm builders and caches.
 # GitHub cannot express "this label or that one" in `runs-on`, so a job that
 # asked for a pool with no online runner queued for 24 hours and was cancelled
-# (2026-11-27 to 11-30, when no runner carried `ci-general` or
+# (2026-11-27 to 11-30, when no runner carried `chameleon` or
 # `image-verify-arm64`). This asks first.
 #
 # Listing runners needs the Administration (read) permission, which the
@@ -26,7 +26,7 @@ inputs:
 
 outputs:
   general:
-    description: Labels for the general CI pool (`ci-general`), or `ubuntu-24.04`.
+    description: Labels for the general CI pool (`chameleon`), or `ubuntu-24.04`.
     value: ${{ steps.pick.outputs.general }}
   arm64:
     description: Labels for the ARM64 image pool (`image-verify-arm64`), or `ubuntu-24.04-arm`.
@@ -47,7 +47,7 @@ runs:
         script: |
           const pools = {
             general: {
-              selfHosted: ['self-hosted', 'Linux', 'ci-general'],
+              selfHosted: ['self-hosted', 'Linux', 'X64', 'chameleon'],
               hosted: ['ubuntu-24.04'],
             },
             arm64: {

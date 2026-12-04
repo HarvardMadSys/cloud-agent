@@ -28,6 +28,9 @@ vi.mock('@/lib/api/adminDatabase', () => ({
   setupPgAdmin: vi.fn(),
   getDatabaseTables: vi.fn(),
   queryDatabase: vi.fn(),
+  // The backup card has its own tests (DatabaseBackup.test.tsx).
+  getDatabaseBackupStatus: vi.fn(async () => ({ enabled: false, available: true })),
+  downloadDatabaseBackup: vi.fn(),
 }));
 
 import {

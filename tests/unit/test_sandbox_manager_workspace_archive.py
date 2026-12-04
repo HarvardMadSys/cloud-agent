@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.unit.test_agent_sandbox_manager import _app, _SharedSupervisor
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
 from cloud_agent_host.container.chat_sandbox import ArchiveExportTooLarge
 
@@ -62,7 +62,7 @@ def _workspace_tar() -> bytes:
 
 @pytest.mark.asyncio
 async def test_the_workspace_is_sent_as_one_gzipped_tar():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     exported: list[dict[str, Any]] = []
 
     def export_archive(spec, path, destination, *, max_bytes):
@@ -72,7 +72,7 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
 
     supervisor.workspace_backend.manager.export_archive = export_archive
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         response = await client.get("/workspaces/athr_source/archive", headers=_HEADERS)
 
@@ -120,7 +120,7 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
 @pytest.mark.asyncio
 async def test_the_download_is_compressed_at_the_fastest_gzip_level():
     """The owner waits for the whole archive, and the limit is on the export."""
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
 
     def export_archive(_spec, _path, destination, *, max_bytes):
         destination.write(_workspace_tar())
@@ -128,7 +128,7 @@ async def test_the_download_is_compressed_at_the_fastest_gzip_level():
 
     supervisor.workspace_backend.manager.export_archive = export_archive
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         response = await client.get("/workspaces/athr_source/archive", headers=_HEADERS)
 
@@ -139,7 +139,7 @@ async def test_the_download_is_compressed_at_the_fastest_gzip_level():
 
 @pytest.mark.asyncio
 async def test_a_workspace_over_the_download_limit_is_refused_whole():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     limits: list[int] = []
 
     def export_archive(_spec, _path, destination, *, max_bytes):
@@ -149,7 +149,7 @@ async def test_a_workspace_over_the_download_limit_is_refused_whole():
 
     supervisor.workspace_backend.manager.export_archive = export_archive
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         configured = await client.post(
             "/host-settings", headers=_HEADERS, json={"settings": {"workspace_download_max_mib": 3}}
@@ -168,9 +168,9 @@ async def test_a_workspace_over_the_download_limit_is_refused_whole():
 
 @pytest.mark.asyncio
 async def test_the_download_needs_the_sandbox_manager_credential():
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     async with AsyncClient(
-        transport=ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         refused = await client.get("/workspaces/athr_source/archive")
 

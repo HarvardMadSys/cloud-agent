@@ -37,6 +37,9 @@ from cloud_agent.domain.thread_stats import (
     AttemptStatsRollup,
     attempt_rollup_from_payload,
     attempt_rollup_payload,
+    normalized_runtime_input_tokens,
+    reported_token_totals,
+    reported_usage,
     summarize_thread,
     summarize_thread_rollups,
 )
@@ -316,6 +319,24 @@ def test_usage_from_resumed_rollups_equals_usage_from_events(runtime) -> None:
         ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
 
 
+@pytest.mark.parametrize("runtime", ["claude-code", "pi", "codex", "opencode", None])
+def test_usage_read_in_one_pass_equals_each_figure_read_alone(runtime) -> None:
+    """Both figures come from one ordered, deduplicated pass, in any event order."""
+    rng = random.Random(f"one-pass-{runtime}")
+    for _ in range(60):
+        events = _job(rng, "job-1", rng.randrange(1, 4))
+        rng.shuffle(events)
+        expected = (
+            reported_token_totals(events),
+            normalized_runtime_input_tokens(runtime=runtime, events=events),
+        )
+        assert reported_usage(runtime=runtime, events=events) == expected
+        # One pass: even events that can be read only once give the same answer.
+        assert summarize_job_usage(
+            runtime_inputs={"events": iter(events)}, runtime=runtime
+        ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
+
+
 def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
     """Streams where the input conventions resolve, not only the unknown answer."""
     rng = random.Random(11)
@@ -344,6 +365,127 @@ def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
             summarize_job_rollups(rollups=_resumed_rollups(rng, events), runtime=runtime)
             == expected
         )
+
+
+def _small_job() -> list[dict[str, Any]]:
+    """Two attempts whose usage is worked out by hand in the test below.
+
+    Attempt 1 has no attempt total. Its first response is reported twice, its
+    output growing, and counts once at its largest counters; its second uses
+    the other key spellings. Attempt 2 reports its attempt total twice; the
+    later one replaces the earlier one and its responses, so a read given the
+    events newest first counts the wrong total unless it orders them itself.
+    """
+    first = {"input_tokens": 10, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}
+    rows: list[tuple[int, str, dict[str, Any]]] = [
+        (1, "message", {"usage_id": "r1", "usage": {**first, "output_tokens": 3}}),
+        (1, "tool_use", {"usage_id": "r1", "id": "t1", "usage": {**first, "output_tokens": 7}}),
+        (1, "tool_result", {"tool_use_id": "t1", "is_error": False}),
+        (
+            1,
+            "usage",
+            {
+                "usage_id": "r2",
+                "input_token_count": 20,
+                "cache_read_tokens": 200,
+                "cache_write_tokens": 0,
+                "output_token_count": 11,
+            },
+        ),
+        (
+            2,
+            "message",
+            {
+                "usage_id": "r3",
+                "usage": {
+                    "input_tokens": 30,
+                    "cache_read_input_tokens": 300,
+                    "cache_creation_input_tokens": 7,
+                    "output_tokens": 13,
+                },
+            },
+        ),
+        (
+            2,
+            "lifecycle",
+            {
+                "phase": "result",
+                "usage_scope": "attempt",
+                "usage": {
+                    "input_tokens": 30,
+                    "cache_read_input_tokens": 300,
+                    "cache_creation_input_tokens": 7,
+                    "output_tokens": 13,
+                },
+            },
+        ),
+        (
+            2,
+            "lifecycle",
+            {
+                "phase": "result",
+                "usage_scope": "attempt",
+                "usage": {
+                    "input_tokens": 40,
+                    "cache_read_input_tokens": 400,
+                    "cache_creation_input_tokens": 9,
+                    "output_tokens": 17,
+                    "reasoning_output_tokens": 4,
+                },
+            },
+        ),
+    ]
+    return [
+        {
+            "job_id": "job-1",
+            "attempt_id": attempt_id,
+            "seq": seq,
+            "event_type": kind,
+            "payload": payload,
+            "created_at": _T0 + timedelta(seconds=seq),
+        }
+        for seq, (attempt_id, kind, payload) in enumerate(rows, start=1)
+    ]
+
+
+#: Attempt 1's responses (10 + 20 input) and attempt 2's last total (40 input).
+_SMALL_JOB_TOTALS = {
+    "input_tokens": 70,
+    "output_tokens": 35,
+    "cache_read_tokens": 700,
+    "cache_write_tokens": 14,
+    "reasoning_tokens": 4,
+}
+
+
+@pytest.mark.parametrize(
+    ("runtime", "normalized"),
+    [
+        # Disjoint counters: (10 + 100 + 5) + (20 + 200 + 0) + (40 + 400 + 9).
+        ("claude-code", 784),
+        ("pi", 784),
+        # Input already includes cache hits: 10 + 20 + 40.
+        ("codex", 70),
+        ("opencode", None),
+        (None, None),
+    ],
+)
+def test_usage_of_a_small_job_matches_its_hand_worked_figures(runtime, normalized) -> None:
+    """Pinned figures, so a bug in a helper both paths share cannot pass on both.
+
+    Both event reads get the events newest first, so a read that doesn't order
+    them counts attempt 2's superseded total and fails.
+    """
+    events = _small_job()
+    newest_first = list(reversed(events))
+    assert reported_usage(runtime=runtime, events=newest_first) == (_SMALL_JOB_TOTALS, normalized)
+    expected = {"source": "runtime", **_SMALL_JOB_TOTALS, "normalized_input_tokens": normalized}
+    from_events = summarize_job_usage(runtime_inputs={"events": newest_first}, runtime=runtime)
+    from_rollups = summarize_job_rollups(
+        rollups=_resumed_rollups(random.Random(5), events), runtime=runtime
+    )
+    assert from_events.runtime.model_dump() == expected
+    assert from_rollups.runtime.model_dump() == expected
 
 
 def test_thread_stats_from_resumed_rollups_equal_the_legacy_reducer() -> None:

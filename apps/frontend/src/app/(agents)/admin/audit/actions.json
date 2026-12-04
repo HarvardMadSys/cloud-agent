@@ -265,12 +265,22 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.profile.remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.connection.create",
     "category": "servers",
     "kind": "change"
   },
   {
     "action": "agent.compute.connection.update",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
+    "action": "agent.compute.connection.remove",
     "category": "servers",
     "kind": "change"
   },
@@ -376,6 +386,11 @@
   },
   {
     "action": "agent.database.query",
+    "category": "sensitive_access",
+    "kind": "access"
+  },
+  {
+    "action": "agent.database.backup.download",
     "category": "sensitive_access",
     "kind": "access"
   },

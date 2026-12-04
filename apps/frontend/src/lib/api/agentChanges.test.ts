@@ -65,10 +65,12 @@ describe('streamAgentChanges', () => {
 
     await expect(streamAgentChanges(opts)).resolves.toBe('aborted');
 
+    // The connection's own signal, which follows the caller's
+    // (`streamWatchdog.test.ts`).
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/changes',
-      expect.objectContaining({ signal: controller.signal }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(opts.onSync).toHaveBeenNthCalledWith(1, true);
     expect(opts.onSync).toHaveBeenNthCalledWith(2, false);
@@ -134,8 +136,10 @@ describe('streamAgentChanges', () => {
 
       await vi.advanceTimersByTimeAsync(7_000);
       expect(fetchWithAuth).toHaveBeenCalledTimes(4);
-      expect(add).toHaveBeenCalledTimes(4);
-      expect(remove).toHaveBeenCalledTimes(3);
+      // Each connection follows the signal until it is closed, and each wait
+      // listens for it: four of each, the last wait still listening.
+      expect(add).toHaveBeenCalledTimes(8);
+      expect(remove).toHaveBeenCalledTimes(7);
       controller.abort();
       await expect(done).resolves.toBe('aborted');
       expect(remove.mock.calls.map((call) => call[1])).toEqual(

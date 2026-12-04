@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent_shared.environment import (
     environment_payload,
 )
@@ -64,6 +65,18 @@ async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
             return None
         body.extend(chunk)
     return bytes(body)
+
+
+def _stream_client() -> httpx.AsyncClient:
+    """A client of one stream's own: no read deadline, and the stream closes it.
+
+    It verifies with the process's shared TLS context (:mod:`cloud_agent.mcp.tls`)
+    rather than loading the CA bundle again for every terminal or download.
+    """
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0),
+        verify=shared_tls_context(),
+    )
 
 
 def _json_object(body: bytes) -> dict[str, Any] | None:
@@ -201,7 +214,7 @@ class SandboxManagerClient:
         if self._client is not None:
             yield self._client
             return
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, verify=shared_tls_context()) as client:
             yield client
 
     @staticmethod
@@ -594,9 +607,7 @@ class SandboxManagerClient:
         profiling: Mapping[str, Any] | None = None,
     ) -> SandboxManagerStream:
         """Open and validate a terminal SSE stream before public headers are sent."""
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
-        )
+        client = _stream_client()
         suffix = f"terminals/{quote(terminal_id, safe='')}/stream"
         response: httpx.Response | None = None
         ownership_transferred = False
@@ -642,9 +653,7 @@ class SandboxManagerClient:
         read deadline is set here: its own export deadline bounds the wait, and
         a workspace over its download limit is refused before any byte moves.
         """
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
-        )
+        client = _stream_client()
         response: httpx.Response | None = None
         ownership_transferred = False
         try:

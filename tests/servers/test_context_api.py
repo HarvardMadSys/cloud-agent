@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -128,6 +129,25 @@ async def test_the_view_is_assembled_for_its_owner_and_not_cached(app):
     body = response.json()
     assert body["thread_id"] == "athr_1" and body["latest"] is None
     assert body["capabilities"][0]["live_occupancy"] == "not_collected"
+
+
+async def test_the_view_is_assembled_off_the_event_loop(app, monkeypatch):
+    """A long conversation's walk must not hold up every other request on the loop."""
+    app.state.queries.thread_context.return_value = {
+        "thread_id": "athr_1",
+        "jobs": [{"job_id": "j1", "turn_no": 1, "runtime": "pi", "state": "running"}],
+        "attempts": [],
+    }
+    threads: list[threading.Thread] = []
+    assemble = context.assemble_thread_context
+
+    def recorded(**kwargs):
+        threads.append(threading.current_thread())
+        return assemble(**kwargs)
+
+    monkeypatch.setattr(context, "assemble_thread_context", recorded)
+    assert (await _get(app, "/v1/agent/jobs/j1/thread/context")).status_code == 200
+    assert threads and threading.main_thread() not in threads
 
 
 @pytest.mark.parametrize("path", ["jobs/j1/thread/context", "usage/context"])

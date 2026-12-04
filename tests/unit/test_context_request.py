@@ -11,7 +11,7 @@ from typing import Any
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import assemble_request, locate_request
-from cloud_agent.context.context_view import assemble_thread_context
+from cloud_agent.context.context_view import request_points
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
@@ -81,11 +81,9 @@ def _prompt(job_id: str, turn_no: int, text: str) -> dict:
 def _compose(
     jobs, attempts, event_id, *, events, prompts, usage_id=None, superseded=None, snapshot=None
 ):
-    view = assemble_thread_context(thread_id="th", generated_at=T0, jobs=jobs, attempts=attempts)
-    located = locate_request(
-        view_points=view.requests, jobs=jobs, attempts=attempts, event_id=event_id
-    )
-    assert located is not None
+    point = request_points(jobs=jobs, attempts=attempts).find(event_id)
+    assert point is not None
+    located = locate_request(point=point, jobs=jobs, attempts=attempts)
     return located, assemble_request(
         thread_id="th",
         located=located,
@@ -424,8 +422,4 @@ def test_copied_fork_turns_are_counted_not_reconstructed_and_clipped_previews_ar
 
 def test_an_unknown_request_is_not_found():
     jobs, attempts, _events, _prompts = _claude_conversation()
-    view = assemble_thread_context(thread_id="th", generated_at=T0, jobs=jobs, attempts=attempts)
-    assert (
-        locate_request(view_points=view.requests, jobs=jobs, attempts=attempts, event_id=99_999)
-        is None
-    )
+    assert request_points(jobs=jobs, attempts=attempts).find(99_999) is None

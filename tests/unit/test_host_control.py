@@ -63,10 +63,10 @@ def _idle_cycle(url: str, client: Any = None) -> None:
         base_url=url, host_credential="aht.host", worker_id="w", lease_ttl=120.0, client=client
     )
     assert claimed is None
-    token = host_control.wait_for_work(
+    answer = host_control.wait_for_work(
         base_url=url, host_credential="aht.host", since=None, timeout_s=5.0, client=client
     )
-    assert token == "t"
+    assert answer == host_control.WorkWait("t")
 
 
 def test_claims_waits_and_a_release_share_one_connection(control_plane) -> None:
@@ -144,7 +144,10 @@ def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_t
 @pytest.mark.parametrize(
     ("status", "body", "outcome"),
     [
-        (200, {"token": "abc:3"}, "abc:3"),
+        (200, {"token": "abc:3", "environment": None}, host_control.WorkWait("abc:3")),
+        (200, {"token": "abc:3", "environment": "abc:7"}, host_control.WorkWait("abc:3", "abc:7")),
+        # One it cannot read is taken for no announcement.
+        (200, {"token": "abc:3", "environment": 7}, host_control.WorkWait("abc:3")),
         (401, {"detail": "unauthorized"}, httpx.HTTPStatusError),
     ],
 )
@@ -157,12 +160,12 @@ def test_the_wait_request_and_how_its_answers_are_read(monkeypatch, status, body
 
     monkeypatch.setattr(httpx, "post", post)
 
-    def call() -> str:
+    def call() -> host_control.WorkWait:
         return host_control.wait_for_work(
             base_url="http://control/", host_credential="aht.cred", since="abc:2", timeout_s=5.0
         )
 
-    if isinstance(outcome, str):
+    if isinstance(outcome, host_control.WorkWait):
         assert call() == outcome
     else:
         with pytest.raises(outcome):

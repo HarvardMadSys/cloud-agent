@@ -41,6 +41,13 @@ function bytes(...parts: string[]) {
 }
 const READ_ERROR =
   'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.';
+const SAVE_ERROR = 'Could not save your profile. Your edits are kept. Please try again.';
+/** What the API client makes of the 422 by which the server refuses the picture. */
+const pictureRefused = () =>
+  new APIError('invalid_profile_image', 'The image format does not match its file type.', 422);
+/** And of the 422 a name with a control character gets, which has no type. */
+const nameRefused = () =>
+  new APIError('UNKNOWN_ERROR', 'Check the profile fields and image size.', 422);
 
 /**
  * jsdom loads no image, so each data URL decodes as its bytes say, whatever
@@ -250,7 +257,7 @@ describe('Profile settings', () => {
   );
 
   it('keeps Save blocked while the draft is a picture the server refused', async () => {
-    vi.mocked(saveUserProfile).mockRejectedValueOnce(new APIError('invalid', 'refused', 422));
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(pictureRefused());
     vi.mocked(getUserProfile).mockResolvedValue({
       ...profile,
       image_data_url: 'data:image/png;base64,eA==',
@@ -271,12 +278,21 @@ describe('Profile settings', () => {
     // Another edit would send the same picture again.
     fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    // A refused pick leaves that picture the draft.
+    // A refused pick leaves that picture the draft, and its refusal is still
+    // said beside the pick's own: it is why Save waits.
+    const alerts = () => screen.getAllByRole('alert').map((alert) => alert.textContent);
     const svg = new File(['<svg/>'], 'image.svg', { type: 'image/svg+xml' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [svg] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Choose a PNG, JPEG, or WebP image.',
+    await waitFor(() =>
+      expect(alerts()).toEqual([READ_ERROR, 'Choose a PNG, JPEG, or WebP image.']),
     );
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', preview);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // A pick refused for its contents reads as the refusal does: said once.
+    const broken = new File([bytes(PNG, 'not an image')], 'broken.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [broken] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
+    expect(alerts()).toEqual([READ_ERROR]);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     // Removed, it no longer stands in the way.
@@ -290,7 +306,7 @@ describe('Profile settings', () => {
   });
 
   it('frees Save for another picture after a refusal, not for the refused file again', async () => {
-    vi.mocked(saveUserProfile).mockRejectedValueOnce(new APIError('invalid', 'refused', 422));
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(pictureRefused());
     await openProfile();
     const upload = (name: string, body: string) =>
       fireEvent.change(screen.getByLabelText('Upload image'), {
@@ -328,6 +344,93 @@ describe('Profile settings', () => {
     );
   });
 
+  it('never holds Save back for the saved picture, even one the server once refused', async () => {
+    const avatar = `data:image/png;base64,${btoa(`${PNG}avatar`)}`;
+    // The server refuses the avatar, then keeps a photo as those very bytes:
+    // what it saved, Save no longer sends.
+    vi.mocked(saveUserProfile).mockImplementation(async (value) => ({
+      ...profile,
+      ...value,
+      image_data_url: avatar,
+      revision: value.expected_revision + 1,
+    }));
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(pictureRefused());
+    await openProfile();
+    const upload = (body: string) =>
+      fireEvent.change(screen.getByLabelText('Upload image'), {
+        target: { files: [new File([bytes(PNG, body)], `${body}.png`, { type: 'image/png' })] },
+      });
+    const shown = (src: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', src),
+      );
+    upload('avatar');
+    await shown(avatar);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
+    upload('photo');
+    await shown(`data:image/png;base64,${btoa(`${PNG}photo`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', avatar);
+
+    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Tian' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(saveUserProfile).toHaveBeenLastCalledWith(
+      { first_name: 'Alice', last_name: 'Tian', expected_revision: 4 },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('blames a name the server refuses on the save, and saves the picture once it is fixed', async () => {
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(nameRefused());
+    await openProfile();
+    const photo = `data:image/png;base64,${btoa(`${PNG}photo`)}`;
+    const file = new File([bytes(PNG, 'photo')], 'photo.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo),
+    );
+    // A pasted tab: the input keeps it, and trim() leaves one inside a name.
+    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Ali\tcia' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_ERROR);
+    expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
+
+    // The picture was never refused: with the name fixed, it is saved.
+    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(saveUserProfile).toHaveBeenLastCalledWith(
+      { first_name: 'Alicia', last_name: 'Yang', expected_revision: 3, image_data_url: photo },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('says a save that removes the picture failed for a refused name, not for a picture', async () => {
+    vi.mocked(getUserProfile).mockResolvedValue({
+      ...profile,
+      image_data_url: 'data:image/png;base64,eA==',
+    });
+    vi.mocked(saveUserProfile).mockRejectedValueOnce(nameRefused());
+    await openProfile();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
+    // U+0085 is a control character, and trim() keeps it.
+    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alice\u0085' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_ERROR);
+    expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
+    expect(saveUserProfile).toHaveBeenCalledWith(
+      { first_name: 'Alice\u0085', last_name: 'Yang', expected_revision: 3, image_data_url: null },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('keeps unsaved changes on failure and can retry', async () => {
     vi.mocked(saveUserProfile).mockRejectedValueOnce(new Error('offline'));
     await openProfile();
@@ -351,6 +454,43 @@ describe('Profile settings', () => {
     vi.mocked(getUserProfile).mockResolvedValue({ ...profile, last_name: 'Updated', revision: 4 });
     fireEvent.click(screen.getByRole('button', { name: 'Reload profile' }));
     await screen.findByDisplayValue('Updated');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('drops a picture still being read when the profile is reloaded', async () => {
+    const photo = 'data:image/png;base64,eA==';
+    vi.mocked(getUserProfile).mockResolvedValue({ ...profile, image_data_url: photo });
+    vi.mocked(saveUserProfile)
+      .mockRejectedValueOnce(pictureRefused())
+      .mockRejectedValueOnce(new APIError('conflict', 'changed', 409));
+    await openProfile();
+    const upload = (body: string) =>
+      fireEvent.change(screen.getByLabelText('Upload image'), {
+        target: { files: [new File([bytes(PNG, body)], 'photo.png', { type: 'image/png' })] },
+      });
+    const shown = (src: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', src),
+      );
+    upload('refused bytes');
+    await shown(`data:image/png;base64,${btoa(`${PNG}refused bytes`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
+    // Another picture meets a conflict, which leaves the form open to pick.
+    upload('other bytes');
+    await shown(`data:image/png;base64,${btoa(`${PNG}other bytes`)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/Your profile changed elsewhere/);
+
+    // The refused picture again, with Reload pressed before it is read.
+    vi.mocked(getUserProfile).mockResolvedValue({ ...profile, image_data_url: photo, revision: 4 });
+    upload('refused bytes');
+    fireEvent.click(screen.getByRole('button', { name: 'Reload profile' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
+    // Time for the read and the decode to land, had the reload left them running.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 

@@ -31,6 +31,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.terminal_session import _TerminalEvent
 
+#: How long a terminal stream waits for output before it writes a keepalive
+#: comment. The control plane relays the stream to the web client, which gives
+#: up a stream that delivers nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS`` in
+#: ``apps/frontend/src/lib/api/streamWatchdog.ts``). Keep this well under that,
+#: and raise both together.
 TERMINAL_STREAM_WAIT_S = 15.0
 
 

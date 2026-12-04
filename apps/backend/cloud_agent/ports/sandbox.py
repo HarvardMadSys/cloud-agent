@@ -470,8 +470,10 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: Sequence[str]) -> set[str]:
-        """Return which of these checkpoint receipts are already recorded, without locks."""
+    async def recorded_sandbox_checkpoints(
+        self, *, checkpoint_ids: Sequence[str]
+    ) -> dict[str, str]:
+        """Return the host each of these checkpoint receipts is recorded from, without locks."""
         ...
 
     async def record_sandbox_checkpoint(

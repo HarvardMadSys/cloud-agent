@@ -21,24 +21,20 @@ import type {
   AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
-import { resumeAfter } from './conversation/threadHistory';
+import { resumeAfter, type HeldThreadLog } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { projectKey } from '@/lib/temporaryWorkspace';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
 import { applyAgentLifecycleEvent } from './agentLifecycle';
 import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
-import {
-  onAgentRecordsChanged,
-  overlayPushed,
-  PUSH_FALLBACK_POLL_MS,
-  useAgentPushLive,
-} from './agentPush';
+import { overlayPushed, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from './agentPush';
+import { usePushedJobReads } from './usePushedJobReads';
 
 /**
  * The ceiling of the first pause before a turn's event stream is opened again,
@@ -94,7 +90,7 @@ export function useAgentProjects(
       })
       .catch((cause: unknown) => {
         if (!cancelled && requestGeneration === generation.current)
-          setError(cause instanceof Error ? cause.message : 'could not load projects');
+          setError(failureText(cause, 'could not load projects'));
       })
       .finally(() => {
         if (!cancelled && requestGeneration === generation.current) setLoading(false);
@@ -164,14 +160,9 @@ export function useAgentJob(
     lifecycleEvents: Map<number, AgentThreadEventApi>;
   } | null>(null);
   const generation = useRef(0);
-  // The conversation's log as of its last complete read. A follow-up turn, a
-  // turn's end and a stream reconnect read the same conversation again; this
-  // lets them read what was added instead of the whole log.
-  const heldLog = useRef<{
-    threadId: string;
-    reads: typeof reads;
-    events: AgentThreadEventApi[];
-  } | null>(null);
+  // The conversation's log as of its last complete read: reading it again
+  // reads only what was added since and what could still change.
+  const heldLog = useRef<HeldThreadLog | null>(null);
   const loadedStreamCursor = useRef<{
     jobId: string;
     reads: typeof reads;
@@ -258,19 +249,20 @@ export function useAgentJob(
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
-        const held =
+        const kept =
           foundThread &&
           heldLog.current?.reads === reads &&
           heldLog.current.threadId === foundThread.thread_id
-            ? heldLog.current.events
-            : [];
+            ? heldLog.current
+            : null;
+        const held = kept?.events ?? [];
         if (progressive && seen.current.size === 0) {
           setEvents(held.filter((event) => event.job_id === jobId));
           setThreadEvents(held);
         }
         setThread(foundThread);
         const added = await listAllAgentThreadEvents(jobId, {
-          after: resumeAfter(held),
+          after: kept?.after ?? 0,
           signal: controller.signal,
           onPage: (page) => publishEvents([...held, ...page]),
         });
@@ -290,9 +282,13 @@ export function useAgentJob(
         }
         for (const [id, event] of read.events) merged.set(id, event);
         const completeEvents = [...merged.values()].sort((left, right) => left.id - right.id);
-        heldLog.current = foundThread
-          ? { threadId: foundThread.thread_id, reads, events: completeEvents }
-          : null;
+        heldLog.current = foundThread && {
+          threadId: foundThread.thread_id,
+          reads,
+          events: completeEvents,
+          // The rows as read before these events, not as a push or frame moved them since.
+          after: resumeAfter(completeEvents, [job, ...foundThread.jobs]),
+        };
         if (historyRead.current === read) historyRead.current = null;
         const ownEvents = completeEvents.filter((event) => event.job_id === jobId);
         let cursor = 0;
@@ -318,7 +314,7 @@ export function useAgentJob(
       })
       .catch((cause: unknown) => {
         if (!cancelled && requestGeneration === generation.current)
-          setError(cause instanceof Error ? cause.message : 'could not load the job');
+          setError(failureText(cause, 'could not load the job'));
       })
       .finally(() => {
         if (historyRead.current === read) historyRead.current = null;
@@ -480,43 +476,8 @@ export function useAgentJob(
     };
   }, [active, applyRow, currentTurnNo, jobId, isLive, reads, reload, streamAttempt]);
 
-  // The owner's change stream reports this conversation's title, and any turn
-  // of it changing. What it sends is patched in at once; the turn's own row is
-  // then read for the fields a push does not carry (detail, goal, attempt).
+  usePushedJobReads({ active, jobId, api, setApi, applyRow, generation });
   const pushLive = useAgentPushLive();
-  const pushThreadId = api?.id === jobId ? api.thread_id : undefined;
-  useEffect(() => {
-    if (!active || !jobId) return undefined;
-    let cancelled = false;
-    let latestRead = 0;
-    const unsubscribe = onAgentRecordsChanged((change) => {
-      const touched =
-        change.resync ||
-        change.jobs.some(
-          (job) =>
-            job.id === jobId || (pushThreadId !== undefined && job.thread_id === pushThreadId),
-        ) ||
-        change.threads.some((thread) => thread.id === pushThreadId);
-      if (!touched) return;
-      setApi((current) => (current?.id === jobId ? overlayPushed(current) : current));
-      const read = ++latestRead;
-      // A reload that starts while this read is out reads the row again, and
-      // may already have ended the turn: this older answer must not reopen it.
-      const version = generation.current;
-      void getAgentJob(jobId)
-        .then((latest) => {
-          if (cancelled || read !== latestRead || generation.current !== version) return;
-          applyRow(latest);
-        })
-        .catch(() => {
-          // The next change, or the fallback clock below, reads it again.
-        });
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [active, applyRow, jobId, pushThreadId]);
 
   // A claim may recover an earlier failed title, including on a follow-up.
   // Outlast the server's bounded 120s retry window without waiting for SSE to end.
@@ -708,8 +669,7 @@ interface WorkspaceFilesState {
   reload: () => void;
 }
 
-const filesError = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : 'Could not load workspace files';
+const filesError = (cause: unknown): string => failureText(cause, 'Could not load workspace files');
 
 /**
  * Browse the workspace as a lazily expanded tree, only while the tab is active.

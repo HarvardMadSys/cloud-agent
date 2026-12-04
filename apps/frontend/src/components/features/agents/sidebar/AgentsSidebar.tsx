@@ -12,6 +12,7 @@ import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar'
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
 import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from '@/lib/api/agents';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { useAgentReads } from '../AgentReadProvider';
 import { ArchiveDeleteDialog, SESSION_ERROR_KEYS } from './ArchiveControls';
@@ -102,6 +103,7 @@ export function AgentsSidebar({
     active,
     reload,
     reloadProjects,
+    pathname,
   );
 
   const [selected, setSelected] = useState<{
@@ -118,7 +120,7 @@ export function AgentsSidebar({
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<Message | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -256,13 +258,6 @@ export function AgentsSidebar({
       cancelled = true;
     };
   }, [active, pathname, userId, updatePreferences, knownRows, sessionRefresh, reads]);
-  const mountPath = useRef(pathname);
-  useEffect(() => {
-    if (!active || mountPath.current === pathname) return;
-    mountPath.current = pathname;
-    reload();
-    reloadProjects();
-  }, [active, pathname, reload, reloadProjects]);
   // The owner's change stream says when a conversation or turn changed; the
   // clock below is the backstop for when it is not flowing.
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -529,7 +524,7 @@ export function AgentsSidebar({
       reloadProjects();
       if (activeKey === key) router.replace('/');
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t('sidebar.archiveFailed'));
+      setActionError(failure(cause, 'sidebar.archiveFailed'));
     } finally {
       setArchiving(null);
     }
@@ -557,9 +552,7 @@ export function AgentsSidebar({
         code && Object.hasOwn(SESSION_ERROR_KEYS, code)
           ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
           : undefined;
-      setDeleteError(
-        reason ? t(reason) : cause instanceof Error ? cause.message : t('archive.deleteFailed'),
-      );
+      setDeleteError(reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed')));
     } finally {
       setDeletingBusy(false);
     }
@@ -586,7 +579,7 @@ export function AgentsSidebar({
       reload();
       reloadProjects();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t('sidebar.pinFailed'));
+      setActionError(failure(cause, 'sidebar.pinFailed'));
     } finally {
       setPinning(null);
     }
@@ -817,7 +810,7 @@ export function AgentsSidebar({
           )}
           {actionError && (
             <p role="alert" className="px-2 text-[12px] text-status-error">
-              {actionError}
+              {say(t, actionError)}
             </p>
           )}
           {projectsError && (
@@ -945,6 +938,9 @@ export function AgentsSidebar({
         <div className="shrink-0 space-y-0.5 border-t border-border/70 px-2 py-2">
           <Link
             href="/archived"
+            // No prefetch, as for the conversation rows (`SidebarRows.tsx` says
+            // why): it would fetch only the route tree.
+            prefetch={false}
             aria-current={pathname === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-8 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'

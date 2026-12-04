@@ -411,8 +411,8 @@ describe('admin Settings', () => {
   it('exposes one selected tab and its related panel at a time', async () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
-    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
-    const names: SettingsTab[] = ['Application', 'Agent versions', 'Sandbox', 'CloudLab'];
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
+    const names: SettingsTab[] = ['Application', 'Sandbox', 'Agent versions', 'CloudLab'];
     expect(within(tablist).getAllByRole('tab')).toHaveLength(names.length + 1);
     expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
 
@@ -446,11 +446,11 @@ describe('admin Settings', () => {
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('tabpanel', { name })).toBeVisible();
     };
-    move('ArrowRight', 'Agent versions');
     move('End', 'CloudLab');
+    move('ArrowUp', 'Agent versions');
+    move('ArrowDown', 'CloudLab');
     move('ArrowRight', 'Application');
     move('ArrowLeft', 'CloudLab');
-    move('Home', 'Application');
   });
 
   it('opens CloudLab from a deep link and keeps it out of the main Admin navigation', async () => {
@@ -636,24 +636,24 @@ describe('application category tabs', () => {
     );
   });
 
-  it('places every API category beside the other settings tabs with one visible panel', async () => {
+  it('groups every API category with the other settings tabs, with one visible panel', async () => {
     renderSettings();
     await screen.findByRole('tab', { name: 'General' });
-    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
     const names = [
       'General',
       'Accounts',
-      'Future / category ✓',
-      'Agent versions',
       'Sandbox',
+      'Agent versions',
       'CloudLab',
+      'Future / category ✓',
     ];
     expect(
       within(tablist)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual([...names.slice(0, -1), 'Models', ...names.slice(-1)]);
-    expect(screen.getAllByRole('tablist')).toEqual([tablist]);
+    ).toEqual([...names.slice(0, 2), 'Models', ...names.slice(2)]);
+    expect(screen.getAllByRole('tablist')).toHaveLength(4);
     expect(screen.queryByRole('tab', { name: 'Application' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Application setting categories' }),
@@ -685,6 +685,7 @@ describe('application category tabs', () => {
     expect(screen.getByLabelText('Application name')).toBeInTheDocument();
     expect(screen.getByLabelText('Registration enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Future limit')).toBeInTheDocument();
+    selectSettingsTab('CloudLab');
     expect(
       screen.getByRole('button', { name: 'Refresh settings', hidden: true }),
     ).not.toBeVisible();
@@ -703,10 +704,9 @@ describe('application category tabs', () => {
       expect(screen.getByRole('tabpanel', { name })).toBeVisible();
     };
     move('ArrowRight', 'Accounts');
-    move('ArrowRight', 'Future / category ✓');
-    move('ArrowRight', 'Agent versions');
-    move('End', 'CloudLab');
+    move('End', 'Future / category ✓');
     move('ArrowRight', 'General');
+    move('ArrowUp', 'Future / category ✓');
     move('ArrowLeft', 'CloudLab');
     move('Home', 'General');
   });
@@ -755,8 +755,8 @@ describe('application category tabs', () => {
     expect(loadingTab).not.toBeInTheDocument();
     expect(category).toHaveAttribute('aria-selected', 'true');
     expect(category).toHaveFocus();
-    fireEvent.keyDown(category, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveFocus();
+    fireEvent.keyDown(category, { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {

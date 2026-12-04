@@ -158,6 +158,12 @@ class SourceControlRepository(Protocol):
         """Serialize GitLab connect and disconnect for one user."""
         ...
 
+    def try_serialize_gitlab_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitLabAccountSession | None]:
+        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
+        ...
+
     async def connect_github_account(
         self,
         *,

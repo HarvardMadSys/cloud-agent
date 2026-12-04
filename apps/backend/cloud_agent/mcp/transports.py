@@ -71,6 +71,7 @@ from cloud_agent.mcp.protocol import (
     request_meta,
 )
 from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting
 
 #: The header carrying the negotiated protocol revision.
@@ -770,12 +771,16 @@ def build_client(config: RemoteTransportConfig) -> httpx.AsyncClient:
     connection's credential to whatever host the response names, and the
     legitimate case for one -- a canonical MCP URL -- is rare enough that
     reporting it as a misconfiguration costs less than getting it wrong.
+
+    Each session gets its own client and pinned transport, verifying with
+    the process's shared TLS context (:mod:`cloud_agent.mcp.tls`) rather
+    than loading the CA bundle again for every session.
     """
     return httpx.AsyncClient(
         timeout=_http_timeout(config),
         follow_redirects=False,
         headers=IDENTITY_ENCODING_HEADERS,
-        transport=pinned_transport(),
+        transport=pinned_transport(verify=shared_tls_context()),
     )
 
 
@@ -1053,7 +1058,7 @@ class HttpMetadataFetcher(MetadataFetcher):
             timeout=timeout,
             follow_redirects=False,
             headers=IDENTITY_ENCODING_HEADERS,
-            transport=pinned_transport(),
+            transport=pinned_transport(verify=shared_tls_context()),
         )
         try:
             request = client.build_request(

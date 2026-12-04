@@ -8,10 +8,16 @@ normalization, per-call dedup, and totals that never pretend to be pages.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import random
+from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
+import cloud_agent.file_activity.normalize as normalize_module
 from cloud_agent.file_activity.aggregate import (
     build_operations_page,
     build_view,
@@ -895,3 +901,350 @@ def test_a_bare_codex_diff_without_a_hunk_header_still_counts():
     assert _diff_deltas("-one\n") == (0, 1)
     # An explicitly empty diff really is zero.
     assert _diff_deltas("") == (0, 0)
+
+
+# ── One decode per Codex body ───────────────────────────────────────────────
+
+
+class _CountingJson:
+    """The reducer's ``json``, counting each text it decodes."""
+
+    JSONDecodeError = json.JSONDecodeError
+
+    def __init__(self) -> None:
+        self.decoded: Counter[str] = Counter()
+
+    def loads(self, text: str) -> Any:
+        self.decoded[text] += 1
+        return json.loads(text)
+
+
+def _announced(event_id: int, method: str, item: dict, *, projected: bool) -> dict:
+    """One notification row; ``projected`` adds the item fields the query reads."""
+    row = _codex_row(event_id, event_id, method, item)
+    if projected:
+        row["payload"].update(
+            file_change_item_id=item["id"],
+            file_change_item_status=item["status"],
+            file_change_item_type=item["type"],
+        )
+    return row
+
+
+@pytest.mark.parametrize("projected", [True, False], ids=["projected", "body-only"])
+def test_a_read_decodes_each_codex_body_at_most_once(monkeypatch, projected):
+    """An item's rows are told apart by the projection's own item fields.
+
+    So a read decodes only each item's newest body, once. A row the projection
+    names no item for is decoded to find its id, and that decode is the one its
+    change list is read from.
+    """
+    counting = _CountingJson()
+    monkeypatch.setattr(normalize_module, "json", counting)
+    rows: list[dict] = []
+    newest: list[str] = []
+    for n in range(3):
+        for offset, method in enumerate(("item/started", "item/updated", "item/completed")):
+            item = {
+                "id": f"fc-{n}",
+                "type": "fileChange",
+                "status": "completed" if method == "item/completed" else "inProgress",
+                "changes": [
+                    {"path": f"f{n}.py", "kind": {"type": "update"}, "diff": "+x\n" * (offset + 1)}
+                ],
+            }
+            rows.append(_announced(3 * n + offset + 1, method, item, projected=projected))
+        newest.append(rows[-1]["payload"]["file_change"])
+    result = scan_operations(rows, thread_id="t")
+    assert [(op.status, op.added) for op in result.operations] == [("succeeded", 3)] * 3
+    assert max(counting.decoded.values()) == 1
+    if projected:
+        assert sorted(counting.decoded) == sorted(newest)
+    else:
+        assert len(counting.decoded) == len(rows)
+
+
+_PATHS: tuple[Any, ...] = (
+    "a.py",
+    "src/b.ts",
+    "./src/b.ts",
+    "/abs/c.md",
+    "../up.txt",
+    "img/shot.png",
+    "",
+    None,
+    7,
+)
+_TOOLS = ("Read", "Write", "Edit", "MultiEdit", "apply_patch", "Grep", "LS", "view_image", "Bash")
+_CODEX_KINDS = ("add", "create", "delete", "remove", "rename", "update", "edit", "mystery", None)
+_DIFFS = (None, "", "@@\n-a\n+b\n+c\n", "+x\n+y\n", "--- a/f\n+++ b/f\n@@\n-q\n")
+
+
+def _patch_text(rng: random.Random) -> str:
+    lines = ["*** Begin Patch"]
+    for _ in range(rng.randint(0, 3)):
+        change = rng.choice(["Add", "Update", "Delete"])
+        lines.append(f"*** {change} File: {rng.choice(['a.py', 'src/b.ts', '/abs/c.md'])}")
+        if change == "Update" and rng.random() < 0.4:
+            lines.append(f"*** Move to: {rng.choice(['moved/a.py', 'src/c.ts'])}")
+        if change != "Delete":
+            lines.append("@@")
+            lines += [rng.choice(["+x", "-y", " z", "++++ q"]) for _ in range(rng.randint(0, 4))]
+    lines.append("*** End Patch")
+    return "\n".join(lines) + "\n"
+
+
+def _tool_rows(rng: random.Random, event_id: int, attempt: int) -> list[dict]:
+    """One Claude-style tool call as the projection reads it, sometimes re-sent."""
+    tool = rng.choice(_TOOLS)
+    path = rng.choice(_PATHS)
+    payload: dict[str, Any] = {
+        "id": event_id,
+        "attempt_id": attempt,
+        "attempt_no": attempt,
+        "job_id": f"job-{attempt}",
+        "turn_no": attempt,
+        "seq": event_id,
+        "tool": tool,
+        "attempt_running": rng.random() < 0.2,
+        "subagent": rng.random() < 0.1,
+        "superseded": attempt == 1 and rng.random() < 0.3,
+    }
+    call_id = rng.choice([f"call-{event_id}", f"call-{rng.randrange(4)}", None])
+    if call_id is not None:
+        payload["tool_id"] = call_id
+    if tool in ("Read", "view_image", "LS"):
+        payload["input"] = {"file_path" if tool == "Read" else "path": path}
+    elif tool == "Write":
+        payload["input"] = {"file_path": path}
+        payload["content_lines"] = rng.choice([None, 0, 3, 12])
+    elif tool == "Edit":
+        payload["input"] = {"file_path": path, "replace_all": rng.random() < 0.2}
+        payload["edit_added_lines"] = rng.choice([None, 0, 2])
+        payload["edit_removed_lines"] = rng.choice([None, 1])
+    elif tool == "MultiEdit":
+        payload["input"] = {"file_path": path}
+        payload["edits"] = [
+            {
+                "old_string": "a\n",
+                "new_string": "b\nc\n",
+                "replace_all": rng.random() < 0.1,
+                "old_chars": 2,
+                "new_chars": rng.choice([4, 9]),
+            }
+            for _ in range(rng.randint(1, 3))
+        ]
+    elif tool == "apply_patch":
+        payload["patch"] = _patch_text(rng)
+        payload["patch_source_chars"] = len(payload["patch"]) + rng.choice([0, 0, 0, 5])
+    elif tool == "Grep":
+        payload["input"] = {"pattern": "TODO", "path": rng.choice(["src", None])}
+    else:
+        payload["input"] = {"command": "rm a.py"}
+    row: dict[str, Any] = {
+        "event_type": "tool_use",
+        "attempt_id": attempt,
+        "created_at": NOW + timedelta(seconds=event_id),
+        "payload": payload,
+    }
+    if rng.random() < 0.7:
+        row["result_id"] = event_id + 100_000
+        row["result_error"] = rng.random() < 0.2
+        row["result_content"] = rng.choice(["ok", "a.py:1:TODO"])
+        row["result_skeleton"] = rng.choice(
+            ['{"type":"image","source":{"media_type":"image/png","data":""}}', '"ok"', None]
+        )
+    return [row, row] if rng.random() < 0.15 else [row]
+
+
+def _codex_item_rows(rng: random.Random, first_event: int, attempt: int) -> list[dict]:
+    """One Codex item's notifications, in the shapes a reader can meet."""
+    item_id = rng.choice([*(f"fc-{n}" for n in range(6)), None, "", "x" * 600])
+    changes: list[Any] = []
+    for _ in range(rng.randint(0, 3)):
+        if rng.random() < 0.08:
+            changes.append("not a change")
+            continue
+        change: dict[str, Any] = {"path": rng.choice(_PATHS)}
+        kind = rng.choice(_CODEX_KINDS)
+        if kind is not None:
+            change["kind"] = {"type": kind} if rng.random() < 0.7 else kind
+        diff = rng.choice(_DIFFS)
+        if diff is not None:
+            change["diff"] = diff
+        changes.append(change)
+    native_type = "fileChange" if rng.random() < 0.95 else "commandExecution"
+    methods = ["item/started"]
+    if rng.random() < 0.4:
+        methods.append("item/updated")
+    if rng.random() < 0.85:
+        methods.append(rng.choice(["item/completed", "item/completed", "turn/diff"]))
+    if rng.random() < 0.15:
+        methods.append(methods[-1])
+    final = rng.choice(["completed", "completed", "failed", "declined"])
+    projected = rng.random() < 0.6
+    rows: list[dict] = []
+    for offset, method in enumerate(methods):
+        event_id = first_event + offset
+        item: dict[str, Any] = {
+            "type": native_type,
+            "status": final if method == "item/completed" else "inProgress",
+            # Earlier notifications may not carry every diff yet.
+            "changes": changes if method == "item/completed" else changes[: rng.randint(0, 3)],
+        }
+        if item_id is not None:
+            item["id"] = item_id
+        text = json.dumps({"method": method, "params": {"item": item}})
+        payload: dict[str, Any] = {
+            "id": event_id,
+            "attempt_id": attempt,
+            "attempt_no": attempt,
+            "job_id": f"job-{attempt}",
+            "turn_no": attempt,
+            "seq": event_id,
+            "file_change_method": method,
+            "file_change": text,
+            "subagent": rng.random() < 0.1,
+        }
+        shape = rng.random()
+        if shape < 0.08:
+            payload["file_change"] = text[: rng.randint(1, len(text) - 1)]
+            payload["file_change_clipped"] = True
+        elif shape < 0.11:
+            payload["file_change"] = rng.choice(["not json", "[1, 2]", '{"method": "x"}'])
+        if projected:
+            payload["file_change_item_id"] = item_id
+            payload["file_change_item_status"] = item["status"]
+            payload["file_change_item_type"] = native_type
+        if rng.random() < 0.2:
+            payload["tool_id"] = f"call-{rng.randrange(3)}"
+        rows.append(
+            {
+                "event_type": "raw",
+                "attempt_id": attempt,
+                "created_at": NOW + timedelta(seconds=event_id),
+                "payload": payload,
+            }
+        )
+    if len(rows) > 1 and rng.random() < 0.2:
+        # The ledger's order, not the arrival order, says which is newest.
+        last, before = rows[-1]["payload"], rows[-2]["payload"]
+        last["seq"], before["seq"] = before["seq"], last["seq"]
+    return rows
+
+
+def _reducer_corpus(seed: int) -> list[dict]:
+    """A fixed-seed conversation of Claude-style calls and Codex notifications.
+
+    It is only as fixed as the draws of ``random.Random(seed)``. Python promises
+    only that ``random()`` repeats its sequence for a seed; ``choice``,
+    ``randint`` and ``randrange`` may draw differently after an interpreter
+    upgrade, which would change the corpora, and so the recorded digests, with
+    the reducer untouched. A change that only upgrades the interpreter then
+    re-records them.
+    """
+    rng = random.Random(seed)
+    rows: list[dict] = []
+    event = 1
+    for attempt in (1, 2, 3):
+        if attempt != 3:
+            # Attempt 3 recorded no cwd, so its relative paths stay relative.
+            rows.append(
+                {
+                    "event_type": "lifecycle",
+                    "attempt_id": attempt,
+                    "payload": {"id": event, "attempt_id": attempt, "cwd": f"/w{attempt}"},
+                }
+            )
+            event += 1
+        for _ in range(40):
+            built = (
+                _tool_rows(rng, event, attempt)
+                if rng.random() < 0.4
+                else _codex_item_rows(rng, event, attempt)
+            )
+            rows.extend(built)
+            event += len(built)
+    return rows
+
+
+def _reduced(seed: int) -> dict[str, Any]:
+    """Everything the reducer derives from one corpus, as plain JSON."""
+    rows = _reducer_corpus(seed)
+    result = scan_operations(rows, thread_id="t")
+    cwds = {1: "/w1", 2: "/w2"}
+    one_row_at_a_time = [
+        [
+            operation.model_dump(mode="json")
+            for operation in codex_operations(
+                {**row["payload"], "created_at": row.get("created_at")},
+                cwds.get(row["attempt_id"]),
+            )
+        ]
+        for row in rows
+        if row["event_type"] == "raw"
+    ]
+    return {
+        "operations": [operation.model_dump(mode="json") for operation in result.operations],
+        "events_scanned": result.events_scanned,
+        "attempts": result.attempts,
+        "turns": result.turns,
+        "codex_operations": one_row_at_a_time,
+    }
+
+
+def _reduction_digest(seed: int) -> str:
+    """The SHA-256 of one corpus's reduction, the value a recorded digest pins."""
+    return hashlib.sha256(json.dumps(_reduced(seed), sort_keys=True).encode()).hexdigest()
+
+
+#: SHA-256 of each corpus's reduction, as :func:`_reduction_digest` computes it.
+#: The test below says what they pin and how to re-record them.
+_RECORDED_REDUCTIONS: dict[int, str] = {
+    0: "5dee9c46568673b04ae941206b3ab6a6a67d71e925ba6049930adb2ac83d4446",
+    1: "1ceab7b2846e66a35faedd4c199fd4ac1cf0a85bf3c836489d4551d079d936ac",
+    2: "7939fce17fcfbed309ba241d16ba4fa3061e33b9f3a5e0b088c4e6aae237873a",
+    3: "97a2c7feda7b4e8b45f8eeaed5a2642a85442abf6eae65e1d7fee020c207dc22",
+    4: "d230f0984a09335202b98bd28332164bdb32413d379d880c2a9a439b0799782b",
+    5: "b93cd612ef1b9ff72ef7ec6bdce169a683715b01c75f9ce0480041e2e5820c58",
+    6: "12f412ad3a4b6266708a4711456c715beaefb7e469b29a5cda7a947de9251a1f",
+    7: "8267d3f7eea08cdd689ad0602287a8a55a07f019290c146a91f4719ccf39aa17",
+}
+
+
+@pytest.mark.parametrize("seed", sorted(_RECORDED_REDUCTIONS))
+def test_decoding_each_codex_body_once_changes_no_operation(seed):
+    """Decoding each Codex body once changes no operation, its order, or a row's reading.
+
+    The eight digests pin that refactor (#1311) against dev 94e6c509, whose
+    reducer decoded every Codex body once per row and again for the newest
+    row. They show the output did not move, not that it is right, so
+    re-recording them is expected when a change moves the output on purpose:
+    compare ``_reduced(seed)`` before and after to see what moved, paste what
+    ``uv run python -c "from tests.unit.test_file_activity import print_reduction_digests; print_reduction_digests()"``
+    prints over :data:`_RECORDED_REDUCTIONS`, and say here what they pin from
+    then on. If the digests fail after an interpreter upgrade alone, the
+    corpora moved, not the reducer: see :func:`_reducer_corpus`.
+    """
+    assert _reduction_digest(seed) == _RECORDED_REDUCTIONS[seed]
+
+
+def print_reduction_digests() -> None:
+    """Print :data:`_RECORDED_REDUCTIONS` as the current reducer records it."""
+    print("_RECORDED_REDUCTIONS: dict[int, str] = {")
+    for seed in sorted(_RECORDED_REDUCTIONS):
+        print(f'    {seed}: "{_reduction_digest(seed)}",')
+    print("}")
+
+
+def test_the_recorded_corpora_cover_what_the_reducer_branches_on():
+    operations = [op for seed in _RECORDED_REDUCTIONS for op in _reduced(seed)["operations"]]
+    codex = [op for op in operations if op["tool"] == "fileChange"]
+    patched = [op for op in operations if op["tool"] == "apply_patch"]
+    assert {op["action"] for op in codex} >= {"write", "edit", "delete", "rename"}
+    assert {op["status"] for op in codex} == {"succeeded", "failed", "pending"}
+    assert any(op["clipped"] for op in codex)
+    assert any(op["path"] is None for op in codex)
+    assert {op["kind"] for op in patched} >= {"write", "edit"}
+    assert any(op["renamed_to"] for op in patched)
+    assert {op["kind"] for op in operations} >= {"read", "write", "edit", "search", "image"}

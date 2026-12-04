@@ -121,6 +121,11 @@ An hourly database-only dump can run while Postgres serves; `pg_dump` takes a
 consistent snapshot. Label it database-only, and never pair it with a host
 snapshot from another time as a coherent native-session restore.
 
+**Admin → Database → Download backup**, once allowed in Settings, gives the same
+database-only dump to an administrator's browser
+([Database backup download](operations.md#database-backup-download)); it needs
+`pg_restore` 17 or newer.
+
 ## Restore and verify before reopening
 
 1. Keep ingress closed and replacement host daemons stopped. Isolate recovered

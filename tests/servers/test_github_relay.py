@@ -170,6 +170,26 @@ async def test_an_escaped_environment_name_does_not_reach_its_variables():
     assert github.requests == []
 
 
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("GET", "https://api.github.com/repos/owner/repo/x%5C..%5Chooks"),
+        (
+            "DELETE",
+            "https://api.github.com/repos/owner/repo/issues/1/labels/"
+            "x%5C..%5C..%5C..%5C..%5Cgit%5Crefs%5Cheads%5Cmain",
+        ),
+    ],
+)
+async def test_an_escaped_backslash_does_not_reach_github(method, url):
+    """Read with ``\\`` as ``/``, these are ``GET hooks`` and a branch deletion."""
+    github = _GitHub()
+    response = await _send(_Store(), github, method, url, auth=f"token {_placeholder()}")
+    assert response.status_code == 403
+    assert response.json() == {"message": "a backslash in a path is not relayed"}
+    assert github.requests == []
+
+
 async def test_a_method_override_header_does_not_reach_github():
     github = _GitHub()
     response = await _send(
@@ -191,6 +211,28 @@ async def test_a_method_override_header_does_not_reach_github():
     assert not {"x-http-method-override", "x-http-method", "x-method-override"} & {
         name.lower() for name in sent.headers
     }
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["X_HTTP_Method_Override", "x_http_method", "X_Method_Override", "X-HTTP_Method-Override"],
+)
+async def test_a_method_override_header_spelled_with_underscores_does_not_reach_github(name):
+    """Rack and other CGI-style servers file ``_`` and ``-`` under one name."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        json={"title": "t", "head": "feature", "base": "dev"},
+        headers={name: "DELETE"},
+    )
+    assert response.status_code == 200
+    (sent,) = github.requests
+    assert sent.method == "POST"
+    assert name.lower() not in {header.lower() for header in sent.headers}
 
 
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():

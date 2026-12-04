@@ -13,7 +13,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.change_wakes import JOB_EVENTS_CHANNEL, NOTIFY_SQL, OWNER_CHANGES_CHANNEL
+from cloud_agent.ports.change_wakes import (
+    JOB_EVENTS_CHANNEL,
+    NOTIFY_SQL,
+    OWNER_CHANGES_CHANNEL,
+    WORK_CHANNEL,
+    environment_run_payload,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -26,12 +32,15 @@ logger = get_logger(__name__)
 
 
 def notifications(
-    job_events: Iterable[str], owner_changes: Iterable[OwnerChange]
+    job_events: Iterable[str],
+    owner_changes: Iterable[OwnerChange],
+    environment_runs: Iterable[str] = (),
 ) -> tuple[list[str], list[str]]:
     """The channels and payloads that announce these changes, once each, in order."""
     found = dict.fromkeys(
         [(JOB_EVENTS_CHANNEL, job_id) for job_id in job_events]
         + [(OWNER_CHANGES_CHANNEL, change.payload()) for change in owner_changes]
+        + [(WORK_CHANNEL, environment_run_payload(run_id)) for run_id in environment_runs]
     )
     return [channel for channel, _ in found], [payload for _, payload in found]
 
@@ -44,10 +53,14 @@ class PostgresChangeWakes:
         self._pool = pool
 
     async def committed(
-        self, *, job_events: Iterable[str] = (), owner_changes: Iterable[OwnerChange] = ()
+        self,
+        *,
+        job_events: Iterable[str] = (),
+        owner_changes: Iterable[OwnerChange] = (),
+        environment_runs: Iterable[str] = (),
     ) -> None:
         """Notify every listener of these changes now; a failure is logged, never raised."""
-        channels, payloads = notifications(job_events, owner_changes)
+        channels, payloads = notifications(job_events, owner_changes, environment_runs)
         if not payloads:
             return
         try:

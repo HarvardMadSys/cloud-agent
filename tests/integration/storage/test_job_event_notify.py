@@ -23,12 +23,10 @@ from urllib.parse import quote
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _expire_attempt,
-    pool as pool,
-    store as store,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
 )
 from tests.support.change_wakes import RecordedWakes
 from tests.support.db import db_config
@@ -49,10 +47,12 @@ from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SENTINEL = "sentinel"
-#: A model call's usage on an event that writes nothing else an owner sees: a
-#: ``message`` with text would also bump its conversation, which its trigger
-#: notifies.
+#: A model call's usage on an event that writes nothing else an owner sees.
 _TOOL_CALL = ("tool_use", {"name": "ls", "usage": {"input_tokens": 3, "output_tokens": 1}})
+#: The main agent's answer: the transcript mirror moves its conversation's
+#: ``updated_at``, which the conversation's owner trigger would notify from
+#: inside the upload (migration ``0139``).
+_ANSWER = ("message", {"text": "The fixture's clock is the culprit."})
 
 
 class Heard:
@@ -135,49 +135,49 @@ async def _sentinels(pool, number: int) -> tuple[str, tuple[str, str, str]]:
     return job_sentinel, owner_sentinel
 
 
-async def test_state_changes_notify_at_commit_and_stored_events_after_it(store, pool):
+async def test_state_changes_notify_at_commit_and_stored_events_after_it(job_store, job_pool):
     """A store with no process notifier tells every listener of an event after the commit."""
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     heard = await _listen()
     try:
-        claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+        claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
         assert claim is not None and claim["id"] == job["id"]
         assert await heard.next() == job["id"], "queued to running is a change of state"
-        assert await _nothing_heard_since(heard, pool)
+        assert await _nothing_heard_since(heard, job_pool)
 
-        assert await store.attempt_commands.append_event(
+        assert await job_store.attempt_commands.append_event(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             event_type="message",
             payload={"text": "hello"},
         )
         assert await heard.next() == job["id"], "a stored event"
-        assert await _nothing_heard_since(heard, pool)
+        assert await _nothing_heard_since(heard, job_pool)
 
         # A batch is one transaction, so one notification.
-        assert await store.attempt_commands.append_events(
+        assert await job_store.attempt_commands.append_events(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             events=[("message", {"text": "one"}, 1), ("tool_use", {"name": "ls"}, 2)],
         )
         assert await heard.next() == job["id"]
-        assert await _nothing_heard_since(heard, pool), "one notification per transaction"
+        assert await _nothing_heard_since(heard, job_pool), "one notification per transaction"
 
         # An event row by itself notifies nobody: the writer does, after it commits.
-        async with pool.acquire() as conn, conn.transaction():
+        async with job_pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload)"
                 " VALUES ($1, $2, 100, 'message', '{}'::jsonb)",
                 job["id"],
                 claim["attempt_id"],
             )
-        assert await _nothing_heard_since(heard, pool), "no trigger on a stored event"
+        assert await _nothing_heard_since(heard, job_pool), "no trigger on a stored event"
 
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = state")
-        assert await _nothing_heard_since(heard, pool), "no state changed, so nothing to read"
+        assert await _nothing_heard_since(heard, job_pool), "no state changed, so nothing to read"
 
-        assert await store.attempt_commands.transition(
+        assert await job_store.attempt_commands.transition(
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
@@ -190,43 +190,52 @@ async def test_state_changes_notify_at_commit_and_stored_events_after_it(store, 
         await heard.connection.close()
 
 
-async def test_an_upload_commits_without_notifying_anyone(store, pool):
+async def test_an_upload_commits_without_notifying_anyone(job_store, job_pool):
     """The upload's own transaction sends nothing: no notify lock at its commit.
 
     The process's notifier holds the wake-ups instead. Here nothing sends
     them, so whatever is heard was sent by the upload itself.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     outbox = NotifyOutbox()
-    held = Storage(pool, wakes=ProcessWakes(outbox))
+    held = Storage(job_pool, wakes=ProcessWakes(outbox))
     events = await _listen(JOB_EVENTS_CHANNEL)
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     try:
-        assert await _nothing_heard_since(events, pool)
-        assert await _nothing_heard_since(owners, pool, OWNER_CHANGES_CHANNEL)
+        assert await _nothing_heard_since(events, job_pool)
+        assert await _nothing_heard_since(owners, job_pool, OWNER_CHANGES_CHANNEL)
 
         appended = await held.attempt_commands.append_events(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            events=[("raw", {"protocol": "reply-preview", "delta": "Look"}, 1), (*_TOOL_CALL, 2)],
+            events=[
+                ("raw", {"protocol": "reply-preview", "delta": "Look"}, 1),
+                (*_TOOL_CALL, 2),
+                (*_ANSWER, 3),
+            ],
         )
 
         assert appended is not None
-        assert await _nothing_heard_since(events, pool)
-        assert await _nothing_heard_since(owners, pool, OWNER_CHANGES_CHANNEL)
+        assert await _nothing_heard_since(events, job_pool)
+        assert await _nothing_heard_since(owners, job_pool, OWNER_CHANGES_CHANNEL)
         channels, payloads = outbox.take()
-        assert channels == [JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL]
+        assert channels == [JOB_EVENTS_CHANNEL, OWNER_CHANGES_CHANNEL, OWNER_CHANGES_CHANNEL]
         assert payloads[0] == job["id"]
         assert json.loads(payloads[1]) == {"user": job["user_id"], "kind": "usage", "id": job["id"]}
+        assert json.loads(payloads[2]) == {
+            "user": job["user_id"],
+            "kind": "thread",
+            "id": job["thread_id"],
+        }, "the answer moved the conversation, whose owner is told after the commit"
     finally:
         await events.connection.close()
         await owners.connection.close()
 
 
 async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its_notification(
-    store, pool
+    job_store, job_pool
 ):
     """Two listening processes: the one that stored the event, and another.
 
@@ -235,22 +244,22 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
     second time. The other is woken by that notification, for the job's
     stream and for the owner's usage.
     """
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     here_jobs, here_owners = HeardJobs(), HeardOwners()
     there_jobs, there_owners = HeardJobs(), HeardOwners()
     outbox = NotifyOutbox()
     wakes = ProcessWakes(outbox)
     wakes.serve(job_events=here_jobs, owner_changes=here_owners)
-    writer = Storage(pool, wakes=wakes)
+    writer = Storage(job_pool, wakes=wakes)
     listeners = [
         asyncio.create_task(listen(_dsn(), (here_jobs, here_owners), outbox)),
         asyncio.create_task(listen(_dsn(), (there_jobs, there_owners))),
     ]
     try:
         await _until(lambda: here_jobs.listening and there_jobs.listening)
-        job_sentinel, owner_sentinel = await _sentinels(pool, 1)
+        job_sentinel, owner_sentinel = await _sentinels(job_pool, 1)
         await _until(lambda: job_sentinel in here_jobs.heard and job_sentinel in there_jobs.heard)
         await _until(
             lambda: owner_sentinel in here_owners.heard and owner_sentinel in there_owners.heard
@@ -264,27 +273,31 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
             assert await writer.attempt_commands.append_events(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
-                events=[(*_TOOL_CALL, 1)],
+                events=[(*_TOOL_CALL, 1), (*_ANSWER, 2)],
             )
+            owned = [
+                (job["user_id"], "usage", job["id"]),
+                (job["user_id"], "thread", job["thread_id"]),
+            ]
             # In this process: woken by the time the call returns.
             assert here.is_set()
             assert here_jobs.heard == [job["id"]]
-            assert here_owners.heard == [(job["user_id"], "usage", job["id"])]
+            assert here_owners.heard == owned
 
             # In the other: by the notification this process's connection sent.
             assert await there_jobs.wait(there, 5)
-            await _until(lambda: there_owners.heard)
+            await _until(lambda: len(there_owners.heard) >= len(owned))
             assert there_jobs.heard == [job["id"]]
-            assert there_owners.heard == [(job["user_id"], "usage", job["id"])]
+            assert there_owners.heard == owned
 
         # Its own notification came back to this process, and woke nothing:
         # the next thing it heard on each channel is a sentinel sent after it.
-        job_sentinel, owner_sentinel = await _sentinels(pool, 2)
+        job_sentinel, owner_sentinel = await _sentinels(job_pool, 2)
         await _until(
             lambda: job_sentinel in here_jobs.heard and owner_sentinel in here_owners.heard
         )
         assert here_jobs.heard == [job["id"], job_sentinel]
-        assert here_owners.heard == [(job["user_id"], "usage", job["id"]), owner_sentinel]
+        assert here_owners.heard == [*owned, owner_sentinel]
         assert held_notifications(outbox) == 0
     finally:
         for task in listeners:
@@ -292,15 +305,16 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
         await asyncio.gather(*listeners, return_exceptions=True)
 
 
-async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool):
+async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_pool):
     """Uploads, a released claim and the reaper each wake the job they wrote to.
 
     Each is told once its transaction committed, with the job the store
-    itself names; a write the fence refused wakes nobody. Heartbeat incident
-    notices are in ``test_sandbox_incidents_store.py``.
+    itself names; an upload also wakes the owner of its usage, and of the
+    conversation its answer moved. A write the fence refused wakes nobody.
+    Heartbeat incident notices are in ``test_sandbox_incidents_store.py``.
     """
     wakes = RecordedWakes()
-    store = Storage(pool, wakes=wakes)
+    store = Storage(job_pool, wakes=wakes)
 
     job = await _create_job(store)
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
@@ -315,8 +329,17 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == [OwnerChange(job["user_id"], "usage", job["id"])]
     wakes.clear()
+    # An answer moved the conversation; a child agent's reply does not.
+    assert await store.attempt_commands.append_events(**fence, events=[(*_ANSWER, 2)])
+    assert wakes.job_events == [job["id"]]
+    assert wakes.owner_changes == [OwnerChange(job["user_id"], "thread", job["thread_id"])]
+    wakes.clear()
+    child = ("message", {"text": "From the child agent.", "parent_tool_use_id": "toolu_1"})
+    assert await store.attempt_commands.append_events(**fence, events=[(*child, 3)])
+    assert (wakes.job_events, wakes.owner_changes) == ([job["id"]], [])
+    wakes.clear()
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
-    assert await store.attempt_commands.append_events(**stale, events=[(*_TOOL_CALL, 2)]) is None
+    assert await store.attempt_commands.append_events(**stale, events=[(*_TOOL_CALL, 4)]) is None
     assert (wakes.job_events, wakes.owner_changes) == ([], []), "nothing stored, nobody woken"
 
     # A claim handed back before its turn began: the control event it stores.
@@ -327,19 +350,19 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(pool
     # The reaper's control event, for a lease that lapsed.
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
-    await _expire_attempt(pool, store, claim["attempt_id"])
+    await _expire_attempt(job_pool, store, claim["attempt_id"])
     reaped = await store.attempt_commands.reap_expired(max_attempts=3)
     assert [action["job_id"] for action in reaped] == [job["id"]]
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == []
 
 
-async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, pool):
+async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(job_store, job_pool):
     """``0130`` drops the event trigger and keeps the state one; ``0030`` made both."""
     config = db_config()
 
     async def installed() -> set[str]:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT tgname FROM pg_trigger WHERE tgrelid IN "
                 "('agent_jobs'::regclass, 'agent_job_events'::regclass) AND NOT tgisinternal"
@@ -354,14 +377,14 @@ async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, 
     states = {"agent_jobs_state_changed", "agent_notify_job_state_changed"}
     # Claimed at head: the store reads columns a downgraded schema lacks, so
     # once downgraded the event and the state change are written directly.
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
 
     async def an_event_row_notifies(seq: int) -> bool:
         heard = await _listen()
         try:
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 await conn.execute(
                     "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type) "
                     "VALUES ($1, $2, $3, 'message')",
@@ -369,7 +392,7 @@ async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, 
                     claim["attempt_id"],
                     seq,
                 )
-            return not await _nothing_heard_since(heard, pool)
+            return not await _nothing_heard_since(heard, job_pool)
         finally:
             await heard.connection.close()
 
@@ -387,11 +410,11 @@ async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, 
         assert {"agent_jobs_work_queued", "agent_jobs_work_released"} <= await installed()
         heard = await _listen()
         try:
-            async with pool.acquire() as conn:
+            async with job_pool.acquire() as conn:
                 await conn.execute(
                     "UPDATE agent_jobs SET state = 'failed' WHERE id = $1", job["id"]
                 )
-            assert await _nothing_heard_since(heard, pool)
+            assert await _nothing_heard_since(heard, job_pool)
         finally:
             await heard.connection.close()
         assert not await an_event_row_notifies(3)
@@ -401,10 +424,10 @@ async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(store, 
     assert states <= found and not events & found
 
 
-async def test_a_stored_event_wakes_its_stream_through_the_shared_listener(store):
+async def test_a_stored_event_wakes_its_stream_through_the_shared_listener(job_store):
     """A store with no process notifier still reaches a listening process's streams."""
-    job = await _create_job(store)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
     signal = JobEventSignal()
     listener = asyncio.create_task(listen(_dsn(), (signal,)))
@@ -414,7 +437,7 @@ async def test_a_stored_event_wakes_its_stream_through_the_shared_listener(store
             assert await signal.wait(woken, 10)
             assert signal.listening
 
-            assert await store.attempt_commands.append_event(
+            assert await job_store.attempt_commands.append_event(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 event_type="message",

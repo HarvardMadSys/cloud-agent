@@ -251,6 +251,7 @@ def create_app() -> FastAPI:
         admin_compute,
         admin_conversations,
         admin_database,
+        admin_database_backup,
         admin_database_browser,
         admin_github_app,
         admin_hosts,
@@ -310,7 +311,18 @@ def create_app() -> FastAPI:
     # the database out of reach (a restart, a pooled connection the server
     # just ended) is a 503 with Retry-After rather than the catch-all's 500.
     app.add_middleware(DatabaseUnavailableGuard)
+    # Routes are tried in the order they are included until one matches, so
+    # the busiest come first: the agent API, whose first surface takes the
+    # hosts' event batches, then the hosts' heartbeats and profiling-policy
+    # exchanges, each at least every 30 seconds per host. Nothing else depends
+    # on the order: no request is fully matched by routes of two routers
+    # (tests/unit/test_route_order_independence.py).
     app.include_router(routes.router)
+    app.include_router(hosts.router)
+    # Host policy exchange. A sibling of the host routes rather than part of
+    # them: it is the profiling feature's own channel, it shares the same
+    # credential, and it should be removable without editing the host API.
+    app.include_router(host_profiling.router)
     app.include_router(usage.router)
     app.include_router(owner_usage.router)
     app.include_router(context.router)
@@ -333,11 +345,6 @@ def create_app() -> FastAPI:
     app.include_router(uploads.router)
     app.include_router(mcp_connections.router)
     app.include_router(ssh_servers.router)
-    app.include_router(hosts.router)
-    # Host policy exchange. A sibling of the host routes rather than part of
-    # them: it is the profiling feature's own channel, it shares the same
-    # credential, and it should be removable without editing the host API.
-    app.include_router(host_profiling.router)
     app.include_router(admin_hosts.router)
     app.include_router(admin_runtime_upgrades.router)
     app.include_router(admin_compute.router)
@@ -346,8 +353,13 @@ def create_app() -> FastAPI:
     # has no other credential yet.
     app.include_router(compute_registration.router)
     app.include_router(admin_conversations.router)
-    app.include_router(admin_database.router)
-    app.include_router(admin_database_browser.router)
+    # Admin → Database: pgAdmin, the backup download and the row browser.
+    for database_router in (
+        admin_database.router,
+        admin_database_backup.router,
+        admin_database_browser.router,
+    ):
+        app.include_router(database_router)
     app.include_router(admin_runs.router)
     app.include_router(admin_sandboxes.router)
     app.include_router(admin_settings.router)

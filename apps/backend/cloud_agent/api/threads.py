@@ -6,6 +6,15 @@ constants travel with the writer that uses them. ``_sse_frame`` validates the
 stored event name before it reaches an ``event:`` field: rows written before
 the schema constraint existed, or by any future non-HTTP writer, must not be
 able to inject frames into an owner's stream.
+
+A frame's data is the event's JSON with the stored payload's text spliced in,
+never decoded and encoded again: every open stream renders every frame, and a
+64 KB payload then costs a copy rather than a parse, a validation and a dump.
+That text is what PostgreSQL prints for the ``jsonb`` value, which is how
+asyncpg hands the column over, and it is one line: a string escapes its line
+feeds, carriage returns and every other control character, and only ``", "``
+and ``": "`` separate tokens. It can neither end the ``data:`` line nor start
+a field of its own. ``_sse_frame`` checks anyway, as it checks the name.
 """
 
 from __future__ import annotations
@@ -29,6 +38,7 @@ from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     _owned_job,
     _require_owned_job,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -95,20 +105,65 @@ _IDLE_READ_S = 15.0
 #: listener first connects, while it is lost, and where there is no signal.
 _POLL_INTERVAL_S = 1.0
 #: A comment frame after this long without one keeps proxies from reaping an
-#: idle connection.
+#: idle connection. It goes out at the first read after that, and reads come at
+#: least every ``_IDLE_READ_S``, so two frames can be up to the sum of the two
+#: apart. The web client gives up a stream that delivers nothing for 45 s
+#: (``STREAM_IDLE_TIMEOUT_MS`` in ``apps/frontend/src/lib/api/streamWatchdog.ts``).
+#: Keep that sum well under it, and raise both together.
 _KEEPALIVE_S = 15.0
+#: A catch-up page is up to ``_EVENT_PAGE_SIZE`` frames with nothing to wait
+#: for between them. After this many frames, or this many characters, the
+#: stream lets the loop run other work before it renders the rest.
+_FRAMES_PER_BATCH = 50
+_CHARS_PER_BATCH = 1 << 20
+
+
+class _Pace:
+    """Returns a stream to the loop between batches of one page's frames."""
+
+    __slots__ = ("chars", "frames")
+
+    def __init__(self) -> None:
+        self.frames = self.chars = 0
+
+    async def sent(self, frame: str) -> None:
+        """Count ``frame``, and let other tasks run once a batch is full."""
+        self.frames += 1
+        self.chars += len(frame)
+        if self.frames >= _FRAMES_PER_BATCH or self.chars >= _CHARS_PER_BATCH:
+            self.frames = self.chars = 0
+            await asyncio.sleep(0)
+
+
+def _payload_json(stored: str | None) -> str:
+    """The stored payload's JSON text, as one line of frame data."""
+    if stored is None:
+        return "null"
+    if "\n" in stored or "\r" in stored:
+        # jsonb's text never holds a line break (see the module docstring). A
+        # frame does not rely on that: encoded again, the text is one line.
+        return json.dumps(json.loads(stored, strict=False), separators=(",", ":"))
+    return stored
 
 
 def _sse_frame(event: dict[str, Any]) -> str:
-    """Render one stored event as an SSE frame with a safe event name."""
+    """Render one stored event as an SSE frame with a safe event name.
+
+    The data is :class:`~cloud_agent.schemas.AgentJobEvent`'s JSON, field by
+    field and in its order, with the stored payload text as ``payload``.
+    """
     event_type = event["event_type"]
     # fullmatch, not match: `$` also matches before a trailing newline, so
     # `match()` would accept "message\n" — exactly the value this guard
     # exists to reject, since the newline splits the SSE frame.
-    if not _SAFE_EVENT_TYPE.fullmatch(event_type or ""):
-        event_type = "malformed"
-    data = json.dumps(_event_response(event).model_dump(), separators=(",", ":"))
-    return f"id: {event['id']}\nevent: {event_type}\ndata: {data}\n\n"
+    name = event_type if _SAFE_EVENT_TYPE.fullmatch(event_type or "") else "malformed"
+    payload = _payload_json(event["payload_json"])
+    data = (
+        f'{{"id":{event["id"]:d},"attempt_id":{event["attempt_id"]:d},"seq":{event["seq"]:d},'
+        f'"event_type":{json.dumps(event_type)},"payload":{payload},'
+        f'"created_at":{json.dumps(_iso(event["created_at"]))}}}'
+    )
+    return f"id: {event['id']:d}\nevent: {name}\ndata: {data}\n\n"
 
 
 @router.get("/jobs/{job_id}/thread", response_model=AgentThreadResponse)
@@ -249,23 +304,32 @@ async def list_agent_job_events(
 
 
 async def _finished_job_frames(
-    job_store: _ThreadsStorage, job_id: str, cursor: int, stream_state: JobStreamState
+    job_store: _ThreadsStorage,
+    job_id: str,
+    user_id: str,
+    cursor: int,
+    stream_state: JobStreamState,
 ) -> AsyncIterator[str]:
     """Drain a finished job's remaining events, then announce its end.
 
     Drain to exhaustion before announcing the end. A single extra page is not
     enough: a client attaching to a finished job with more than two pages of
-    backlog would see job_finished, close, and lose the rest.
+    backlog would see job_finished, close, and lose the rest. The pages are the
+    stream's own read, so their frames are rendered as the stream's are.
     """
     while True:
-        tail = await job_store.execution_queries.list_events_after(
-            job_id=job_id, after_id=cursor, limit=_EVENT_PAGE_SIZE
+        page = await job_store.execution_queries.job_stream_page(
+            job_id=job_id, user_id=user_id, after_id=cursor, limit=_EVENT_PAGE_SIZE
         )
+        tail = page[0] if page is not None else []
         if not tail:
             break
+        pace = _Pace()
         for event in tail:
             cursor = event["id"]
-            yield _sse_frame(event)
+            frame = _sse_frame(event)
+            yield frame
+            await pace.sent(frame)
     final = json.dumps(
         {
             "state": stream_state.state,
@@ -326,7 +390,7 @@ async def stream_agent_job_events(
         last_frame = clock()
         # Admission was checked once, for this connection, so the connection
         # does not outlive the cap.
-        closes_at = clock() + OWNER_STREAM_MAX_S
+        closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, str(user["user_id"]))
         # Between reads the stream waits for its job to notify that it stored
         # an event or changed state, and reads again at once. The notification
@@ -353,9 +417,12 @@ async def stream_agent_job_events(
                         return
                     events, stream_state = page
                     if events:
+                        pace = _Pace()
                         for event in events:
                             cursor = event["id"]
-                            yield _sse_frame(event)
+                            frame = _sse_frame(event)
+                            yield frame
+                            await pace.sent(frame)
                         last_frame = clock()
                         if len(events) >= _EVENT_PAGE_SIZE:
                             # A full page: more may already be stored. Catch
@@ -369,7 +436,7 @@ async def stream_agent_job_events(
 
                     if stream_state.state in TERMINAL_STATES:
                         async for frame in _finished_job_frames(
-                            job_store, job_id, cursor, stream_state
+                            job_store, job_id, user["user_id"], cursor, stream_state
                         ):
                             yield frame
                         return

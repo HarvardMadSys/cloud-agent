@@ -30,10 +30,10 @@ on:
 # Dockerfiles. Every PR job, from a fork or from a branch of this repository,
 # runs on a disposable GitHub-hosted VM, which a public repository gets without
 # a minute quota. Pushes and manual dispatches prefer the persistent pools:
-# `changes` picks `ci-general` and `image-verify-arm64` when one of their
+# `changes` picks `chameleon` and `image-verify-arm64` when one of their
 # runners is online and the equivalent hosted VM otherwise
 # (.github/actions/runner-pools). The x64 image cells and Kata qualification
-# use `image-verify-x64` only. PRs keep a read-only token,
+# use `chameleon` only. PRs keep a read-only token,
 # checkout never persists it, and no PR job receives secrets. A fork can edit
 # this file, so these expressions are not the boundary: the runner-group
 # restrictions in docs/developer/development.md (#464) are.
@@ -55,7 +55,7 @@ jobs:
     name: Classify Changes
     # Hosted on every event. It needs only git, python3 and the API, and every
     # image job waits on it, so an image pool must not sit idle because the
-    # ci-general pool is down or does not exist. It also picks, for trusted
+    # chameleon pool is down or does not exist. It also picks, for trusted
     # events, which pools the other jobs run on.
     runs-on: [ubuntu-24.04]
     outputs:
@@ -326,7 +326,7 @@ jobs:
 
   # The tier is split in two: on one hosted VM, pytest took a median 140s of
   # the job's 174s. Trusted events split it too, since they may land on a
-  # hosted VM when no `ci-general` runner is online.
+  # hosted VM when no `chameleon` runner is online.
   # `scripts/ci_shard.py` deals whole files, so `--dist loadfile` and the
   # isolation it buys are unchanged, and the shards cover each file once.
   #
@@ -554,6 +554,19 @@ jobs:
           uv run pytest -q -n 4 --dist load -m external tests/external/test_claude_driver_context.py \
             --junitxml="${RUNNER_TEMP}/claude-driver-context.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/claude-driver-context.xml"
+
+      # npm runs a git dependency's `prepare` despite `--ignore-scripts`. An
+      # agent-version fetch names `/bin/false` as npm's script shell so that
+      # such a script fails the download; this runs the fetch's own command
+      # with the npm of the Node major set up above, the one the sandbox image
+      # ships, so an npm that stops passing that shell on fails here.
+      - name: An agent-version fetch runs no git dependency's script
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          uv run pytest -q -m external tests/external/test_runtime_fetch_scripts.py \
+            --junitxml="${RUNNER_TEMP}/runtime-fetch-scripts.xml"
+          uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/runtime-fetch-scripts.xml"
 
   # The other half of that command. `test` above deselects `dbtest`, and until
   # this job existed nothing selected it — 158 tests that were written, green,
@@ -1478,7 +1491,7 @@ jobs:
             arch: amd64
             smoke_args: --role sandbox
             dockerfile: deploy/sandbox/Dockerfile.agent-sandbox
-            runner: '["self-hosted","Linux","X64","image-verify-x64"]'
+            runner: '["self-hosted","Linux","X64","chameleon"]'
             build_args: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2004,7 +2017,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' &&
       (needs.changes.outputs.backend == 'true' || needs.changes.outputs.docker == 'true')
-    runs-on: [self-hosted, Linux, X64, image-verify-x64]
+    runs-on: [self-hosted, Linux, X64, chameleon]
     timeout-minutes: 30
     concurrency:
       group: cloud-agent-kata-ci

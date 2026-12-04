@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
+import { failureText } from '@/lib/utils/errors';
 
 // What a temporary workspace tells its owner, and the one way its files leave.
 //
@@ -115,6 +116,8 @@ export function WorkspaceDownloadButton({
 }) {
   const t = useT();
   const [downloading, setDownloading] = useState(false);
+  // The error's own words, added to the sentence that says what failed: empty
+  // when it has none, and null when nothing failed.
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -132,7 +135,7 @@ export function WorkspaceDownloadButton({
       const { blob, filename } = await downloadAgentWorkspace(jobId);
       saveFile(blob, filename);
     } catch (cause: unknown) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
+      if (mounted.current) setError(failureText(cause, ''));
     } finally {
       if (mounted.current) setDownloading(false);
     }
@@ -159,7 +162,7 @@ export function WorkspaceDownloadButton({
         </svg>
         {downloading ? t('temporaryWorkspace.downloading') : t('temporaryWorkspace.download')}
       </button>
-      {error ? (
+      {error !== null ? (
         <span role="alert" className="text-xs text-red-600 dark:text-red-400">
           {t('temporaryWorkspace.downloadFailed', { message: error })}
         </span>

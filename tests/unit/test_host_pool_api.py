@@ -601,9 +601,9 @@ class FakeHostPoolStore(AllCapabilities):
             for observation in observations
         ]
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> set[str]:
-        stored = {recorded["checkpoint"]["checkpoint_id"] for recorded in self.checkpoints}
-        return {checkpoint_id for checkpoint_id in checkpoint_ids if checkpoint_id in stored}
+    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> dict[str, str]:
+        stored = {kept["checkpoint"]["checkpoint_id"]: kept["host"] for kept in self.checkpoints}
+        return {key: stored[key] for key in checkpoint_ids if key in stored}
 
     async def record_sandbox_checkpoint(self, **kwargs: Any) -> bool:
         if self.fail_checkpoint_record:
@@ -1816,7 +1816,7 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
         async_client.post("/v1/agent/worker/wait", json={"timeout_seconds": 30}, headers=headers),
         5,
     )
-    assert first.json() == {"token": signal.token}
+    assert first.json() == {"token": signal.token, "environment": signal.environment_token()}
 
     # Work queued while the host was claiming with that token.
     signal.notify()
@@ -1828,19 +1828,19 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
         ),
         5,
     )
-    assert second.json() == {"token": signal.token} != first.json()
+    assert second.json() == {**first.json(), "token": signal.token} != first.json()
 
 
 async def test_a_parked_wait_is_answered_when_work_is_queued(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
     signal = app.state.work_signal
-    held = signal.token
+    held = {"token": signal.token, "environment": signal.environment_token()}
 
     parked = asyncio.create_task(
         async_client.post(
             "/v1/agent/worker/wait",
-            json={"since": held, "timeout_seconds": 30},
+            json={"since": held["token"], "timeout_seconds": 30},
             headers=headers,
         )
     )
@@ -1851,7 +1851,7 @@ async def test_a_parked_wait_is_answered_when_work_is_queued(wait_client):
 
     response = await asyncio.wait_for(parked, 5)
     assert response.status_code == 200
-    assert response.json() == {"token": signal.token} != {"token": held}
+    assert response.json() == {**held, "token": signal.token} != held
     assert store.claims == [], "the wait never claims; the host does that next"
 
 
@@ -1859,12 +1859,12 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
     signal = app.state.work_signal
-    held = signal.token_for("runner-a")
+    held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
 
     parked = asyncio.create_task(
         async_client.post(
             "/v1/agent/worker/wait",
-            json={"since": held, "timeout_seconds": 30},
+            json={"since": held["token"], "timeout_seconds": 30},
             headers=headers,
         )
     )
@@ -1876,20 +1876,20 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
     signal.notified("runner-a")
 
     response = await asyncio.wait_for(parked, 5)
-    assert response.json() == {"token": signal.token_for("runner-a")} != {"token": held}
+    assert response.json() == {**held, "token": signal.token_for("runner-a")} != held
 
 
 async def test_with_nothing_queued_a_wait_ends_at_its_timeout(wait_client):
     async_client, store, app = wait_client
-    held = app.state.work_signal.token
-
+    signal = app.state.work_signal
+    held = {"token": signal.token, "environment": signal.environment_token()}
     response = await async_client.post(
         "/v1/agent/worker/wait",
-        json={"since": held, "timeout_seconds": 0.05},
+        json={"since": held["token"], "timeout_seconds": 0.05},
         headers=_enrolled_host(store),
     )
 
-    assert response.json() == {"token": held}
+    assert response.json() == held
 
 
 @pytest.mark.parametrize(

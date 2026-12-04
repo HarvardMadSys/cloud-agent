@@ -453,6 +453,21 @@ describe('admin sandbox trajectory', () => {
     expect(within(timeline).getByText('Deleted')).toBeInTheDocument();
   });
 
+  it('skips the deletion-status poll while the page is hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    render(<AdminSandboxTrajectoryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
+    await screen.findByText(/The retained container will be deleted only/);
+    const reads = vi.mocked(getAdminSandboxTrajectory).mock.calls.length;
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads);
+    hidden.mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
+  });
+
   it('keeps the sandbox unchanged when archive-before-delete confirmation is cancelled', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     render(<AdminSandboxTrajectoryPage />);

@@ -9,6 +9,30 @@ import { EventList, EventRow } from './ChatMessages';
 import type { AgentEvent } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
+// What a rendering draws, counted where rows render: replies and opened
+// reasoning through Markdown, tool chips through their summary.
+const drawn = vi.hoisted(() => ({ markdown: [] as string[], summarized: new Set<unknown>() }));
+vi.mock('@/components/ui/Markdown', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/components/ui/Markdown')>();
+  return {
+    ...original,
+    Markdown: (props: Parameters<typeof original.Markdown>[0]) => {
+      drawn.markdown.push(props.text);
+      return original.Markdown(props);
+    },
+  };
+});
+vi.mock('./toolSummary', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./toolSummary')>();
+  return {
+    ...original,
+    toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
+      drawn.summarized.add(args[0]);
+      return original.toolSummary(...args);
+    },
+  };
+});
+
 afterEach(cleanup);
 
 function toolsFixture(count = 300) {
@@ -124,6 +148,7 @@ describe('transcript disclosure rendering work', () => {
     fireEvent.click(showProcess);
     const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
     reasoning.open = true;
+    fireEvent(reasoning, new Event('toggle'));
     fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
     expect(serialize).toHaveBeenCalledTimes(events.length);
     expect(within(reasoning).getByText('each file')).toBeVisible();
@@ -197,5 +222,59 @@ describe('transcript disclosure rendering work', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledTimes(1);
     expect(latestInspect).toHaveBeenCalledWith(latest, 'conversation');
+  });
+
+  it('draws again only the rows a streamed event changed', () => {
+    const inspect = vi.fn();
+    const rows: AgentEvent[] = Array.from({ length: 60 }, (_, index): AgentEvent[] => [
+      { kind: 'message', text: `Reply ${index}`, attemptNo: 1, sourceEventId: index * 3 + 1 },
+      { kind: 'thinking', text: `Thought ${index}`, attemptNo: 1, sourceEventId: index * 3 + 2 },
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: `ls ${index}`,
+        resultState: 'received',
+        output: ['ok'],
+        attemptNo: 1,
+        sourceEventId: index * 3 + 3,
+      },
+    ]).flat();
+    // As the job page draws its turn: a new row function on every render.
+    const list = (events: AgentEvent[]) => (
+      <EventList
+        events={events}
+        jobId="job"
+        presentation="standard"
+        onInspectEvent={inspect}
+        renderEvent={(event, _index, blockKey) => (
+          <EventRow
+            event={event}
+            blockKey={blockKey}
+            jobId="job"
+            presentation="standard"
+            onInspectEvent={inspect}
+          />
+        )}
+      />
+    );
+    const view = render(list(rows));
+    drawn.markdown = [];
+    drawn.summarized.clear();
+
+    // The last call's result arrives, and a reply follows it.
+    const last = rows.length - 1;
+    const answered = { ...rows[last], output: ['ok', 'done'] } as AgentEvent;
+    const reply: AgentEvent = {
+      kind: 'message',
+      text: 'Reply 60',
+      attemptNo: 1,
+      sourceEventId: 999,
+    };
+    view.rerender(list([...rows.slice(0, last), answered, reply]));
+
+    expect(drawn.markdown).toEqual(['Reply 60']);
+    expect([...drawn.summarized]).toEqual([answered]);
+    expect(screen.getByText('Reply 60')).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(60);
   });
 });

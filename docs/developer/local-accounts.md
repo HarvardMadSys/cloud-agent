@@ -44,9 +44,10 @@ and the web app denies access when that field is missing.
 
 Owner streams (job events, the change feed, terminal output) re-read the
 session and the admission every 30 seconds between frames, and end on a
-refusal. Every stream also ends after 15 minutes; the client reconnects and is
-admitted again. An MCP OAuth callback that returns after the account lost
-`agent.use` is refused without consuming the authorization.
+refusal. Every stream also ends within 15 minutes, at a random point in the
+last 135 seconds, so streams opened together do not end together; the client
+reconnects and is admitted again. An MCP OAuth callback that returns after the
+account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
 (`application/owner_access.py`): a goal's automatic round, a waiting message
@@ -448,31 +449,52 @@ Messages.
 
 Each model and API is then `supported` with its levels, `unsupported` when the
 provider declares none, or `unknown` with a reason: `not_read` until a listing
-is read, `listing_unavailable`, `not_listed`, `not_declared` for a missing or
-malformed field, or `conflicting_declarations` when the two `/models` fields
-disagree. OpenAI's own listing and most self-hosted servers declare nothing,
-so their models stay unknown. Unsupported and unknown both leave only Auto,
-and the composer says which applies.
+is read, `listing_unavailable` when its listing could not be read or answered
+with something that is not a model list, `not_listed`, `not_declared` for a
+missing or malformed field, or `conflicting_declarations` when the two
+`/models` fields disagree. OpenAI's own listing and most self-hosted servers
+declare nothing, so their models stay unknown. Unsupported and unknown both
+leave only Auto, and the composer says which applies.
 
 A save reads both listings for the models it verifies, with the connection's
 key and the same address rules as verification, within the save's deadline
-and without spending a check. A listing that fails leaves its APIs unknown
-and never fails the save. **Refresh reasoning levels** on a connection in
+and without spending a check. The two listings share one 70-second deadline,
+which each meets on its own: one still answering when it passes is unread,
+and the other's read stands. A listing that fails leaves its APIs unknown and
+never fails the save. **Refresh reasoning levels** on a connection in
 **Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
 reads them again for its verified models with the saved key, spending one of
 the owner's hourly checks. It writes only the levels, answers 409 if the
-connection changed meanwhile, and closes no process. A listing it cannot read
-keeps the levels last read from it; when that listing was read before, the
-answer's `kept_previous_efforts` is true and the card says the levels were
-kept. When it can read neither, it writes nothing
-and answers 422: `model_connection_key_refused` when the provider refused the
-key, which saving a new key fixes and a retry does not, and
-`model_connection_listing_unavailable` otherwise. The key was refused when both
-listings refused it (401/403), or when one that answered it before refuses it
-with 401. A refusal from a listing that never answered proves nothing: OpenAI's
-own Base URL refuses the Anthropic-style request whatever the key. Nor does a
-403 from one listing alone, which a firewall or a region block also answers. A
-provided connection has no refresh: a model's levels are read when it is
+connection changed meanwhile, and closes no process. A listing it cannot read,
+or that answers with something that is not a model list, keeps what was last
+read from it. When that listing was read before, the answer's
+`kept_previous_efforts` is true and the card says that what was last read from
+that list was kept; when the list it did read changed the levels, the card
+first says they were updated.
+
+When a refresh can read neither listing, it writes nothing. It then answers 404
+or 409, as a write does, if the connection was deleted or changed meanwhile,
+and otherwise 422:
+
+- `model_connection_key_refused` when the provider refused the key, which
+  saving a new key fixes and a retry does not. The key was refused when both
+  listings refused it (401/403), or when one that answered it before refuses
+  it with 401. A refusal from a listing that never answered proves nothing:
+  OpenAI's own Base URL refuses the Anthropic-style request whatever the key.
+  Nor does a 403 from one listing alone, which a firewall or a region block
+  also answers.
+- `model_connection_listing_unusable` when each listing failed in a way that
+  reading again with the same key at the same Base URL repeats: no listing
+  there (404, 405 or 501), a refusal (401/403) not counted as the key's, a
+  redirect, an address a read may not use, a rejected request (400, 413 or
+  422), or an answer over the 1 MiB bound. The card says trying again will not
+  help.
+- `model_connection_listing_unavailable` when a listing failed in a way that
+  may pass, such as a timeout, a 5xx, a rate limit (429), an unexpected status
+  or an answer that is not a model list, since some gateways send a passing
+  error with a 200 status too. The card says to try again later.
+
+A provided connection has no refresh: a model's levels are read when it is
 verified, that is, when the connection is created or gets a new key or Base
 URL, and when **Read models again** adds the model.
 

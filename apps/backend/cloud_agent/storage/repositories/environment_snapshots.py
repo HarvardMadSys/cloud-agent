@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
     import asyncpg
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
+
 #: What a runner reports after it was handed a snapshot for a new workspace.
 SNAPSHOT_OUTCOMES = frozenset(
     {
@@ -103,9 +105,13 @@ def _ref(row: Mapping[str, Any]) -> dict[str, Any]:
 class PostgresEnvironmentSnapshotRepository:
     """Snapshot matching, build queueing, receipts and cleanup over one pool."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Reuse the assembled persistence pool."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """Reuse the assembled persistence pool.
+
+        ``wakes`` is told of each build this queues once it has committed.
+        """
         self._pool = pool
+        self._wakes = wakes
         # The last owner maintenance checked for changed installations; the
         # next pass goes on after them.
         self._checked_owner = ""
@@ -238,7 +244,9 @@ class PostgresEnvironmentSnapshotRepository:
                 snapshot_id,
                 run_id,
             )
-            return snapshot_id
+        # Committed: the idle hosts that would claim it hear of it now.
+        await self._wakes.committed(environment_runs=(run_id,))
+        return snapshot_id
 
     async def capture_target(self, run: Mapping[str, Any], host: str) -> dict[str, Any] | None:
         """What a host that just claimed ``run`` should save, if anything.

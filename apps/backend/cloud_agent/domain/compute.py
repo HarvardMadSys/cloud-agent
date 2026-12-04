@@ -14,6 +14,22 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+#: Connection status recorded when the provider refuses the saved credential
+#: itself (``credential_invalid``). Saving a new credential, a passing check or
+#: a read the provider answers clears it. Until then nothing new is acquired,
+#: renewed or replaced with it, and its resources are read only every
+#: ``REJECTED_RECHECK_SECONDS``, since each read is most likely refused the same
+#: way; the slow read clears a refusal that was passing.
+CONNECTION_REJECTED = "rejected"
+REJECTED_RECHECK_SECONDS = 3600
+CREDENTIAL_REJECTED_REASON = {
+    "code": "credential_rejected",
+    "message": (
+        "The provider rejected this credential. Save a working one with Edit account, "
+        "then press Check."
+    ),
+}
+
 
 class ComputeRefusal(Exception):
     """A typed, intentionally public reason why a command cannot proceed."""
@@ -181,6 +197,29 @@ def provider_resource_absent(allocation: dict[str, Any] | None) -> bool:
     )
 
 
+def reserved_start_pending(allocation: dict[str, Any] | None, *, now: datetime) -> bool:
+    """Report whether the allocation's experiment waits for a reserved start still to come.
+
+    Servers made while acquisitions reserved a slot hold such an experiment.
+    CloudLab has made no machine for it yet, so, as for a create that never
+    returned an experiment, no Host of ours ran on it: there is no node scope
+    to complete and no machine to scan. Unlike that create, the experiment can
+    be observed, and its release must still delete it and its reservation.
+    """
+    if not allocation or not allocation.get("external_id"):
+        return False
+    if allocation.get("nodes") or allocation.get("hosts"):
+        return False
+    start = (allocation.get("configuration") or {}).get("scheduled_start_at")
+    if not isinstance(start, str):
+        return False
+    try:
+        moment = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and moment > now
+
+
 def acquisition_absence_confirmable(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:
@@ -303,16 +342,18 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
             "updated_at",
         )
     }
-    result["blocked_reasons"] = (
-        [
+    status = record.get("status")
+    if status == CONNECTION_REJECTED:
+        result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
+    elif status != "verified":
+        result["blocked_reasons"] = [
             {
                 "code": "connection_unverified",
                 "message": "Validate this connection before deployment.",
             }
         ]
-        if record.get("status") != "verified"
-        else []
-    )
+    else:
+        result["blocked_reasons"] = []
     return result
 
 

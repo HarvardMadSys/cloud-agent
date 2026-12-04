@@ -858,4 +858,21 @@ describe('CloudLab auto-scaling panel', () => {
 
     expect(project).toHaveValue('UNSAVED-DRAFT');
   });
+
+  it('reads neither the policy nor node availability while the page is hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await screen.findByLabelText('CloudLab project');
+
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledOnce();
+    expect(api.getCloudLabPreferredNodes).toHaveBeenCalledOnce();
+
+    hidden.mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(7);
+    expect(api.getCloudLabPreferredNodes).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
 });

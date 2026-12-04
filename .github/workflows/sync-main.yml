@@ -49,7 +49,7 @@ jobs:
   sync:
     name: Fast-forward main to dev
     needs: pools
-    # The `ci-general` pool when one of its runners is online, a hosted VM
+    # The `chameleon` pool when one of its runners is online, a hosted VM
     # otherwise (.github/actions/runner-pools). Self-hosted was the only choice
     # while the repository was private: hosted jobs are refused when Actions
     # billing lapses, and the gateway lost 29 commits that way. Public, the

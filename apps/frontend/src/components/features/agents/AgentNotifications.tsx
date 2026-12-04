@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useT } from '@/components/providers';
 import {
@@ -11,6 +11,13 @@ import {
   type AgentNotificationStateApi,
 } from '@/lib/api/agents';
 import { useQuestionReads } from './AgentReadProvider';
+import {
+  type AccountLink,
+  type AccountMessage,
+  type AccountRole,
+  useAccountLink,
+  useAccountRole,
+} from './accountLeader';
 import { onAgentRecordsChanged, isAgentPushLive, PUSH_FALLBACK_POLL_MS } from './agentPush';
 import {
   NOTIFICATION_PERMISSION_EVENT,
@@ -76,11 +83,29 @@ function readReceipts(userId: string): string[] {
   }
 }
 
+/**
+ * Where a watcher had read the owner's notification state to: the clock it
+ * compares completions with, and the cursor of its last complete reading.
+ */
+export interface NotificationSeed {
+  epoch: number;
+  cursor: string;
+}
+
+/** How the watcher of the tab leading an account hands over to the next one. */
+export interface NotificationHandover {
+  /** The previous leading tab's last reading, once, when this tab took over. */
+  takeOver(): NotificationSeed | undefined;
+  /** This watcher finished a reading, and every notice it found was claimed. */
+  progress(seed: NotificationSeed): void;
+}
+
 /** Watch the owner's chats even when their sidebar folders or detail pages are closed. */
 export function useAgentNotifications(
   userId: string | undefined,
   preferences: NotificationPreferences,
   notify: (notice: AgentNotice) => boolean,
+  handover?: NotificationHandover,
 ): void {
   const questionReads = useQuestionReads();
   const notifyRef = useRef(notify);
@@ -115,6 +140,15 @@ export function useAgentNotifications(
     let lastRefresh = 0;
     let changeCursor: string | undefined;
     let notificationEpoch: number | undefined;
+    /** Deliveries waiting for the receipts' lock. */
+    const delivering = new Set<Promise<void>>();
+    // A tab taking over from the account's previous leading tab compares
+    // completions with that tab's clock, and once it has read the live turns
+    // reads on from that tab's last reading: what finished while no tab was
+    // watching is then still notified, and what that tab notified has a receipt.
+    const seed = handover?.takeOver();
+    let catchUp = seed?.cursor;
+    if (seed) notificationEpoch = seed.epoch;
 
     function deliver(notice: AgentNotice): void {
       if (!current() || receipts.has(notice.key) || pendingNotices.has(notice.key)) return;
@@ -154,7 +188,13 @@ export function useAgentNotifications(
       const sent = locks
         ? locks.request(receiptStorageKey(userId!), send)
         : Promise.resolve().then(send);
-      void sent.catch(() => {}).finally(() => pendingNotices.delete(notice.key));
+      const settled: Promise<void> = sent
+        .catch(() => {})
+        .finally(() => {
+          pendingNotices.delete(notice.key);
+          delivering.delete(settled);
+        });
+      delivering.add(settled);
     }
 
     function acceptTitle(threadId: string, title: string, revision?: number): void {
@@ -498,6 +538,7 @@ export function useAgentNotifications(
           lastRefresh = Date.now();
           watchQuestions();
           drainDeferredQuestionReads();
+          void publishProgress();
           break;
         }
       } catch {
@@ -509,6 +550,25 @@ export function useAgentNotifications(
           void refresh();
         }
       }
+    }
+
+    /** Read the state, and on taking over read on from the previous tab's cursor. */
+    async function read(): Promise<void> {
+      await refresh();
+      if (catchUp === undefined || changeCursor === undefined || refreshing || !current()) return;
+      changeCursor = catchUp;
+      catchUp = undefined;
+      await refresh();
+    }
+
+    /** Tell the account's next leading tab where this one has read to. */
+    async function publishProgress(): Promise<void> {
+      // The notices this reading found are claimed first, so a tab that takes
+      // over after it neither misses nor repeats them.
+      while (delivering.size) await Promise.all([...delivering]);
+      if (!handover || !current() || catchUp !== undefined) return;
+      if (changeCursor && notificationEpoch !== undefined)
+        handover.progress({ epoch: notificationEpoch, cursor: changeCursor });
     }
 
     const unsubscribe = onAgentRecordsChanged((change) => {
@@ -529,12 +589,12 @@ export function useAgentNotifications(
         }
       }
       watchQuestions();
-      if (change.resync) void refresh();
+      if (change.resync) void read();
     });
-    void refresh();
+    void read();
     const stateTimer = setInterval(() => {
       const interval = isAgentPushLive() ? PUSH_FALLBACK_POLL_MS : NOTIFICATION_STATE_POLL_MS;
-      if (Date.now() - lastRefresh >= interval) void refresh();
+      if (Date.now() - lastRefresh >= interval) void read();
     }, NOTIFICATION_STATE_POLL_MS);
     return () => {
       disposed = true;
@@ -545,13 +605,74 @@ export function useAgentNotifications(
       rereadQuestions.clear();
       clearInterval(stateTimer);
     };
-  }, [userId, preferences.enabled, preferences.questions, preferences.turns, questionReads]);
+  }, [
+    userId,
+    preferences.enabled,
+    preferences.questions,
+    preferences.turns,
+    questionReads,
+    handover,
+  ]);
+}
+
+/** A seed told by the tab leading an account to the account's other tabs. */
+interface SeedMessage extends AccountMessage {
+  type: 'notifications-seed';
+  seed: NotificationSeed;
+}
+
+/**
+ * Keep the leading tab's last reading while this tab follows it, and tell the
+ * followers this tab's own while it leads. A tab with notifications off keeps
+ * none, so turning them on again starts from then, as it does in one tab.
+ */
+function useNotificationHandover(
+  link: AccountLink | null,
+  role: AccountRole | null,
+  enabled: boolean,
+): NotificationHandover | undefined {
+  /** The leading tab's last reading, with the account link it came over. */
+  const theirs = useRef<{ link: AccountLink; seed: NotificationSeed } | undefined>(undefined);
+  const mine = useRef<NotificationSeed | undefined>(undefined);
+  useEffect(() => {
+    if (role !== 'leader') mine.current = undefined;
+    if (!link || !enabled) {
+      theirs.current = undefined;
+      return undefined;
+    }
+    const unlisten = link.listen((message) => {
+      if (message.type === 'notifications-seed' && role === 'follower')
+        theirs.current = { link, seed: (message as SeedMessage).seed };
+      else if (message.type === 'join' && role === 'leader' && mine.current)
+        link.post({ type: 'notifications-seed', seed: mine.current } satisfies SeedMessage);
+    });
+    if (role === 'follower') link.post({ type: 'join' });
+    return unlisten;
+  }, [link, role, enabled]);
+  return useMemo(() => {
+    if (!link || role !== 'leader') return undefined;
+    return {
+      takeOver: () => {
+        const held = theirs.current;
+        theirs.current = undefined;
+        return held?.link === link ? held.seed : undefined;
+      },
+      progress: (seed) => {
+        mine.current = seed;
+        link.post({ type: 'notifications-seed', seed } satisfies SeedMessage);
+      },
+    };
+  }, [link, role]);
 }
 
 export function AgentNotifications() {
   const { state } = useAuth();
   const [preferences] = useNotificationPreferences(state.user?.id);
   const [allowed, setAllowed] = useState(false);
+  // One tab per account watches and notifies (`accountLeader.ts`).
+  const link = useAccountLink(state.user?.id);
+  const role = useAccountRole(link);
+  const handover = useNotificationHandover(link, role, preferences.enabled && allowed);
   useEffect(() => {
     const sync = () =>
       setAllowed(typeof Notification === 'function' && Notification.permission === 'granted');
@@ -579,7 +700,10 @@ export function AgentNotifications() {
   }, [state.user?.id, preferences.enabled, allowed]);
   useAgentNotifications(
     state.user?.id,
-    { ...preferences, enabled: preferences.enabled && allowed },
+    {
+      ...preferences,
+      enabled: preferences.enabled && allowed && (role === 'leader' || role === 'solo'),
+    },
     (notice) => {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted')
         return false;
@@ -607,6 +731,7 @@ export function AgentNotifications() {
         return false;
       }
     },
+    handover,
   );
   return null;
 }

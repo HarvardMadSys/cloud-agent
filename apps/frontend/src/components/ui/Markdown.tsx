@@ -2,7 +2,6 @@
 
 import { createContext, Fragment, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { highlightFence, TOKEN_CLASS } from '@/lib/codeHighlight';
@@ -11,6 +10,7 @@ import { workspaceLinkPath } from '@/lib/workspaceLink';
 import {
   blockPlugins,
   outlineMarkdown,
+  REMARK_PLUGINS,
   type MarkdownBlock,
   type MarkdownOutline,
 } from './markdownBlocks';
@@ -178,7 +178,7 @@ const components: Components = {
  */
 export function markdownOptions(workspaceLinks: boolean): Options {
   return {
-    remarkPlugins: [remarkGfm],
+    remarkPlugins: REMARK_PLUGINS,
     components,
     // An image's source is only ever a link target (see MarkdownImage),
     // so it may name a workspace file exactly as a link may.

@@ -266,9 +266,28 @@ def test_the_probe_runs_under_the_runtime_it_is_given(monkeypatch: pytest.Monkey
     runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", "kata")
     flags = list(pairwise(calls[0]))
     assert ("--runtime", "kata") in flags
-    assert {("--memory", "4g"), ("--memory-swap", "4g"), ("--cpus", "2")} <= set(flags)
+    # A new sandbox's size at the settings' defaults, unless told this host's.
+    assert {("--memory", "4096m"), ("--memory-swap", "4096m"), ("--cpus", "2")} <= set(flags)
     runtime_probe._Container("docker", "agent-image:candidate", "probe=abc")
     assert "--runtime" not in calls[-1]
+
+
+def test_the_probe_gets_a_sandbox_s_bounds_on_this_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI under test gets what a chat's container would, not the default size.
+
+    On a one-CPU host whose sandboxes get half a CPU, two would be refused.
+    """
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "container-id\n", "")
+
+    monkeypatch.setattr(runtime_probe.subprocess, "run", run)
+    bounds = runtime_probe.sandbox_bounds(1024, 500)
+    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", None, bounds)
+    flags = set(pairwise(calls[0]))
+    assert {("--memory", "1024m"), ("--memory-swap", "1024m"), ("--cpus", "0.5")} <= flags
 
 
 def test_a_container_docker_refused_is_an_error_naming_why(
@@ -577,9 +596,16 @@ def test_a_session_is_closed_when_reading_the_turn_raises(monkeypatch: pytest.Mo
 class FakeContainer:
     made: ClassVar[list[FakeContainer]] = []
 
-    def __init__(self, docker: str, image: str, label: str, runtime: str | None = None) -> None:
+    def __init__(
+        self,
+        docker: str,
+        image: str,
+        label: str,
+        runtime: str | None = None,
+        bounds: runtime_probe.ContainerBounds = runtime_probe.DEFAULT_SANDBOX_BOUNDS,
+    ) -> None:
         self.docker, self.image, self.label = docker, image, label
-        self.runtime = runtime
+        self.runtime, self.bounds = runtime, bounds
         self.id = "container-id"
         self.removed = threading.Event()
         FakeContainer.made.append(self)
@@ -615,6 +641,26 @@ def test_a_passing_probe_removes_its_container(
     (box,) = container
     assert (box.image, box.label) == ("agent-image:candidate", "probe=abc")
     assert box.removed.is_set()
+
+
+def test_the_probe_container_gets_the_runtime_and_bounds_the_probe_is_given(
+    container: list[FakeContainer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runtime_probe, "_turn", lambda *_: ProbeResult(True))
+    bounds = runtime_probe.sandbox_bounds(1024, 500)
+    result = probe_runtime(
+        docker="docker",
+        image="agent-image:candidate",
+        runtime_id="claude-code",
+        version=VERSION,
+        label="probe=abc",
+        timeout_s=5,
+        container_runtime="kata",
+        bounds=bounds,
+    )
+    assert result == ProbeResult(True)
+    (box,) = container
+    assert (box.runtime, box.bounds) == ("kata", bounds)
 
 
 def test_a_failed_preparation_is_the_verdict_and_no_turn_runs(

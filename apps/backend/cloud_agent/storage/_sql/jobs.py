@@ -58,16 +58,22 @@ THREAD_CONFIG_COLUMNS = (
 
 # Probe the unfinished-turn index before the latest-turn index: a cancelled
 # queued follow-up must not hide work that is still running earlier in the chat.
+#
+# By the conversation alone. Every turn carries its conversation's owner
+# (``fk_agent_jobs_thread_owner``), so the owner adds no condition, but
+# Postgres does not know that: given the owner too, it combined each probe
+# with the owner's own index and so read the ids of all the owner's turns for
+# every conversation it reported (50,000 for a heavy owner), whatever the plan.
 CONVERSATION_STATE_SQL = """
 COALESCE(
     (SELECT active.state FROM agent_jobs active
-     WHERE active.thread_id = j.thread_id AND active.user_id = j.user_id
+     WHERE active.thread_id = j.thread_id
        AND active.state IN ('queued', 'running')
      ORDER BY CASE WHEN active.state = 'running' THEN 0 ELSE 1 END, active.turn_no DESC
      LIMIT 1),
     (SELECT CASE WHEN latest.state = 'failed' THEN 'failed' ELSE 'idle' END
      FROM agent_jobs latest
-     WHERE latest.thread_id = j.thread_id AND latest.user_id = j.user_id
+     WHERE latest.thread_id = j.thread_id
      ORDER BY latest.turn_no DESC LIMIT 1)
 )"""
 

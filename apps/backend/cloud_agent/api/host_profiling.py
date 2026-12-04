@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -41,6 +41,9 @@ from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profiling.profiling_control_config import profiling_control_deployment
 from cloud_agent_shared.operation_profiling import MODE_ADMIN, profile_mode
+
+if TYPE_CHECKING:
+    from cloud_agent.application.profiling_control import PolicySnapshots
 
 logger = get_logger(__name__)
 
@@ -78,6 +81,7 @@ async def read_host_profiling_policy(
         host=host,
         reported=dict(inner) if isinstance(inner, Mapping) else reported,
         store=getattr(request.app.state, "storage", None),
+        snapshots=getattr(request.app.state, "host_policy_snapshots", None),
     )
 
 
@@ -86,6 +90,7 @@ async def build_policy_for_host(
     host: Mapping[str, Any],
     reported: Mapping[str, Any],
     store: Any,
+    snapshots: PolicySnapshots | None = None,
 ) -> dict[str, Any]:
     """Build the configuration answer for one host.
 
@@ -95,6 +100,9 @@ async def build_policy_for_host(
     runner applies it locally, and the page reports the configuration rather
     than a consensus. ``reported`` is accepted and ignored so a host written
     against the earlier shape keeps working; it is not trusted for anything.
+
+    ``snapshots`` is the read this process shares among the hosts that ask
+    within a second of each other (the main API's); without it, every ask reads.
     """
     now = datetime.now(UTC)
     mode = profile_mode()
@@ -115,7 +123,10 @@ async def build_policy_for_host(
     # Every runner asks every few seconds while a run is in force, so this is
     # the producers' read: the revision and the run, not the Admin card's sample
     # count, whose cost grows with every row the run has stored.
-    snapshot = await service.policy_snapshot(now=now)
+    if snapshots is None:
+        snapshot = await service.policy_snapshot(now=now)
+    else:
+        snapshot = await snapshots.read(service, now=now)
     run = snapshot.get("run") if snapshot.get("run_active") else None
     policy_run = None
     if mode == MODE_ADMIN and run is not None:

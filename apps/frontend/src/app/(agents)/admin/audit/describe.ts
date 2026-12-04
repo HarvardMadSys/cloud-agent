@@ -63,13 +63,16 @@ function settingChanges(
  * changes and the lease policy are applied before they are recorded.
  */
 const FIXED: Record<string, string> = {
+  'agent.database.backup.download': 'Downloaded a database backup',
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
   'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.connection.create': 'Added a server connection',
   'agent.compute.connection.update': 'Updated a server connection',
+  'agent.compute.connection.remove': 'Removed a server connection',
   'agent.compute.profile.create': 'Added a server setup',
+  'agent.compute.profile.remove': 'Removed a server setup',
   'agent.compute.cloudlab_autoscaling.set': 'Changed CloudLab autoscaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
   'agent.compute.allocation.rotate': 'Requested replacing a server',

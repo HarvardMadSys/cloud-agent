@@ -33,6 +33,7 @@ from cloud_agent.ports.change_wakes import (
     OWNER_CHANGES_CHANNEL,
     OwnerChange,
 )
+from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT, mirrors_answer
 from cloud_agent.storage.repositories import attempt_commands
 from cloud_agent.storage.repositories.attempt_commands import reports
 from cloud_agent.workers import change_wakes
@@ -52,6 +53,12 @@ EVENT_WRITERS = {
     "repositories/attempt_commands/claims.py": "test_job_event_notify.py",
     "repositories/attempt_commands/reaper.py": "test_job_event_notify.py",
     "repositories/sandbox_incidents.py": "test_sandbox_incidents_store.py",
+}
+#: Every module that queues an environment run, announcing it once its
+#: transaction has committed, and the dbtest module that shows it does.
+ENVIRONMENT_RUN_WRITERS = {
+    "repositories/environments/__init__.py": "test_environment_run_announcements.py",
+    "repositories/environment_snapshots.py": "test_environment_run_announcements.py",
 }
 
 
@@ -185,6 +192,24 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
     assert writers == set(EVENT_WRITERS)
 
 
+def test_every_module_that_queues_an_environment_run_announces_it():
+    """Idle hosts claim one when it is announced, and otherwise once a minute.
+
+    A new place that queues one belongs in ``ENVIRONMENT_RUN_WRITERS`` once it
+    announces the run after its commit, with a test that shows it does.
+    """
+    writers = set()
+    for path in STORAGE.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "INSERT INTO agent_environment_runs" in text:
+            relative = path.relative_to(STORAGE).as_posix()
+            writers.add(relative)
+            assert "self._wakes.committed(environment_runs=" in text, f"{relative} announces none"
+    assert writers == set(ENVIRONMENT_RUN_WRITERS)
+    for module in set(ENVIRONMENT_RUN_WRITERS.values()):
+        assert (STORAGE.parents[3] / "tests/integration/storage" / module).is_file()
+
+
 class _JoblessConnection:
     """A connection whose append is fenced and stored, but whose job read finds no row."""
 
@@ -234,3 +259,28 @@ async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(mo
         )
     assert not connection.committed
     assert wakes.job_events == [] and wakes.owner_changes == []
+
+
+def test_the_trigger_function_reads_the_setting_the_mirror_makes():
+    """``0139`` skips the row the mirror names; a different spelling brings the lock back."""
+    migration = (
+        Path(__file__).resolve().parents[2]
+        / "apps/backend/migrations/versions/0139_owner_wake_after_commit.py"
+    ).read_text(encoding="utf-8")
+    assert f"current_setting('{OWNER_WAKE_AFTER_COMMIT}', true)" in migration
+
+
+@pytest.mark.parametrize(
+    ("event_type", "payload", "mirrored"),
+    [
+        ("message", {"text": "Found it."}, True),
+        ("message", {"text": "  \n"}, False),
+        ("message", {"text": "From the child.", "parent_tool_use_id": "toolu_1"}, False),
+        ("message", {"text": "From the child.", "agent_thread_id": "agent_1"}, False),
+        ("message", None, False),
+        ("raw", {"text": "Found it."}, False),
+    ],
+)
+def test_only_the_main_agents_answer_moves_its_conversation(event_type, payload, mirrored):
+    """What the upload wakes the conversation's owner for, after its commit."""
+    assert mirrors_answer(event_type, payload) is mirrored

@@ -68,6 +68,35 @@ def protocol_lines(
         yield "".join(pending)
 
 
+def utf8_tail(text: str, limit: int = STDERR_TAIL_BYTES) -> str:
+    """The longest end of ``text`` that fits in ``limit`` UTF-8 bytes, as :class:`TextTail` counts.
+
+    Text that fits is returned as it is. A longer one is cut between two
+    characters, never through one. A ``limit`` of zero or less keeps nothing,
+    as ``TextTail(limit=0)`` keeps nothing.
+
+    A lone surrogate counts as one byte, the ``?`` that :class:`TextTail`
+    encodes it as. It is kept as is when the text fits, and when the last
+    ``limit`` characters do; only an end cut from the encoded bytes holds that
+    ``?`` in its place. A turn frame's JSON carries a surrogate as an escape,
+    which the runner reads back, so the runner's :class:`TextTail` is what
+    turns it into ``?``. Raw lines hold none anyway: :func:`text_chunks`
+    decodes with ``replace``.
+    """
+    if limit <= 0:
+        # Slicing from ``-0`` below would keep the whole text.
+        return ""
+    if len(text) * 4 <= limit:
+        # No character takes more than four bytes.
+        return text
+    # Every character takes at least one byte, so no more than ``limit`` fit.
+    end = text[-limit:]
+    encoded = end.encode("utf-8", "replace")
+    if len(encoded) <= limit:
+        return end
+    return encoded[-limit:].decode("utf-8", "ignore")
+
+
 class TextTail:
     """Keep at most a fixed number of encoded diagnostic bytes."""
 

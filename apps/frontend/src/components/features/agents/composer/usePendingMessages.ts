@@ -233,7 +233,9 @@ export function usePendingMessages({
   const waiting = messages.length > 0 || inFlight > 0;
   // While the owner's change stream flows, a change to this queue, to the
   // conversation (its pause), or to one of its turns is pushed and read at
-  // once; the clock is then only a backstop.
+  // once; the clock is then only a backstop. A stored answer bumps the
+  // conversation too, which changes nothing the queue shows: a message moved
+  // into the turn is pushed as a change to the queue.
   const pushLive = useAgentPushLive();
   const latestTurnActive = latestJobState === 'queued' || latestJobState === 'running';
   const interval = !threadId
@@ -251,7 +253,9 @@ export function usePendingMessages({
       if (
         change.resync ||
         change.queues.includes(threadId) ||
-        change.threads.some((thread) => thread.id === threadId) ||
+        change.threads.some(
+          (thread) => thread.id === threadId && !change.activityOnly.includes(thread.id),
+        ) ||
         change.jobs.some((job) => job.thread_id === threadId)
       )
         void refresh();

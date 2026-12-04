@@ -47,8 +47,12 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Lease one member while preserving sibling concurrency."""
         owner = self._context.require_shared_supervisor()
+        # A restore, or a new group started from an installation snapshot,
+        # loads its image in the archive service's one capture slot.
+        loads_image = body.restore is not None or body.environment_snapshot is not None
         try:
-            lease = await self._context.endpoint_calls.run(
+            lease = await self._context.endpoint_calls.run_on(
+                self._context.archive_pool if loads_image else None,
                 owner.acquire,
                 shared_spec(body),
                 thread_id=thread_id,

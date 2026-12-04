@@ -3,9 +3,9 @@
 from datetime import timedelta
 
 import pytest
-from tests.integration.storage.test_admin_observability import _safe_title
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import _seed_attempt, db as db, store as store
+from tests.support.admin_observability import safe_title as _safe_title
+from tests.support.agent_jobs import create_job as _create_job
+from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.usage import END, START
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
@@ -66,15 +66,17 @@ async def details(store, thread_id, filters=RunFilters(), cursor=None, limit=50)
     )
 
 
-async def test_multiple_turns_form_one_conversation_with_global_state_and_safe_title(db, store):
-    first = await seed(db, store, user_id="owner-one")
-    second = await seed(db, store, user_id="owner-two")
-    await _safe_title(db, store, first, "Generated title " + "x" * 200)
-    await turn(db, first, 2, state="failed")
-    latest = await turn(db, first, 3, model="model-b")
-    async with db.acquire() as conn:
+async def test_multiple_turns_form_one_conversation_with_global_state_and_safe_title(
+    ledger_db, ledger_store
+):
+    first = await seed(ledger_db, ledger_store, user_id="owner-one")
+    second = await seed(ledger_db, ledger_store, user_id="owner-two")
+    await _safe_title(ledger_db, ledger_store, first, "Generated title " + "x" * 200)
+    await turn(ledger_db, first, 2, state="failed")
+    latest = await turn(ledger_db, first, 3, model="model-b")
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", first["id"])
-    page = await listing(store)
+    page = await listing(ledger_store)
     assert len(page.conversations) == 2
     row = next(x for x in page.conversations if x.thread_id == first["thread_id"])
     assert row.turn_count == 3
@@ -87,11 +89,13 @@ async def test_multiple_turns_form_one_conversation_with_global_state_and_safe_t
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_matching_turn_filters_preserve_full_history_and_latest_model(db, store):
-    job = await seed(db, store, model="model-a")
-    matched = await turn(db, job, 2, model="model-a", state="failed")
-    latest = await turn(db, job, 3, model="model-b")
-    async with db.acquire() as conn:
+async def test_matching_turn_filters_preserve_full_history_and_latest_model(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, model="model-a")
+    matched = await turn(ledger_db, job, 2, model="model-a", state="failed")
+    latest = await turn(ledger_db, job, 3, model="model-b")
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET created_at = $2 WHERE id = $1",
             job["id"],
@@ -103,24 +107,24 @@ async def test_matching_turn_filters_preserve_full_history_and_latest_model(db, 
             START - timedelta(days=30),
         )
     filters = RunFilters(model="model-a", state="failed", user_id=job["user_id"], repo=job["repo"])
-    page = await listing(store, filters)
+    page = await listing(ledger_store, filters)
     assert len(page.conversations) == 1
     assert page.conversations[0].turn_count == 3
     assert page.conversations[0].latest_model == "model-b"
-    detail = await details(store, job["thread_id"], filters)
+    detail = await details(ledger_store, job["thread_id"], filters)
     assert [x.id for x in detail.turns] == [latest, matched, job["id"]]
     assert [x.matches_filters for x in detail.turns] == [False, True, False]
     assert "PRIVATE" not in detail.model_dump_json()
 
 
-async def test_equal_timestamp_pages_do_not_split_or_repeat_conversations(db, store):
-    jobs = [await seed(db, store, user_id=f"owner-{i}") for i in range(4)]
+async def test_equal_timestamp_pages_do_not_split_or_repeat_conversations(ledger_db, ledger_store):
+    jobs = [await seed(ledger_db, ledger_store, user_id=f"owner-{i}") for i in range(4)]
     for job in jobs:
-        await turn(db, job, 2)
+        await turn(ledger_db, job, 2)
     seen = []
     cursor = None
     while True:
-        page = await listing(store, cursor=cursor, limit=1)
+        page = await listing(ledger_store, cursor=cursor, limit=1)
         seen.extend(x.thread_id for x in page.conversations)
         if not page.next_cursor:
             break
@@ -132,48 +136,52 @@ async def test_equal_timestamp_pages_do_not_split_or_repeat_conversations(db, st
     assert seen == sorted([job["thread_id"] for job in jobs], reverse=True)
 
 
-async def test_turn_pages_include_inherited_history_and_ignore_newer_appends(db, store):
-    parent = await seed(db, store, user_id="parent-owner")
-    job = await seed(db, store)
-    inherited = await turn(db, job, 2, fork_source=parent["id"])
-    latest = await turn(db, job, 3)
-    first = await details(store, job["thread_id"], limit=1)
+async def test_turn_pages_include_inherited_history_and_ignore_newer_appends(
+    ledger_db, ledger_store
+):
+    parent = await seed(ledger_db, ledger_store, user_id="parent-owner")
+    job = await seed(ledger_db, ledger_store)
+    inherited = await turn(ledger_db, job, 2, fork_source=parent["id"])
+    latest = await turn(ledger_db, job, 3)
+    first = await details(ledger_store, job["thread_id"], limit=1)
     assert [x.id for x in first.turns] == [latest]
-    await turn(db, job, 4)
+    await turn(ledger_db, job, 4)
     cursor = decode_cursor(
         first.next_cursor,
         ConversationTurnsCursor,
         turns_scope(job["thread_id"], RunFilters(), START, END),
     )
-    second = await details(store, job["thread_id"], cursor=cursor)
+    second = await details(ledger_store, job["thread_id"], cursor=cursor)
     assert [x.id for x in second.turns] == [inherited, job["id"]]
     assert second.turns[0].fork_source_job_id == parent["id"]
     assert second.next_cursor is None
     assert second.conversation.turn_count == 4
 
 
-async def test_missing_empty_and_title_provenance(db, store):
-    assert await details(store, "missing") is None
-    assert (await listing(store)).conversations == []
-    job = await seed(db, store)
+async def test_missing_empty_and_title_provenance(ledger_db, ledger_store):
+    assert await details(ledger_store, "missing") is None
+    assert (await listing(ledger_store)).conversations == []
+    job = await seed(ledger_db, ledger_store)
     for source in ["fallback", "inherited"]:
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_threads SET title_source = $2, title = 'PRIVATE title' WHERE id = $1",
                 job["thread_id"],
                 source,
             )
-        assert (await listing(store)).conversations[0].title is None
-        assert (await details(store, job["thread_id"])).conversation.title is None
+        assert (await listing(ledger_store)).conversations[0].title is None
+        assert (await details(ledger_store, job["thread_id"])).conversation.title is None
 
 
-async def test_host_and_model_must_match_the_same_turn_without_attempt_duplicates(db, store):
-    job = await seed(db, store, model="model-a")
-    sibling = await turn(db, job, 2, model="model-b")
-    _, first = await _seed_attempt(db, store, job=job)
-    _, retry = await _seed_attempt(db, store, job=job, attempt_no=2)
-    _, other = await _seed_attempt(db, store, job={**job, "id": sibling})
-    async with db.acquire() as conn:
+async def test_host_and_model_must_match_the_same_turn_without_attempt_duplicates(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store, model="model-a")
+    sibling = await turn(ledger_db, job, 2, model="model-b")
+    _, first = await _seed_attempt(ledger_db, ledger_store, job=job)
+    _, retry = await _seed_attempt(ledger_db, ledger_store, job=job, attempt_no=2)
+    _, other = await _seed_attempt(ledger_db, ledger_store, job={**job, "id": sibling})
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_runner_hosts (host, first_seen_at, last_seen_at)
                VALUES ('host-a', NOW(), NOW()), ('host-b', NOW(), NOW())"""
@@ -183,23 +191,27 @@ async def test_host_and_model_must_match_the_same_turn_without_attempt_duplicate
             [first, retry],
         )
         await conn.execute("UPDATE agent_attempts SET host_id = 'host-b' WHERE id = $1", other)
-    assert (await listing(store, RunFilters(model="model-a", host="host-b"))).conversations == []
-    matching = await listing(store, RunFilters(model="model-a", host="host-a"))
+    assert (
+        await listing(ledger_store, RunFilters(model="model-a", host="host-b"))
+    ).conversations == []
+    matching = await listing(ledger_store, RunFilters(model="model-a", host="host-a"))
     assert len(matching.conversations) == 1
-    detail = await details(store, job["thread_id"], RunFilters(host="host-a"))
+    detail = await details(ledger_store, job["thread_id"], RunFilters(host="host-a"))
     assert [x.matches_filters for x in detail.turns] == [False, True]
 
 
-async def test_window_end_is_exclusive_and_idle_does_not_mean_conversation_completed(db, store):
-    job = await seed(db, store)
-    outside = await turn(db, job, 2)
-    async with db.acquire() as conn:
+async def test_window_end_is_exclusive_and_idle_does_not_mean_conversation_completed(
+    ledger_db, ledger_store
+):
+    job = await seed(ledger_db, ledger_store)
+    outside = await turn(ledger_db, job, 2)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1 WHERE id = $1",
             job["id"],
         )
         await conn.execute("UPDATE agent_jobs SET created_at = $2 WHERE id = $1", outside, END)
-    row = (await listing(store)).conversations[0]
+    row = (await listing(ledger_store)).conversations[0]
     assert row.turn_count == 2
     assert row.last_matching_turn_at == START  # The turn created at END is outside.
     assert row.state == "idle"

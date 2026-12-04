@@ -77,6 +77,30 @@ DEFAULT_HEARTBEAT_INTERVAL_S = 30.0
 #: A heartbeat is a small write; something is wrong long before this expires.
 _TIMEOUT_S = 15.0
 
+#: Each beat keeps up to one part in this many of its room and of its rows for
+#: stopped retained groups, so that running groups filling a beat cannot keep
+#: them off it for good. Running groups give it up only when they would leave
+#: less, and then take turns among themselves in the rest. The floor (84 KB of
+#: an 8 MiB body) helps only a stopped row smaller than itself: a larger one
+#: needs dozens of incidents near their size limit (at most 256 of up to 1.1 KB),
+#: still goes whenever running groups leave it room, and is logged while it
+#: waits, so the floor stays small and running groups keep their room.
+STOPPED_FLOOR_SHARE = 100
+
+#: A stopped row crowded out of the room running groups leave, or beats that
+#: carry no stopped group while some wait, is logged once it has lasted this
+#: many beats in a row (five minutes at the 30 s interval), and again only after
+#: as many beats without it. Running groups taking turns move that room from
+#: beat to beat, so a row on its edge would otherwise be logged at each crossing.
+UNFIT_STEADY_BEATS = 10
+
+#: Every this many beats one is full: it carries each group's checkpoint
+#: receipt, those the control plane said it holds included, so that a receipt
+#: left out rests on that word for at most this many beats (five minutes at the
+#: 30 s interval). So is the first beat after a start, after a beat that was not
+#: answered, and after the control plane restarted.
+FULL_BEAT_EVERY = 10
+
 #: How often the deployment readiness marker is re-read while waiting for the
 #: next scheduled beat. It is a small file on a local mount and it changes at
 #: most twice per deployment; the poll exists so a rollout does not have to
@@ -122,6 +146,36 @@ class HostRemoved(EnrollmentError):
 
 
 @dataclass
+class _Steady:
+    """Conditions logged once they last :data:`UNFIT_STEADY_BEATS` beats in a row."""
+
+    #: Each condition not logged yet, and the beats in a row it has held.
+    holding: dict[str, int] = field(default_factory=dict)
+    #: Each condition logged, and the beats in a row it has been absent.
+    logged: dict[str, int] = field(default_factory=dict)
+
+    def update(self, present: list[str]) -> list[str]:
+        """Count one beat in which ``present`` hold; return those that have now lasted."""
+        started = []
+        for key in dict.fromkeys(present):
+            if key in self.logged:
+                self.logged[key] = 0
+            elif (beats := self.holding.get(key, 0) + 1) < UNFIT_STEADY_BEATS:
+                self.holding[key] = beats
+            else:
+                self.holding.pop(key, None)
+                self.logged[key] = 0
+                started.append(key)
+        current = set(present)
+        self.holding = {key: beats for key, beats in self.holding.items() if key in current}
+        for key in [key for key in self.logged if key not in current]:
+            self.logged[key] += 1
+            if self.logged[key] >= UNFIT_STEADY_BEATS:
+                del self.logged[key]
+        return started
+
+
+@dataclass
 class HostIdentity:
     """What this machine is in the pool, and what it authenticates with."""
 
@@ -160,8 +214,26 @@ class HostIdentity:
     #: last. ``None`` while every group fits in each beat.
     retained_resume_after: str | None = None
     #: The same for running groups, which every beat carries first: set only
-    #: while running groups alone do not fit in one beat.
+    #: while running groups do not fit in what a beat leaves past the stopped
+    #: groups' floor (:data:`STOPPED_FLOOR_SHARE`).
     running_resume_after: str | None = None
+    #: What beats last logged of the groups they could not carry: the sandbox
+    #: ids too large for any beat, logged again when they change; and, once each
+    #: lasts (:class:`_Steady`), the stopped rows larger than the room running
+    #: groups left and beats that carried no stopped group while some waited.
+    oversized_logged: frozenset[str] = frozenset()
+    crowded_out: _Steady = field(default_factory=_Steady)
+    starved: _Steady = field(default_factory=_Steady)
+    #: The checkpoint receipts, by id, that answers since the last full beat
+    #: said the control plane holds from this host: beats leave them out until
+    #: the next full one (:data:`FULL_BEAT_EVERY`).
+    checkpoints_held: frozenset[str] = frozenset()
+    #: How many more beats may leave held receipts out before one is full; at
+    #: zero, as on a start and after a beat that was not answered, the next is.
+    partial_beats_left: int = 0
+    #: The control-plane process the last answer came from; a different one
+    #: makes the next beat full.
+    control_plane_instance: str | None = None
 
 
 def credential_path() -> Path:
@@ -243,6 +315,12 @@ class _RetainedFit:
     running_resume_after: str | None
     #: The sandbox id and encoded size of each row larger than a whole beat.
     oversized: list[tuple[str, int]]
+    #: The bytes running groups left this beat for stopped groups.
+    left: int = 0
+    #: The sandbox id and encoded size of each stopped row larger than ``left``.
+    crowded: list[tuple[str, int]] = field(default_factory=list)
+    #: Stopped groups waited, and the beat carried none of them.
+    starved: bool = False
 
 
 def _rotate(
@@ -257,9 +335,18 @@ def _rotate(
     """As many ``candidates`` as fit in ``room`` bytes and ``count`` rows, and where to resume.
 
     Taken in sandbox-id order from the first after ``resume_after`` and round
-    again, so each is taken within as many rounds as the candidates fill, as
-    groups come and go. The next round resumes after the last one taken; after
-    ``resume_after`` again when none fits, ``""`` (before every id) if unset.
+    again; one too large for the room left is passed over for smaller ones
+    behind it. The next round resumes after the last one taken, or, when one
+    that fits ``room`` on its own was passed over, just before the first such,
+    so that it leads that round. Each round takes its first candidate that
+    fits its room on its own, and the next starts past it, but never past a
+    waiting candidate that fits. So a candidate that fits the room of every
+    round it waits through is taken within as many rounds as candidates are
+    ahead of it, those that come meanwhile included. The room may differ from
+    round to round (stopped groups get what running ones leave); for stopped
+    groups that covers every row no larger than their floor, and a row that
+    fits only some rounds' room has no such bound. After ``resume_after`` again
+    when none is taken, ``""`` (before every id) if unset.
     """
     order = sorted(candidates, key=lambda index: str(rows[index].get("sandbox_id")))
     if resume_after is not None:
@@ -274,13 +361,22 @@ def _rotate(
         order = order[start:] + order[:start]
     taken: list[int] = []
     used = 0
+    previous = resume_after or ""
+    leads_next: str | None = None
     for index in order:
-        if len(taken) == count or used + sizes[index] > room:
+        if len(taken) == count:
             break
-        taken.append(index)
-        used += sizes[index]
+        if used + sizes[index] <= room:
+            taken.append(index)
+            used += sizes[index]
+        elif leads_next is None and sizes[index] <= room:
+            # Resuming past it could pass it over on every round.
+            leads_next = previous
+        previous = str(rows[index].get("sandbox_id"))
     if not taken:
         return taken, resume_after or ""
+    if leads_next is not None:
+        return taken, leads_next
     return taken, str(rows[taken[-1]].get("sandbox_id"))
 
 
@@ -297,11 +393,16 @@ def _fit_retained(
     nowhere. Otherwise every running group, and stopped ones in the room left
     in turn (:func:`_rotate`): the control plane renews a live member's
     residency only from a beat that carries its group, and never once the
-    lease has lapsed, however many stopped groups wait. Only when running
-    groups alone do not fit do they take turns, and stopped groups wait. The
+    lease has lapsed, however many stopped groups wait. Stopped groups still
+    keep a floor of each beat (:data:`STOPPED_FLOOR_SHARE`), or running groups
+    filling every beat would keep them off for good; running groups that do
+    not fit in what the floor leaves take turns among themselves, and each is
+    still carried at least every other beat while they fit a whole one. The
     control plane never reads an omitted group as gone. A row larger than a
     whole beat is never carried, and does not keep the others from fitting;
-    none comes near, since a group's members and incidents are bounded.
+    none comes near, since a group's members and incidents are bounded. A
+    stopped row larger than the room the running groups leave waits until
+    they leave it room, and the smaller ones behind it go on meanwhile.
     """
     sizes = [len(_encode(row)) + 1 for row in rows]  # each with its comma
     fits = [index for index, size in enumerate(sizes) if size <= room]
@@ -314,26 +415,51 @@ def _fit_retained(
         return _RetainedFit([rows[index] for index in fits], None, None, oversized)
     running = [index for index in fits if rows[index].get("running") is True]
     stopped = [index for index in fits if rows[index].get("running") is not True]
-    used = sum(sizes[index] for index in running)
-    if len(running) > HEARTBEAT_RETAINED_MAX_ITEMS or used > room:
-        taken, after = _rotate(
+    # The stopped groups' floor, never more than they could use, nor so much
+    # that a running row could no longer fit a beat at all.
+    floor_rows = min(len(stopped), max(1, HEARTBEAT_RETAINED_MAX_ITEMS // STOPPED_FLOOR_SHARE))
+    floor_bytes = min(
+        room // STOPPED_FLOOR_SHARE,
+        sum(sizes[index] for index in stopped),
+        room - max((sizes[index] for index in running), default=0),
+    )
+    share_rows = HEARTBEAT_RETAINED_MAX_ITEMS - floor_rows
+    running_after = None
+    if len(running) > share_rows or sum(sizes[index] for index in running) > room - floor_bytes:
+        running, running_after = _rotate(
             rows,
             running,
             sizes,
-            room=room,
-            count=HEARTBEAT_RETAINED_MAX_ITEMS,
+            room=room - floor_bytes,
+            count=share_rows,
             resume_after=running_resume_after,
         )
-        return _RetainedFit([rows[index] for index in taken], resume_after, after, oversized)
-    taken, after = _rotate(
-        rows,
-        stopped,
-        sizes,
-        room=room - used,
-        count=HEARTBEAT_RETAINED_MAX_ITEMS - len(running),
-        resume_after=resume_after,
+    left = room - sum(sizes[index] for index in running)
+    taken, after = (
+        _rotate(
+            rows,
+            stopped,
+            sizes,
+            room=left,
+            count=HEARTBEAT_RETAINED_MAX_ITEMS - len(running),
+            resume_after=resume_after,
+        )
+        if stopped
+        else ([], resume_after)
     )
-    return _RetainedFit([rows[index] for index in running + taken], after, None, oversized)
+    return _RetainedFit(
+        [rows[index] for index in running + taken],
+        after,
+        running_after,
+        oversized,
+        left=left,
+        crowded=[
+            (str(rows[index].get("sandbox_id")), sizes[index])
+            for index in stopped
+            if sizes[index] > left
+        ],
+        starved=bool(stopped) and not taken,
+    )
 
 
 def _fit_beat(
@@ -357,17 +483,7 @@ def _fit_beat(
         resume_after=identity.retained_resume_after,
         running_resume_after=identity.running_resume_after,
     )
-    for sandbox_id, size in fit.oversized:
-        # Never carried: the control plane cannot hear of this group.
-        logger.warning(
-            "agent_host_heartbeat_row_too_large",
-            extra={
-                "event": "agent_host_heartbeat_row_too_large",
-                "sandbox_id": sandbox_id,
-                "bytes": size,
-                "room": room,
-            },
-        )
+    _log_unfit(identity, fit, room)
     for event, before, after in (
         ("agent_host_heartbeat_split", identity.retained_resume_after, fit.resume_after),
         (
@@ -386,6 +502,109 @@ def _fit_beat(
         # Its incidents are forgotten only on this beat's answer (settle).
         incident_relay.carry(row)
     return fit
+
+
+def _receipt_id(row: dict[str, Any]) -> str | None:
+    """The id of the checkpoint receipt ``row`` carries, if it carries one."""
+    checkpoint = row.get("checkpoint")
+    if isinstance(checkpoint, dict) and isinstance(checkpoint.get("checkpoint_id"), str):
+        return checkpoint["checkpoint_id"]
+    return None
+
+
+def _without_held(
+    rows: list[dict[str, Any]] | None, held: frozenset[str]
+) -> list[dict[str, Any]] | None:
+    """``rows`` with each checkpoint receipt the control plane holds sent as null.
+
+    A null receipt is nothing to record: the control plane never reads it as
+    the receipt being gone or changed.
+    """
+    if rows is None or not held:
+        return rows
+    return [{**row, "checkpoint": None} if _receipt_id(row) in held else row for row in rows]
+
+
+def _hold_receipts(
+    identity: HostIdentity,
+    answer: dict[str, Any],
+    fit: _RetainedFit | None,
+    listed: list[dict[str, Any]] | None,
+    *,
+    full: bool,
+    held: frozenset[str],
+    left: int,
+) -> None:
+    """Keep what an answered beat says the control plane holds, and count down to a full beat.
+
+    The answer can hold only receipts the beat carried. One held before stays
+    held while its group still lists it, until a full beat, whose answer alone
+    says what is held after it. A beat that listed no groups (not observed)
+    changes neither. An answer from another control-plane process than the
+    last makes the next beat full.
+    """
+    if fit is None or listed is None:
+        identity.checkpoints_held, identity.partial_beats_left = held, left
+    else:
+        carried = {receipt for row in fit.rows if (receipt := _receipt_id(row)) is not None}
+        named = answer.get("checkpoints_held")
+        acknowledged = carried.intersection(
+            item for item in (named if isinstance(named, list) else ()) if isinstance(item, str)
+        )
+        kept = frozenset() if full else held.intersection(_receipt_id(row) for row in listed)
+        identity.checkpoints_held = kept.union(acknowledged)
+        identity.partial_beats_left = FULL_BEAT_EVERY - 1 if full else left - 1
+    instance = answer.get("control_plane_instance")
+    if not isinstance(instance, str) or identity.control_plane_instance not in (None, instance):
+        identity.partial_beats_left = 0
+    identity.control_plane_instance = instance if isinstance(instance, str) else None
+
+
+def _log_unfit(identity: HostIdentity, fit: _RetainedFit, room: int) -> None:
+    """Log the groups beats cannot carry when that is news, not on every beat.
+
+    Rows too large for any beat are logged when their set changes. A stopped
+    row larger than the room running groups leave, and beats that carry no
+    stopped group, are logged once they last (:data:`UNFIT_STEADY_BEATS`): that
+    room moves from beat to beat while running groups take turns. What was
+    logged moves with the log, answered beat or not: it describes the groups,
+    not how far the beats have got.
+    """
+    oversized = frozenset(sandbox_id for sandbox_id, _ in fit.oversized)
+    if oversized != identity.oversized_logged:
+        # Never carried: the control plane cannot hear of these groups.
+        for sandbox_id, size in fit.oversized:
+            logger.warning(
+                "agent_host_heartbeat_row_too_large",
+                extra={
+                    "event": "agent_host_heartbeat_row_too_large",
+                    "sandbox_id": sandbox_id,
+                    "bytes": size,
+                    "room": room,
+                },
+            )
+    identity.oversized_logged = oversized
+    # Not carried while running groups leave them less room than they need.
+    sizes = dict(fit.crowded)
+    for sandbox_id in identity.crowded_out.update(list(sizes)):
+        logger.warning(
+            "agent_host_heartbeat_row_crowded_out",
+            extra={
+                "event": "agent_host_heartbeat_row_crowded_out",
+                "sandbox_id": sandbox_id,
+                "bytes": sizes[sandbox_id],
+                "room": fit.left,
+            },
+        )
+    if identity.starved.update(["stopped"] if fit.starved else []):
+        logger.warning(
+            "agent_host_heartbeat_stopped_starved",
+            extra={
+                "event": "agent_host_heartbeat_stopped_starved",
+                "waiting": len(fit.crowded),
+                "room": fit.left,
+            },
+        )
 
 
 def _post(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
@@ -566,6 +785,8 @@ def heartbeat(
     as fit in the host request body limit, every running group first, and the
     next beats carry the rest, so a host with many groups is never refused for
     the size of its beat and a live member's residency is renewed on every beat.
+    A group's checkpoint receipt is sent as null once an answer says the
+    control plane holds it, until the next full beat (:data:`FULL_BEAT_EVERY`).
     """
     body: dict[str, Any] = {
         "slots_total": slots_total,
@@ -591,7 +812,13 @@ def heartbeat(
         "config_reports": config_reports,
         "physical_host": os.environ.get("AGENT_PHYSICAL_HOST", "").strip() or None,
     }
-    fit = _fit_beat(body, retained_sandboxes, identity)
+    full = identity.partial_beats_left <= 0
+    held, left = identity.checkpoints_held, identity.partial_beats_left
+    fit = _fit_beat(
+        body, _without_held(retained_sandboxes, frozenset() if full else held), identity
+    )
+    # Until an answer says otherwise: a beat that is not answered makes the next one full.
+    identity.checkpoints_held, identity.partial_beats_left = frozenset(), 0
     answer = _post(
         f"{base_url.rstrip('/')}/v1/agent/host/heartbeat", body, bearer=identity.credential
     )
@@ -646,6 +873,7 @@ def heartbeat(
     identity.sandbox_archive_settings = archive_settings
     identity.runtime_downloads = [item for item in targets if isinstance(item, dict)]
     identity.runtime_registry_url = registry
+    _hold_receipts(identity, answer, fit, retained_sandboxes, full=full, held=held, left=left)
     return identity
 
 
