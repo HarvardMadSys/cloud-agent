@@ -1,7 +1,9 @@
 // Authenticated streams use fetchWithAuth and ReadableStream. Global event
 // IDs let reconnects resume after the last received event without losing history.
 // The control plane ends each owner SSE stream within a fixed cap (15 minutes),
-// so a job that outlives one connection is normal, not exceptional.
+// so a job that outlives one connection is normal, not exceptional. A
+// connection that goes quiet, not even a keepalive arriving, is given up and
+// replaced (`streamWatchdog.ts`).
 import {
   reportJobStreamClosed,
   reportJobStreamEvent,
@@ -9,6 +11,7 @@ import {
 } from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
+import { watchConnection } from '../streamWatchdog';
 import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
 
@@ -150,20 +153,23 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
   while (!finished) {
     if (opts.signal?.aborted) return;
 
+    const connection = watchConnection(opts.signal);
     let resp: Response;
     try {
       resp = await fetchWithAuth(
         API_BASE,
         `/v1/agent/jobs/${encodeURIComponent(jobId)}/stream?after=${cursor}`,
-        { headers: { Accept: 'text/event-stream' }, signal: opts.signal },
+        { headers: { Accept: 'text/event-stream' }, signal: connection.signal },
       );
     } catch (err) {
+      connection.close();
       if (opts.signal?.aborted) return;
       opts.onError?.(err);
       return;
     }
 
     if (!resp.ok || !resp.body) {
+      connection.close();
       // Refused. Whoever opened the stream decides when to open it again, so
       // the error says what the server answered and how long it asked for.
       await jsonOrThrow(resp).catch((err: unknown) =>
@@ -183,7 +189,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
     try {
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await connection.read(reader);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
 
@@ -222,11 +228,13 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
       }
     } catch (err) {
       if (opts.signal?.aborted) return;
-      // A connection dropped mid-stream: report it, then reconnect from the
-      // cursor below. The server's stream cap ends a stream cleanly instead,
-      // through `done` above.
+      // A connection dropped mid-stream, or went quiet and its watchdog gave
+      // it up (a `StreamIdleError`): report it, then reconnect from the cursor
+      // below. The server's stream cap ends a stream cleanly instead, through
+      // `done` above.
       opts.onError?.(err);
     } finally {
+      connection.close();
       reportJobStreamClosed(jobId);
       try {
         await reader.cancel();
