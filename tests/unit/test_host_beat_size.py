@@ -237,6 +237,11 @@ def control_plane(monkeypatch: pytest.MonkeyPatch):
 
 
 def _beat(identity: enrollment.HostIdentity, rows: list[dict[str, Any]]) -> None:
+    """One full beat: it carries every receipt, held or not, so it is the largest a host sends.
+
+    What other beats leave out is pinned in ``test_host_beat_receipts.py``.
+    """
+    identity.partial_beats_left = 0
     enrollment.heartbeat(base_url="http://testserver", identity=identity, retained_sandboxes=rows)
 
 

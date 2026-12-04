@@ -208,7 +208,14 @@ class RetainedSandboxBeat(BaseModel):
     members: list[HeartbeatMember] = Field(default_factory=list, max_length=128)
     resource_usage: SandboxResourceSample | None = None
     terminal_count: StrictInt | None = Field(None, ge=0, le=4096)
-    checkpoint: SandboxCheckpointBeat | None = None
+    checkpoint: SandboxCheckpointBeat | None = Field(
+        None,
+        description=(
+            "The group's latest checkpoint receipt. Null when the host has none, "
+            "or leaves out one an answer named in `checkpoints_held`, until its "
+            "next full beat. Null is never read as the receipt being gone or changed."
+        ),
+    )
     #: What went wrong in this sandbox since the host's rows were last confirmed
     #: (``cloud_agent_shared.sandbox_incidents``).
     incidents: list[SandboxIncident] = Field(default_factory=list)
@@ -583,5 +590,23 @@ class HostHeartbeatResponse(BaseModel):
         description=(
             "`accepted` when every sandbox incident this beat carried is stored: "
             "the host forgets those rows only then. Null when one could not be stored."
+        ),
+    )
+    checkpoints_held: list[str] = Field(
+        default_factory=list,
+        max_length=HEARTBEAT_RETAINED_MAX_ITEMS,
+        description=(
+            "The ids of the checkpoint receipts this beat carried that are recorded "
+            "from this host. The host leaves a held receipt out of its beats until "
+            "its next full beat, which carries every receipt again."
+        ),
+    )
+    control_plane_instance: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Names the control-plane process that answered. When it changes, the "
+            "host's next beat is full."
         ),
     )
