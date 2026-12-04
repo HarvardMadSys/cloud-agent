@@ -4,8 +4,8 @@ Off until an administrator turns on **Allow database backup download** under
 Database tools. Each download runs ``pg_dump`` in its custom format against the
 database ``AGENT_DATABASE_URL`` names and streams the result to the browser, so
 nothing is written to the control plane's disk. The password travels in
-``PGPASSWORD``, never on ``pg_dump``'s command line, and the process gets the
-``PG*`` variables and ``PATH`` alone, not the control plane's secrets.
+``PGPASSWORD``, never on ``pg_dump``'s command line, and the process gets
+``PATH`` and its own ``PG*`` settings alone, not the control plane's secrets.
 
 The dump holds every account, conversation and setting; saved secrets stay
 encrypted under the settings root key, which this route never returns. One
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SETTING = "database_backup_download"
-AUDIT_ACTION = "agent.database.backup.download"
 PG_DUMP = "pg_dump"
 _DATABASE_URL = "AGENT_DATABASE_URL"
 _CHUNK_BYTES = 64 * 1024
@@ -101,11 +100,13 @@ def dump_connection(dsn: str) -> tuple[str, str | None]:
 
 
 def _environment(password: str | None) -> dict[str, str]:
-    environment = {name: value for name, value in os.environ.items() if name.startswith("PG")}
-    environment.pop("PGPASSWORD", None)
-    environment["PATH"] = os.environ.get("PATH", os.defpath)
-    environment.setdefault("PGCONNECT_TIMEOUT", "10")
-    environment["PGAPPNAME"] = "cloud-agent-backup"
+    # TLS and other connection options travel in the URI's query, as the
+    # service's own connection takes them.
+    environment = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "PGCONNECT_TIMEOUT": "10",
+        "PGAPPNAME": "cloud-agent-backup",
+    }
     if password is not None:
         environment["PGPASSWORD"] = password
     return environment
@@ -180,7 +181,12 @@ async def download_database_backup(
 
     async def audit(success: bool, size: int) -> None:
         await log_admin_action(
-            store, client_ip, AUDIT_ACTION, details={"bytes": size}, actor_id=admin, success=success
+            store,
+            client_ip,
+            "agent.database.backup.download",
+            details={"bytes": size},
+            actor_id=admin,
+            success=success,
         )
 
     _running = True

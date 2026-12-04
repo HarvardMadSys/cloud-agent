@@ -280,6 +280,7 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
 
     assert response.status_code == 200
     assert set(trail.calls[0]["actions"]) == {
+        "agent.database.backup.download",
         "agent.database.pgadmin.open",
         "agent.database.query",
         "agent.run.event_content.read",
