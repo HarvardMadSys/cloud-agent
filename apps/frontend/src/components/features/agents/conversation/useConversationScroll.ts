@@ -37,9 +37,10 @@ import {
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const BOTTOM_EPSILON_PX = 2;
 /**
- * How long after a wheel, touch, drag or scroll key a scroll event still counts
- * as the reader's own. Long enough to cover momentum, short enough that a
- * layout-driven scroll is never mistaken for a reader arriving at the end.
+ * How long after a wheel, touch, drag or scroll key, or after the latest step
+ * of the scroll it started, a scroll event still counts as the reader's own.
+ * Long enough to bridge the steps of a fling, short enough that a layout-driven
+ * scroll is never mistaken for a reader arriving at the end.
  */
 const GESTURE_WINDOW_MS = 500;
 
@@ -90,37 +91,6 @@ interface ConversationScroll {
   followLatest: () => void;
   /** Hold the current position as a reading position, whatever it was before. */
   holdReading: () => void;
-}
-
-/** Which attempt the transcript is showing, and for which turn. */
-interface AttemptSelection {
-  jobId: string;
-  /** Display number of the selected attempt; 0 means "every attempt". */
-  attemptNo: number;
-}
-
-/**
- * Whether a change of attempt should hold the reader's position.
- *
- * Only the reader choosing an older run is a reading position. The selection
- * also moves on its own — a queued turn starts and gains its first attempt, a
- * retry arrives and becomes the live one — and that must not stop the newest
- * output from being followed, which is what counting every change did.
- */
-export function shouldHoldReading(
-  previous: AttemptSelection,
-  next: AttemptSelection,
-  /** Attempt the reader last asked for, or null if they never chose one. */
-  chosenAttemptNo: number | null,
-  /** Display number of the newest attempt; 0 when the turn has none yet. */
-  liveAttemptNo: number,
-): boolean {
-  if (previous.jobId !== next.jobId) return false;
-  if (previous.attemptNo === next.attemptNo) return false;
-  // Not something the reader asked for: the turn moved on by itself.
-  if (chosenAttemptNo !== next.attemptNo) return false;
-  // Asking for the newest run is not settling on a fixed older one.
-  return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
 }
 
 /**
@@ -222,9 +192,11 @@ export function useConversationScroll({
   const liveEndRef = useRef<LiveEnd | null>(null);
   const generationRef = useRef(0);
   const frameRef = useRef<number | null>(null);
-  const lastGestureAtRef = useRef(0);
+  const lastGestureAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** Set by every write this hook makes, consumed by the scroll event it causes. */
   const wroteScrollRef = useRef(false);
+  /** The offset when this hook last looked or wrote, before anything since. */
+  const lastScrollTopRef = useRef(0);
   const lastContentHeightRef = useRef(0);
   const lastClientHeightRef = useRef(0);
   const lastWidthRef = useRef(0);
@@ -326,6 +298,7 @@ export function useConversationScroll({
     if (Math.abs(target.scrollTop - top) < 1) return;
     wroteScrollRef.current = true;
     applyScrollTop(target, top);
+    lastScrollTopRef.current = target.scrollTop;
   }, []);
 
   const publishViewport = useCallback((next: ViewportMetrics) => {
@@ -397,11 +370,11 @@ export function useConversationScroll({
         lastContentHeightRef.current,
         lastClientHeightRef.current,
       );
-      // Shrinking content clamps scrollTop before this runs (for example,
-      // hiding the back-to-bottom control in the sticky composer). Reaching
-      // that new maximum still means the reader is at the end.
-      const wasAtEnd =
-        target.scrollTop >= Math.min(previousMaxScroll, maxScroll) - BOTTOM_EPSILON_PX;
+      // So is the offset: shrinking content clamps scrollTop before this runs,
+      // even for a single frame (a stored turn mounting at its guessed size).
+      // Reaching the new maximum still means the reader is at the end.
+      const before = Math.max(target.scrollTop, lastScrollTopRef.current);
+      const wasAtEnd = before >= Math.min(previousMaxScroll, maxScroll) - BOTTOM_EPSILON_PX;
       // Growth that came from a reflow, or from the composer itself, is not
       // something the reader has not been shown. The composer is a sibling of
       // the rows inside the same scroller, so its height has to be excluded by
@@ -440,6 +413,7 @@ export function useConversationScroll({
         if (grew && grewAtLiveEnd(liveEndRef.current, liveEnd)) setHasNewContent(true);
         liveEndRef.current = liveEnd;
       }
+      lastScrollTopRef.current = target.scrollTop;
     },
     [enterMode, measureComposerOcclusion, readGeometry, restoreReadingPosition, writeScrollTop],
   );
@@ -451,8 +425,17 @@ export function useConversationScroll({
       const { scrollHeight, clientHeight } = target;
       const seenHeight = scrollHeight === lastContentHeightRef.current;
       if (seenHeight && clientHeight === lastClientHeightRef.current) return;
-      // The cached rows are the layout the reader last saw, so their latest
-      // scroll is anchored there, then held in the new one.
+      const moved = Math.abs(target.scrollTop - lastScrollTopRef.current) >= 1;
+      if (moved && performance.now() - lastGestureAtRef.current >= GESTURE_WINDOW_MS) {
+        // Not the reader's hand: focus, find in page or assistive technology
+        // laid a stored turn out and scrolled to it in one task, so the offset
+        // is already in the new layout. Where it landed is the reading position:
+        // `sync` measures it afresh and judges the end against the new page.
+        geometryStaleRef.current = true;
+        return;
+      }
+      // The reader's own scroll moved through the layout they last saw, so it
+      // is anchored in the cached rows, then held in the new layout.
       const seen = geometryRef.current;
       if (modeRef.current !== 'following' && seen !== null && !geometryStaleRef.current) {
         const { readingHeight } = viewportRef.current;
@@ -520,6 +503,7 @@ export function useConversationScroll({
       }
       lastContentHeightRef.current = target.scrollHeight;
       lastClientHeightRef.current = target.clientHeight;
+      lastScrollTopRef.current = target.scrollTop;
     },
     [
       absorbUnseenLayout,
@@ -546,7 +530,9 @@ export function useConversationScroll({
   const resetForConversation = useCallback(() => {
     geometryRef.current = null;
     readingAnchorRef.current = null;
+    liveEndRef.current = null;
     lastContentHeightRef.current = 0;
+    lastScrollTopRef.current = 0;
     landAtEndRef.current = true;
     generationRef.current += 1;
     setUnavailableKey(null);
@@ -706,7 +692,11 @@ export function useConversationScroll({
       // The hook's own compensation and jumps are not the reader moving.
       const ours = wroteScrollRef.current;
       wroteScrollRef.current = false;
-      const gesture = !ours && performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
+      const now = performance.now();
+      const gesture = !ours && now - lastGestureAtRef.current < GESTURE_WINDOW_MS;
+      // A fling or a dragged scrollbar moves on after the hand's last event.
+      // While it keeps moving, every step is still the reader's.
+      if (gesture) lastGestureAtRef.current = now;
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
       const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
       if (gesture) {

@@ -27,38 +27,54 @@ import { OutcomeCard } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
- * A stored turn no longer changes, so the browser may skip laying it out while
- * it is far from the view. It then keeps the size it last had on screen, or a
- * guess before it is first shown. Find in page, focus and assistive technology
- * still reach it; `useConversationScroll` holds the reader still while it takes
- * its real size.
+ * Every stored turn. Its size is remembered whenever it is laid out
+ * (`contain-intrinsic-size: auto`), for when the browser skips it (below).
  *
- * Containment keeps the first and last children's margins inside the turn, no
- * longer merged with the neighbouring turns'. The turn carries them itself (the
- * prompt's 12px above, the run link's 16px below), so the turns sit where they
- * did and a jump still lands on the prompt. The clip margin keeps focus rings at
- * the turn's edges whole.
+ * A turn the browser may skip is contained, which keeps its children's margins
+ * from merging with the neighbouring turns'. So every turn carries the 16px
+ * below itself (the run link's), and the opening's own top margin is dropped,
+ * since it only ever merged into that gap. The first turn keeps its opening's
+ * margin, which had no neighbour to merge with. Every row sits where it did,
+ * contained or not. The clip margin keeps focus rings at a contained turn's
+ * edges whole.
  */
 const STORED_TURN_CLASS =
-  '[content-visibility:auto] [contain-intrinsic-size:auto_1000px] [overflow-clip-margin:8px] mb-4 mt-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0';
+  '[contain-intrinsic-size:auto_1000px] [overflow-clip-margin:8px] mb-4 [&>:last-child]:mb-0 [&:not(:first-child)>:first-child]:mt-0';
+
+/**
+ * A stored turn the browser may skip laying out while it is far from the view.
+ * It then holds the size it last had, or a guess before it was first laid out.
+ * Find in page, focus and assistive technology still reach it;
+ * `useConversationScroll` holds the reader still while it takes its real size.
+ *
+ * Not the newest stored turn. A moment ago that was the live turn, now mounted
+ * afresh with no size to remember: a guess would shrink the page under a reader
+ * following the end, for the frame before the browser lays it out. It can also
+ * still be running behind a queued turn. It is laid out until a newer turn
+ * arrives, by which time its size is remembered.
+ */
+const SKIPPABLE_TURN_CLASS = `[content-visibility:auto] ${STORED_TURN_CLASS}`;
 
 /** A stored turn of the transcript, with the results it recorded. */
 function StoredTurnView({
   outputs,
   onOpenFile,
   threadId,
+  skippable,
   ...props
-}: Omit<ComponentProps<typeof HistoryTurn>, 'results'> & {
+}: Omit<ComponentProps<typeof HistoryTurn>, 'results' | 'className'> & {
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
   threadId: string;
+  /** Whether the browser may skip laying it out (see `SKIPPABLE_TURN_CLASS`). */
+  skippable: boolean;
 }) {
   const { turn } = props;
   return (
     <HistoryTurn
       {...props}
-      className={STORED_TURN_CLASS}
+      className={skippable ? SKIPPABLE_TURN_CLASS : STORED_TURN_CLASS}
       results={
         <>
           <TurnDeliverables
@@ -178,6 +194,7 @@ export function JobTranscript({
           <StoredTurn
             key={turn.key}
             turn={turn}
+            skippable={index < historyTurns.length - 1}
             presentation={presentation}
             onInspectEvent={hasStoredEvents ? inspectStoredEvent : undefined}
             outputs={recordedOutputs.get(turn.jobId)}

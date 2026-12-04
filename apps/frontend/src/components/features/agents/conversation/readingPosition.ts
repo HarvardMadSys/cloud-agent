@@ -37,6 +37,37 @@ export interface ReadingView {
 
 type AnchorTurn = Pick<TurnBox, 'key' | 'top' | 'skipped'>;
 
+/** Which attempt the transcript is showing, and for which turn. */
+export interface AttemptSelection {
+  jobId: string;
+  /** Display number of the selected attempt; 0 means "every attempt". */
+  attemptNo: number;
+}
+
+/**
+ * Whether a change of attempt should hold the reader's position.
+ *
+ * Only the reader choosing an older run is a reading position. The selection
+ * also moves on its own — a queued turn starts and gains its first attempt, a
+ * retry arrives and becomes the live one — and that must not stop the newest
+ * output from being followed, which is what counting every change did.
+ */
+export function shouldHoldReading(
+  previous: AttemptSelection,
+  next: AttemptSelection,
+  /** Attempt the reader last asked for, or null if they never chose one. */
+  chosenAttemptNo: number | null,
+  /** Display number of the newest attempt; 0 when the turn has none yet. */
+  liveAttemptNo: number,
+): boolean {
+  if (previous.jobId !== next.jobId) return false;
+  if (previous.attemptNo === next.attemptNo) return false;
+  // Not something the reader asked for: the turn moved on by itself.
+  if (chosenAttemptNo !== next.attemptNo) return false;
+  // Asking for the newest run is not settling on a fixed older one.
+  return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
+}
+
 /** Clamp a desired scroll offset to what the container can actually reach. */
 export function clampScrollTop(top: number, maxScroll: number): number {
   if (!Number.isFinite(top)) return 0;
@@ -196,26 +227,32 @@ export function restoreScrollTop(
   return turnScrollTop(nearest.top, maxScroll);
 }
 
-/** The newest turn, and how much of the page lies from its opening down. */
+/** Where output can still arrive, and how much of the page lies from its opening down. */
 export interface LiveEnd {
   turnKey: string;
   height: number;
 }
 
-/** The live end of a page `scrollHeight` tall, or null without turns. */
+/**
+ * The live end of a page `scrollHeight` tall, or null without turns: the
+ * newest stored turn and the turn after it. That stored turn can still be
+ * running behind a queued one, and `JobTranscript` always lays it out. Every
+ * older stored turn is finished, so its size changes only when it takes its
+ * real size as the reader nears it.
+ */
 export function liveEndOf(
   turns: readonly Pick<TurnBox, 'key' | 'top'>[],
   scrollHeight: number,
 ): LiveEnd | null {
-  const newest = turns.at(-1);
-  return newest === undefined ? null : { turnKey: newest.key, height: scrollHeight - newest.top };
+  const from = turns.at(-2) ?? turns.at(-1);
+  return from === undefined ? null : { turnKey: from.key, height: scrollHeight - from.top };
 }
 
 /**
  * Whether output the reader has not seen arrived between two measurements of
- * the live end: the newest turn grew, or a newer one began. A stored turn that
- * takes its real size as the reader nears it grows the page too, but above the
- * newest turn's opening. Without both measurements, any growth counts.
+ * the live end: it grew, or a newer turn began. A stored turn that takes its
+ * real size as the reader nears it grows the page too, but above the live end.
+ * Without both measurements, any growth counts.
  */
 export function grewAtLiveEnd(before: LiveEnd | null, after: LiveEnd | null): boolean {
   if (before === null || after === null || before.turnKey !== after.turnKey) return true;

@@ -16,11 +16,11 @@ import {
   readingAnchorOf,
   readingLine,
   restoreScrollTop,
+  shouldHoldReading,
   turnScrollTop,
   TURN_SCROLL_OFFSET_PX,
 } from './readingPosition';
 import type { BlockBox } from './transcriptGeometry';
-import { shouldHoldReading } from './useConversationScroll';
 
 const TURNS = [
   { key: 't1', top: 0 },
@@ -214,6 +214,14 @@ describe('the live end', () => {
     const before = liveEndOf(TURNS, 2000);
     expect(grewAtLiveEnd(before, liveEndOf(TURNS, 2300))).toBe(true);
     expect(grewAtLiveEnd(before, liveEndOf([...TURNS, { key: 't4', top: 2000 }], 2100))).toBe(true);
+  });
+
+  it('has grown when the newest stored turn grows, still running behind a queued one', () => {
+    const before = liveEndOf(TURNS, 2000);
+    const grown = TURNS.map((turn) =>
+      turn.key === 't3' ? { ...turn, top: turn.top + 300 } : turn,
+    );
+    expect(grewAtLiveEnd(before, liveEndOf(grown, 2300))).toBe(true);
   });
 
   it('counts any growth without both measurements', () => {

@@ -163,6 +163,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** Render the rail's host, then give it the layout above. */
@@ -427,9 +428,10 @@ describe('following the live end', () => {
 describe('stored turns the browser has not laid out', () => {
   it('keeps a jump on its turn while the turns around it take their real size', async () => {
     // A link to turn 2, whose box and turn 1's still hold a guess. Turn 2's
-    // guess is short enough that turn 3 shows below it.
-    layout = { ...layout, turnTops: { t1: 0, t2: 400, t3: 700 }, skipped: ['t1', 't2'] };
-    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    // guess is short enough that turn 3, the newest stored turn, shows below
+    // it. Turn 4 is the live turn.
+    layout = { ...layout, turnTops: { t1: 0, t2: 400, t3: 700, t4: 900 }, skipped: ['t1', 't2'] };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'jump-middle' }));
     await settle();
@@ -439,7 +441,7 @@ describe('stored turns the browser has not laid out', () => {
     layout = {
       ...layout,
       contentHeight: layout.contentHeight + 1300,
-      turnTops: { t1: 0, t2: 700, t3: 2000 },
+      turnTops: { t1: 0, t2: 700, t3: 2000, t4: 2200 },
       skipped: [],
     };
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
@@ -475,16 +477,19 @@ describe('stored turns the browser has not laid out', () => {
   });
 
   it('does not report a turn taking its real size below the reader as new content', async () => {
-    const region = renderConversation();
+    // Turn 4 is the live turn and turn 3 the newest stored one, which the
+    // browser always lays out.
+    layout = { ...layout, turnTops: { t1: 0, t2: 400, t3: 1200, t4: 1600 } };
+    const region = renderConversation(['t1', 't2', 't3', 't4']);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
     await settle();
 
-    // Turn 2, between the reader and the newest turn, takes its real size.
+    // Turn 2, between the reader and the newest turns, takes its real size.
     layout = {
       ...layout,
       contentHeight: layout.contentHeight + 500,
-      turnTops: { ...layout.turnTops, t3: layout.turnTops.t3 + 500 },
+      turnTops: { ...layout.turnTops, t3: 1700, t4: 2100 },
     };
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
@@ -496,6 +501,165 @@ describe('stored turns the browser has not laid out', () => {
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
     expect(screen.getByTestId('new')).toHaveTextContent('true');
+  });
+
+  it('reports the newest stored turn growing, as it can still be running behind a queued one', async () => {
+    const region = renderConversation();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
+    await settle();
+
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 300,
+      turnTops: { ...layout.turnTops, t3: layout.turnTops.t3 + 300 },
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(0);
+    expect(screen.getByTestId('new')).toHaveTextContent('true');
+  });
+
+  it('keeps following when a finished turn first lays out at its guessed size', async () => {
+    const region = renderConversation();
+    await settle();
+    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
+
+    // A follow-up mounts the finished turn afresh as a stored one. Laid out at
+    // a guess first, it shrinks the page and clamps the offset, then takes its
+    // real size in the same frame. The first the hook hears is the observer.
+    layout = { ...layout, contentHeight: layout.contentHeight + 100 };
+    region.scrollTop = 500;
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
+    expect(screen.getByTestId('away')).toHaveTextContent('false');
+  });
+
+  it('still holds a reader whose own scroll lays out the turn above them', async () => {
+    layout = {
+      ...layout,
+      contentHeight: 1700,
+      turnTops: { t1: 0, t2: 500, t3: 1100 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-middle' }));
+    await settle();
+    expect(region.scrollTop).toBe(500 - 24);
+
+    // A wheel up by 200px moves through the layout on screen. Turn 1, now near
+    // the view, takes its real size at that scroll's first layout read.
+    fireEvent.wheel(region, { deltaY: -200 });
+    region.scrollTop = 500 - 24 - 200;
+    layout = {
+      ...layout,
+      contentHeight: 3700,
+      turnTops: { t1: 0, t2: 2500, t3: 3100 },
+      skipped: [],
+    };
+    fireEvent.scroll(region);
+    await settle();
+
+    expect(layout.turnTops.t2 - region.scrollTop).toBe(24 + 200);
+  });
+
+  it('holds the reader through a fling that outlasts the touch that started it', async () => {
+    let clock = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    layout = {
+      ...layout,
+      contentHeight: 1700,
+      turnTops: { t1: 0, t2: 500, t3: 1100 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-middle' }));
+    await settle();
+
+    // The finger flicks upward and lifts. The page keeps scrolling a step a
+    // frame with no touch event, well past the window a touch opens.
+    fireEvent.touchMove(region);
+    for (let step = 1; step <= 40; step += 1) {
+      clock += 16;
+      region.scrollTop = 476 - step * 5;
+      fireEvent.scroll(region);
+    }
+    // Turn 1 takes its real size at the next step's first layout read.
+    clock += 16;
+    region.scrollTop = 476 - 41 * 5;
+    layout = {
+      ...layout,
+      contentHeight: 3700,
+      turnTops: { t1: 0, t2: 2500, t3: 3100 },
+      skipped: [],
+    };
+    fireEvent.scroll(region);
+    await settle();
+
+    expect(layout.turnTops.t2 - region.scrollTop).toBe(500 - (476 - 41 * 5));
+  });
+});
+
+describe('a stored turn the browser lays out to reveal something in it', () => {
+  // Turn 2 is an older stored turn the browser never laid out: its box holds a
+  // 1000px guess for 5000px of rows. Turn 3 is the newest stored turn, turn 4
+  // the live one. Focus, find in page or assistive technology lays turn 2 out
+  // and scrolls to a match 2700px into it in one task. The scroll event
+  // arrives with that layout, before the observer does.
+  function reveal(region: HTMLElement) {
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 4000,
+      turnTops: { t1: 0, t2: 400, t3: 5400, t4: 5800 },
+      skipped: [],
+    };
+    region.scrollTop = 3100;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+  }
+
+  beforeEach(() => {
+    layout = {
+      ...layout,
+      contentHeight: 2400,
+      turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 },
+      skipped: ['t2'],
+    };
+  });
+
+  it('leaves a reader where the browser put them', async () => {
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+
+    reveal(region);
+    await settle();
+
+    expect(region.scrollTop).toBe(3100);
+    expect(screen.getByTestId('active')).toHaveTextContent('t2');
+    expect(screen.getByTestId('new')).toHaveTextContent('false');
+  });
+
+  it('stops following there, past the old end, instead of snapping to the new one', async () => {
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1800);
+
+    reveal(region);
+    await settle();
+
+    expect(region.scrollTop).toBe(3100);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    expect(screen.getByTestId('away')).toHaveTextContent('true');
   });
 });
 

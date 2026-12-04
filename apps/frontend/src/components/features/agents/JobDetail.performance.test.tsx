@@ -223,6 +223,26 @@ function conversation(streamed: AgentEvent[] = []): AgentJob {
   };
 }
 
+/** The same conversation once the current turn has finished and a follow-up started. */
+function followedUp(): AgentJob {
+  const finished: AgentHistoryTurn = {
+    jobId: JOB_ID,
+    turnNo: STORED.length + 1,
+    forkable: false,
+    state: 'done',
+    messages: [],
+    events: CURRENT,
+  };
+  return {
+    ...conversation(),
+    id: 'job-next',
+    prompt: 'And then',
+    turnNo: STORED.length + 2,
+    historyTurns: [...STORED, finished],
+    events: [],
+  };
+}
+
 function resetCounts() {
   drawn.currentTurn = 0;
   drawn.workspace = 0;
@@ -420,6 +440,30 @@ describe('job page rendering work', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     expect(screen.getByLabelText('Git workspace')).toBe(git);
     expect(git).not.toBeVisible();
+  });
+
+  it('lets the browser skip only stored turns that were laid out before', async () => {
+    const view = render(<JobDetail job={conversation()} userId={OWNER} />);
+    await screen.findByLabelText('Model for this turn');
+    const turn = (no: number) => screen.getByRole('region', { name: `Turn ${no}` });
+    const skippable = (no: number) => turn(no).classList.contains('[content-visibility:auto]');
+
+    // Every stored turn remembers its size whenever it is laid out. The newest
+    // was the live turn a moment ago, so it is laid out, not skipped.
+    for (const no of [1, 2, 3, 4]) {
+      expect(turn(no)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
+    }
+    expect([1, 2, 3, 4, 5].map(skippable)).toEqual([true, true, true, false, false]);
+
+    // Once the next turn starts, the turn that was newest may be skipped, at
+    // the size it remembered, and the turn that just finished is laid out.
+    const newest = turn(4);
+    view.rerender(<JobDetail job={followedUp()} userId={OWNER} />);
+    await screen.findByRole('region', { name: 'Turn 6' });
+
+    expect(turn(4)).toBe(newest);
+    expect([1, 2, 3, 4, 5, 6].map(skippable)).toEqual([true, true, true, true, false, false]);
+    expect(turn(5)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
   });
 
   it('draws a large diff up to the preview limit and says where it stops', async () => {
