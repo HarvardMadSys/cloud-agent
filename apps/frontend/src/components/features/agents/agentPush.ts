@@ -18,6 +18,12 @@ import type {
 } from '@/lib/api/agentChanges';
 import { streamAgentChanges } from '@/lib/api/agentChanges';
 
+import {
+  type AccountLink,
+  type AccountMessage,
+  useAccountLink,
+  useAccountRole,
+} from './accountLeader';
 import { isActiveJobState } from './conversationJob';
 
 /** How a list re-reads while pushes flow: a backstop, not the way it learns. */
@@ -276,31 +282,95 @@ export function resetAgentPush(): void {
   setAgentPushLive(false);
 }
 
+/** What the tab leading an account tells its other tabs about the stream. */
+type PushRelay =
+  | { type: 'push-sync'; live: boolean }
+  | { type: 'push-job'; change: AgentJobChangeApi }
+  | { type: 'push-thread'; change: AgentThreadChangeApi }
+  | { type: 'push-hint'; kind: AgentChangeHint; id: string; usage?: AgentJobUsageApi }
+  | { type: 'push-live'; live: boolean };
+
+/** Hold the stream in this tab, and tell the account's other tabs what it says. */
+function holdChangeStream(relay: AccountLink | null): () => void {
+  resetAgentPush();
+  const tell = (message: PushRelay) => relay?.post(message);
+  const controller = new AbortController();
+  void streamAgentChanges({
+    signal: controller.signal,
+    onSync: (nowLive) => {
+      setAgentPushLive(nowLive);
+      receiveSync();
+      tell({ type: 'push-sync', live: nowLive });
+    },
+    onJob: (change) => {
+      receiveJobChange(change);
+      tell({ type: 'push-job', change });
+    },
+    onThread: (change) => {
+      receiveThreadChange(change);
+      tell({ type: 'push-thread', change });
+    },
+    onHint: (kind, id, usage) => {
+      receiveHint(kind, id, usage);
+      tell({ type: 'push-hint', kind, id, usage });
+    },
+    onDisconnect: () => {
+      setAgentPushLive(false);
+      tell({ type: 'push-live', live: false });
+    },
+  }).then(() => {
+    if (controller.signal.aborted) return;
+    setAgentPushLive(false);
+    tell({ type: 'push-live', live: false });
+  });
+  // A tab that starts following asks whether pushes are flowing.
+  const unlisten = relay?.listen((message) => {
+    if (message.type === 'join') tell({ type: 'push-live', live: isAgentPushLive() });
+  });
+  return () => {
+    controller.abort();
+    unlisten?.();
+    resetAgentPush();
+  };
+}
+
+/** Take what the leading tab's stream says as if this tab had heard it. */
+function followChangeStream(link: AccountLink): () => void {
+  resetAgentPush();
+  const unlisten = link.listen((received: AccountMessage) => {
+    const message = received as PushRelay | { type: 'leader' };
+    if (message.type === 'push-sync') {
+      setAgentPushLive(message.live);
+      receiveSync();
+    } else if (message.type === 'push-job') receiveJobChange(message.change);
+    else if (message.type === 'push-thread') receiveThreadChange(message.change);
+    else if (message.type === 'push-hint') receiveHint(message.kind, message.id, message.usage);
+    else if (message.type === 'push-live') setAgentPushLive(message.live);
+    // A tab that took over pushes nothing until its own stream says hello,
+    // and that hello has every tab read its lists again.
+    else if (message.type === 'leader') setAgentPushLive(false);
+  });
+  link.post({ type: 'join' });
+  return () => {
+    unlisten();
+    resetAgentPush();
+  };
+}
+
 /**
- * Hold the signed-in owner's change stream for this tab.
+ * Hold the signed-in owner's change stream for every tab of the account.
  *
- * Mounted once by the agents shell. Where the deployment pushes nothing the
- * stream ends at once and every list keeps its own clock.
+ * Mounted once by the agents shell. One tab per account holds the stream and
+ * relays it to the others (`accountLeader.ts`); where the browser cannot
+ * coordinate tabs, each tab holds its own. Where the deployment pushes nothing
+ * the stream ends at once and every list keeps its own clock.
  */
 export function useAgentChangeStream(userId: string | undefined): void {
+  const link = useAccountLink(userId);
+  const role = useAccountRole(link);
   useEffect(() => {
-    if (!userId) return undefined;
-    resetAgentPush();
-    const controller = new AbortController();
-    void streamAgentChanges({
-      signal: controller.signal,
-      onSync: (nowLive) => {
-        setAgentPushLive(nowLive);
-        receiveSync();
-      },
-      onJob: receiveJobChange,
-      onThread: receiveThreadChange,
-      onHint: receiveHint,
-      onDisconnect: () => setAgentPushLive(false),
-    }).then(() => setAgentPushLive(false));
-    return () => {
-      controller.abort();
-      resetAgentPush();
-    };
-  }, [userId]);
+    if (!userId || !link || !role) return undefined;
+    if (role === 'follower') return followChangeStream(link);
+    return holdChangeStream(role === 'leader' ? link : null);
+  }, [userId, link, role]);
 }

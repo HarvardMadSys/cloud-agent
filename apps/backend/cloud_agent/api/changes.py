@@ -1,8 +1,10 @@
-"""An owner's change stream: one SSE connection per tab, for their whole account.
+"""An owner's change stream: one SSE connection per browser, for their whole account.
 
 The chat list, the sidebar and an open conversation used to ask for state,
-title and pull request link every few seconds. A tab now holds this stream, and
-it sends each changed job or thread the moment Postgres says it changed
+title and pull request link every few seconds. A tab now holds this stream, one
+tab per browser and account, and relays it to the account's other tabs (each tab
+holds its own where the browser cannot coordinate tabs). The stream
+sends each changed job or thread the moment Postgres says it changed
 (migration ``0031``): its id, its ``revision`` and the values the tab shows.
 A thread also carries its goal's ``goal_revision``, so a tab can tell a goal
 written elsewhere from a stored answer (see :func:`_thread`).
