@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
-import {
-  appendToThreadIndex,
-  indexThreadEvents,
-  mergeEventRows,
-  STREAM_BATCH_MS,
-} from './eventLog';
+import { mergeEventRows, STREAM_BATCH_MS } from './eventLog';
 
 function row(id: number, jobId = 'job-a'): AgentThreadEventApi {
   return {
@@ -45,22 +40,6 @@ describe('mergeEventRows', () => {
   it('interleaves a page that reaches back into the log', () => {
     const merged = mergeEventRows([row(1), row(4)], [row(2), row(3), row(4)]);
     expect(merged.map((item) => item.id)).toEqual([1, 2, 3, 4]);
-  });
-});
-
-describe('thread event index', () => {
-  it('groups rows by turn and appends each turn in order', () => {
-    const index = indexThreadEvents([row(1), row(2), row(3, 'job-b')]);
-    appendToThreadIndex(index, [row(4), row(5, 'job-b')]);
-    expect(index.get('job-a')?.map((item) => item.id)).toEqual([1, 2, 4]);
-    expect(index.get('job-b')?.map((item) => item.id)).toEqual([3, 5]);
-  });
-
-  it('replaces a row that arrived again and ignores an older one', () => {
-    const index = indexThreadEvents([row(1)]);
-    const rewritten = { ...row(1), payload: { text: 'newer' } };
-    appendToThreadIndex(index, [rewritten, row(0)]);
-    expect(index.get('job-a')).toEqual([rewritten]);
   });
 });
 

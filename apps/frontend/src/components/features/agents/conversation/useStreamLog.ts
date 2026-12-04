@@ -2,9 +2,7 @@
 //
 // Streamed frames are buffered for a short window and committed together, so a
 // burst of deltas costs one render rather than one per frame. Rows are only
-// appended: a commit never rewrites the rows already stored. A per-turn index
-// rides along so projection can read one turn's slice without regrouping the
-// whole conversation.
+// appended: a commit never rewrites the rows already stored.
 
 import {
   startTransition,
@@ -17,12 +15,7 @@ import {
 } from 'react';
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import {
-  appendToThreadIndex,
-  indexThreadEvents,
-  mergeEventRows,
-  STREAM_BATCH_MS,
-} from './eventLog';
+import { mergeEventRows, STREAM_BATCH_MS } from './eventLog';
 
 export interface EventLog {
   /** The turn on screen, unlabelled. */
@@ -33,7 +26,7 @@ export interface EventLog {
 
 /** What a reader does to the log; every function keeps its identity across renders. */
 export interface StreamLogOps {
-  /** Replace the log, as a history read does, and regroup its index. */
+  /** Replace the log, as a history read does. */
   publish: (next: EventLog) => void;
   /** Merge one history page into the published log by ascending id. */
   merge: (page: EventLog) => void;
@@ -49,8 +42,6 @@ export interface StreamLogOps {
 
 export interface StreamLog {
   log: EventLog;
-  /** Each turn's slice of `log.thread`, kept current as rows are appended. */
-  index: React.MutableRefObject<Map<string, AgentThreadEventApi[]>>;
   ops: StreamLogOps;
 }
 
@@ -68,7 +59,6 @@ function scopedBuffered(
 export function useStreamLog(jobId: string): StreamLog {
   const [log, setLog] = useState<EventLog>({ live: [], thread: [] });
   const logRef = useRef<EventLog>({ live: [], thread: [] });
-  const index = useRef<Map<string, AgentThreadEventApi[]>>(new Map());
   const pending = useRef<{ live: AgentJobEventApi[]; thread: AgentThreadEventApi[] }>({
     live: [],
     thread: [],
@@ -94,7 +84,6 @@ export function useStreamLog(jobId: string): StreamLog {
 
   const publish = useCallback((next: EventLog) => {
     logRef.current = next;
-    index.current = indexThreadEvents(next.thread);
     setLog(next);
   }, []);
 
@@ -105,7 +94,6 @@ export function useStreamLog(jobId: string): StreamLog {
     pending.current = { live: [], thread: [] };
     const scoped = scopedBuffered(buffered, scope.current);
     if (!scoped.live.length && !scoped.thread.length) return;
-    appendToThreadIndex(index.current, scoped.thread);
     // The transcript is not urgent: input and the status pill stay responsive
     // while the frames of one window are committed together.
     startTransition(() => {
@@ -163,5 +151,5 @@ export function useStreamLog(jobId: string): StreamLog {
     () => ({ publish, merge, settle, queue, flush, reset }),
     [publish, merge, settle, queue, flush, reset],
   );
-  return { log, index, ops };
+  return { log, ops };
 }

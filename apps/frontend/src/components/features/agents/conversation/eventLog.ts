@@ -5,8 +5,6 @@
 // turn on screen and every turn of the conversation. Rows are immutable and
 // are never rewritten, so a flush only has to add the rows it received.
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-
 /** How long streamed frames wait before one state update is committed. */
 export const STREAM_BATCH_MS = 100;
 
@@ -38,33 +36,4 @@ export function mergeEventRows<T extends { id: number }>(current: T[], added: re
     }
   }
   return rows;
-}
-
-/** Every turn's rows, grouped by the turn they belong to. */
-export function indexThreadEvents(rows: AgentThreadEventApi[]): Map<string, AgentThreadEventApi[]> {
-  const byJob = new Map<string, AgentThreadEventApi[]>();
-  for (const row of rows) {
-    const group = byJob.get(row.job_id);
-    if (group) group.push(row);
-    else byJob.set(row.job_id, [row]);
-  }
-  return byJob;
-}
-
-export function appendToThreadIndex(
-  byJob: Map<string, AgentThreadEventApi[]>,
-  rows: AgentThreadEventApi[],
-): void {
-  for (const row of rows) {
-    const group = byJob.get(row.job_id);
-    // Rows are ascending and pages can overlap a streamed frame; a row at or
-    // before the group's last id is one the projection already has.
-    if (group) {
-      const last = group[group.length - 1];
-      if (last.id < row.id) group.push(row);
-      else if (last.id === row.id) group[group.length - 1] = row;
-    } else {
-      byJob.set(row.job_id, [row]);
-    }
-  }
 }
