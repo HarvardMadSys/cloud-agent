@@ -277,6 +277,7 @@ async def _shut_down(
     # admitted mutation before closing supervisors or archive clients.
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
+    cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
     app.state.sandbox_resource_collector = None
     if resource_collector is not None:
         cleanup("resource_collector", resource_collector.close)
@@ -401,6 +402,9 @@ def create_app(
         command_slots=_CommandSlots(
             total=MAX_WORKSPACE_COMMANDS, per_workspace=MAX_WORKSPACE_COMMANDS_PER_WORKSPACE
         ),
+        # Sized as the loop's default executor is, so archive and restore
+        # calls may wait together as many at once as they could there.
+        archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
         environment_preparation=environment_preparation,
         settings=ManagerSettings(local_settings),
         authenticate=authenticator(expected_token),
