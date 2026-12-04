@@ -49,7 +49,7 @@ def test_ci_runner_routing_isolates_every_pull_request() -> None:
     special_runners = {
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
         "changes": hosted,
         "gitleaks": hosted,
         "ci-gate": hosted,
@@ -104,7 +104,7 @@ def test_ci_images_build_on_their_deployment_architecture() -> None:
     assert set(matrix) == {"artifact"}
     assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
     cells = image_matrix("all")
-    x64 = ["self-hosted", "Linux", "X64", "image-verify-x64"]
+    x64 = ["self-hosted", "Linux", "X64", "chameleon"]
     # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
     arm64 = ["ubuntu-24.04-arm"]
     expected = {

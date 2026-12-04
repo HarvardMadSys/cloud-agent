@@ -238,19 +238,19 @@ jobs:
             arch: amd64
             smoke_args: --role runner
             dockerfile: deploy/host/Dockerfile.agent-runner
-            runner: '["self-hosted","Linux","X64","image-verify-x64"]'
+            runner: '["self-hosted","Linux","X64","chameleon"]'
             build_args: ""
           - name: sandbox
             arch: amd64
             smoke_args: --role sandbox
             dockerfile: deploy/sandbox/Dockerfile.agent-sandbox
-            runner: '["self-hosted","Linux","X64","image-verify-x64"]'
+            runner: '["self-hosted","Linux","X64","chameleon"]'
             build_args: ""
           - name: tunnel
             arch: amd64
             smoke_args: --role tunnel
             dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
-            runner: '["self-hosted","Linux","X64","image-verify-x64"]'
+            runner: '["self-hosted","Linux","X64","chameleon"]'
             build_args: ""
           # END GENERATED ARTIFACT MATRIX
     steps:
