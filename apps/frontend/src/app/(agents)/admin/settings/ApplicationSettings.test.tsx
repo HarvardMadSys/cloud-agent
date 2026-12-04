@@ -424,12 +424,12 @@ describe('application settings', () => {
         .map((button) => button.textContent),
     ).toEqual([
       'General1',
-      'Source control2',
       'Content3',
-      'Security1',
-      'Operations3',
+      'Source control2',
       'Sandbox1',
       'CloudLab1',
+      'Security1',
+      'Operations3',
     ]);
     expect(screen.getByRole('heading', { name: 'Sign-in', level: 4 })).toBeVisible();
     for (const [category, labels, advanced] of [

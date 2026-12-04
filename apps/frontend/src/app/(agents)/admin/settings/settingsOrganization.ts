@@ -17,22 +17,23 @@ const CATEGORY_NAMES = new Map([
 ]);
 
 /**
- * Categories in the order administrators reach for them: what a deployment is
- * called and who may use it first, service internals last. Categories not
- * listed here follow, in the order the registry first names them.
+ * Categories in the order the settings navigation groups them (see
+ * settingsGroups.ts): the workspace itself, then integrations, sandbox
+ * servers and system internals. Categories not listed here follow, in the
+ * order the registry first names them.
  */
 const CATEGORY_ORDER = [
   'General',
   'Accounts',
+  'Content',
   'Source control',
   'MCP',
   'Web search',
-  'Content',
+  'Sandbox',
+  'Agent versions',
+  'CloudLab',
   'Security',
   'Operations',
-  'Agent versions',
-  'Sandbox',
-  'CloudLab',
 ];
 
 interface SettingGroup {
