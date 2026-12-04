@@ -18,7 +18,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_incidents import DRAIN_SCRIPT, SandboxIncidents
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from fastapi import FastAPI
 
@@ -59,7 +59,7 @@ def sandbox_incidents_for(
 
 
 def install_incident_routes(
-    app: FastAPI, incidents: SandboxIncidents, authenticate: Callable[..., None]
+    app: FastAPI, incidents: SandboxIncidents, authenticate: Callable[..., Awaitable[None]]
 ) -> None:
     """Add ``POST /sandbox-incidents/confirm``: forget rows the control plane stored."""
 

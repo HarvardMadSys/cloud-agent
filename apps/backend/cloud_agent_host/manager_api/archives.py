@@ -58,7 +58,8 @@ class ArchiveRoutes:
         if archive_boundary is None:
             return {"enabled": False, "prepared": False, "stored": False}
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 owner.capture_initial_archive,
                 thread_id,
                 body.token,
@@ -91,7 +92,8 @@ class ArchiveRoutes:
         if archive_boundary is None:
             return {"enabled": False, "stored": False}
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 owner.capture_initial_archive,
                 thread_id,
                 body.token,
@@ -119,7 +121,8 @@ class ArchiveRoutes:
         """Prepare one admin deletion's archive of the exact stopped group."""
         self._context.require_shared_supervisor()
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.prepare,
                 _sandbox_archive_identity(thread_id, body),
             )
@@ -133,7 +136,8 @@ class ArchiveRoutes:
         """Upload the prepared archive to the single object the control plane signed."""
         self._context.require_shared_supervisor()
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.upload,
                 _sandbox_archive_identity(thread_id, body),
                 sha256=body.sha256,
@@ -151,7 +155,8 @@ class ArchiveRoutes:
         """Commit an admin deletion whose stored archive the control plane verified."""
         self._context.require_shared_supervisor()
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.commit,
                 _sandbox_archive_identity(thread_id, body),
                 sha256=body.sha256,
@@ -167,7 +172,8 @@ class ArchiveRoutes:
         """Run an admin deletion that uploads no archive."""
         self._context.require_shared_supervisor()
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.discard,
                 ArchiveIdentity(
                     thread_id=thread_id,
@@ -188,7 +194,8 @@ class ArchiveRoutes:
         """Abort one prepared admin deletion."""
         self._context.require_shared_supervisor()
         try:
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.abort,
                 _sandbox_archive_identity(thread_id, body),
             )
