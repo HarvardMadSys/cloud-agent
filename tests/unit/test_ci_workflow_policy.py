@@ -23,7 +23,7 @@ from scripts.ci_image_matrix import image_matrix
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 CACHE_WORKFLOW = WORKFLOW.with_name("pr-caches.yml")
 POOLS_ONLINE = {
-    "general": ["self-hosted", "Linux", "ci-general"],
+    "general": ["self-hosted", "Linux", "X64", "chameleon"],
     "arm64": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
 }
 POOLS_OFFLINE = {"general": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
@@ -123,11 +123,11 @@ def _cells(job: dict) -> list[dict]:
 
 
 def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
-    # The x64 image cells and Kata qualification use `image-verify-x64` only.
+    # The x64 image cells and Kata qualification use `chameleon` only.
     # The rest prefer their self-hosted pool and fall back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
         # The classifier gates every image job, and picks the pools.
         "changes": hosted,
         "gitleaks": hosted,
@@ -723,7 +723,7 @@ def test_real_kata_probe_is_unreachable_from_pull_requests_and_reported_as_skipp
     kata = jobs["kata"]
     assert "github.event_name != 'pull_request'" in str(kata.get("if", ""))
     assert "github.ref == 'refs/heads/dev'" in kata["if"]
-    assert kata["runs-on"] == ["self-hosted", "Linux", "X64", "image-verify-x64"]
+    assert kata["runs-on"] == ["self-hosted", "Linux", "X64", "chameleon"]
     report = next(
         step
         for step in jobs["ci-gate"]["steps"]
