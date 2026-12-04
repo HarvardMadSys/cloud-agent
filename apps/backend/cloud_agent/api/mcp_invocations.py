@@ -119,13 +119,15 @@ async def list_invocations(
     )
     has_more = len(rows) > limit
     rows = rows[:limit]
-    # One catalogue read per connection, not per row: a history page is mostly
-    # calls to the same few servers, and a catalogue carries every schema.
+    # One connection and one catalogue read per connection, not per row: a
+    # history page is mostly calls to the same few servers, a catalogue carries
+    # every schema, and the MCP pane reads the page again on every MCP push.
+    connections: dict[int, Mapping[str, Any] | None] = {}
     snapshots: dict[int, Mapping[str, Any] | None] = {}
     threads: dict[str, Mapping[str, Any] | None] = {}
     return InvocationsResponse(
         invocations=[
-            await _invocation_view(job_store, row, user["user_id"], snapshots, threads)
+            await _invocation_view(job_store, row, user["user_id"], snapshots, threads, connections)
             for row in rows
         ],
         has_more=has_more,
@@ -195,10 +197,12 @@ async def _invocation_view(
     user_id: str,
     snapshots: dict[int, Mapping[str, Any] | None] | None = None,
     threads: dict[str, Mapping[str, Any] | None] | None = None,
+    connections: dict[int, Mapping[str, Any] | None] | None = None,
 ) -> InvocationView:
     """Render one invocation, including the arguments the owner is approving.
 
-    ``snapshots`` and ``threads`` cache metadata across one bounded page.
+    ``snapshots``, ``threads`` and ``connections`` cache metadata across one
+    bounded page. Each is read exactly as an uncached row reads it.
     """
     from cloud_agent.mcp.host import decode_arguments
     from cloud_agent.mcp.invocations import recovery_note
@@ -213,7 +217,13 @@ async def _invocation_view(
         except Exception:
             arguments = None
     connection_id = int(row["connection_id"])
-    connection = await job_store.mcp.get_mcp_connection(connection_id=connection_id)
+    if connections is None:
+        connections = {}
+    if connection_id not in connections:
+        connections[connection_id] = await job_store.mcp.get_mcp_connection(
+            connection_id=connection_id
+        )
+    connection = connections[connection_id]
     if snapshots is None:
         snapshots = {}
     if connection_id not in snapshots:
