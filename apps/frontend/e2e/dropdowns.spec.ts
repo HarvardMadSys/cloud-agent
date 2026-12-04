@@ -54,6 +54,9 @@ for (const variant of [
     await page.route('**/api/admin/agent/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );
+    await page.route('**/api/admin/agent/database-backup', (route) =>
+      route.fulfill({ json: { enabled: false, available: true } }),
+    );
     await page.route('**/api/admin/agent/database/tables', (route) =>
       route.fulfill({
         json: {

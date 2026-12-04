@@ -250,6 +250,13 @@ _DECLARED: tuple[AuditAction, ...] = (
         fixed_target="query",
         kind="access",
     ),
+    AuditAction(
+        "agent.database.backup.download",
+        "sensitive_access",
+        "database",
+        fixed_target="backup",
+        kind="access",
+    ),
     # Recorded by an admin route retired before this trail had a page; rows
     # remain, so they still read as what they were.
     AuditAction(

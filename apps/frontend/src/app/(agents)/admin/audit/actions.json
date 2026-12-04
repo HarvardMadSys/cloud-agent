@@ -390,6 +390,11 @@
     "kind": "access"
   },
   {
+    "action": "agent.database.backup.download",
+    "category": "sensitive_access",
+    "kind": "access"
+  },
+  {
     "action": "agent.run.event_content.read",
     "category": "sensitive_access",
     "kind": "access"

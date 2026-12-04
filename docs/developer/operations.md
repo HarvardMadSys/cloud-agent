@@ -19,6 +19,7 @@ Start with the task you need:
 | Change application behavior, integrations, or appearance | [Admin Settings](#admin-settings) |
 | Open PostgreSQL administration | [pgAdmin](#pgadmin) |
 | Browse and filter database rows | [Database browser](#database-browser) |
+| Download a database backup | [Database backup download](#database-backup-download) |
 | Change concurrency, sandbox settings, or placement | [How many runners](#how-many-runners), [which machine runs the jobs](#which-machine-runs-the-jobs) |
 | Add a host on another machine | [Tunnels and sandbox manager routing](#running-runners-on-another-machine) |
 | Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
@@ -257,6 +258,42 @@ and time-limited, each checks current `agent.admin`, and outcomes appear under
 **Audit log → Database** without filter values or returned data. The API is
 `GET /admin/agent/database/tables` and `POST /admin/agent/database/query`. For
 writes and arbitrary SQL, use pgAdmin.
+
+## Database backup download
+
+**Admin → Database → Download backup** saves a full backup of the Agent
+database to the administrator's computer. It is off until an administrator turns
+on **Allow database backup download** under **Settings → Database tools**. The
+control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
+streams the archive to the browser without writing it to its own disk; the
+password reaches `pg_dump` in its environment, never on its command line, and
+`pg_dump` gets none of the control plane's other secrets. One backup runs at a
+time in a control-plane process. A dump that fails before it starts answers 503
+and logs `pg_dump`'s error in the control plane; one that fails part way ends the
+download with an error, so the browser does not keep a truncated file. The API is
+`GET /admin/agent/database-backup` (whether it is allowed, and whether the image
+has `pg_dump`) and `POST /admin/agent/database-backup`.
+
+The archive holds every account, conversation and setting; treat it as the
+database itself. Saved secrets stay encrypted under
+`AGENT_SETTINGS_ENCRYPTION_KEY`, which the download does not contain: keep the
+deployment keys apart from it
+([what belongs in a recovery set](disaster-recovery.md#what-belongs-in-a-recovery-set)).
+Each download is recorded under **Audit log → Data access** as
+`agent.database.backup.download`, with its size and whether `pg_dump` finished.
+
+The image's `pg_dump` is PostgreSQL 17's, so the archive needs `pg_restore` 17
+or newer; the bundled `postgres` service's 16 refuses it as an unsupported
+version. Convert it to SQL with the control plane's, then load the SQL with any
+`psql`, into an isolated database first:
+
+```bash
+docker compose -p "${COMPOSE_PROJECT:?}" --env-file .env -f "${COMPOSE_FILE:?}" \
+  exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
+```
+
+On a PostgreSQL 16 server, `psql` reports `unrecognized configuration parameter
+"transaction_timeout"` once, for a setting 17 added, and restores the rest.
 
 ## pgAdmin
 
