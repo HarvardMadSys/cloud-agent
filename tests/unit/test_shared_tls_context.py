@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpcore
 import httpx
 import pytest
 from cryptography import x509
@@ -113,10 +114,22 @@ def tls_files(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     )
 
 
-def _context_of(transport: Any) -> ssl.SSLContext:
-    """The context a transport's connection pool hands every TLS handshake."""
-    context: ssl.SSLContext = transport._pool._ssl_context
-    return context
+def _record_pools(monkeypatch: pytest.MonkeyPatch) -> list[httpcore.AsyncConnectionPool]:
+    """Record each connection pool httpcore builds from here on, proxy pools included.
+
+    A pool holds the context it hands every TLS handshake. Recording the pools
+    as they are built reaches them without a handle on a transport's private
+    pool.
+    """
+    built: list[httpcore.AsyncConnectionPool] = []
+    real = httpcore.AsyncConnectionPool.__init__
+
+    def recording(self: httpcore.AsyncConnectionPool, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
+        built.append(self)
+
+    monkeypatch.setattr(httpcore.AsyncConnectionPool, "__init__", recording)
+    return built
 
 
 def _config() -> RemoteTransportConfig:
@@ -212,31 +225,33 @@ async def test_clients_built_in_a_row_share_it_and_keep_their_own_pools_and_pins
     for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    pools = _record_pools(monkeypatch)
     sessions = [build_client(_config()), build_client(_config())]
+    session_pools = list(pools)
     streams = [sandbox_manager_client._stream_client(), sandbox_manager_client._stream_client()]
     try:
         async with SandboxManagerClient("http://sandbox-manager", "secret")._http(3.0) as request:
             clients = [*sessions, *streams, request]
-            transports_: list[Any] = [client._transport for client in clients]
             # A stream or request client still honours a proxy the environment
             # names, as before; its proxy transport verifies the far end with
             # the same context.
-            transports_ += [
-                mounted for client in clients[2:] for mounted in client._mounts.values()
-            ]
-            assert len(transports_) == len(clients) + 3
-            assert all(_context_of(transport) is shared_tls_context() for transport in transports_)
+            mounted = [proxy for client in clients[2:] for proxy in client._mounts.values()]
+            assert len(mounted) == 3
+            # One pool per transport, each client's own and each proxy's, and
+            # every one hands its handshakes the shared context.
+            assert len(pools) == len(clients) + len(mounted)
+            assert all(pool._ssl_context is shared_tls_context() for pool in pools)
     finally:
         for client in [*sessions, *streams]:
             await client.aclose()
     # Only the context is shared: each session has its own pool, pinned.
-    pools = [transport._pool for transport in transports_[: len(sessions)]]
-    assert pools[0] is not pools[1]
-    assert all(isinstance(pool._network_backend, _PinnedNetworkBackend) for pool in pools)
+    assert len(session_pools) == len(sessions)
+    assert session_pools[0] is not session_pools[1]
+    assert all(isinstance(pool._network_backend, _PinnedNetworkBackend) for pool in session_pools)
     # httpcore sets the context's ALPN before each handshake from its pool's
     # HTTP/2 setting. Every client sharing the context speaks HTTP/1.1 only,
     # so every one of them sets the same value.
-    assert all(transport._pool._http2 is False for transport in transports_)
+    assert all(pool._http2 is False for pool in pools)
 
 
 async def test_a_certificate_the_bundle_does_not_trust_is_refused(
