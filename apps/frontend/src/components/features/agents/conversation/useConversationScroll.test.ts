@@ -10,15 +10,17 @@ import { describe, expect, it } from 'vitest';
 import {
   activeTurnKey,
   clampScrollTop,
+  grewAtLiveEnd,
+  liveEndOf,
   maxScrollTop,
   readingAnchorOf,
   readingLine,
   restoreScrollTop,
-  shouldHoldReading,
   turnScrollTop,
   TURN_SCROLL_OFFSET_PX,
-  type BlockBox,
-} from './useConversationScroll';
+} from './readingPosition';
+import type { BlockBox } from './transcriptGeometry';
+import { shouldHoldReading } from './useConversationScroll';
 
 const TURNS = [
   { key: 't1', top: 0 },
@@ -130,6 +132,93 @@ describe('reading anchors', () => {
   it('has nothing to anchor without turns', () => {
     expect(readingAnchorOf([], blocks, 0, 100)).toBeNull();
     expect(restoreScrollTop({ turnKey: 'gone', turnIndex: 0, offset: 0 }, [], [], 100)).toBeNull();
+  });
+});
+
+describe('reading anchors around a stored turn the browser has not laid out', () => {
+  // Turn 2's box holds a guess at its size, and nothing of it is on screen.
+  const turns = [
+    { key: 't1', top: 0 },
+    { key: 't2', top: 400, skipped: true },
+    { key: 't3', top: 900 },
+  ];
+
+  it('anchors on a row of the turn under the line, never one of an earlier turn', () => {
+    // Turn 2 can still take its real size, moving turn 3 but not turn 1's row.
+    const rows = [
+      { key: 'b1', top: 100 },
+      { key: 'b3', top: 960 },
+    ];
+    expect(readingAnchorOf(turns, rows, 880, 920)).toEqual({
+      turnKey: 't3',
+      turnIndex: 2,
+      offset: 20,
+    });
+  });
+
+  it('passes over rows read inside the skipped turn', () => {
+    // Read to restore an anchor there; they lie where the reader sees nothing,
+    // some of them below the turn's guessed box.
+    const rows: BlockBox[] = [
+      { key: 'p2', top: 450, skipped: true },
+      { key: 'q2', top: 915, skipped: true },
+      { key: 'r2', top: 5000, skipped: true },
+      { key: 'b3', top: 905 },
+    ];
+    expect(readingAnchorOf(turns, rows, 880, 920)).toMatchObject({ blockKey: 'b3', offset: 25 });
+  });
+
+  it('keeps the anchor the reader had while it is on screen, as after a jump', () => {
+    const previous = { turnKey: 't2', turnIndex: 1, offset: 24 };
+    expect(readingAnchorOf(turns, [], 380, 476, { bottom: 1000, previous })).toEqual({
+      turnKey: 't2',
+      turnIndex: 1,
+      offset: 20,
+    });
+  });
+
+  it('holds the laid-out turn below the line that find in page revealed', () => {
+    expect(readingAnchorOf(turns, [], 600, 696, { bottom: 1100, previous: null })).toEqual({
+      turnKey: 't3',
+      turnIndex: 2,
+      offset: 300,
+    });
+    // An earlier anchor that has left the screen is not kept.
+    const gone = { blockKey: 'b1', turnKey: 't1', turnIndex: 0, offset: 50 };
+    const rows = [{ key: 'b1', top: 100 }];
+    expect(readingAnchorOf(turns, rows, 600, 696, { bottom: 1100, previous: gone })).toMatchObject({
+      turnKey: 't3',
+      offset: 300,
+    });
+  });
+
+  it('holds the opening of the blank turn when nothing on screen is laid out', () => {
+    expect(readingAnchorOf(turns, [], 500, 596, { bottom: 850, previous: null })).toEqual({
+      turnKey: 't2',
+      turnIndex: 1,
+      offset: -100,
+    });
+  });
+});
+
+describe('the live end', () => {
+  it('has not grown when a stored turn above the newest one takes its real size', () => {
+    const before = liveEndOf(TURNS, 2000);
+    const laidOut = TURNS.map((turn) =>
+      turn.key === 't1' ? turn : { ...turn, top: turn.top + 500 },
+    );
+    expect(grewAtLiveEnd(before, liveEndOf(laidOut, 2500))).toBe(false);
+  });
+
+  it('has grown when the newest turn grows or a newer one begins', () => {
+    const before = liveEndOf(TURNS, 2000);
+    expect(grewAtLiveEnd(before, liveEndOf(TURNS, 2300))).toBe(true);
+    expect(grewAtLiveEnd(before, liveEndOf([...TURNS, { key: 't4', top: 2000 }], 2100))).toBe(true);
+  });
+
+  it('counts any growth without both measurements', () => {
+    expect(liveEndOf([], 2000)).toBeNull();
+    expect(grewAtLiveEnd(null, liveEndOf(TURNS, 2000))).toBe(true);
   });
 });
 

@@ -26,6 +26,22 @@ import type { AgentEvent, AgentJob } from '../types';
 import { OutcomeCard } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
+/**
+ * A stored turn no longer changes, so the browser may skip laying it out while
+ * it is far from the view. It then keeps the size it last had on screen, or a
+ * guess before it is first shown. Find in page, focus and assistive technology
+ * still reach it; `useConversationScroll` holds the reader still while it takes
+ * its real size.
+ *
+ * Containment keeps the first and last children's margins inside the turn, no
+ * longer merged with the neighbouring turns'. The turn carries them itself (the
+ * prompt's 12px above, the run link's 16px below), so the turns sit where they
+ * did and a jump still lands on the prompt. The clip margin keeps focus rings at
+ * the turn's edges whole.
+ */
+const STORED_TURN_CLASS =
+  '[content-visibility:auto] [contain-intrinsic-size:auto_1000px] [overflow-clip-margin:8px] mb-4 mt-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0';
+
 /** A stored turn of the transcript, with the results it recorded. */
 function StoredTurnView({
   outputs,
@@ -42,6 +58,7 @@ function StoredTurnView({
   return (
     <HistoryTurn
       {...props}
+      className={STORED_TURN_CLASS}
       results={
         <>
           <TurnDeliverables

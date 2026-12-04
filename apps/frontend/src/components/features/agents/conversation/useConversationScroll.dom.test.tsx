@@ -28,6 +28,8 @@ interface Layout {
   containerHeight: number;
   contentHeight: number;
   turnTops: Record<string, number>;
+  /** Stored turns the browser is not laying out (`content-visibility: auto`). */
+  skipped: string[];
 }
 
 let layout: Layout;
@@ -76,7 +78,15 @@ function stubRect(element: HTMLElement, rect: () => { top: number; height: numbe
   });
 }
 
-function Harness({ turnKeys, withProcess = false }: { turnKeys: string[]; withProcess?: boolean }) {
+function Harness({
+  turnKeys,
+  withProcess = false,
+  withPrompts = false,
+}: {
+  turnKeys: string[];
+  withProcess?: boolean;
+  withPrompts?: boolean;
+}) {
   const scroll = useConversationScroll({ turnKeys, conversationKey: 'conversation' });
   return (
     <div>
@@ -84,6 +94,9 @@ function Harness({ turnKeys, withProcess = false }: { turnKeys: string[]; withPr
         <div>
           {turnKeys.map((key) => (
             <section key={key} data-testid={`turn-${key}`} data-turn-key={key}>
+              {withPrompts ? (
+                <div data-testid={`prompt-${key}`} data-block-key={`${key}:prompt`} />
+              ) : null}
               {withProcess && key === 't3' ? (
                 <>
                   <div data-testid="answer" data-block-key="t3:answer">
@@ -108,6 +121,9 @@ function Harness({ turnKeys, withProcess = false }: { turnKeys: string[]; withPr
       <output data-testid="unavailable">{scroll.unavailableKey ?? ''}</output>
       <button type="button" onClick={() => scroll.jumpToTurn('t1')}>
         jump-first
+      </button>
+      <button type="button" onClick={() => scroll.jumpToTurn('t2')}>
+        jump-middle
       </button>
       <button type="button" onClick={() => scroll.jumpToTurn('t3')}>
         jump-last
@@ -138,6 +154,7 @@ beforeEach(() => {
     containerHeight: VIEWPORT_HEIGHT,
     contentHeight: CONTENT_HEIGHT,
     turnTops: { ...TURN_TOPS },
+    skipped: [],
   };
   FakeResizeObserver.instances = [];
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -149,8 +166,12 @@ afterEach(() => {
 });
 
 /** Render the rail's host, then give it the layout above. */
-function renderConversation(turnKeys = ['t1', 't2', 't3'], withProcess = false) {
-  render(<Harness turnKeys={turnKeys} withProcess={withProcess} />);
+function renderConversation(
+  turnKeys = ['t1', 't2', 't3'],
+  withProcess = false,
+  withPrompts = false,
+) {
+  render(<Harness turnKeys={turnKeys} withProcess={withProcess} withPrompts={withPrompts} />);
   const region = container();
   Object.defineProperty(region, 'clientHeight', {
     configurable: true,
@@ -173,6 +194,18 @@ function renderConversation(turnKeys = ['t1', 't2', 't3'], withProcess = false) 
       top: layout.turnTops[key] - region.scrollTop,
       height: 200,
     }));
+  }
+  if (withPrompts) {
+    for (const key of turnKeys) {
+      const prompt = screen.getByTestId(`prompt-${key}`);
+      stubRect(prompt, () => ({ top: layout.turnTops[key] - region.scrollTop, height: 40 }));
+      // A skipped turn's own box is drawn; what the browser skips is its contents.
+      Object.defineProperty(prompt, 'checkVisibility', {
+        configurable: true,
+        value: (options?: CheckVisibilityOptions) =>
+          !(options?.contentVisibilityAuto && layout.skipped.includes(key)),
+      });
+    }
   }
   if (withProcess) {
     stubRect(screen.getByTestId('answer'), () => ({
@@ -388,6 +421,81 @@ describe('following the live end', () => {
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
     expect(region.scrollTop).toBe(1150 + 120);
+  });
+});
+
+describe('stored turns the browser has not laid out', () => {
+  it('keeps a jump on its turn while the turns around it take their real size', async () => {
+    // A link to turn 2, whose box and turn 1's still hold a guess. Turn 2's
+    // guess is short enough that turn 3 shows below it.
+    layout = { ...layout, turnTops: { t1: 0, t2: 400, t3: 700 }, skipped: ['t1', 't2'] };
+    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-middle' }));
+    await settle();
+    expect(region.scrollTop).toBe(400 - 24);
+
+    // Both take their real size: turn 1 is 300px taller, turn 2 1000px.
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 1300,
+      turnTops: { t1: 0, t2: 700, t3: 2000 },
+      skipped: [],
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(700 - 24);
+    expect(screen.getByTestId('active')).toHaveTextContent('t2');
+    // Nothing arrived at the live end.
+    expect(screen.getByTestId('new')).toHaveTextContent('false');
+  });
+
+  it('holds what the browser scrolled to while the turn above it lays out', async () => {
+    layout = { ...layout, turnTops: { t1: 0, t2: 400, t3: 900 }, skipped: ['t2'] };
+    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    await settle();
+
+    // Find in page reveals turn 3's opening, with no wheel, touch or key. The
+    // reading line falls in turn 2 above it, still blank.
+    region.scrollTop = 500;
+    fireEvent.scroll(region);
+    await settle();
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 1000,
+      turnTops: { ...layout.turnTops, t3: 1900 },
+      skipped: [],
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(layout.turnTops.t3 - region.scrollTop).toBe(900 - 500);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+  });
+
+  it('does not report a turn taking its real size below the reader as new content', async () => {
+    const region = renderConversation();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
+    await settle();
+
+    // Turn 2, between the reader and the newest turn, takes its real size.
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 500,
+      turnTops: { ...layout.turnTops, t3: layout.turnTops.t3 + 500 },
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(region.scrollTop).toBe(0);
+    expect(screen.getByTestId('new')).toHaveTextContent('false');
+
+    // Output arriving at the live end is news.
+    layout = { ...layout, contentHeight: layout.contentHeight + 300 };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(screen.getByTestId('new')).toHaveTextContent('true');
   });
 });
 
