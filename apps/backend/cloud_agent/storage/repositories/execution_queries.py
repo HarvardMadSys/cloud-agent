@@ -59,10 +59,25 @@ class PostgresExecutionQueries:
         The page's ids are picked first (issue #810): the events of a thread
         are interleaved with every other thread's in `agent_job_events`, so
         ordering the full remaining scan fetched nearly every heap row to
-        keep the first page's worth. The materialized inner query stops at
-        the page boundary on the `(job_id, id)` index and only those rows'
-        payloads are fetched, making each page cost its own size rather than
-        the thread's remaining length.
+        keep the first page's worth. Only the picked rows' payloads are
+        fetched.
+
+        The ids are picked per job, on the `(job_id, id)` index, so that a
+        page costs about its own size: ordering all of the thread's
+        remaining ids made every page cost the rest of the thread, and
+        reading a long history quadratic.
+
+        - `bound` caps the page. Any `limit` of the thread's ids after the
+          cursor put the page at or below the largest of them; it takes
+          them turn by turn from the cursor's turn (from the first turn when
+          the cursor is 0), where the next ids normally are. It is NULL,
+          and nothing is capped, when those turns hold fewer, or when the
+          cursor is not one of the thread's events.
+        - `page` takes each job's first `limit` ids after the cursor, under
+          the cap, then the first `limit` of all of those. Each id of the
+          page is among its own job's first `limit`, so this is the page an
+          ordered read of every remaining id gives. Every job is probed,
+          because an earlier turn can write an event after a later turn's.
 
         :returns: ``None`` when the job does not exist or is not the caller's,
             matching :meth:`get_thread_for_job`.
@@ -79,11 +94,44 @@ class PostgresExecutionQueries:
                 return None
             rows = await conn.fetch(
                 """
-                WITH page AS MATERIALIZED (
+                WITH bound AS MATERIALIZED (
+                    SELECT CASE WHEN count(*) = $3 THEN max(taken.id) END AS id
+                    FROM (
+                        SELECT own.id
+                        FROM agent_jobs j
+                        CROSS JOIN LATERAL (
+                            SELECT own.id
+                            FROM agent_job_events own
+                            WHERE own.job_id = j.id AND own.id > $2
+                            ORDER BY own.id
+                            LIMIT $3
+                        ) own
+                        WHERE j.thread_id = $1
+                          AND j.turn_no >= COALESCE(
+                              (
+                                  SELECT c.turn_no
+                                  FROM agent_job_events ce
+                                  JOIN agent_jobs c ON c.id = ce.job_id
+                                  WHERE ce.id = $2 AND c.thread_id = $1
+                              ),
+                              CASE WHEN $2 = 0 THEN 1 END
+                          )
+                        ORDER BY j.turn_no
+                        LIMIT $3
+                    ) taken
+                ),
+                page AS MATERIALIZED (
                     SELECT e.id
-                    FROM agent_job_events e
-                    JOIN agent_jobs j ON j.id = e.job_id
-                    WHERE j.thread_id = $1 AND e.id > $2
+                    FROM agent_jobs j
+                    CROSS JOIN LATERAL (
+                        SELECT own.id
+                        FROM agent_job_events own
+                        WHERE own.job_id = j.id AND own.id > $2
+                          AND own.id <= COALESCE((SELECT id FROM bound), 9223372036854775807)
+                        ORDER BY own.id
+                        LIMIT $3
+                    ) e
+                    WHERE j.thread_id = $1
                     ORDER BY e.id
                     LIMIT $3
                 )
