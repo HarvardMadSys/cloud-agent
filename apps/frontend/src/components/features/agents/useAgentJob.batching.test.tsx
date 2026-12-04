@@ -49,7 +49,7 @@ function runningJob(id: string, threadId: string): AgentJobApi {
 }
 
 describe('streamed frame batching', () => {
-  it('drops a buffered window when the reader switches turns', async () => {
+  it('keeps a buffered window off the turn the reader switches to', async () => {
     const first = runningJob('first-job', 'first-thread');
     const second = runningJob('second-job', 'second-thread');
     const secondEvent = { ...event(5, 'message', { text: 'second turn' }), job_id: second.id };
@@ -133,5 +133,48 @@ describe('streamed frame batching', () => {
     await flushStream();
     expect(result.current.events.map((row) => row.id)).toEqual([1, 2]);
     expect(result.current.job?.events.map((row) => row.sourceEventId)).toEqual([1, 2]);
+  });
+
+  it('shows a returned-to turn its own rows before its read completes', async () => {
+    const first = { ...runningJob('first-job', 'shared'), state: 'succeeded' } as AgentJobApi;
+    const second = { ...runningJob('second-job', 'shared'), state: 'succeeded', turn_no: 2 };
+    const rows = [
+      { ...event(1, 'message', { text: 'first one' }), job_id: first.id },
+      { ...event(2, 'message', { text: 'first two' }), job_id: first.id },
+      { ...event(3, 'message', { text: 'second one' }), job_id: second.id, turn_no: 2 },
+    ];
+    let returned!: (job: AgentJobApi) => void;
+    vi.mocked(getAgentJob)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second as AgentJobApi)
+      .mockImplementationOnce(() => new Promise((resolve) => (returned = resolve)));
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
+      available: false,
+    } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
+    vi.mocked(getAgentJobThread).mockResolvedValue({
+      thread_id: 'shared',
+      jobs: [first, second],
+      messages: [],
+    } as unknown as AgentThreadApi);
+    // The first read is complete; every read after it stays out.
+    vi.mocked(listAllAgentThreadEvents)
+      .mockResolvedValueOnce(rows)
+      .mockImplementation(() => new Promise(() => undefined));
+
+    const { result, rerender } = renderHook(({ id }) => useAgentJob(id), {
+      initialProps: { id: first.id },
+    });
+    const ownRows = () =>
+      result.current.job?.events.flatMap((row) => row.sourceEventId ?? []) ?? [];
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    rerender({ id: second.id });
+    await waitFor(() => expect(result.current.job?.id).toBe(second.id));
+    expect(ownRows()).toEqual([3]);
+
+    rerender({ id: first.id });
+    await act(async () => returned(first));
+
+    expect(result.current.job?.id).toBe(first.id);
+    expect(ownRows()).toEqual([1, 2]);
   });
 });

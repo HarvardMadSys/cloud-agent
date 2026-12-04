@@ -32,12 +32,20 @@ export interface StreamLogOps {
   merge: (page: EventLog) => void;
   /** Publish a complete read, with the frames buffered since it began on top. */
   settle: (read: EventLog) => void;
-  /** Buffer one streamed frame; it is committed with the rest of its window. */
+  /**
+   * Buffer one streamed frame; it is committed with the rest of its window. A
+   * frame that can move the turn's row commits the window at once instead.
+   */
   queue: (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => void;
   /** Commit buffered frames now, before a read replaces them. */
-  flush: () => void;
+  flush: (urgent?: boolean) => void;
   /** Drop the log and any buffered frames, as a read-scope change does. */
   reset: () => void;
+  /**
+   * Show the turn asked for with its own rows of the conversation, when a read
+   * puts its row on screen without publishing a log of its own.
+   */
+  focus: () => void;
 }
 
 export interface StreamLog {
@@ -72,45 +80,77 @@ export function useStreamLog(jobId: string): StreamLog {
     timer.current = undefined;
   }, []);
 
-  // A turn switch drops what the old stream buffered. It belongs to the turn
-  // being left, and committing it into the new turn's log would show those
-  // rows under the wrong job.
-  useLayoutEffect(() => {
-    if (scope.current === jobId) return;
-    scope.current = jobId;
-    stopTimer();
-    pending.current = { live: [], thread: [] };
-  }, [jobId, stopTimer]);
+  // The turn `log.live` holds. It changes when a read publishes the turn on
+  // screen, not when the reader asks for another turn: the turn being left
+  // stays on screen, with its rows, until the next one's row is read.
+  const liveScope = useRef(jobId);
 
   const publish = useCallback((next: EventLog) => {
     logRef.current = next;
+    liveScope.current = scope.current;
     setLog(next);
   }, []);
 
-  const flush = useCallback(() => {
+  // A turn switch commits what the old stream buffered, with the turn it
+  // belongs to and still on screen. The stream has already marked those frames
+  // read, so dropping them would lose them if the reader came back before
+  // another read.
+  useLayoutEffect(() => {
+    if (scope.current === jobId) return;
     stopTimer();
-    const buffered = pending.current;
-    if (!buffered.live.length && !buffered.thread.length) return;
+    const buffered = scopedBuffered(pending.current, scope.current);
     pending.current = { live: [], thread: [] };
-    const scoped = scopedBuffered(buffered, scope.current);
-    if (!scoped.live.length && !scoped.thread.length) return;
-    // The transcript is not urgent: input and the status pill stay responsive
-    // while the frames of one window are committed together.
-    startTransition(() => {
+    if (buffered.thread.length) {
       const next = {
-        live: mergeEventRows(logRef.current.live, scoped.live),
-        thread: mergeEventRows(logRef.current.thread, scoped.thread),
+        live: mergeEventRows(logRef.current.live, buffered.live),
+        thread: mergeEventRows(logRef.current.thread, buffered.thread),
       };
       logRef.current = next;
       setLog(next);
-    });
-  }, [stopTimer]);
+    }
+    scope.current = jobId;
+  }, [jobId, stopTimer]);
+
+  const focus = useCallback(() => {
+    if (liveScope.current === scope.current) return;
+    const { thread } = logRef.current;
+    publish({ live: thread.filter((row) => row.job_id === scope.current), thread });
+  }, [publish]);
+
+  const flush = useCallback(
+    (urgent = false) => {
+      stopTimer();
+      const buffered = pending.current;
+      if (!buffered.live.length && !buffered.thread.length) return;
+      pending.current = { live: [], thread: [] };
+      const scoped = scopedBuffered(buffered, scope.current);
+      if (!scoped.live.length && !scoped.thread.length) return;
+      const commit = () => {
+        const next = {
+          live: mergeEventRows(logRef.current.live, scoped.live),
+          thread: mergeEventRows(logRef.current.thread, scoped.thread),
+        };
+        logRef.current = next;
+        setLog(next);
+      };
+      // The transcript is not urgent: input and the status pill stay responsive
+      // while the frames of one window are committed together.
+      if (urgent) commit();
+      else startTransition(commit);
+    },
+    [stopTimer],
+  );
 
   const queue = useCallback(
     (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => {
       pending.current.live.push(event);
       pending.current.thread.push(threadEvent);
-      if (timer.current === undefined) timer.current = setTimeout(flush, STREAM_BATCH_MS);
+      // The caller applies a lifecycle frame to the turn's row right after
+      // this; committing its rows now lands both in one render, so the row
+      // never shows an attempt its transcript has not reached.
+      if (event.event_type === 'lifecycle' || event.event_type === 'attempt_superseded')
+        flush(true);
+      else if (timer.current === undefined) timer.current = setTimeout(flush, STREAM_BATCH_MS);
     },
     [flush],
   );
@@ -148,8 +188,8 @@ export function useStreamLog(jobId: string): StreamLog {
   useEffect(() => stopTimer, [stopTimer]);
 
   const ops = useMemo(
-    () => ({ publish, merge, settle, queue, flush, reset }),
-    [publish, merge, settle, queue, flush, reset],
+    () => ({ publish, merge, settle, queue, flush, reset, focus }),
+    [publish, merge, settle, queue, flush, reset, focus],
   );
   return { log, ops };
 }

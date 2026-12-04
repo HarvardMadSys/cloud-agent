@@ -257,7 +257,7 @@ export function useAgentJob(
             : [];
         if (progressive && seen.current.size === 0) {
           stream.publish({ live: held.filter((event) => event.job_id === jobId), thread: held });
-        }
+        } else stream.focus();
         setThread(foundThread);
         const added = await listAllAgentThreadEvents(jobId, {
           after: resumeAfter(held),
