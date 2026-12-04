@@ -240,12 +240,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/agentLiveStatus.ts"],
-      "rules": {
-        "complexity": ["error", 36]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/measurements/page.tsx"],
       "rules": {
         "complexity": ["error", 37]
@@ -288,10 +282,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/components/features/agents/trajectory/trajectoryProtocol.ts"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
         "complexity": ["error", 48]
       }
@@ -319,6 +310,7 @@
     },
     {
       "files": [
+        "src/components/features/agents/adapt/events.ts",
         "src/components/features/agents/sidebar/AgentsSidebar.tsx",
         "src/components/features/agents/trajectory/ToolStepDetails.tsx"
       ],
@@ -366,12 +358,6 @@
       "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
       "rules": {
         "complexity": ["error", 78]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/adapt/events.ts"],
-      "rules": {
-        "complexity": ["error", 79]
       }
     },
     {
@@ -458,7 +444,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1114
+            "max": 1052
           }
         ]
       }
@@ -524,7 +510,7 @@
         "max-lines": [
           "error",
           {
-            "max": 983
+            "max": 965
           }
         ]
       }
