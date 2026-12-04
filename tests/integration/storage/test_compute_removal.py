@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -486,6 +486,77 @@ async def test_a_retirement_takes_over_an_acquisition_waiting_for_its_scheduled_
         assert claimed is None
     else:
         assert claimed["kind"] == "retire"
+
+
+@pytest.mark.parametrize(
+    ("hours", "stale", "blocked"),
+    [
+        (47, False, []),
+        (47, True, ["observation_stale"]),
+        (-1, False, ["unmanaged_scope", "inventory_unverified"]),
+    ],
+)
+async def test_a_server_waiting_for_its_reserved_start_retires_without_a_scope(
+    host_pool_db, host_pool_store, hours, stale, blocked
+):
+    """CloudLab makes no machine before a reserved start: the experiment reports
+    no node and an incomplete scope, and no inventory scan can run. Retiring it
+    waits for neither, which only the start could bring. Only a fresh
+    observation shows it still waits, and once the start has passed, both
+    apply again."""
+    repo = host_pool_store.compute_resources
+    allocation_id, acquisition = await pending_allocation(host_pool_store)
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == acquisition["id"]
+    start = (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
+    scheduled = {
+        "external_id": "scheduled",
+        "configuration": {"reservation_id": "reservation", "scheduled_start_at": start},
+        "observed_state": "pending",
+        "scope_complete": False,
+        "nodes": None,
+    }
+    await repo.observe_allocation(
+        allocation_id=allocation_id, observation=scheduled, **fence(claimed)
+    )
+    assert await repo.finish_operation(
+        **fence(claimed),
+        state="waiting",
+        step="waiting_for_resource",
+        result={"external_pending": False, "scheduled_start_at": start},
+        retry_after_seconds=900,
+    )
+    request = str(uuid4())
+    await repo.create_operation(
+        request_id=request,
+        fingerprint=request,
+        kind="retire",
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+    retire = await repo.claim_operation(worker_id="worker")
+    assert retire["kind"] == "retire"
+    if stale:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_compute_allocations SET observed_at=NOW()-interval '10 minutes'"
+                " WHERE id=$1",
+                allocation_id,
+            )
+
+    impact = await repo.begin_retirement(allocation_id=allocation_id, **fence(retire))
+    assert impact["blocked_reasons"] == blocked
+    if blocked:
+        return
+    # The retirement's own observation names no node, so no scope can change.
+    await repo.observe_allocation(
+        allocation_id=allocation_id, observation=scheduled, **fence(retire)
+    )
+    committed = await repo.commit_release(allocation_id=allocation_id, **fence(retire))
+    assert committed["release_committed"] is True
+    assert committed["blocked_reasons"] == []
+    assert (await repo.get_operation(acquisition["id"]))["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("state", ["pending", "running", "waiting", "unknown", "failed", "blocked"])

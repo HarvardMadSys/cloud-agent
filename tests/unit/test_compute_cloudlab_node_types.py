@@ -1,4 +1,4 @@
-"""CloudLab node type choice: preferences, capacity refusals and reservations."""
+"""CloudLab node type choice: preferences, capacity refusals, and older servers' reservations."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from pydantic import ValidationError
 from tests.unit.test_compute_providers import (
     CONFIG,
     EXPERIMENT,
-    NOW,
     _profile_list,
     _provision,
     intent,
@@ -173,8 +172,6 @@ async def test_cloudlab_empty_preferences_preserve_the_profiles_hardware_choice(
 
 
 RESERVATION = "5d1c2a5e-0c4b-4f1e-9a63-3a4c1b2d9e70"
-UTAH = "urn:publicid:IDN+utah.cloudlab.us+authority+cm"
-CLEMSON = "urn:publicid:IDN+clemson.cloudlab.us+authority+cm"
 
 
 def _later(hours: float) -> datetime:
@@ -186,8 +183,8 @@ def _wire(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _scheduling(requests, *, experiment=None, reservation=None):
-    """The profile list, a reservation and an experiment create, and DELETEs."""
+def _portal(requests, *, experiment=None):
+    """The profile list, an experiment create, and DELETEs."""
 
     def respond(request):
         requests.append(request)
@@ -195,16 +192,6 @@ def _scheduling(requests, *, experiment=None, reservation=None):
             return _profile_list()
         if request.method == "DELETE":
             return httpx.Response(204)
-        if request.url.path.endswith("/resgroups/"):
-            return reservation or httpx.Response(
-                201,
-                json={
-                    "id": RESERVATION,
-                    "nodetypes": {
-                        "nodetypes": [{"nodetype": "c6620", "approved_at": NOW.isoformat()}]
-                    },
-                },
-            )
         return experiment or httpx.Response(201, json={"id": EXPERIMENT})
 
     return respond
@@ -221,7 +208,7 @@ async def test_cloudlab_submits_the_first_preferred_type_that_fits_now():
     requests, searched = [], []
     config = {**_provision(), "node_types": ["c6525-25g", "c6620", "r6525", "m510"]}
     receipt = await provider(
-        _scheduling(requests),
+        _portal(requests),
         fits={"c6525-25g": _later(50), "c6620": _later(47)},
         searched=searched,
     ).acquire(AcquireRequest(mode="provision", config=config), intent())
@@ -241,7 +228,7 @@ async def test_cloudlab_submits_types_it_cannot_check_in_their_order():
     requests, searched = [], []
     config = {**_provision(), "node_types": ["future-type", "c6620"]}
     receipt = await provider(
-        _scheduling(requests),
+        _portal(requests),
         fits={"c6620": httpx.Response(406, json={"error": "No Prediction Info yet"})},
         searched=searched,
     ).acquire(AcquireRequest(mode="provision", config=config), intent())
@@ -251,14 +238,16 @@ async def test_cloudlab_submits_types_it_cannot_check_in_their_order():
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_names_the_earliest_slot_when_it_may_not_wait():
+async def test_cloudlab_names_the_earliest_slot_and_reserves_nothing():
+    """Only a node free now is used. When none is, the acquisition is refused,
+    naming the earliest slot, and checks again later: it never reserves one."""
     requests = []
     slot = _later(47)
     config = {**_provision(), "node_types": ["c6525-25g", "c6620"]}
     with pytest.raises(ProviderError) as raised:
-        await provider(
-            _scheduling(requests), fits={"c6525-25g": _later(50), "c6620": slot}
-        ).acquire(AcquireRequest(mode="provision", config=config), intent())
+        await provider(_portal(requests), fits={"c6525-25g": _later(50), "c6620": slot}).acquire(
+            AcquireRequest(mode="provision", config=config), intent()
+        )
     assert raised.value.code == "capacity_unavailable"
     assert raised.value.retryable
     assert f"c6620 from {slot:%Y-%m-%d %H:%M} UTC" in str(raised.value)
@@ -270,100 +259,19 @@ async def test_cloudlab_names_the_earliest_slot_when_it_may_not_wait():
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_reserves_the_earliest_slot_and_schedules_the_experiment():
-    requests = []
-    slot = _later(47)
-    config = {**_provision(), "node_types": ["c6525-25g", "c6620"], "duration": 3}
-    receipt = await provider(
-        _scheduling(requests), fits={"c6525-25g": _later(50), "c6620": slot}
-    ).acquire(
-        AcquireRequest(mode="provision", config=config, schedule_when_unavailable=True), intent()
-    )
-    (reserve_path, reservation), (create_path, experiment) = _posts(requests)
-    assert (reserve_path, create_path) == ("/v1/resgroups/", "/v1/experiments/")
-    assert reservation["project"] == "research"
-    assert reservation["nodetypes"] == {
-        "nodetypes": [{"urn": UTAH, "nodetype": "c6620", "count": 1}]
-    }
-    assert reservation["start_at"] == _wire(slot)
-    assert reservation["expires_at"] == _wire(slot + timedelta(hours=3))
-    assert "c6620" in reservation["reason"]
-    # CloudLab starts and stops the experiment with the reservation's window.
-    assert experiment["start_at"] == _wire(slot)
-    assert experiment["stop_at"] == _wire(slot + timedelta(hours=3))
-    assert "duration" not in experiment
-    assert experiment["bindings"]["phystype"] == "c6620"
-    assert receipt.outcome == "pending"
-    assert receipt.resource.config["reservation_id"] == RESERVATION
-    assert receipt.resource.config["scheduled_start_at"] == _wire(slot)
-    assert receipt.diagnostics["reserved_node_type"] == "c6620"
-    assert receipt.diagnostics["scheduled_start_at"] == _wire(slot)
-    assert receipt.diagnostics["reservation_approved"] is True
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_refuses_a_slot_beyond_a_week_even_when_it_may_wait():
-    requests = []
-    config = {**_provision(), "node_types": ["c6620"]}
+async def test_cloudlab_explicit_node_type_that_fits_later_is_refused_not_replaced():
+    """A preferred type free now does not stand in for the explicit one."""
+    requests, searched = [], []
+    slot = _later(45)
+    config = {**_provision(), "node_types": ["c6620"], "bindings": {"phystype": "r6525"}}
     with pytest.raises(ProviderError) as raised:
-        await provider(_scheduling(requests), fits={"c6620": _later(24 * 8)}).acquire(
-            AcquireRequest(mode="provision", config=config, schedule_when_unavailable=True),
-            intent(),
+        await provider(_portal(requests), fits={"r6525": slot}, searched=searched).acquire(
+            AcquireRequest(mode="provision", config=config), intent()
         )
     assert raised.value.code == "capacity_unavailable"
+    assert raised.value.diagnostics["reserved_node_type"] == "r6525"
+    assert searched == ["r6525"]
     assert [request.method for request in requests] == ["GET"]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_refused_experiment_releases_its_reservation():
-    requests = []
-    config = {**_provision(), "node_types": ["c6620"]}
-    with pytest.raises(ProviderError) as raised:
-        await provider(
-            _scheduling(requests, experiment=httpx.Response(400, json={"error": "Bad request"})),
-            fits={"c6620": _later(47)},
-        ).acquire(
-            AcquireRequest(mode="provision", config=config, schedule_when_unavailable=True),
-            intent(),
-        )
-    assert raised.value.code == "request_rejected"
-    assert (requests[-1].method, requests[-1].url.path) == (
-        "DELETE",
-        f"/v1/resgroups/{RESERVATION}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_lost_reservation_response_creates_no_experiment():
-    """No idempotency key: a reservation that may exist is unknown, never posted again."""
-    requests = []
-    config = {**_provision(), "node_types": ["c6620"]}
-    with pytest.raises(ProviderError) as raised:
-        await provider(
-            _scheduling(requests, reservation=httpx.Response(502, json={"error": "Bad gateway"})),
-            fits={"c6620": _later(47)},
-        ).acquire(
-            AcquireRequest(mode="provision", config=config, schedule_when_unavailable=True),
-            intent(),
-        )
-    assert raised.value.code == "result_unknown"
-    assert [path for path, _ in _posts(requests)] == ["/v1/resgroups/"]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_explicit_node_type_is_reserved_not_replaced():
-    requests = []
-    config = {**_provision(), "node_types": ["c6620"], "bindings": {"phystype": "r6525"}}
-    await provider(_scheduling(requests), fits={"r6525": _later(45)}).acquire(
-        AcquireRequest(mode="provision", config=config, schedule_when_unavailable=True), intent()
-    )
-    (_, reservation), (_, experiment) = _posts(requests)
-    assert reservation["nodetypes"]["nodetypes"][0] == {
-        "urn": CLEMSON,
-        "nodetype": "r6525",
-        "count": 1,
-    }
-    assert experiment["bindings"]["phystype"] == "r6525"
 
 
 @pytest.mark.asyncio

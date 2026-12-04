@@ -116,6 +116,10 @@ _EXPIRY_GRACE = timedelta(minutes=10)
 # Every other operation of the allocation waits for it meanwhile; afterwards
 # it blocks, so a move can start and a retry can send the same target again.
 _EXTENSION_CONFIRMATION = timedelta(minutes=10)
+# How often an operation that found no node free checks again. Nothing is
+# reserved meanwhile, and each check asks the provider about every preferred
+# node type, so it waits longer than other retryable refusals.
+_CAPACITY_RECHECK_SECONDS = 300
 
 
 def _now() -> datetime:
@@ -438,7 +442,9 @@ class ComputeReconciler:
                         ),
                         "blocked_reasons": [{"code": code, "message": str(exc)}],
                     },
-                    retry=30 if retryable else None,
+                    retry=(_CAPACITY_RECHECK_SECONDS if code == "capacity_unavailable" else 30)
+                    if retryable
+                    else None,
                 )
             logger.warning(
                 "compute_operation_needs_attention",
@@ -1040,7 +1046,18 @@ class ComputeReconciler:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        if allocation.get("desired_state") != "present" and observation.state != "terminated":
+        # An experiment still waiting for its reserved start has no machine
+        # yet: there is no node scope to compare and no node to record.
+        not_started = (
+            observation.scheduled_start_at is not None
+            and not observation.nodes
+            and not allocation.get("nodes")
+        )
+        if (
+            allocation.get("desired_state") != "present"
+            and observation.state != "terminated"
+            and not not_started
+        ):
             expected = {
                 (node["provider_node_id"], node["instance_identity"])
                 for node in allocation.get("nodes", [])
@@ -1066,7 +1083,9 @@ class ComputeReconciler:
                 "expires_at": observation.expires_at,
                 "expiration_known": observation.lease_known,
                 "scope_complete": observation.scope_complete,
-                "nodes": [
+                "nodes": None
+                if not_started
+                else [
                     {
                         "provider_node_id": node.provider_node_id,
                         "instance_identity": node.instance_identity,
