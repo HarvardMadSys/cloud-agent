@@ -15786,6 +15786,22 @@
       "HostHeartbeatResponse": {
         "description": "What the control plane thinks of this host after the heartbeat.",
         "properties": {
+          "checkpoints_held": {
+            "description": "The ids of the checkpoint receipts this beat carried that are recorded from this host. The host leaves a held receipt out of its beats until its next full beat, which carries every receipt again.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Checkpoints Held",
+            "type": "array"
+          },
+          "control_plane_instance": {
+            "description": "Names the control-plane process that answered. When it changes, the host's next beat is full.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Control Plane Instance",
+            "type": "string"
+          },
           "heartbeat_interval_seconds": {
             "description": "How often to report in. Missing three consecutive intervals is what moves a host to offline.",
             "title": "Heartbeat Interval Seconds",
@@ -15903,7 +15919,8 @@
           "status",
           "sandbox_archive_settings",
           "runtime_registry_url",
-          "heartbeat_interval_seconds"
+          "heartbeat_interval_seconds",
+          "control_plane_instance"
         ],
         "title": "HostHeartbeatResponse",
         "type": "object"
@@ -20807,7 +20824,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The group's latest checkpoint receipt. Null when the host has none, or leaves out one an answer named in `checkpoints_held`, until its next full beat. Null is never read as the receipt being gone or changed."
           },
           "container_id": {
             "maxLength": 128,

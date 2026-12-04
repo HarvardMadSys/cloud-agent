@@ -601,9 +601,9 @@ class FakeHostPoolStore(AllCapabilities):
             for observation in observations
         ]
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> set[str]:
-        stored = {recorded["checkpoint"]["checkpoint_id"] for recorded in self.checkpoints}
-        return {checkpoint_id for checkpoint_id in checkpoint_ids if checkpoint_id in stored}
+    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> dict[str, str]:
+        stored = {kept["checkpoint"]["checkpoint_id"]: kept["host"] for kept in self.checkpoints}
+        return {key: stored[key] for key in checkpoint_ids if key in stored}
 
     async def record_sandbox_checkpoint(self, **kwargs: Any) -> bool:
         if self.fail_checkpoint_record:

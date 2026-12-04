@@ -94,6 +94,13 @@ STOPPED_FLOOR_SHARE = 100
 #: beat to beat, so a row on its edge would otherwise be logged at each crossing.
 UNFIT_STEADY_BEATS = 10
 
+#: Every this many beats one is full: it carries each group's checkpoint
+#: receipt, those the control plane said it holds included, so that a receipt
+#: left out rests on that word for at most this many beats (five minutes at the
+#: 30 s interval). So is the first beat after a start, after a beat that was not
+#: answered, and after the control plane restarted.
+FULL_BEAT_EVERY = 10
+
 #: How often the deployment readiness marker is re-read while waiting for the
 #: next scheduled beat. It is a small file on a local mount and it changes at
 #: most twice per deployment; the poll exists so a rollout does not have to
@@ -217,6 +224,16 @@ class HostIdentity:
     oversized_logged: frozenset[str] = frozenset()
     crowded_out: _Steady = field(default_factory=_Steady)
     starved: _Steady = field(default_factory=_Steady)
+    #: The checkpoint receipts, by id, that answers since the last full beat
+    #: said the control plane holds from this host: beats leave them out until
+    #: the next full one (:data:`FULL_BEAT_EVERY`).
+    checkpoints_held: frozenset[str] = frozenset()
+    #: How many more beats may leave held receipts out before one is full; at
+    #: zero, as on a start and after a beat that was not answered, the next is.
+    partial_beats_left: int = 0
+    #: The control-plane process the last answer came from; a different one
+    #: makes the next beat full.
+    control_plane_instance: str | None = None
 
 
 def credential_path() -> Path:
@@ -487,6 +504,62 @@ def _fit_beat(
     return fit
 
 
+def _receipt_id(row: dict[str, Any]) -> str | None:
+    """The id of the checkpoint receipt ``row`` carries, if it carries one."""
+    checkpoint = row.get("checkpoint")
+    if isinstance(checkpoint, dict) and isinstance(checkpoint.get("checkpoint_id"), str):
+        return checkpoint["checkpoint_id"]
+    return None
+
+
+def _without_held(
+    rows: list[dict[str, Any]] | None, held: frozenset[str]
+) -> list[dict[str, Any]] | None:
+    """``rows`` with each checkpoint receipt the control plane holds sent as null.
+
+    A null receipt is nothing to record: the control plane never reads it as
+    the receipt being gone or changed.
+    """
+    if rows is None or not held:
+        return rows
+    return [{**row, "checkpoint": None} if _receipt_id(row) in held else row for row in rows]
+
+
+def _hold_receipts(
+    identity: HostIdentity,
+    answer: dict[str, Any],
+    fit: _RetainedFit | None,
+    listed: list[dict[str, Any]] | None,
+    *,
+    full: bool,
+    held: frozenset[str],
+    left: int,
+) -> None:
+    """Keep what an answered beat says the control plane holds, and count down to a full beat.
+
+    The answer can hold only receipts the beat carried. One held before stays
+    held while its group still lists it, until a full beat, whose answer alone
+    says what is held after it. A beat that listed no groups (not observed)
+    changes neither. An answer from another control-plane process than the
+    last makes the next beat full.
+    """
+    if fit is None or listed is None:
+        identity.checkpoints_held, identity.partial_beats_left = held, left
+    else:
+        carried = {receipt for row in fit.rows if (receipt := _receipt_id(row)) is not None}
+        named = answer.get("checkpoints_held")
+        acknowledged = carried.intersection(
+            item for item in (named if isinstance(named, list) else ()) if isinstance(item, str)
+        )
+        kept = frozenset() if full else held.intersection(_receipt_id(row) for row in listed)
+        identity.checkpoints_held = kept.union(acknowledged)
+        identity.partial_beats_left = FULL_BEAT_EVERY - 1 if full else left - 1
+    instance = answer.get("control_plane_instance")
+    if not isinstance(instance, str) or identity.control_plane_instance not in (None, instance):
+        identity.partial_beats_left = 0
+    identity.control_plane_instance = instance if isinstance(instance, str) else None
+
+
 def _log_unfit(identity: HostIdentity, fit: _RetainedFit, room: int) -> None:
     """Log the groups beats cannot carry when that is news, not on every beat.
 
@@ -712,6 +785,8 @@ def heartbeat(
     as fit in the host request body limit, every running group first, and the
     next beats carry the rest, so a host with many groups is never refused for
     the size of its beat and a live member's residency is renewed on every beat.
+    A group's checkpoint receipt is sent as null once an answer says the
+    control plane holds it, until the next full beat (:data:`FULL_BEAT_EVERY`).
     """
     body: dict[str, Any] = {
         "slots_total": slots_total,
@@ -737,7 +812,13 @@ def heartbeat(
         "config_reports": config_reports,
         "physical_host": os.environ.get("AGENT_PHYSICAL_HOST", "").strip() or None,
     }
-    fit = _fit_beat(body, retained_sandboxes, identity)
+    full = identity.partial_beats_left <= 0
+    held, left = identity.checkpoints_held, identity.partial_beats_left
+    fit = _fit_beat(
+        body, _without_held(retained_sandboxes, frozenset() if full else held), identity
+    )
+    # Until an answer says otherwise: a beat that is not answered makes the next one full.
+    identity.checkpoints_held, identity.partial_beats_left = frozenset(), 0
     answer = _post(
         f"{base_url.rstrip('/')}/v1/agent/host/heartbeat", body, bearer=identity.credential
     )
@@ -792,6 +873,7 @@ def heartbeat(
     identity.sandbox_archive_settings = archive_settings
     identity.runtime_downloads = [item for item in targets if isinstance(item, dict)]
     identity.runtime_registry_url = registry
+    _hold_receipts(identity, answer, fit, retained_sandboxes, full=full, held=held, left=left)
     return identity
 
 

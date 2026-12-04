@@ -3,12 +3,12 @@
 A host lists every retained group it holds on every beat, stopped ones until
 their chats are deleted. These pin what the beat may now leave unwritten -- an
 observation that would change nothing, a checkpoint receipt already recorded, a
-residency already released -- and what it must still do: reconcile a change
-the database made on its own, refresh a running container's terminal census,
-take a running container out of the archive, leave an unlisted group alone,
-and take memberships before their group. They also pin the residency writes
-the beat makes together: thread order, and a database failure raised rather
-than answered as a lost residency.
+residency already released -- which receipts its answer may name held, and
+what it must still do: reconcile a change the database made on its own,
+refresh a running container's terminal census, take a running container out of
+the archive, leave an unlisted group alone, and take memberships before their
+group. They also pin the residency writes the beat makes together: thread
+order, and a database failure raised rather than answered as a lost residency.
 """
 
 from __future__ import annotations
@@ -915,7 +915,49 @@ async def test_a_repeated_checkpoint_receipt_is_not_recorded_again(
     assert recorded == ["1" * 32, "2" * 32]
     assert await ledger_store.sandbox.recorded_sandbox_checkpoints(
         checkpoint_ids=["1" * 32, "2" * 32, "3" * 32]
-    ) == {"1" * 32, "2" * 32}
+    ) == {"1" * 32: HOST, "2" * 32: HOST}
+
+
+async def _stored_receipts(db) -> list[dict[str, Any]]:
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM agent_sandbox_checkpoints ORDER BY id")
+    return [dict(row) for row in rows]
+
+
+async def test_an_answer_holds_only_the_receipts_recorded_from_its_own_host(
+    ledger_db, ledger_store
+):
+    """A beat's answer names each receipt it carried that is recorded from that host.
+
+    Another host carrying the same receipt is not told it is held and changes
+    no receipt, and a beat that leaves a held receipt out changes nothing.
+    """
+    await _enrolled(ledger_store)
+    await ledger_store.host_pool.register_host(
+        host="runner-two", credential_hash="runner-two-hash", capabilities=[], slots_total=4
+    )
+    job = await _stopped_group(ledger_db, ledger_store, "asbx_held")
+    receipt = _checkpoint("asbx_held", checkpoint_id="4" * 32)
+    group = _retained(job, "asbx_held", running=False, checkpoint=receipt)
+
+    assert (await _beat(ledger_store, [group])).checkpoints_held == ["4" * 32]
+    assert (await _beat(ledger_store, [group])).checkpoints_held == ["4" * 32]
+    receipts = await _stored_receipts(ledger_db)
+    versions = await _versions(ledger_db, "asbx_held")
+    assert [(row["id"], row["host"]) for row in receipts] == [("4" * 32, HOST)]
+
+    foreign = await hosts.heartbeat_host(
+        HostHeartbeatRequest.model_validate({"retained_sandboxes": [group]}),
+        host={"host": "runner-two", "credential_hash": "runner-two-hash"},
+        store=ledger_store,
+    )
+    assert foreign.checkpoints_held == []
+    assert await _stored_receipts(ledger_db) == receipts
+
+    left_out = await _beat(ledger_store, [{**group, "checkpoint": None}])
+    assert left_out.checkpoints_held == []
+    assert await _stored_receipts(ledger_db) == receipts
+    assert await _versions(ledger_db, "asbx_held") == versions
 
 
 async def test_a_beat_releases_only_the_residencies_still_open(
