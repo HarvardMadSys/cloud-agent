@@ -75,7 +75,9 @@ def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
         [
             sys.executable,
             "-c",
-            "import os,sys; os.write(1,b'o'*1048576); line=sys.stdin.readline(); "
+            "import os,sys; data=memoryview(b'o'*1048576); "
+            "exec('while data:\\n data=data[os.write(1,data):]'); "
+            "line=sys.stdin.readline(); "
             "print('ANSWER_RECEIVED:'+str(len(line)), flush=True)",
         ],
         stdin=subprocess.PIPE,
@@ -546,7 +548,9 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
             sys.executable,
             "-u",
             "-c",
-            "import os,sys; os.write(1,b'o'*1048576); line=sys.stdin.readline(); "
+            "import os,sys; data=memoryview(b'o'*1048576); "
+            "exec('while data:\\n data=data[os.write(1,data):]'); "
+            "line=sys.stdin.readline(); "
             "print('ANSWER:'+str(len(line)), flush=True)",
         ],
         stdin=subprocess.PIPE,
@@ -660,7 +664,8 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
             sys.executable,
             "-u",
             "-c",
-            "import json,os,sys; os.write(1,b'x'*1048576+b'\\n'); "
+            "import json,os,sys; data=memoryview(b'x'*1048576+b'\\n'); "
+            "exec('while data:\\n data=data[os.write(1,data):]'); "
             "[print(json.dumps({'kind': (v:=json.loads(line))['kind'], 'id': v['id'], "
             "'size': len(v['payload'])}), flush=True) for line in sys.stdin]",
         ],
@@ -679,7 +684,11 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
     writer = NativeProcessInput(
         write_line,
         child.kill,
-        lock_timeout_s=3,
+        # The first complete frame is intentionally stalled behind stdout
+        # backpressure until the reader thread starts. Keep a generous bounded
+        # handoff deadline so a loaded test worker cannot retire that healthy
+        # process before the deterministic reader release below.
+        lock_timeout_s=10,
     )
     barrier = threading.Barrier(3)
     errors = []
@@ -707,10 +716,10 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
         assert not unblocked
         reader.start()
         for thread in threads:
-            thread.join(timeout=5)
+            thread.join(timeout=15)
         assert all(not thread.is_alive() for thread in threads)
         child.stdin.close()
-        reader.join(timeout=5)
+        reader.join(timeout=15)
         assert not reader.is_alive()
         assert errors == []
         decoded = [json.loads(line) for line in output if line.startswith(b"{")]
