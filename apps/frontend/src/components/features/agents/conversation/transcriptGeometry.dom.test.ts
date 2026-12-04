@@ -8,7 +8,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { measureTranscript, rowSpanAround, rowsCoverView } from './transcriptGeometry';
+import {
+  measureTranscript,
+  resizedSkippedTurn,
+  rowSpanAround,
+  rowsCoverView,
+} from './transcriptGeometry';
 
 interface TurnSpec {
   key: string;
@@ -91,6 +96,33 @@ describe('measureTranscript', () => {
       { key: 't2:500', top: 1500 },
     ]);
     expect([...measured.rowTurns]).toEqual(['t1', 't2']);
+  });
+});
+
+describe('resizedSkippedTurn', () => {
+  it('tells a skipped turn laid out since from a laid-out turn that grew', () => {
+    const specs: TurnSpec[] = [
+      { key: 't1', top: 0, skipped: true },
+      { key: 't2', top: 1000 },
+      { key: 't3', top: 2000 },
+      { key: 't4', top: 3000 },
+    ];
+    const { container } = transcript(specs);
+    document.body.append(container);
+    const { turns } = measureTranscript(container, { top: 2500, bottom: 3500 });
+    // Known for every turn, not only the ones whose rows were read.
+    expect(turns.map((turn) => turn.skipped)).toEqual([true, false, false, false]);
+
+    // Turn 2, laid out, grows 500px and moves the turns below it.
+    specs[2].top = 2500;
+    specs[3].top = 3500;
+    expect(resizedSkippedTurn(turns)).toBe(false);
+
+    // Turn 1, skipped when measured, is laid out 4000px taller.
+    specs[0].skipped = false;
+    for (const spec of specs.slice(1)) spec.top += 4000;
+    expect(resizedSkippedTurn(turns)).toBe(true);
+    container.remove();
   });
 });
 

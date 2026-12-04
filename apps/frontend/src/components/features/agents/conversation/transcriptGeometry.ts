@@ -15,7 +15,7 @@ export interface TurnBox {
   key: string;
   top: number;
   element: HTMLElement;
-  /** The browser is skipping its contents. Only known for turns whose rows were wanted. */
+  /** The browser is skipping its contents. */
   skipped?: boolean;
 }
 
@@ -90,13 +90,9 @@ export function measureTranscript(
     const box = element.getBoundingClientRect();
     const top = box.top - origin;
     const named = key === span.turnKey;
-    if (!named && (top >= span.bottom || top + box.height <= span.top)) {
-      turns.push({ key, top, element });
-      continue;
-    }
     const skipped = isSkipped(element);
     turns.push({ key, top, element, skipped });
-    if (skipped && !named) continue;
+    if (!named && (skipped || top >= span.bottom || top + box.height <= span.top)) continue;
     rowTurns.add(key);
     for (const row of element.querySelectorAll<HTMLElement>('[data-block-key]')) {
       if (row.closest('[hidden]')) continue;
@@ -107,4 +103,26 @@ export function measureTranscript(
     }
   }
   return { turns, blocks, rowTurns };
+}
+
+/**
+ * Whether a turn that `turns` measured as skipped now takes a different size:
+ * its distance to the next turn changed. A skipped turn holds its size until
+ * the browser lays it out, so this is a turn laid out since. Reads the turns'
+ * own boxes only.
+ */
+export function resizedSkippedTurn(turns: readonly TurnBox[]): boolean {
+  let top: number | undefined; // The current top of `turns[index]`, once read.
+  for (let index = 0; index + 1 < turns.length; index += 1) {
+    const turn = turns[index];
+    const next = turns[index + 1];
+    if (!turn.skipped || !turn.element.isConnected || !next.element.isConnected) {
+      top = undefined;
+      continue;
+    }
+    const turnTop = top ?? turn.element.getBoundingClientRect().top;
+    top = next.element.getBoundingClientRect().top;
+    if (Math.abs(top - turnTop - (next.top - turn.top)) >= 1) return true;
+  }
+  return false;
 }

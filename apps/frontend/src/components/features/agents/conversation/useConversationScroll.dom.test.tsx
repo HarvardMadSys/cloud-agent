@@ -553,16 +553,18 @@ describe('stored turns the browser has not laid out', () => {
     expect(region.scrollTop).toBe(500 - 24);
 
     // A wheel up by 200px moves through the layout on screen. Turn 1, now near
-    // the view, takes its real size at that scroll's first layout read.
+    // the view, takes its real size in the next frame. The observer is the
+    // first to see it: in Chrome a scroll never brings such a layout first.
     fireEvent.wheel(region, { deltaY: -200 });
     region.scrollTop = 500 - 24 - 200;
+    fireEvent.scroll(region);
     layout = {
       ...layout,
       contentHeight: 3700,
       turnTops: { t1: 0, t2: 2500, t3: 3100 },
       skipped: [],
     };
-    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
 
     expect(layout.turnTops.t2 - region.scrollTop).toBe(24 + 200);
@@ -571,12 +573,7 @@ describe('stored turns the browser has not laid out', () => {
   it('holds the reader through a fling that outlasts the touch that started it', async () => {
     let clock = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    layout = {
-      ...layout,
-      contentHeight: 1700,
-      turnTops: { t1: 0, t2: 500, t3: 1100 },
-      skipped: ['t1'],
-    };
+    layout = { ...layout, contentHeight: 1700, turnTops: { t1: 0, t2: 500, t3: 1100 } };
     const region = renderConversation(['t1', 't2', 't3'], false, true);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'jump-middle' }));
@@ -587,22 +584,53 @@ describe('stored turns the browser has not laid out', () => {
     fireEvent.touchMove(region);
     for (let step = 1; step <= 40; step += 1) {
       clock += 16;
-      region.scrollTop = 476 - step * 5;
+      region.scrollTop = 476 - step;
       fireEvent.scroll(region);
     }
-    // Turn 1 takes its real size at the next step's first layout read.
+    // Turn 1, above the reader, grows (an image arriving late), and the next
+    // step's first layout read is the first to see it.
     clock += 16;
-    region.scrollTop = 476 - 41 * 5;
-    layout = {
-      ...layout,
-      contentHeight: 3700,
-      turnTops: { t1: 0, t2: 2500, t3: 3100 },
-      skipped: [],
-    };
+    region.scrollTop = 476 - 41;
+    layout = { ...layout, contentHeight: 3700, turnTops: { t1: 0, t2: 2500, t3: 3100 } };
     fireEvent.scroll(region);
     await settle();
 
-    expect(layout.turnTops.t2 - region.scrollTop).toBe(500 - (476 - 41 * 5));
+    expect(layout.turnTops.t2 - region.scrollTop).toBe(500 - (476 - 41));
+  });
+});
+
+describe('a scroll with no input event', () => {
+  it('holds a reader while the newest stored turn grows above them, and reports it', async () => {
+    let clock = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    // Turn 3 is the newest stored turn, laid out and still able to grow; turn 4
+    // is the live turn, where the reader is.
+    layout = {
+      ...layout,
+      contentHeight: 3000,
+      turnTops: { t1: 0, t2: 400, t3: 800, t4: 1200 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    region.scrollTop = 1400;
+    fireEvent.wheel(region, { deltaY: 1400 });
+    fireEvent.scroll(region);
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+
+    // Long after the wheel, an autoscroll, a pen or a resumed scrollbar drag
+    // moves the view 20px, and its first layout read is the first to see turn 3
+    // 2000px taller: its outputs arrived.
+    clock += 1000;
+    region.scrollTop = 1420;
+    layout = { ...layout, contentHeight: 5000, turnTops: { ...layout.turnTops, t4: 3200 } };
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(layout.turnTops.t4 - region.scrollTop).toBe(1200 - 1420);
+    expect(screen.getByTestId('new')).toHaveTextContent('true');
   });
 });
 
@@ -646,6 +674,25 @@ describe('a stored turn the browser lays out to reveal something in it', () => {
     expect(region.scrollTop).toBe(3100);
     expect(screen.getByTestId('active')).toHaveTextContent('t2');
     expect(screen.getByTestId('new')).toHaveTextContent('false');
+  });
+
+  it('leaves them there right after a step of their own scroll', async () => {
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
+    await settle();
+    fireEvent.wheel(region, { deltaY: 100 });
+    region.scrollTop = 100;
+    fireEvent.scroll(region);
+    await settle();
+
+    // The reveal comes well within the window the wheel opened.
+    reveal(region);
+    await settle();
+
+    expect(region.scrollTop).toBe(3100);
+    expect(screen.getByTestId('active')).toHaveTextContent('t2');
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
   });
 
   it('stops following there, past the old end, instead of snapping to the new one', async () => {

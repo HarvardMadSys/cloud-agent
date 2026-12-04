@@ -28,6 +28,7 @@ import {
 } from './readingPosition';
 import {
   measureTranscript,
+  resizedSkippedTurn,
   rowSpanAround,
   rowsCoverView,
   type BlockBox,
@@ -37,10 +38,9 @@ import {
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const BOTTOM_EPSILON_PX = 2;
 /**
- * How long after a wheel, touch, drag or scroll key, or after the latest step
- * of the scroll it started, a scroll event still counts as the reader's own.
- * Long enough to bridge the steps of a fling, short enough that a layout-driven
- * scroll is never mistaken for a reader arriving at the end.
+ * How long after a wheel, touch, drag or scroll key a scroll event still counts
+ * as the reader's own. Long enough to cover momentum, short enough that a
+ * layout-driven scroll is never mistaken for a reader arriving at the end.
  */
 const GESTURE_WINDOW_MS = 500;
 
@@ -350,10 +350,10 @@ export function useConversationScroll({
    * The ResizeObserver normally sees a change first, after the frame's layout.
    * A queued frame and a scroll event run before it, though, and their first
    * layout read applies whatever changed since: output committed after the
-   * observer last ran, or a stored turn the browser lays out for the first time
-   * as the reader nears it. `sync` answers such a change itself before it
-   * records the new height; recorded unanswered, the observer would judge the
-   * change against itself and stop following a reader who was at the end.
+   * observer last ran, or a stored turn laid out to reveal something in it.
+   * `sync` answers such a change itself before it records the new height;
+   * recorded unanswered, the observer would judge the change against itself
+   * and stop following a reader who was at the end.
    */
   const absorbLayout = useCallback(
     (target: HTMLElement) => {
@@ -425,18 +425,21 @@ export function useConversationScroll({
       const { scrollHeight, clientHeight } = target;
       const seenHeight = scrollHeight === lastContentHeightRef.current;
       if (seenHeight && clientHeight === lastClientHeightRef.current) return;
+      const seen = geometryRef.current;
       const moved = Math.abs(target.scrollTop - lastScrollTopRef.current) >= 1;
-      if (moved && performance.now() - lastGestureAtRef.current >= GESTURE_WINDOW_MS) {
-        // Not the reader's hand: focus, find in page or assistive technology
-        // laid a stored turn out and scrolled to it in one task, so the offset
-        // is already in the new layout. Where it landed is the reading position:
-        // `sync` measures it afresh and judges the end against the new page.
+      if (moved && seen !== null && resizedSkippedTurn(seen.turns)) {
+        // Focus, find in page or assistive technology laid a skipped turn out
+        // and scrolled to it in one task, so the offset is already in the new
+        // layout. A turn laid out because a scroll neared it is not: Chrome
+        // reports that to the ResizeObserver first, never to this read. Where
+        // the browser put the reader is the reading position: `sync` measures
+        // it afresh and judges the end against the new page.
         geometryStaleRef.current = true;
         return;
       }
-      // The reader's own scroll moved through the layout they last saw, so it
-      // is anchored in the cached rows, then held in the new layout.
-      const seen = geometryRef.current;
+      // Any other scroll moved through the layout the reader last saw, whether
+      // they scrolled, a fling carried on or the browser autoscrolled, with an
+      // input event or none. It is anchored in the cached rows, then held.
       if (modeRef.current !== 'following' && seen !== null && !geometryStaleRef.current) {
         const { readingHeight } = viewportRef.current;
         const previous = readingAnchorRef.current;
@@ -692,11 +695,7 @@ export function useConversationScroll({
       // The hook's own compensation and jumps are not the reader moving.
       const ours = wroteScrollRef.current;
       wroteScrollRef.current = false;
-      const now = performance.now();
-      const gesture = !ours && now - lastGestureAtRef.current < GESTURE_WINDOW_MS;
-      // A fling or a dragged scrollbar moves on after the hand's last event.
-      // While it keeps moving, every step is still the reader's.
-      if (gesture) lastGestureAtRef.current = now;
+      const gesture = !ours && performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
       const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
       if (gesture) {
