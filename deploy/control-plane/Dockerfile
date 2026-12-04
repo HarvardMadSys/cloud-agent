@@ -26,13 +26,16 @@ RUN --mount=type=bind,source=.,target=/source,ro \
 FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # Build-time only for asyncpg/cryptography wheels that may need compiling on
-# architectures without one, plus git for the publish path's plumbing.
+# architectures without one, plus git for the publish path's plumbing and
+# pg_dump for Admin -> Database's backup download (Debian's client dumps any
+# server up to its own major version, the bundled 16 included).
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get install -y --no-install-recommends \
         git \
         openssh-client \
+        postgresql-client \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

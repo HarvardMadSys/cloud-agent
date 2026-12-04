@@ -272,7 +272,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: 'Database tools',
-    keys: ['pgadmin_url', 'pgadmin_public_url'],
+    keys: ['pgadmin_url', 'pgadmin_public_url', 'database_backup_download'],
   },
   {
     title: 'Alert timing',

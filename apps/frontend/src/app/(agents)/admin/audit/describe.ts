@@ -63,6 +63,7 @@ function settingChanges(
  * changes and the lease policy are applied before they are recorded.
  */
 const FIXED: Record<string, string> = {
+  'agent.database.backup.download': 'Downloaded a database backup',
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',

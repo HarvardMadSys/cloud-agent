@@ -1,5 +1,6 @@
 import { agentApiBase } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { attachmentFilename } from './agents/workspace';
 
 export interface DatabaseTools {
   enabled: boolean;
@@ -105,4 +106,42 @@ export async function queryDatabase(
       cache: 'no-store',
     }),
   );
+}
+
+/** Whether Settings allow a backup download, and whether the control plane has pg_dump. */
+export interface DatabaseBackupStatus {
+  enabled: boolean;
+  available: boolean;
+}
+
+export async function getDatabaseBackupStatus(signal?: AbortSignal): Promise<DatabaseBackupStatus> {
+  return jsonOrThrow<DatabaseBackupStatus>(
+    await fetchWithAuth(agentApiBase, '/admin/agent/database-backup', {
+      signal,
+      cache: 'no-store',
+    }),
+  );
+}
+
+/**
+ * A full pg_dump of the Agent database, in its custom format.
+ *
+ * Fetched rather than opened as a link, so a refusal (turned off, or a backup
+ * already running) is reported on the page instead of replacing it, and a dump
+ * that fails part way rejects instead of saving a cut file.
+ */
+export async function downloadDatabaseBackup(
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
+  const resp = await fetchWithAuth(agentApiBase, '/admin/agent/database-backup', {
+    method: 'POST',
+    signal,
+    cache: 'no-store',
+  });
+  if (!resp.ok) await jsonOrThrow<never>(resp);
+  return {
+    blob: await resp.blob(),
+    filename:
+      attachmentFilename(resp.headers.get('Content-Disposition')) ?? 'cloud-agent-database.dump',
+  };
 }

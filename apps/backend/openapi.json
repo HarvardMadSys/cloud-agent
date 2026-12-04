@@ -13075,6 +13075,25 @@
         "title": "CreateUpload",
         "type": "object"
       },
+      "DatabaseBackupStatus": {
+        "description": "Whether a backup may be downloaded, and whether this image can make one.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "available"
+        ],
+        "title": "DatabaseBackupStatus",
+        "type": "object"
+      },
       "DatabaseColumn": {
         "description": "One reviewed scalar column that exists in the current schema.",
         "properties": {
@@ -30618,6 +30637,102 @@
           }
         },
         "summary": "Get Admin Conversation"
+      }
+    },
+    "/admin/agent/database-backup": {
+      "get": {
+        "description": "Say whether the setting allows a download and ``pg_dump`` is installed.",
+        "operationId": "database_backup_status_admin_agent_database_backup_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBackupStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Database Backup Status",
+        "tags": [
+          "admin-database"
+        ]
+      },
+      "post": {
+        "description": "Stream a ``pg_dump --format=custom`` of the Agent database as a download.",
+        "operationId": "download_database_backup_admin_agent_database_backup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Database Backup",
+        "tags": [
+          "admin-database"
+        ]
       }
     },
     "/admin/agent/database-tools": {

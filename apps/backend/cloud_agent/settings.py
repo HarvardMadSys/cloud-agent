@@ -549,6 +549,21 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         description="Optional public URL ending in /admin/agent/pgadmin. Empty derives it from the saved web base URL and /api/admin/agent/pgadmin.",
     ),
     Setting(
+        "database_backup_download",
+        "Allow database backup download",
+        "Database tools",
+        False,
+        kind="boolean",
+        description=(
+            "Lets administrators download a full backup of this deployment's database "
+            "(pg_dump custom format) from Admin → Database. The file holds every account, "
+            "conversation and setting; saved secrets stay encrypted under the settings root "
+            "key, which must be kept separately to restore them. Each download is audited."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked on each backup request; no restart.",
+    ),
+    Setting(
         "control_signing_secret",
         "Host and worker signing key",
         "Security",
