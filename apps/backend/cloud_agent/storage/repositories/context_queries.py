@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, bands_for, prepare_rows
+from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, window_bands
 from cloud_agent.context.context_insights import InsightsFilters
 from cloud_agent.context.context_profile import (
     CONTENT_CATEGORIES,
@@ -797,30 +798,21 @@ class PostgresContextQueries:
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        jobs, attempts = thread["jobs"], thread["attempts"]
-        point = request_points(jobs=jobs, attempts=attempts).find(event_id)
-        if point is None:
+        # Finding the request walks the whole conversation, and composing it
+        # visits each of up to MAX_REQUEST_EVENTS rows: CPU work that grows
+        # with the conversation (a third of a second at 50 turns of 1,000
+        # requests). Both run on a thread, off the one event loop; only the
+        # reads use the connection.
+        located = await asyncio.to_thread(_located_request, thread, event_id)
+        if located is None:
             return None
-        located = locate_request(point=point, jobs=jobs, attempts=attempts)
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             await conn.execute("SET LOCAL statement_timeout = '10s'")
-            usage_id, events, prompts, superseded, snapshot, prefix = await _request_reads(
-                conn, located, event_id
-            )
-        return assemble_request(
-            thread_id=thread["thread_id"],
-            located=located,
-            usage_id=usage_id,
-            prompts=prompts,
-            events=events,
-            superseded=superseded,
-            snapshot=snapshot if isinstance(snapshot, dict) else None,
-            events_capped=len(events) >= MAX_REQUEST_EVENTS,
-            prefix_record=prefix if isinstance(prefix, dict) else None,
-        )
+            reads = await _request_reads(conn, located, event_id)
+        return await asyncio.to_thread(_composition, thread["thread_id"], located, reads)
 
     async def dna_bands(
         self, *, job_id: str, user_id: str, first: int, last: int
@@ -833,11 +825,11 @@ class PostgresContextQueries:
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        points = request_points(jobs=thread["jobs"], attempts=thread["attempts"])
-        located = [
-            locate_request(point=point, jobs=thread["jobs"], attempts=thread["attempts"])
-            for point in points.listed(first, last)[:MAX_DNA_REQUESTS]
-        ]
+        # Locating the window's requests walks the whole conversation, and
+        # their bands are built from up to MAX_REQUEST_EVENTS rows: CPU work
+        # that grows with the conversation. Both run on a thread, off the one
+        # event loop; only the reads use the connection.
+        located = await asyncio.to_thread(_window_requests, thread, first, last)
         if not located:
             return DnaBands(requests=[])
         attempts = sorted({key for item in located for key in item.carried_attempts})
@@ -848,18 +840,11 @@ class PostgresContextQueries:
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             await conn.execute("SET LOCAL statement_timeout = '10s'")
-            events = [
-                dict(row)
-                for row in await conn.fetch(
-                    _REQUEST_EVENTS_SQL, attempts, end.attempt_id, end.seq, MAX_REQUEST_EVENTS
-                )
-            ]
+            events = await conn.fetch(
+                _REQUEST_EVENTS_SQL, attempts, end.attempt_id, end.seq, MAX_REQUEST_EVENTS
+            )
             prompts = [dict(row) for row in await conn.fetch(_REQUEST_PROMPTS_SQL, jobs)]
-        rows = prepare_rows(events)
-        return DnaBands(
-            requests=[bands_for(item, prompts=prompts, rows=rows) for item in located],
-            events_capped=len(events) >= MAX_REQUEST_EVENTS,
-        )
+        return await asyncio.to_thread(_window_bands, located, prompts, events)
 
     async def event_content(
         self, *, job_id: str, user_id: str, event_id: int, offset: int, limit: int
@@ -909,22 +894,74 @@ def _thread_result(
     }
 
 
-async def _request_reads(
-    conn: Any, located: LocatedRequest, event_id: int
-) -> tuple[str | None, list[dict[str, Any]], list[dict[str, Any]], dict[str, int], Any, Any]:
+def _located_request(thread: Mapping[str, Any], event_id: int) -> LocatedRequest | None:
+    """The listed request ``event_id`` reported, located in its conversation."""
+    jobs, attempts = thread["jobs"], thread["attempts"]
+    point = request_points(jobs=jobs, attempts=attempts).find(event_id)
+    return None if point is None else locate_request(point=point, jobs=jobs, attempts=attempts)
+
+
+def _window_requests(thread: Mapping[str, Any], first: int, last: int) -> list[LocatedRequest]:
+    """The listed requests ``first``..``last`` that an event reported, located."""
+    jobs, attempts = thread["jobs"], thread["attempts"]
+    points = request_points(jobs=jobs, attempts=attempts).listed(first, last)
+    return [
+        locate_request(point=point, jobs=jobs, attempts=attempts)
+        for point in points[:MAX_DNA_REQUESTS]
+    ]
+
+
+def _window_bands(
+    located: list[LocatedRequest],
+    prompts: list[dict[str, Any]],
+    records: Sequence[Mapping[str, Any]],
+) -> DnaBands:
+    """The window's bands from its read; its rows become dicts here, not on the loop."""
+    events = [dict(row) for row in records]
+    return window_bands(
+        located,
+        prompts=prompts,
+        events=events,
+        events_capped=len(events) >= MAX_REQUEST_EVENTS,
+    )
+
+
+#: A composition's reads: the request's usage id, the carried rows as read, the
+#: carried turns' prompts, the superseded attempts' totals, the CLI's own
+#: account and the measured prefix's record.
+_Reads = tuple[
+    str | None, Sequence[Mapping[str, Any]], list[dict[str, Any]], dict[str, int], Any, Any
+]
+
+
+def _composition(thread_id: str, located: LocatedRequest, reads: _Reads) -> RequestComposition:
+    """The request's composition from its reads; their rows become dicts here, not on the loop."""
+    usage_id, records, prompts, superseded, snapshot, prefix = reads
+    events = [dict(row) for row in records]
+    return assemble_request(
+        thread_id=thread_id,
+        located=located,
+        usage_id=usage_id,
+        prompts=prompts,
+        events=events,
+        superseded=superseded,
+        snapshot=snapshot if isinstance(snapshot, dict) else None,
+        events_capped=len(events) >= MAX_REQUEST_EVENTS,
+        prefix_record=prefix if isinstance(prefix, dict) else None,
+    )
+
+
+async def _request_reads(conn: Any, located: LocatedRequest, event_id: int) -> _Reads:
     """The reads one request's composition needs, from one snapshot."""
     point = located.point
     usage_id = await conn.fetchval(_REQUEST_EVENT_SQL, event_id, point.attempt_id)
-    events = [
-        dict(row)
-        for row in await conn.fetch(
-            _REQUEST_EVENTS_SQL,
-            list(located.carried_attempts),
-            point.attempt_id,
-            point.seq,
-            MAX_REQUEST_EVENTS,
-        )
-    ]
+    events = await conn.fetch(
+        _REQUEST_EVENTS_SQL,
+        list(located.carried_attempts),
+        point.attempt_id,
+        point.seq,
+        MAX_REQUEST_EVENTS,
+    )
     prompts = [dict(row) for row in await conn.fetch(_REQUEST_PROMPTS_SQL, located.carried_jobs)]
     superseded: dict[str, int] = {"entries": 0, "chars": 0}
     if located.superseded_attempts:
