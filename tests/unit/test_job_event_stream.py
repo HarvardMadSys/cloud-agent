@@ -65,7 +65,7 @@ class Queries:
                 "attempt_id": 7,
                 "seq": len(self.events) + 1,
                 "event_type": "message",
-                "payload": {"text": text},
+                "payload_json": json.dumps({"text": text}),
                 "created_at": datetime(2026, 10, 9, tzinfo=UTC),
             }
         )

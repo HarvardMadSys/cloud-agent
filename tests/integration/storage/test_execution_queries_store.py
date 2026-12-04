@@ -90,9 +90,9 @@ async def test_a_stream_page_is_current_and_scoped_to_the_owner(
     page = await queries.job_stream_page(job_id=job["id"], user_id=_OWNER, after_id=0, limit=500)
     assert page is not None
     events, state = page
-    assert [event["payload"] for event in events] == [
-        {"text": "first", "seq": 1},
-        {"text": "second", "seq": 2},
+    assert [event["payload_json"] for event in events] == [
+        '{"seq": 1, "text": "first"}',
+        '{"seq": 2, "text": "second"}',
     ]
     assert state == JobStreamState("running", None)
     first, second = events
