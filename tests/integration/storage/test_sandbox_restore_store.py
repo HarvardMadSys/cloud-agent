@@ -20,6 +20,7 @@ from tests.support.sandbox_restores import (
     age_restore_failure as _age_restore_failure,
     claim_on_host as _claim,
     covered as _covered,
+    enable_archives as _enable_archives,
     enrol_host as _host,
     receipt as _receipt,
     reserve as _reserve,
@@ -942,7 +943,9 @@ async def test_a_removed_hosts_uncovered_group_still_keeps_it_from_being_forgott
     assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "stopped"
 
-    assert await job_store.host_pool.forget_runner_host(host="runner-a") == "retained_groups_present"
+    assert (
+        await job_store.host_pool.forget_runner_host(host="runner-a") == "retained_groups_present"
+    )
     assert await job_store.host_pool.get_host(host="runner-a") is not None
 
 
