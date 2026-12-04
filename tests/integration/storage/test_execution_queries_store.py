@@ -22,9 +22,12 @@ this repository.
 from __future__ import annotations
 
 import gc
+import json
+import random
 import time
 import tracemalloc
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 import pytest_asyncio
@@ -260,6 +263,95 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
         "t4-3",
     ]
     assert {event["job_id"] for event in everything} == {turn["id"] for turn in turns}
+
+
+async def test_any_cursor_pages_the_thread_like_one_ordered_read(
+    db, store: Storage, queries: PostgresExecutionQueries
+) -> None:
+    """Every page is its slice of the whole thread read in id order.
+
+    The page's ids are picked per turn, under a cap taken from the cursor's
+    turn onwards, and then merged. So the turns here write in shuffled id
+    order, earlier turns after later ones, with a stranger's events between
+    theirs. One turn has no events, and the others are longer and shorter
+    than the pages. Cursors land on the thread's ids, beside them, on the
+    stranger's and past both ends.
+    """
+    rng = random.Random(1225)
+    root = await _create_job(store, user_id=_OWNER)
+    stranger = await _create_job(store, user_id=_OTHER)
+    async with db.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_jobs (id, thread_id, user_id, parent_job_id, turn_no, "
+            "native_turn_no, task_prompt, runtime, model, state) "
+            "SELECT 'paged_' || n, $1, $2, $3, n, n, 'turn ' || n, 'codex', 'model', "
+            "'succeeded' FROM generate_series(2, 6) n",
+            root["thread_id"],
+            _OWNER,
+            root["id"],
+        )
+        attempts = {
+            row["job_id"]: row["id"]
+            for row in await conn.fetch(
+                "INSERT INTO agent_attempts (job_id, thread_id, attempt_no, lease_owner, "
+                "lease_generation, lease_expires_at, status, finished_at) "
+                "SELECT id, thread_id, 1, 'runner', 1, now(), 'finished', now() "
+                "FROM agent_jobs WHERE thread_id = ANY($1::text[]) RETURNING id, job_id",
+                [root["thread_id"], stranger["thread_id"]],
+            )
+        }
+        sizes = {root["id"]: 9, "paged_2": 23, "paged_3": 1, "paged_4": 0, "paged_5": 31}
+        sizes |= {"paged_6": 4, stranger["id"]: 25}
+        writers = [job for job, size in sizes.items() for _ in range(size)]
+        rng.shuffle(writers)
+        seqs = dict.fromkeys(sizes, 0)
+        rows = []
+        for number, job in enumerate(writers):
+            seqs[job] += 1
+            rows.append((job, attempts[job], seqs[job], json.dumps({"n": number})))
+        await conn.executemany(
+            "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload) "
+            "VALUES ($1, $2, $3, 'message', $4)",
+            rows,
+        )
+        everything = [
+            {**dict(row), "payload": json.loads(row["payload"])}
+            for row in await conn.fetch(
+                "SELECT e.id, e.job_id, j.turn_no, e.attempt_id, e.seq, e.event_type, "
+                "e.payload, e.created_at FROM agent_job_events e "
+                "JOIN agent_jobs j ON j.id = e.job_id WHERE j.thread_id = $1 ORDER BY e.id",
+                root["thread_id"],
+            )
+        ]
+        strangers = await conn.fetchval(
+            "SELECT array_agg(id) FROM agent_job_events WHERE job_id = $1", stranger["id"]
+        )
+    ids = [event["id"] for event in everything]
+    assert len(ids) == 68
+    # The premise: the turns interleave with each other and with the stranger.
+    switches = sum(a["job_id"] != b["job_id"] for a, b in pairwise(everything))
+    assert switches >= len({event["job_id"] for event in everything})
+    assert any(ids[0] < stranger_id < ids[-1] for stranger_id in strangers)
+
+    cursors = [0, ids[0] - 1, ids[-1], max(ids[-1], *strangers) + 1]
+    cursors += rng.sample(ids, 24) + rng.sample(strangers, 8)
+    cursors += [cursor + 1 for cursor in rng.sample(ids, 8)]
+    for cursor in cursors:
+        limit = rng.choice((1, 2, 3, 4, 5, 9, 10, 23, 31, 32, 100))
+        page = await queries.list_thread_events_after(
+            job_id=root["id"], user_id=_OWNER, after_id=cursor, limit=limit
+        )
+        expected = [event for event in everything if event["id"] > cursor][:limit]
+        assert page == expected, (cursor, limit)
+
+    walked: list[dict] = []
+    cursor = 0
+    while page := await queries.list_thread_events_after(
+        job_id="paged_5", user_id=_OWNER, after_id=cursor, limit=rng.randint(1, 12)
+    ):
+        walked.extend(page)
+        cursor = page[-1]["id"]
+    assert walked == everything
 
 
 async def test_the_per_job_read_returns_the_same_turn(
