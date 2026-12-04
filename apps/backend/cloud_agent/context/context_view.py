@@ -11,8 +11,12 @@ percentage without a reported window, or calls a drop a compaction.
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 — Pydantic resolves the model annotations.
+from itertools import pairwise, repeat
+from operator import itemgetter
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,6 +49,11 @@ LARGEST_CHANGES = 5
 Support = Literal["reported", "partly_reported", "not_reported"]
 #: Job states in which the latest turn may still add requests.
 _ACTIVE_JOB_STATES = frozenset({"queued", "waiting", "running"})
+#: Where a stored request point keeps what the walk reads without building it.
+#: Only a current profile is walked, and its reducer writes every field.
+_SEQ, _EVENT_ID, _PROMPT, _WINDOW = (
+    POINT_FIELDS.index(name) for name in ("seq", "event_id", "prompt_tokens", "context_window")
+)
 
 
 class RuntimeContextCapability(BaseModel):
@@ -304,8 +313,87 @@ def runtime_capability(
     )
 
 
-def _point(raw: Sequence[Any]) -> dict[str, Any]:
-    return dict(zip(POINT_FIELDS, raw, strict=False))
+@dataclass(frozen=True, slots=True)
+class _Owner:
+    """The turn and attempt a request's point names, and the content its attempt began with."""
+
+    job_id: str
+    turn_no: int
+    attempt_id: int
+    #: Recorded content before the attempt's first request (``CategoryCarry.attempt_base``).
+    base: list[int]
+
+
+class RequestPoints:
+    """A conversation's model requests in view order, kept as stored until one is read.
+
+    The view's turns, peak, compactions and largest changes cover every
+    request, but the view lists only the latest ``MAX_VIEW_POINTS``, and DNA
+    and a request's composition read only those. So each request stays its
+    profile's stored row, and a :class:`ContextPoint` is built only for one
+    that is read: building one per request took most of a long
+    conversation's poll.
+    """
+
+    def __init__(self) -> None:
+        self.rows: list[Sequence[Any]] = []
+        self.owners: list[_Owner] = []
+        #: Each request's size: all the walk's aggregates read.
+        self.prompts: list[int] = []
+        #: Requests with a reported compaction between them and the one before.
+        self.after_compaction: set[int] = set()
+        #: Each attempt's last event (ms), for its last request's step time.
+        self.attempt_ends: dict[int, int] = {}
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    @property
+    def first_listed(self) -> int:
+        """The first request the view lists; it counts the earlier ones as omitted."""
+        return max(0, len(self.rows) - MAX_VIEW_POINTS)
+
+    @property
+    def peak(self) -> int | None:
+        """The first request of the largest size."""
+        return self.prompts.index(max(self.prompts)) if self.prompts else None
+
+    def points(self, start: int, stop: int) -> list[ContextPoint]:
+        """Requests ``start`` to ``stop - 1`` as points, with their step times."""
+        built = [self._point(index) for index in range(start, stop)]
+        # The last one's step may end at the request after it.
+        after = [self._point(stop)] if built and stop < len(self.rows) else []
+        for index, step in step_durations([*built, *after], self.attempt_ends).items():
+            if index < stop:
+                built[index - start].step_ms = step
+        return built
+
+    def find(self, event_id: int) -> ContextPoint | None:
+        """The listed request that ``event_id`` reported, or None."""
+        for index in range(self.first_listed, len(self.rows)):
+            if self.rows[index][_EVENT_ID] == event_id:
+                return self.points(index, index + 1)[0]
+        return None
+
+    def listed(self, first: int, last: int) -> list[ContextPoint]:
+        """The listed requests from index ``first`` to ``last`` that an event reported."""
+        start, stop = max(first, self.first_listed), min(last + 1, len(self.rows))
+        return [point for point in self.points(start, stop) if point.event_id is not None]
+
+    def _point(self, index: int) -> ContextPoint:
+        owner = self.owners[index]
+        stored = dict(zip(POINT_FIELDS, self.rows[index], strict=False))
+        stored["categories"] = CategoryCarry.point(owner.base, stored)
+        stored.pop("compacted_in_attempt", None)
+        return ContextPoint(
+            index=index,
+            job_id=owner.job_id,
+            turn_no=owner.turn_no,
+            attempt_id=owner.attempt_id,
+            delta_tokens=stored["prompt_tokens"] - self.prompts[index - 1] if index else None,
+            after_compaction=index in self.after_compaction,
+            **stored,
+        )
 
 
 class _Assembly:
@@ -313,7 +401,7 @@ class _Assembly:
 
     def __init__(self, jobs: Sequence[Mapping[str, Any]]) -> None:
         self.jobs = jobs
-        self.points: list[ContextPoint] = []
+        self.points = RequestPoints()
         self.compactions: list[ContextCompaction] = []
         self.turns: list[ContextTurn] = []
         self.coverage = ContextCoverage(
@@ -327,15 +415,12 @@ class _Assembly:
             points_omitted=0,
             unparsed_raw=0,
         )
-        self.peak: ContextPoint | None = None
         self.window_turns: dict[str, int] = {}
         self.snapshot_turns: dict[str, int] = {}
         self.last_compaction_index = -1
         self._pending_compaction = False
         self._awaiting_after: list[ContextCompaction] = []
         self.carry = CategoryCarry()
-        #: Each attempt's last event (ms), for its last request's step time.
-        self.attempt_ends: dict[int, int] = {}
 
     def add_job(self, job: Mapping[str, Any], attempts: Sequence[Mapping[str, Any]]) -> None:
         turn = ContextTurn(
@@ -352,9 +437,11 @@ class _Assembly:
             compactions=0,
         )
         self.carry.start_job(job)
+        first = len(self.points)
         for attempt in attempts:
             self._add_attempt(turn, attempt)
         self.carry.end_job(attempts[-1] if attempts else None)
+        self._settle(turn, first)
         if turn.context_window is not None and turn.runtime:
             self.window_turns[turn.runtime] = self.window_turns.get(turn.runtime, 0) + 1
         if turn.runtime and any(_has_snapshot(attempt) for attempt in attempts):
@@ -363,6 +450,22 @@ class _Assembly:
         if previous is not None and turn.last_prompt_tokens is not None:
             turn.change_tokens = turn.last_prompt_tokens - (previous.last_prompt_tokens or 0)
         self.turns.append(turn)
+
+    def _settle(self, turn: ContextTurn, first: int) -> None:
+        """The turn's requests, the points from ``first`` on: their count and sizes."""
+        sizes = self.points.prompts[first:]
+        if not sizes:
+            return
+        self.coverage.main_requests += len(sizes)
+        turn.first_index = first
+        turn.requests = len(sizes)
+        turn.first_prompt_tokens = sizes[0]
+        turn.last_prompt_tokens = sizes[-1]
+        turn.peak_prompt_tokens = max(sizes)
+        rows = reversed(self.points.rows[first:])
+        window = next(filter(None, map(itemgetter(_WINDOW), rows)), None)
+        if window is not None:
+            turn.context_window = window
 
     def _add_attempt(self, turn: ContextTurn, attempt: Mapping[str, Any]) -> None:
         self.coverage.attempts += 1
@@ -379,68 +482,55 @@ class _Assembly:
         turn.subagent_requests += subagent
         self.coverage.subagent_requests += subagent
         compactions = sorted(profile.get("compactions") or [], key=lambda c: int(c.get("seq") or 0))
-        base = self.carry.attempt_base(profile)
-        requests = []
-        for raw in profile.get("requests") or []:
-            point = _point(raw)
-            point["categories"] = CategoryCarry.point(base, point)
-            point.pop("compacted_in_attempt", None)
-            requests.append(point)
+        owner = _Owner(turn.job_id, turn.turn_no, attempt_id, self.carry.attempt_base(profile))
         span = (profile.get("timing") or {}).get("span")
         if isinstance(span, list) and len(span) == 2 and isinstance(span[1], int):
-            self.attempt_ends[attempt_id] = span[1]
-        self._merge(turn, attempt_id, requests, compactions)
+            self.points.attempt_ends[attempt_id] = span[1]
+        self._merge(turn, owner, profile.get("requests") or [], compactions)
 
     def _merge(
         self,
         turn: ContextTurn,
-        attempt_id: int,
-        requests: list[dict[str, Any]],
+        owner: _Owner,
+        rows: Sequence[Sequence[Any]],
         compactions: list[Mapping[str, Any]],
     ) -> None:
         """Interleave one attempt's requests and compactions by sequence."""
         pending = list(compactions)
-        for request in requests:
-            while pending and int(pending[0].get("seq") or 0) < int(request["seq"]):
-                self._compaction(turn, attempt_id, pending.pop(0))
-            self._request(turn, attempt_id, request)
+        done = 0
+        while pending and done < len(rows):
+            if int(pending[0].get("seq") or 0) < int(rows[done][_SEQ]):
+                self._compaction(turn, owner.attempt_id, pending.pop(0))
+            else:
+                self._request(owner, rows[done])
+                done += 1
+        if done < len(rows):
+            # No compaction lies between the rest: only the first can follow one.
+            self._request(owner, rows[done])
+            rest = rows[done + 1 :]
+            self.points.rows.extend(rest)
+            self.points.owners.extend(repeat(owner, len(rest)))
+            self.points.prompts.extend(map(itemgetter(_PROMPT), rest))
         for compaction in pending:
-            self._compaction(turn, attempt_id, compaction)
+            self._compaction(turn, owner.attempt_id, compaction)
 
-    def _request(self, turn: ContextTurn, attempt_id: int, raw: dict[str, Any]) -> None:
-        previous = self.points[-1] if self.points else None
-        point = ContextPoint(
-            index=len(self.points),
-            job_id=turn.job_id,
-            turn_no=turn.turn_no,
-            attempt_id=attempt_id,
-            delta_tokens=raw["prompt_tokens"] - previous.prompt_tokens if previous else None,
-            after_compaction=self._pending_compaction,
-            **raw,
-        )
-        self._pending_compaction = False
+    def _request(self, owner: _Owner, row: Sequence[Any]) -> None:
+        points = self.points
+        if self._pending_compaction:
+            points.after_compaction.add(len(points))
+            self._pending_compaction = False
         for compaction in self._awaiting_after:
-            compaction.observed_after = point.prompt_tokens
+            compaction.observed_after = row[_PROMPT]
         self._awaiting_after = []
-        self.points.append(point)
-        self.coverage.main_requests += 1
-        if turn.first_index is None:
-            turn.first_index = point.index
-        turn.requests += 1
-        turn.first_prompt_tokens = (
-            turn.first_prompt_tokens if turn.requests > 1 else point.prompt_tokens
-        )
-        turn.last_prompt_tokens = point.prompt_tokens
-        turn.peak_prompt_tokens = max(turn.peak_prompt_tokens or 0, point.prompt_tokens)
-        if point.context_window:
-            turn.context_window = point.context_window
-        if self.peak is None or point.prompt_tokens > self.peak.prompt_tokens:
-            self.peak = point
+        points.rows.append(row)
+        points.owners.append(owner)
+        points.prompts.append(row[_PROMPT])
 
     def _compaction(self, turn: ContextTurn, attempt_id: int, raw: Mapping[str, Any]) -> None:
         completed = raw.get("completed")
         if completed is False:
             return
+        prompts = self.points.prompts
         compaction = ContextCompaction(
             job_id=turn.job_id,
             turn_no=turn.turn_no,
@@ -453,7 +543,7 @@ class _Assembly:
             pre_tokens=raw.get("pre_tokens"),
             post_tokens=raw.get("post_tokens"),
             completed=completed if isinstance(completed, bool) else None,
-            observed_before=self.points[-1].prompt_tokens if self.points else None,
+            observed_before=prompts[-1] if prompts else None,
         )
         self.compactions.append(compaction)
         self._awaiting_after.append(compaction)
@@ -462,7 +552,7 @@ class _Assembly:
             self.coverage.compactions_unknown_outcome += 1
         turn.compactions += 1
         self._pending_compaction = True
-        self.last_compaction_index = len(self.points)
+        self.last_compaction_index = len(prompts)
 
 
 def _has_snapshot(attempt: Mapping[str, Any]) -> bool:
@@ -475,21 +565,57 @@ def _has_snapshot(attempt: Mapping[str, Any]) -> bool:
     )
 
 
-def _largest_changes(points: Sequence[ContextPoint]) -> list[ContextChange]:
-    changes = [
+def _largest_changes(points: RequestPoints) -> list[ContextChange]:
+    """The largest growths and drops from one request to the next, from the sizes alone."""
+    # ``deltas[i]`` is the change into request ``i + 1``. Taking the largest
+    # and smallest of all is the same as sorting each direction stably.
+    deltas = [after - before for before, after in pairwise(points.prompts)]
+    order = range(len(deltas))
+    growth = heapq.nlargest(LARGEST_CHANGES, order, key=deltas.__getitem__)
+    drops = heapq.nsmallest(LARGEST_CHANGES, order, key=deltas.__getitem__)
+    return [
         ContextChange(
-            direction="growth" if (point.delta_tokens or 0) > 0 else "drop",
-            delta_tokens=point.delta_tokens or 0,
-            from_index=point.index - 1,
-            to_index=point.index,
-            compaction_between=point.after_compaction,
+            direction="growth" if deltas[i] > 0 else "drop",
+            delta_tokens=deltas[i],
+            from_index=i,
+            to_index=i + 1,
+            compaction_between=i + 1 in points.after_compaction,
         )
-        for point in points
-        if point.delta_tokens
+        for i in [*(i for i in growth if deltas[i] > 0), *(i for i in drops if deltas[i] < 0)]
     ]
-    growth = sorted((c for c in changes if c.delta_tokens > 0), key=lambda c: -c.delta_tokens)
-    drops = sorted((c for c in changes if c.delta_tokens < 0), key=lambda c: c.delta_tokens)
-    return [*growth[:LARGEST_CHANGES], *drops[:LARGEST_CHANGES]]
+
+
+def _by_job(attempts: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
+    by_job: dict[str, list[Mapping[str, Any]]] = {}
+    for attempt in attempts:
+        by_job.setdefault(str(attempt["job_id"]), []).append(attempt)
+    return by_job
+
+
+def _walk(
+    jobs: Sequence[Mapping[str, Any]], by_job: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> _Assembly:
+    assembly = _Assembly(jobs)
+    for job in jobs:
+        assembly.add_job(job, by_job.get(str(job["job_id"]), []))
+    return assembly
+
+
+def request_points(
+    *, jobs: Sequence[Mapping[str, Any]], attempts: Sequence[Mapping[str, Any]]
+) -> RequestPoints:
+    """The conversation's requests as the view walks them, without assembling the view.
+
+    For a read of a few requests the view lists (DNA bands, a request's
+    composition): the view's order, indexes and cut, for the cost of the walk.
+    """
+    return _walk(jobs, _by_job(attempts)).points
+
+
+def _named(points: RequestPoints, listed: list[ContextPoint], index: int) -> ContextPoint:
+    """A point the view names beside its list, its peak or latest: built alone if unlisted."""
+    first = points.first_listed
+    return listed[index - first] if index >= first else points.points(index, index + 1)[0]
 
 
 def assemble_thread_context(
@@ -505,16 +631,13 @@ def assemble_thread_context(
     ``runtime``, ``model``, ``state`` and ``prompt_chars``; ``attempts`` carry
     ``attempt_id``, ``job_id`` and their stored ``profile``, in attempt order.
     """
-    by_job: dict[str, list[Mapping[str, Any]]] = {}
-    for attempt in attempts:
-        by_job.setdefault(str(attempt["job_id"]), []).append(attempt)
-    assembly = _Assembly(jobs)
-    for job in jobs:
-        assembly.add_job(job, by_job.get(str(job["job_id"]), []))
+    by_job = _by_job(attempts)
+    assembly = _walk(jobs, by_job)
     points = assembly.points
-    latest_point = points[-1] if points else None
+    listed = points.points(points.first_listed, len(points))
     latest = None
-    if latest_point is not None:
+    if len(points):
+        latest_point = _named(points, listed, len(points) - 1)
         window = latest_point.context_window
         last_job = jobs[-1] if jobs else {}
         latest = LatestContext(
@@ -523,16 +646,14 @@ def assemble_thread_context(
             compacted_after=assembly.last_compaction_index > latest_point.index,
             turn_active=str(last_job.get("state") or "") in _ACTIVE_JOB_STATES,
         )
+    peak = points.peak
     runtimes: dict[str, int] = {}
     for job in jobs:
         runtime = str(job.get("runtime") or "unknown")
         runtimes[runtime] = runtimes.get(runtime, 0) + 1
     events, event_counts, events_omitted = assemble_context_events(jobs=jobs, by_job=by_job)
-    for index, step in step_durations(points, assembly.attempt_ends).items():
-        points[index].step_ms = step
-    omitted_here = max(0, len(points) - MAX_VIEW_POINTS)
     coverage = assembly.coverage
-    coverage.points_omitted += omitted_here
+    coverage.points_omitted += points.first_listed
     return ThreadContextView(
         thread_id=thread_id,
         generated_at=generated_at,
@@ -546,9 +667,9 @@ def assemble_thread_context(
             for name, count in runtimes.items()
         ],
         latest=latest,
-        peak=assembly.peak,
+        peak=_named(points, listed, peak) if peak is not None else None,
         turns=assembly.turns,
-        requests=points[omitted_here:],
+        requests=listed,
         compactions=assembly.compactions,
         largest_changes=_largest_changes(points),
         coverage=coverage,
