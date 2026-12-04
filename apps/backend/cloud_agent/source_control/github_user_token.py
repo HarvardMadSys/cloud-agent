@@ -107,7 +107,9 @@ class _Lost(enum.Enum):
 
 
 #: This process's renewal in flight, per user. The callers that need one while
-#: it runs await it, rather than each waiting on the account lock.
+#: it runs await it, rather than each waiting on the account lock. Shutdown
+#: waits for them (:func:`drain_github_renewals`) before the App's client and
+#: the pool close.
 _renewals: dict[str, asyncio.Task[LiveUserToken | None]] = {}
 
 
@@ -145,6 +147,19 @@ async def user_access_token(
     tokens were kept), GitHub refused to renew it, or the account was
     disconnected while this refresh was in flight. A renewal lost to another
     caller that has not finished yet raises :class:`UserTokenUnavailable`.
+
+    Every caller due a renewal in this process shares one. The caller that
+    started it sees its failure. The others share its ``None`` (GitHub refused
+    the refresh token) or a retryable :class:`UserTokenUnavailable`, and take
+    part in the next renewal after any other failure.
+
+    ``store`` must be the pool-backed repository. The renewal outlives this
+    call: it keeps the store of the caller that started it, and the callers
+    that join it rely on that store too. An account session bound to one
+    connection hands that connection back to the pool when its holder's block
+    ends. The types already refuse one: a bound session leaves storage only as
+    a :class:`GitHubAccountSession`, which is not a
+    :class:`SourceControlRepository`.
     """
     account = await store.get_github_account(user_id=user_id)
     if not account or not account.get("access_token_ciphertext"):
@@ -156,9 +171,17 @@ async def user_access_token(
         return await _shared_outcome(renewal)
     except UserTokenUnavailable:
         raise
-    except Exception:
+    except Exception as exc:
         if started:
             raise
+        logger.debug(
+            "agent_github_user_token_renewal_rejoined",
+            exc_info=exc,
+            extra={
+                "event": "agent_github_user_token_renewal_rejoined",
+                "error_type": type(exc).__name__,
+            },
+        )
     # The renewal this caller joined failed, perhaps while another session
     # held the lock. Only a renewal under its own lock may settle for the
     # current token, so the next one decides, and its outcome is the answer.
@@ -206,6 +229,28 @@ def _forget_renewal(user_id: str, renewal: asyncio.Task[LiveUserToken | None]) -
     if not renewal.cancelled():
         # Retrieved here too: every caller may have gone before it ended.
         renewal.exception()
+
+
+async def drain_github_renewals(*, timeout_s: float) -> tuple[int, int]:
+    """Wait up to ``timeout_s`` for this process's renewals still in flight.
+
+    For shutdown, while the App's client and the pool their refresh and write
+    need are still open. Only waits: a renewal still running when the time is
+    up is left as it is.
+
+    Returns:
+        How many renewals finished in time, and how many were left running.
+    """
+    loop = asyncio.get_running_loop()
+    pending = [
+        renewal
+        for renewal in _renewals.values()
+        if not renewal.done() and renewal.get_loop() is loop
+    ]
+    if not pending:
+        return 0, 0
+    finished, running = await asyncio.wait(pending, timeout=max(timeout_s, 0.0))
+    return len(finished), len(running)
 
 
 async def _renew(
@@ -321,6 +366,7 @@ async def forget_revoked_token(
 __all__ = [
     "LiveUserToken",
     "UserTokenUnavailable",
+    "drain_github_renewals",
     "forget_revoked_token",
     "user_access_token",
 ]

@@ -509,6 +509,107 @@ async def test_closing_releases_the_client_and_loads_nothing_after(
     assert reads.reads == 0
 
 
+def _drained(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    return [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "source_control_token_rotations_drained"
+    ]
+
+
+@pytest.mark.parametrize("loaded", [False, True], ids=["not-loaded", "loaded"])
+async def test_shutdown_drains_both_providers_together_each_within_its_request_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    private_pem: str,
+    loaded: bool,
+) -> None:
+    """A loaded client's own request timeout, or the setting a provider not loaded would use."""
+    from cloud_agent.source_control import source_control, source_control_runtime
+
+    caplog.set_level(logging.INFO, logger="cloud_agent.app")
+    values = {"github_request_timeout_s": 12.0, "gitlab_request_timeout_s": 7.0}
+    for module in (github_app, source_control, source_control_runtime):
+        monkeypatch.setattr(
+            module, "number_setting", lambda name: values.get(name, number_setting(name))
+        )
+    bounds: dict[str, float] = {}
+    together = asyncio.Barrier(2)
+
+    def drain(provider: str, outcome: tuple[int, int]) -> Any:
+        async def wait(*, timeout_s: float) -> tuple[int, int]:
+            bounds[provider] = timeout_s
+            # Returns only once the other provider's drain has started.
+            await asyncio.wait_for(together.wait(), timeout=1)
+            return outcome
+
+        return wait
+
+    monkeypatch.setattr(source_control_runtime, "drain_gitlab_rotations", drain("gitlab", (2, 0)))
+    monkeypatch.setattr(source_control_runtime, "drain_github_renewals", drain("github", (1, 0)))
+    if loaded:
+        key = tmp_path / "github-app.pem"
+        key.write_text(private_pem)
+        runtime = SourceControlRuntime(
+            # An App whose client was given its own timeout keeps it.
+            github=GitHubAppProvider(
+                _app_env(key),
+                credentials_factory=lambda config: GitHubAppCredentials(config, timeout_s=9.0),
+            ),
+            gitlab=GitLabOAuthLoad(
+                {
+                    "AGENT_GITLAB_OAUTH_CLIENT_ID": "id",
+                    "AGENT_GITLAB_OAUTH_CLIENT_SECRET": "secret",
+                    "AGENT_GITLAB_OAUTH_REDIRECT_URI": "https://agents.example/callback",
+                    "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": "a-test-encryption-key",
+                }
+            ),
+        )
+        assert runtime.github.load_status == runtime.gitlab.load_status == "ready"
+    else:
+        runtime = SourceControlRuntime.from_env({})
+
+    await runtime.drain_token_rotations()
+
+    assert bounds == {"github": 9.0 if loaded else 12.0, "gitlab": 7.0}
+    [summary] = _drained(caplog)
+    assert summary.levelname == "INFO"
+    assert (summary.gitlab_drained, summary.gitlab_abandoned) == (2, 0)
+    assert (summary.github_drained, summary.github_abandoned) == (1, 0)
+    await runtime.aclose()
+
+
+async def test_a_rotation_left_running_is_a_warning_and_an_idle_shutdown_says_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from cloud_agent.source_control import source_control_runtime
+
+    caplog.set_level(logging.INFO, logger="cloud_agent.app")
+    outcomes = {"gitlab": (1, 1), "github": (0, 0)}
+
+    def drain(provider: str) -> Any:
+        async def wait(*, timeout_s: float) -> tuple[int, int]:
+            return outcomes[provider]
+
+        return wait
+
+    monkeypatch.setattr(source_control_runtime, "drain_gitlab_rotations", drain("gitlab"))
+    monkeypatch.setattr(source_control_runtime, "drain_github_renewals", drain("github"))
+    runtime = SourceControlRuntime.from_env({})
+
+    await runtime.drain_token_rotations()
+
+    [summary] = _drained(caplog)
+    assert summary.levelname == "WARNING"
+    assert (summary.gitlab_drained, summary.gitlab_abandoned) == (1, 1)
+    assert (summary.github_drained, summary.github_abandoned) == (0, 0)
+    caplog.clear()
+    outcomes["gitlab"] = (0, 0)
+    await runtime.drain_token_rotations()
+    assert _drained(caplog) == []
+
+
 async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private_pem: str
 ) -> None:

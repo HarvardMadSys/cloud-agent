@@ -4,21 +4,26 @@ A GitLab connection's refresh token works once. Every caller due a rotation
 used to take a pooled connection and then wait on the account's session lock
 while the one that won it called GitLab, so one owner's burst could hold the
 whole pool. These pin the single rotation per process, the waits that hold no
-connection, and what each caller gets when the rotation fails, is stopped, or
-runs in another process.
+connection, and what each caller gets when the rotation fails, is refused, is
+stopped, or runs in another process. Shutdown waits, within a bound, for a
+rotation in flight.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 
 import cloud_agent.source_control.source_control as source_control
 from cloud_agent.source_control.source_control import (
+    GitLabAuthorizationRevoked,
     GitLabOAuthClient,
     GitLabOAuthConfig,
     GitLabTokenUnavailable,
@@ -463,3 +468,202 @@ async def test_callers_of_a_rotation_that_failed_while_waiting_never_get_the_old
     tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
     assert set(tokens) == {"access-from-elsewhere"}
     assert gitlab.refreshed_with == []
+
+
+async def test_a_caller_logs_the_failure_of_the_rotation_it_joined_before_the_next(
+    monkeypatch, caplog
+):
+    """It takes part in the next rotation, but why the one it awaited failed is no longer lost."""
+    monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
+    caplog.set_level(logging.DEBUG, logger=source_control.__name__)
+    gitlab = _GitLab()
+    gitlab.failure = SourceControlError("GitLab token refresh failed (502)")
+    gitlab.gate = asyncio.Event()
+    client = _client(gitlab)
+    connections = _Connections(client.cipher)
+    connections.add(_USER, expires_in=timedelta(minutes=2))
+
+    [first] = _requests(connections, client, 1)
+    await asyncio.wait_for(gitlab.started.wait(), timeout=1)
+    rest = _requests(connections, client, 3)
+    await asyncio.wait_for(connections.read_count(4), timeout=1)
+    gitlab.gate.set()
+
+    with pytest.raises(SourceControlError, match=r"\(502\)"):
+        await first
+    await asyncio.wait_for(asyncio.gather(*rest, return_exceptions=True), timeout=1)
+    rejoined = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "agent_gitlab_token_rotation_rejoined"
+    ]
+    # One for each caller that joined. The caller that started it raised it instead.
+    assert len(rejoined) == 3
+    for record in rejoined:
+        assert record.levelno == logging.DEBUG
+        assert record.error_type == "SourceControlError"
+        assert record.exc_info is not None and record.exc_info[1] is gitlab.failure
+
+
+class _TokenEndpoint:
+    """GitLab's token endpoint over HTTP, so the client reads GitLab's answer itself.
+
+    Counted and gated as :class:`_GitLab` is. A ``status`` of ``None`` is a
+    request that never reaches GitLab.
+    """
+
+    def __init__(self, status: int | None, body: Any = None) -> None:
+        self.status = status
+        self.body = body
+        #: The refresh tokens GitLab was handed, in order.
+        self.spent: list[str] = []
+        self.started = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.spent.append(parse_qs(request.content.decode())["refresh_token"][0])
+        self.started.set()
+        await self.gate.wait()
+        if self.status is None:
+            raise httpx.ConnectError("connection refused", request=request)
+        if isinstance(self.body, str):
+            return httpx.Response(self.status, text=self.body)
+        return httpx.Response(self.status, json=self.body)
+
+    def client(self) -> GitLabOAuthClient:
+        return GitLabOAuthClient(
+            GitLabOAuthConfig("client-id", "client-secret", "https://example.com/callback"),
+            cipher=SourceControlCipher("server-secret"),
+            timeout_s=30.0,
+            transport=httpx.MockTransport(self),
+        )
+
+
+async def _callers_of_one_rotation(
+    endpoint: _TokenEndpoint, *, lease_lapses: bool = False
+) -> tuple[list[Any], _Connections]:
+    """One caller starts a rotation and three join it before GitLab answers.
+
+    Returns what each caller got, the starter's first.
+    """
+    client = endpoint.client()
+    connections = _Connections(client.cipher)
+    connections.add(_USER, expires_in=timedelta(minutes=2))
+    [first] = _requests(connections, client, 1)
+    await asyncio.wait_for(endpoint.started.wait(), timeout=1)
+    joined = _requests(connections, client, 3)
+    await asyncio.wait_for(connections.read_count(4), timeout=1)
+    if lease_lapses:
+        connections.lease_lapses(_USER)  # GitLab took longer than the lease to answer
+    endpoint.gate.set()
+    outcomes = await asyncio.wait_for(
+        asyncio.gather(first, *joined, return_exceptions=True), timeout=1
+    )
+    return outcomes, connections
+
+
+@pytest.mark.parametrize("lease", ["live", "lapsed"])
+async def test_a_refused_refresh_token_reaches_every_caller_without_another_gitlab_call(
+    monkeypatch, lease
+):
+    """Settled, as GitHub's refusal is: the callers that joined share it.
+
+    They used to take part in the next rotation instead: with the lease lapsed,
+    one more GitLab call spending the token GitLab had just refused; with it
+    live, a wait that ended in a retryable failure.
+    """
+    monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
+    endpoint = _TokenEndpoint(
+        400,
+        {
+            "error": "invalid_grant",
+            "error_description": "The provided authorization grant is invalid, expired, "
+            "revoked, does not match the redirection URI used in the authorization "
+            "request, or was issued to another client.",
+        },
+    )
+
+    outcomes, connections = await _callers_of_one_rotation(endpoint, lease_lapses=lease == "lapsed")
+
+    assert all(isinstance(outcome, GitLabAuthorizationRevoked) for outcome in outcomes), outcomes
+    assert endpoint.spent == ["refresh-old"]
+    assert connections.lock_attempts == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        pytest.param(502, "Bad Gateway", id="outage"),
+        pytest.param(429, "Retry later", id="rate-limited"),
+        pytest.param(401, {"error": "invalid_client"}, id="application-refused"),
+        pytest.param(400, {"error": "invalid_request"}, id="request-refused"),
+        pytest.param(400, "<html>Bad Request</html>", id="no-json"),
+        pytest.param(None, None, id="unreachable"),
+    ],
+)
+async def test_any_other_refresh_failure_is_retried_by_the_callers_that_joined(
+    monkeypatch, status, body
+):
+    """Unchanged: the starter sees the failure, and the rest take part in the next rotation."""
+    monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
+    endpoint = _TokenEndpoint(status, body)
+
+    outcomes, connections = await _callers_of_one_rotation(endpoint)
+
+    starter, *joined = outcomes
+    assert type(starter) is SourceControlError, starter
+    # The next rotation finds the failed attempt's lease, and waits on it.
+    assert all(isinstance(outcome, GitLabTokenUnavailable) for outcome in joined), joined
+    assert connections.lock_attempts == 2
+    assert endpoint.spent == ["refresh-old"]
+
+
+async def test_shutdown_waits_for_a_rotation_in_flight_to_store_its_token():
+    """Its refresh token may be spent already: only the rotation's write keeps the connection."""
+    gitlab = _GitLab()
+    gitlab.gate = asyncio.Event()
+    client = _client(gitlab)
+    connections = _Connections(client.cipher)
+    connections.add(_USER, expires_in=timedelta(minutes=2))
+
+    [request] = _requests(connections, client, 1)
+    await asyncio.wait_for(gitlab.started.wait(), timeout=1)
+    draining = asyncio.create_task(source_control.drain_gitlab_rotations(timeout_s=30))
+    done, _ = await asyncio.wait({draining}, timeout=0.05)
+    assert not done, "the drain returned while GitLab still held the refresh"
+    gitlab.gate.set()
+
+    assert await asyncio.wait_for(draining, timeout=1) == (1, 0)
+    # Stored by the time the drain returns, while the pool is still open.
+    stored = connections.rows[_USER]["access_token_ciphertext"]
+    assert client.cipher.decrypt(stored) == "access-new"
+    assert await request == "access-new"
+    assert await source_control.drain_gitlab_rotations(timeout_s=30) == (0, 0)
+
+
+async def test_shutdown_stops_waiting_for_a_rotation_that_hangs():
+    """Bounded: a rotation GitLab never answers is left running, to be cancelled as before."""
+    gitlab = _GitLab()
+    gitlab.gate = asyncio.Event()  # never set: GitLab does not answer
+    client = _client(gitlab)
+    connections = _Connections(client.cipher)
+    connections.add(_USER, expires_in=timedelta(minutes=2))
+
+    [request] = _requests(connections, client, 1)
+    await asyncio.wait_for(gitlab.started.wait(), timeout=1)
+    rotation = source_control._gitlab_rotations[_USER]
+
+    drained = await asyncio.wait_for(
+        source_control.drain_gitlab_rotations(timeout_s=0.05), timeout=1
+    )
+
+    assert drained == (0, 1)
+    # Only waited: the rotation runs on, and its caller still awaits it.
+    assert not rotation.done() and not request.done()
+    assert source_control._gitlab_rotations[_USER] is rotation
+    rotation.cancel()
+    with pytest.raises(GitLabTokenUnavailable):
+        await request
+    assert not connections.lock(_USER).locked()
+    # Its lease stays, and lapses into the next attempt.
+    assert connections.rows[_USER]["refresh_lease_expires_at"] is not None
