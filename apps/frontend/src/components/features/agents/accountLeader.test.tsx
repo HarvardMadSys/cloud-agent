@@ -4,7 +4,7 @@
 // account holds the change stream and watches for notifications; the others
 // hear the stream from it, and take over when it closes.
 import { act, render } from '@testing-library/react';
-import type { ComponentType } from 'react';
+import { type ComponentType, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -121,6 +121,7 @@ const server = {
 
 let locks: FakeLocks;
 const tabs = new Map<string, { unmount: () => void; push: typeof import('./agentPush') }>();
+const probes: Array<() => void> = [];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -144,6 +145,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  for (const unmount of probes.splice(0)) act(() => unmount());
   for (const tab of tabs.values()) act(() => tab.unmount());
   tabs.clear();
   Reflect.deleteProperty(navigator, 'locks');
@@ -194,6 +196,23 @@ function heard(name: string): string[] {
   return ids;
 }
 
+/** Each value `live` takes in a tab, from now on. */
+function watchLive(name: string): boolean[] {
+  const { push } = tabs.get(name)!;
+  const seen: boolean[] = [];
+  function Probe() {
+    const live = push.useAgentPushLive();
+    useEffect(() => {
+      seen.push(live);
+    }, [live]);
+    return null;
+  }
+  act(() => {
+    probes.push(render(<Probe />).unmount);
+  });
+  return seen;
+}
+
 const renamed = (id: string): AgentThreadChangeApi => ({ id, revision: 2, title: 'Renamed' });
 
 const pushed = (id: string, revision: number): AgentJobChangeApi => ({
@@ -235,6 +254,36 @@ describe('one tab per account does the account-wide work', () => {
     await act(async () => vi.advanceTimersByTimeAsync(70_000));
     expect(shared.list).toHaveBeenCalledTimes(1);
     expect(shared.questions).toHaveBeenCalledTimes(10);
+  });
+
+  it('keeps every tab live through a routine reconnect, and tells them all once the grace runs out', async () => {
+    const first = await openTab('tab-1');
+    const second = await openTab('tab-2');
+    const live = watchLive('tab-2');
+    const stream = shared.streams[0];
+    const grace = first.PUSH_LIVE_GRACE_MS;
+
+    // The server ends the stream at its cap, and the leading tab is back a second later.
+    act(() => stream.onDisconnect());
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    act(() => stream.onSync(true));
+    await act(async () => vi.advanceTimersByTimeAsync(grace));
+    expect(live).toEqual([true]);
+    expect(first.isAgentPushLive()).toBe(true);
+
+    // Down for good this time. A tab that opens meanwhile is told what the
+    // others show, and every tab is told otherwise when the grace runs out.
+    act(() => stream.onDisconnect());
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    const third = await openTab('tab-3');
+    expect(third.isAgentPushLive()).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(grace - 2_000));
+    expect([first, second, third].map((tab) => tab.isAgentPushLive())).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(live).toEqual([true, false]);
   });
 
   it('hands the work to a waiting tab as soon as the leading tab closes or crashes', async () => {
