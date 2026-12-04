@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 
 import pytest
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent import settings
 from cloud_agent.storage.repositories import environments
@@ -93,7 +94,7 @@ async def test_catalogue_and_fingerprints_have_constant_query_counts(monkeypatch
         lambda script, values: ",".join(v.value for v in values),
     )
     connection = Connection(count)
-    repository = environments.PostgresEnvironmentRepository(connection)
+    repository = environments.PostgresEnvironmentRepository(connection, RecordedWakes())
     catalogue = await repository.list_environments("u")
     assert len(catalogue) == count
     assert len(connection.calls) == 4
@@ -110,7 +111,7 @@ async def test_catalogue_and_fingerprints_have_constant_query_counts(monkeypatch
 async def test_globals_are_decoded_once_and_never_join_team_setup(monkeypatch):
     connection = Connection(3)
     connection.rows[-1]["team_id"] = "team"
-    repository = environments.PostgresEnvironmentRepository(connection)
+    repository = environments.PostgresEnvironmentRepository(connection, RecordedWakes())
     decoded = []
     original_decode = repository._environment_decode
 
@@ -140,7 +141,7 @@ async def test_globals_are_decoded_once_and_never_join_team_setup(monkeypatch):
 async def test_unreadable_globals_fail_closed_without_poisoning_team_fingerprints(monkeypatch):
     connection = Connection(2)
     connection.rows[-1]["team_id"] = "team"
-    repository = environments.PostgresEnvironmentRepository(connection)
+    repository = environments.PostgresEnvironmentRepository(connection, RecordedWakes())
 
     def decrypt(value):
         if value == "global":
@@ -169,7 +170,7 @@ async def test_missing_key_fingerprint_recovers_after_live_settings_setup(monkey
     monkeypatch.setenv(
         "AGENT_SETTINGS_ENCRYPTION_KEY", "test-master-key-longer-than-thirty-two-bytes"
     )
-    repository = environments.PostgresEnvironmentRepository(Connection(1))
+    repository = environments.PostgresEnvironmentRepository(Connection(1), RecordedWakes())
     monkeypatch.setattr(repository, "_environment_decode", lambda values: [])
     try:
         assert await repository.current_setup_fingerprints("u", ["e0"]) == {"e0": None}

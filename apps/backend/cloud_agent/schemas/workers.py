@@ -137,6 +137,15 @@ class WorkerWaitResponse(BaseModel):
     """The token to pass back on the next wait; the host claims either way."""
 
     token: str
+    environment: str | None = Field(
+        None,
+        max_length=64,
+        description=(
+            "The newest environment run announced that no claim has taken, as a "
+            "token; null when none waits. A host asks for an environment run when "
+            "this names one announced after its own last claim that found none."
+        ),
+    )
 
 
 class WorkerSandboxMember(BaseModel):

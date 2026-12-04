@@ -28304,6 +28304,19 @@
       "WorkerWaitResponse": {
         "description": "The token to pass back on the next wait; the host claims either way.",
         "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest environment run announced that no claim has taken, as a token; null when none waits. A host asks for an environment run when this names one announced after its own last claim that found none.",
+            "title": "Environment"
+          },
           "token": {
             "title": "Token",
             "type": "string"
@@ -48156,7 +48169,7 @@
     },
     "/v1/agent/worker/environment-runs/claim": {
       "post": {
-        "description": "Hand an enrolled host a test or prebuild lease.",
+        "description": "Hand an enrolled host a test or prebuild lease.\n\nThe answer goes to the signal idle hosts wait on, which stops announcing\nthe run taken (``WorkSignal.environment_claim_answered``).",
         "operationId": "claim_environment_test_v1_agent_worker_environment_runs_claim_post",
         "parameters": [
           {
@@ -49808,7 +49821,7 @@
     },
     "/v1/agent/worker/wait": {
       "post": {
-        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job only it may take is queued, requeued or ends, when it is the host\nwoken for a job any host may take (``WorkSignal``), or after\n``timeout_seconds``. The answer is the token for its next wait, never a job:\nonly a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.",
+        "description": "Hold an idle host's request until there may be work, then answer.\n\nA host whose claim found nothing asks here instead of sleeping out its poll\ninterval, and claims again when this answers: at once if its token is stale,\nwhen a job only it may take is queued, requeued or ends, when it is the host\nwoken for a job any host may take (``WorkSignal``), or after\n``timeout_seconds``. The answer is the token for its next wait, never a job:\nonly a claim takes one.\n\nEnrolled hosts only, like the claim it precedes. 404 where nothing listens\nfor work; a host takes that as a failed wait and claims again after its\ninterval.\n\nThe answer also names the newest environment run announced that no claim\nhas taken (``WorkSignal.environment_token``): an idle host asks for one when\nit names one the host has not looked for, and otherwise once a minute.",
         "operationId": "worker_wait_v1_agent_worker_wait_post",
         "parameters": [
           {

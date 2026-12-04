@@ -136,9 +136,9 @@ class FakeHeartbeat:
         self.wakes += 1
 
 
-def _wait_times_out(**kwargs: Any) -> str:
+def _wait_times_out(**kwargs: Any) -> host_service.WorkWait:
     time.sleep(kwargs["timeout_s"])
-    return "token"
+    return host_service.WorkWait("token")
 
 
 class _SettingsSandboxManager:
@@ -1089,11 +1089,11 @@ def test_an_idle_host_waits_for_work_instead_of_sleeping(service, monkeypatch):
         if len(waits) == 2:
             runner_stop.STOPPING.set()
 
-    def wait(**kwargs: Any) -> str:
+    def wait(**kwargs: Any) -> host_service.WorkWait:
         order.append("wait")
         waits.append(kwargs)
         identity.credential = f"rotated-{len(waits)}"
-        return f"token-{len(waits)}"
+        return host_service.WorkWait(f"token-{len(waits)}")
 
     monkeypatch.setattr(host_service, "claim_payload", claim)
     monkeypatch.setattr(host_service, "wait_for_work", wait)
@@ -1134,9 +1134,9 @@ def test_claims_waits_and_releases_share_one_client_the_loop_closes(service, mon
         runner_stop.STOPPING.set()
         return None
 
-    def wait(**kwargs: Any) -> str:
+    def wait(**kwargs: Any) -> host_service.WorkWait:
         used.append(("wait", kwargs["client"]))
-        return "token"
+        return host_service.WorkWait("token")
 
     def release(**kwargs: Any) -> bool:
         used.append(("release", kwargs["client"]))
@@ -1190,7 +1190,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
         def __init__(self, _base_url: str, _backend: Any, **_kwargs: Any) -> None:
             pass
 
-        def poll(self, credential: str, attestation: Any = None) -> None:
+        def poll(self, credential: str, attestation: Any = None, _answer: Any = None) -> None:
             polled.append((credential, attestation))
 
         def close(self) -> None:

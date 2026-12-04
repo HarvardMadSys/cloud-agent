@@ -307,7 +307,7 @@ class _HeldTest:
         assert self.on_idle is not None, "the claim loop gave the worker no way to wake it"
         self.on_idle()
 
-    def poll(self, _credential: str, _attestation: Any = None) -> None:
+    def poll(self, _credential: str, _attestation: Any = None, _answer: Any = None) -> None:
         pass
 
     def close(self) -> None:
@@ -361,7 +361,9 @@ def test_a_slot_freed_after_an_empty_or_failed_claim_adds_no_claim(service, monk
     if after == "long_poll":
         # A wait the control plane answers only at its timeout: nothing was queued.
         monkeypatch.setattr(
-            host_service, "wait_for_work", lambda **kw: _REAL_SLEEP(kw["timeout_s"]) or "token"
+            host_service,
+            "wait_for_work",
+            lambda **kw: _REAL_SLEEP(kw["timeout_s"]) or host_service.WorkWait("token"),
         )
     loop = _Loop(monkeypatch)
     pools = _pools(monkeypatch)

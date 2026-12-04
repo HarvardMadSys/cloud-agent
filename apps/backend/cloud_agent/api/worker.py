@@ -476,13 +476,17 @@ async def worker_wait(
     Enrolled hosts only, like the claim it precedes. 404 where nothing listens
     for work; a host takes that as a failed wait and claims again after its
     interval.
+
+    The answer also names the newest environment run announced that no claim
+    has taken (``WorkSignal.environment_token``): an idle host asks for one when
+    it names one the host has not looked for, and otherwise once a minute.
     """
     if signal is None:
         raise typed_error(
             404, "not_found", "This listener does not signal work; poll the claim instead."
         )
     token = await signal.wait(body.since, body.timeout_seconds, host=claiming_host["host"])
-    return WorkerWaitResponse(token=token)
+    return WorkerWaitResponse(token=token, environment=signal.environment_token())
 
 
 @router.post("/worker/jobs/{job_id}/heartbeat", response_model=WorkerHeartbeatResponse)

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Iterable
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
     from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -112,9 +113,13 @@ async def retire_changed_snapshots(
 class PostgresEnvironmentRepository(CatalogueMixin, EditsMixin, RunsMixin, BindingsMixin):
     """Serialize configuration changes and bindings per owner over one pool."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Reuse the assembled persistence pool."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """Reuse the assembled persistence pool.
+
+        ``wakes`` is told of each test this queues once it has committed.
+        """
         self._pool = pool
+        self._wakes = wakes
         self._next_gc = 0.0
         self._redactors: OrderedDict[tuple[str, str, str], tuple[float, SecretRedactor]] = (
             OrderedDict()
@@ -257,9 +262,11 @@ class PostgresEnvironmentRepository(CatalogueMixin, EditsMixin, RunsMixin, Bindi
                     fingerprint,
                     default_execution_profile().value,
                 )
-                return self._environment_run_view(row)
         except asyncpg.UniqueViolationError:
             raise EnvironmentBusy("An environment test is already queued or running") from None
+        # Committed: the idle hosts that would claim it hear of it now.
+        await self._wakes.committed(environment_runs=(row["id"],))
+        return self._environment_run_view(row)
 
     async def bind_current_environment(self, user_id: str, environment_id: str) -> tuple[str, str]:
         """Freeze an environment's current configuration, as a task would, for a rebuild."""
