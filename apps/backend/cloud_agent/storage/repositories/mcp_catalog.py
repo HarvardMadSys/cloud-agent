@@ -120,12 +120,16 @@ class PostgresMcpCatalogRepository:
 async def _entry_batches(
     conn: asyncpg.Connection,
 ) -> AsyncGenerator[list[tuple[bytes, str | None, str | None, str | None]]]:
+    # The array comes from a scalar subquery, not a join with the table. A
+    # function scan alone returns its rows in ordinality order, so ORDER BY
+    # needs no sort and the first batch streams at once. Joined, the planner
+    # sorts every entry first, and on a real directory that spills to disk.
     cursor = await conn.cursor(
         """SELECT convert_to(entry::text, 'UTF8'), entry ->> 'name',
                   entry ->> 'label', entry ->> 'description'
-           FROM agent_mcp_catalog_snapshots,
-                jsonb_array_elements(entries) WITH ORDINALITY AS listed(entry, position)
-           WHERE singleton = TRUE
+           FROM jsonb_array_elements(
+                  (SELECT entries FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE)
+                ) WITH ORDINALITY AS listed(entry, position)
            ORDER BY position"""
     )
     while rows := await cursor.fetch(_BATCH):

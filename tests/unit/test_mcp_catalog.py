@@ -1122,3 +1122,31 @@ async def test_a_name_later_pages_repeat_counts_and_stays_resident_once():
     assert checkpoint.entry_bytes == sum(
         len(json.dumps(entry, separators=(",", ":")).encode()) + 256 for entry in entries
     )
+
+
+def test_a_page_replacing_checkpointed_names_adds_none_to_the_entry_bound(monkeypatch):
+    """The entry bound counts names: a page that replaces checkpointed entries adds only its new
+    names to it.
+
+    Driven through the checkpoint itself. A scan first bounds each page alone, counting every
+    name on it as new, so through a scan the checkpoint's own count never decides.
+    """
+    from cloud_agent.mcp import catalog as catalog_module
+
+    monkeypatch.setattr(catalog_module, "_MAX_CHECKPOINT_ENTRIES", 3)
+    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+
+    def page(*names, version="1"):
+        # Normalized and encoded as a scan does it, before the checkpoint takes the page.
+        records = [record(name, description=f"version {version}") for name in names]
+        unbounded = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+        return catalog_module._page_entries(unbounded, records)
+
+    catalog_module._checkpoint_page(checkpoint, *page("com.example/a", "com.example/b"), "1")
+    catalog_module._checkpoint_page(
+        checkpoint, *page("com.example/a", "com.example/b", version="2"), "2"
+    )
+    catalog_module._checkpoint_page(checkpoint, *page("com.example/c"), "3")
+    assert len(checkpoint.entries) == 3
+    with pytest.raises(ValueError, match="checkpoint exceeded size limit"):
+        catalog_module._checkpoint_page(checkpoint, *page("com.example/d"), "4")
