@@ -6,6 +6,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
@@ -318,7 +319,7 @@ class ClaudeCodeRuntime(AgentRuntime):
     def turn_settled(line: str) -> bool:
         """Whether this stdout line is the CLI's end-of-turn result event."""
         try:
-            event = json.loads(line)
+            event = parsed_cli_line(line)
         except json.JSONDecodeError:
             return False
         return isinstance(event, dict) and event.get("type") == "result"
@@ -329,7 +330,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         if not line:
             return None
         try:
-            event = json.loads(line)
+            event = parsed_cli_line(line)
         except json.JSONDecodeError:
             return self._raw(line, "not json")
         if not isinstance(event, dict):

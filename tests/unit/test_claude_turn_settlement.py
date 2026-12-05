@@ -575,17 +575,17 @@ def test_each_line_is_parsed_and_matched_once(resident, monkeypatch):
     """Settling on a line and turning it into events read it once between them."""
     parsed: list[str] = []
     matched: list[str] = []
-    real_loads, real_notified = claude_background.json.loads, claude_background.notified_tasks
+    real_parse, real_notified = claude_background.parsed_cli_line, claude_background.notified_tasks
 
-    def loads(line):
+    def parse(line):
         parsed.append(line)
-        return real_loads(line)
+        return real_parse(line)
 
     def notified(record, text, known):
         matched.append(text)
         return real_notified(record, text, known)
 
-    monkeypatch.setattr(claude_background, "json", SimpleNamespace(loads=loads))
+    monkeypatch.setattr(claude_background, "parsed_cli_line", parse)
     monkeypatch.setattr(claude_background, "notified_tasks", notified)
     feed = [
         _INIT,

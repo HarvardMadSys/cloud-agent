@@ -20,9 +20,10 @@ follows, in a turn of its own that it opens after its result with a
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
+
+from cloud_agent_shared.event_payloads import parsed_cli_line
 
 #: Claude's notification message, and the task it names.
 _NOTIFIED_TASK = re.compile(r"<task-notification>\s*<task-id>([^<]+)</task-id>")
@@ -105,7 +106,7 @@ class BackgroundWork:
         if self._last is not None and self._last[0] is line:
             return self._last[1]
         try:
-            record = json.loads(line)
+            record = parsed_cli_line(line)
         except (ValueError, TypeError):
             record = None
         if not isinstance(record, dict):

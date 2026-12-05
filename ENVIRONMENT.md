@@ -456,8 +456,11 @@ The Sandbox Manager runs at most 16 workspace commands and Git inspections at
 once per host and 4 per workspace; one more is refused with 429. A command that
 times out or overflows its output limit is stopped with its own process group,
 so other sessions and terminals in the shared container keep running. A native
-CLI record over 8 MiB stops its member process. Events are capped at 256 KiB,
-and text Postgres cannot store (a NUL or an unpaired surrogate) becomes U+FFFD.
+CLI record over 8 MiB stops its member process. In a record, what is nested
+more than 5,000 levels deep is replaced by a notice, as is an integer of more
+than 4,300 digits. Events are capped at 256 KiB, a value nested more than 64
+levels deep in one is stored as its JSON text, and text Postgres cannot store
+(a NUL or an unpaired surrogate) becomes U+FFFD.
 
 ### Optional compute-resource management
 

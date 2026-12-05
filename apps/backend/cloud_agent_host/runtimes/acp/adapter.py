@@ -51,19 +51,27 @@ _FINISHED_TOOL_STATES = frozenset({"completed", "failed"})
 
 
 def _content_text(content: Any) -> str:
-    """The text of an ACP content block, or of a list of them; nothing else is text."""
-    if isinstance(content, list):
-        return "".join(_content_text(item) for item in content)
-    if not isinstance(content, dict):
-        return ""
-    if content.get("type") == "text":
-        return str(content.get("text") or "")
-    # A tool call's content wraps its block: {"type": "content", "content": {...}}.
-    if content.get("type") == "content":
-        return _content_text(content.get("content"))
-    if content.get("type") == "diff":
-        return f"{content.get('path') or ''} changed"
-    return ""
+    """The text of an ACP content block, or of a list of them; nothing else is text.
+
+    An agent chooses how deep the lists it sends nest, so the walk keeps its
+    own stack rather than recursing, and takes each list's blocks in order.
+    """
+    texts: list[str] = []
+    pending = [content]
+    while pending:
+        block = pending.pop()
+        if isinstance(block, list):
+            pending.extend(reversed(block))
+        elif not isinstance(block, dict):
+            continue
+        elif block.get("type") == "text":
+            texts.append(str(block.get("text") or ""))
+        # A tool call's content wraps its block: {"type": "content", "content": {...}}.
+        elif block.get("type") == "content":
+            pending.append(block.get("content"))
+        elif block.get("type") == "diff":
+            texts.append(f"{block.get('path') or ''} changed")
+    return "".join(texts)
 
 
 class AcpRuntime(AgentRuntime):

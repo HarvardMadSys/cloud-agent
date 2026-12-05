@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.storable_text import MAX_WALK_DEPTH
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -206,6 +208,66 @@ def _matcher(mapping: frozenset[tuple[str, str]]) -> _Matcher:
     return _Matcher(mapping)
 
 
+#: Protocol fields: outside text data, ``SecretRedactor.payload`` keeps their
+#: values whole, whatever they hold.
+_PROTECTED_KEYS = frozenset(
+    {
+        "id",
+        "job_id",
+        "thread_id",
+        "binding_id",
+        "sandbox_id",
+        "host_id",
+        "measurement_id",
+        "event_type",
+        "state",
+        "phase",
+        "status",
+        "sha256",
+        "digest",
+        "token",
+        "owner",
+        "credential",
+        "runtime",
+        "runtime_id",
+        "runtime_version",
+        "kind",
+        "type",
+        "schema_version",
+        "version",
+        "preview_id",
+        "native_session_id",
+        "model",
+        "models",
+        "model_alias",
+        "model_name",
+        "model_allowlist",
+        "stage",
+        "container_id",
+        "base_sha",
+    }
+)
+#: Endings of a key whose string value is an identifier, kept outside text data.
+_IDENTIFIER_SUFFIXES = ("_id", "_sha", "_sha256", "_digest", "_token", "_credential")
+#: Keys whose values are text data: every string beneath them is masked.
+_TEXT_DATA_KEYS = frozenset(
+    {
+        "args",
+        "arguments",
+        "parameters",
+        "result",
+        "output",
+        "input",
+        "text",
+        "content",
+        "data",
+        "raw",
+        "stdout",
+        "stderr",
+    }
+)
+
+
 class SecretRedactor:
     """Mask known values, including values crossing output chunk boundaries."""
 
@@ -253,88 +315,86 @@ class SecretRedactor:
         return redactor
 
     def payload(self, value: Any, *, text_data: bool = False) -> Any:
-        """Mask text content while preserving protocol control fields."""
+        """Mask text content while preserving protocol control fields.
+
+        A string in a list is masked. In an object, a string is masked unless
+        its key names a protocol field or an identifier, and a protocol field's
+        value is kept whole, whatever it holds; beneath a text-data key every
+        string is masked. Keys themselves are kept.
+
+        Workers choose how deep what they report nests. The recursive walk is
+        the fast one, and a value nested past the frames it gets is masked by
+        :meth:`_masked_iteratively` instead, which reads any depth a parser
+        does.
+        """
         if not self._patterns:
             # Nothing can be masked, so the value is returned as it is.
             return value
+        try:
+            return self._masked(value, text_data)
+        except RecursionError:
+            return self._masked_iteratively(value, text_data)
+
+    def _masked(self, value: Any, data: bool) -> Any:
         if isinstance(value, list):
             return [
-                self.text(item)
-                if isinstance(item, str)
-                else self.payload(item, text_data=text_data)
+                self.text(item) if isinstance(item, str) else self._masked(item, data)
                 for item in value
             ]
         if not isinstance(value, dict):
             return value
-        protected = {
-            "id",
-            "job_id",
-            "thread_id",
-            "binding_id",
-            "sandbox_id",
-            "host_id",
-            "measurement_id",
-            "event_type",
-            "state",
-            "phase",
-            "status",
-            "sha256",
-            "digest",
-            "token",
-            "owner",
-            "credential",
-            "runtime",
-            "runtime_id",
-            "runtime_version",
-            "kind",
-            "type",
-            "schema_version",
-            "version",
-            "preview_id",
-            "native_session_id",
-            "model",
-            "models",
-            "model_alias",
-            "model_name",
-            "model_allowlist",
-            "stage",
-            "container_id",
-            "base_sha",
-        }
         return {
             key: (
                 self.text(item)
                 if isinstance(item, str)
                 and (
-                    text_data
-                    or (
-                        key not in protected
-                        and not key.endswith(
-                            ("_id", "_sha", "_sha256", "_digest", "_token", "_credential")
-                        )
-                    )
+                    data or (key not in _PROTECTED_KEYS and not key.endswith(_IDENTIFIER_SUFFIXES))
                 )
                 else item
-                if key in protected and not text_data
-                else self.payload(
-                    item,
-                    text_data=text_data
-                    or key
-                    in {
-                        "args",
-                        "arguments",
-                        "parameters",
-                        "result",
-                        "output",
-                        "input",
-                        "text",
-                        "content",
-                        "data",
-                        "raw",
-                        "stdout",
-                        "stderr",
-                    },
-                )
+                if key in _PROTECTED_KEYS and not data
+                else self._masked(item, data or key in _TEXT_DATA_KEYS)
             )
             for key, item in value.items()
         }
+
+    def _masked_iteratively(self, value: Any, text_data: bool) -> Any:
+        """:meth:`_masked`'s copy, made with a stack of its own.
+
+        Each list and object is copied empty and filled from the stack, so the
+        copy is the one the recursive walk makes. A value nested past
+        :data:`MAX_WALK_DEPTH` levels raises ValueError.
+        """
+        pending: list[tuple[Any, dict[Any, Any] | list[Any], bool, int]] = []
+
+        def masked(item: Any, text_data: bool, depth: int) -> Any:
+            copy: dict[Any, Any] | list[Any]
+            if isinstance(item, list):
+                copy = []
+            elif isinstance(item, dict):
+                copy = {}
+            else:
+                return item
+            if depth > MAX_WALK_DEPTH:
+                raise ValueError(f"a JSON value nested deeper than {MAX_WALK_DEPTH} levels")
+            pending.append((item, copy, text_data, depth))
+            return copy
+
+        result = masked(value, text_data, 1)
+        while pending:
+            source, copy, data, depth = pending.pop()
+            if isinstance(copy, list):
+                copy.extend(
+                    self.text(item) if isinstance(item, str) else masked(item, data, depth + 1)
+                    for item in source
+                )
+                continue
+            for key, item in source.items():
+                if isinstance(item, str) and (
+                    data or (key not in _PROTECTED_KEYS and not key.endswith(_IDENTIFIER_SUFFIXES))
+                ):
+                    copy[key] = self.text(item)
+                elif key in _PROTECTED_KEYS and not data:
+                    copy[key] = item
+                else:
+                    copy[key] = masked(item, data or key in _TEXT_DATA_KEYS, depth + 1)
+        return result
