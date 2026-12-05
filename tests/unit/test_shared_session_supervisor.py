@@ -256,64 +256,6 @@ def test_native_answers_and_rejections_never_reach_a_replacement_attempt():
     assert supervisor.state.held_inputs == {}
 
 
-def test_native_answer_delivery_holds_the_owner_fence_against_expiry(monkeypatch):
-    manager, supervisor, lease = _question_activation()
-    turn = supervisor.start_turn(
-        "athr_source", lease.token, prompt="work", model="glm-5.1", reasoning_effort=None
-    )
-    entered = threading.Event()
-    release = threading.Event()
-    stop_started = threading.Event()
-    outcomes: list[InputOutcome] = []
-    errors: list[BaseException] = []
-
-    def reply(request_id, answers, *, reject=False):
-        entered.set()
-        assert release.wait(timeout=2)
-        return InputOutcome(True)
-
-    monkeypatch.setattr(turn, "answer_question", reply)
-
-    def answer():
-        try:
-            outcomes.append(
-                supervisor.answer_question(
-                    "athr_source", owner="attempt:1", request_id="native-request", answers={}
-                )
-            )
-        except BaseException as exc:
-            errors.append(exc)
-
-    def expire():
-        stop_started.set()
-        try:
-            supervisor.stop_if_idle("athr_source", generation=1, reason="orphaned_attempt")
-        except BaseException as exc:
-            errors.append(exc)
-
-    answering = threading.Thread(target=answer)
-    stopping = threading.Thread(target=expire)
-    answering.start()
-    try:
-        assert entered.wait(timeout=1)
-        stopping.start()
-        assert stop_started.wait(timeout=1)
-        assert manager.stop_count == 0
-    finally:
-        release.set()
-        answering.join(timeout=2)
-        if stopping.ident is not None:
-            stopping.join(timeout=2)
-    assert not answering.is_alive() and not stopping.is_alive()
-    assert errors == []
-    assert outcomes == [InputOutcome(True)]
-    assert manager.stop_count == 1
-    assert supervisor.pending_questions("athr_source", owner="attempt:1") == []
-    assert supervisor.answer_question(
-        "athr_source", owner="attempt:1", request_id="native-request", answers={}
-    ) == InputOutcome(False, "turn_ended")
-
-
 @pytest.mark.parametrize("disk_limit_mib", [0, 16384])
 def test_sandbox_manager_reconcile_blocks_an_unmarked_running_orphan_before_accepting_requests(
     disk_limit_mib,

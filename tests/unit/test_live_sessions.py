@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -690,6 +691,130 @@ def test_claude_interrupt_is_native_and_keeps_the_process(tmp_path):
 def _protocol_context(process: _LiveProcess, tmp_path):
     """The same live seam without assumptions about a particular CLI."""
     return _live(process, tmp_path)
+
+
+def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
+    context, _ = _protocol_context(process, tmp_path)
+    runtime = {
+        "codex": CodexRuntime(),
+        "opencode": OpencodeRuntime(),
+        "pi": PiRuntime(),
+    }[runtime_id]
+    session = driver_for(runtime).launch_live(context)
+    if runtime_id == "codex":
+        process.feed = _turn_lines(
+            {"id": "initialize-1", "result": {"userAgent": "codex"}},
+            {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
+            {"id": "turn-3", "result": {"turn": {"id": "turn-a"}}},
+        )
+    elif runtime_id == "opencode":
+        process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    else:
+        process.feed = _turn_lines(
+            {
+                "type": "response",
+                "id": "state-1",
+                "success": True,
+                "data": {"sessionId": "session-a"},
+            }
+        )
+    turn = session.start_turn(TurnInput(prompt="first", model="m"))
+    return session, turn
+
+
+def _json_settlement(runtime_id: str) -> dict:
+    if runtime_id == "codex":
+        return {
+            "method": "turn/completed",
+            "params": {"turn": {"id": "turn-a", "status": "completed"}},
+        }
+    if runtime_id == "opencode":
+        return {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
+    return {"type": "agent_end", "willRetry": False}
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path, runtime_id):
+    process = _LiveProcess()
+    session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    stream = iter(turn.iter_events())
+    next(stream)  # turn_started
+    next(stream)  # the native settling record, before finish_event calls wait()
+
+    turn.cancel()
+    turn.cancel()
+    remaining = list(stream)
+
+    interrupts = [
+        row
+        for row in map(json.loads, process.sent)
+        if row.get("type") in {"interrupt", "abort"} or row.get("method") == "turn/interrupt"
+    ]
+    assert len(interrupts) == 1
+    assert remaining
+    assert not process.killed
+    session.close()
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime_id):
+    process = _LiveProcess()
+    session, first = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    list(first.iter_events())
+
+    if runtime_id == "codex":
+        process.feed = _turn_lines({"id": "turn-4", "result": {"turn": {"id": "turn-b"}}})
+    second = session.start_turn(TurnInput(prompt="successor", model="m"))
+    writes_before_stale_cancel = len(process.sent)
+
+    first.cancel()
+
+    assert len(process.sent) == writes_before_stale_cancel
+    assert session.process_alive()
+    second.cancel()
+    session.close()
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(tmp_path, runtime_id):
+    process = _LiveProcess()
+    interrupt_entered = threading.Event()
+    release_interrupt = threading.Event()
+    original_write = process.write_line
+
+    def write_line(line: str) -> None:
+        row = json.loads(line)
+        if row.get("method") == "turn/interrupt" or row.get("type") in {"interrupt", "abort"}:
+            interrupt_entered.set()
+            assert release_interrupt.wait(timeout=2)
+        original_write(line)
+
+    process.write_line = write_line
+    session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    cancel_errors: list[BaseException] = []
+
+    def cancel() -> None:
+        try:
+            turn.cancel()
+        except BaseException as exc:
+            cancel_errors.append(exc)
+
+    cancel_thread = threading.Thread(target=cancel)
+    cancel_thread.start()
+    try:
+        assert interrupt_entered.wait(timeout=1)
+        list(turn.iter_events())
+        assert process.killed
+        assert not session.process_alive()
+    finally:
+        release_interrupt.set()
+        cancel_thread.join(timeout=2)
+    assert not cancel_thread.is_alive()
+    assert cancel_errors == []
+    session.close()
 
 
 def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
