@@ -1076,6 +1076,42 @@ async def test_a_cold_group_does_not_keep_a_released_servers_records(
     assert dict(group) == {"state": "cold", "host": "removed", "restore_checkpoint_id": "c" * 32}
 
 
+async def test_a_lost_group_does_not_keep_a_released_servers_records(
+    host_pool_db, host_pool_store, hosts
+):
+    """It lost its only copy with the machine, and no turn on it is claimed again."""
+    allocation_id, _, _ = await terminal_allocation(host_pool_store, hosts)
+    await seed(host_pool_db, host_pool_store, "lost-removed", state="lost", host="removed")
+
+    await remove_current(host_pool_store, allocation_id)
+
+    assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
+    assert await hosts.get_host(host="removed") is None
+    async with host_pool_db.acquire() as conn:
+        group = await conn.fetchrow(
+            "SELECT state, host FROM agent_sandboxes WHERE id = 'lost-removed'"
+        )
+    assert dict(group) == {"state": "lost", "host": "removed"}
+
+
+async def test_a_lost_group_keeps_a_machine_the_provider_has_not_confirmed_gone(
+    host_pool_db, host_pool_store, hosts
+):
+    """An attached machine is only disabled: its host could still observe the container."""
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET release_supported=FALSE WHERE id=$1",
+            allocation_id,
+        )
+    assert await hosts.set_host_status(host="machine", status="disabled") == "ok"
+    await seed(host_pool_db, host_pool_store, "lost-attached", state="lost", host="machine")
+
+    with pytest.raises(ValueError, match=r"^retained_groups_present$"):
+        await remove_current(host_pool_store, allocation_id)
+    assert await hosts.get_host(host="machine") is not None
+
+
 async def test_removal_requires_current_revision(host_pool_store):
     allocation_id, _ = await pending_allocation(host_pool_store)
     with pytest.raises(ValueError, match=r"^revision_conflict$"):

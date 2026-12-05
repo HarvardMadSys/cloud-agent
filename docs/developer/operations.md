@@ -1590,7 +1590,9 @@ First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).
-2. Delete its retained sandboxes and wait for cleanup to finish.
+2. Delete its retained sandboxes and wait for cleanup to finish. Once the
+   provider confirms the machine is gone, a `lost` sandbox no longer holds the
+   server: it lost its only copy, and its chats never run again.
 3. Clear the default placement pin, running attempts and deployment drains.
 
 Removal also refuses with _The external operation is unresolved_ while the
