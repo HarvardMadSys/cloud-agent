@@ -134,15 +134,27 @@ def _https(value: Any) -> str | None:
         return None
 
 
-def _config(label: str, body: dict[str, Any], title: str) -> dict[str, str] | None:
+@dataclass
+class _LeftOut:
+    """How many of one record's configurations ``_config``'s backstop left out."""
+
+    configurations: int = 0
+
+
+def _config(
+    label: str, body: dict[str, Any], title: str, *, left_out: _LeftOut
+) -> dict[str, str] | None:
     document = {"mcpServers": {label: body}}
     # A backstop: the validators refuse NUL and surrogates in each address and
     # value, and the label is made storable. An import writes the label, address
     # and plain environment values to the connection row, which Postgres would
     # refuse with either character in them. A header value or secret is stored
     # encrypted, but no HTTP header or process environment can carry a NUL. The
-    # title is built from the same validated values.
+    # title is built from the same validated values, so only a gap in a validator
+    # gets here. Count it: catalog_entry warns once for the record, since a gap
+    # in text every configuration shares, such as the label, refuses them all.
     if not is_storable_json(document):
+        left_out.configurations += 1
         return None
     rendered = json.dumps(document, indent=2)
     if len(rendered.encode()) > _MAX_CONFIGURATION_BYTES:
@@ -182,7 +194,9 @@ def _header_value(header: dict[str, Any]) -> str | None:
     return value
 
 
-def _remote_options(label: str, remote: dict[str, Any]) -> list[dict[str, str]]:
+def _remote_options(
+    label: str, remote: dict[str, Any], *, left_out: _LeftOut
+) -> list[dict[str, str]]:
     url = _https(remote.get("url"))
     transport = remote.get("type")
     # Streamable HTTP only: the platform does not speak the HTTP+SSE transport.
@@ -204,7 +218,7 @@ def _remote_options(label: str, remote: dict[str, Any]) -> list[dict[str, str]]:
         if value is None:
             return []
         body["headers"] = {required[0]["name"]: value}
-    first = _config(label, body, f"{url} ({transport})")
+    first = _config(label, body, f"{url} ({transport})", left_out=left_out)
     options = [first] if first is not None else []
     if not required:
         for header in headers:
@@ -214,6 +228,7 @@ def _remote_options(label: str, remote: dict[str, Any]) -> list[dict[str, str]]:
                     label,
                     {**body, "headers": {header["name"]: value}},
                     f"{url} · {header['name']}",
+                    left_out=left_out,
                 )
                 if option is not None:
                     options.append(option)
@@ -264,7 +279,9 @@ def _package_environment(variables: list[Any]) -> dict[str, str] | None:
     return env
 
 
-def _package_option(label: str, package: dict[str, Any]) -> dict[str, str] | None:
+def _package_option(
+    label: str, package: dict[str, Any], *, left_out: _LeftOut
+) -> dict[str, str] | None:
     """Prefill simple pinned npm/PyPI stdio installs; leave complex recipes explicit."""
     if (
         package.get("transport") != {"type": "stdio"}
@@ -301,7 +318,7 @@ def _package_option(label: str, package: dict[str, Any]) -> dict[str, str] | Non
     body: dict[str, Any] = {"command": command, "args": args}
     if env:
         body["env"] = env
-    return _config(label, body, f"{kind} · {package['identifier']}@{version}")
+    return _config(label, body, f"{kind} · {package['identifier']}@{version}", left_out=left_out)
 
 
 def _icon_url(icons: Any) -> str | None:
@@ -376,6 +393,7 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     label = _entry_label(server, name)
     options: dict[str, dict[str, str]] = {}
     option_bytes = 0
+    left_out = _LeftOut()
 
     def add_options(candidates: list[dict[str, str]]) -> bool:
         nonlocal option_bytes
@@ -396,14 +414,16 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     remotes = server.get("remotes") or []
     if isinstance(remotes, list):
         for remote in remotes[:_MAX_SERVER_REMOTES]:
-            if isinstance(remote, dict) and not add_options(_remote_options(label, remote)):
+            if isinstance(remote, dict) and not add_options(
+                _remote_options(label, remote, left_out=left_out)
+            ):
                 break
     packages = server.get("packages") or []
     if isinstance(packages, list) and len(options) < _MAX_CONFIGURATIONS_PER_ENTRY:
         for package in packages[:_MAX_SERVER_PACKAGES]:
             if (
                 isinstance(package, dict)
-                and (option := _package_option(label, package))
+                and (option := _package_option(label, package, left_out=left_out))
                 and not add_options([option])
             ):
                 break
@@ -420,8 +440,22 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     }
     # A backstop: the directory is saved as one document, so one string Postgres
     # refuses would fail every sync while the record stays listed. Every field
-    # above is validated or made storable; drop a record that still is not.
-    return entry if is_storable_json(entry) else None
+    # above is validated or made storable; drop a record that still is not. Only
+    # a gap in a validator gets here or to _config's backstop, so say so, once
+    # for the record, and keep the refused text out of the log.
+    if not is_storable_json(entry):
+        logger.warning(
+            "MCP directory left out %r: a validator let through text Postgres refuses", name
+        )
+        return None
+    if left_out.configurations:
+        logger.warning(
+            "MCP directory left out %d configuration(s) of %r: a validator let through "
+            "text Postgres refuses",
+            left_out.configurations,
+            name,
+        )
+    return entry
 
 
 def _registry_url(value: str) -> str:
