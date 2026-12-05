@@ -6,13 +6,14 @@ the host, what it must leave alone (a running Docker daemon, a runner's group
 until it restarts), and that its report names everything a machine still lacks.
 Each case runs the real script against a temporary root, with the commands that
 would change the host (apt, dpkg, docker, systemd, usermod, modprobe) and the
-Kata installer faked on PATH and logging what they were asked to do.
+Kata installer faked on PATH and logging what they were asked to do. The
+accounts are faked too (id, getent, and stat for who owns a runner directory),
+so a case means the same whoever runs it, root included.
 """
 
 from __future__ import annotations
 
 import os
-import pwd
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -51,6 +52,8 @@ FAKED = (
     "modprobe",
     "uname",
     "id",
+    "getent",
+    "stat",
 )
 #: Ubuntu 24.04's t64 renames among Chromium's libraries.
 T64 = (
@@ -97,7 +100,10 @@ CHROMIUM = (
     "fonts-tlwg-loma-otf",
     "fonts-freefont-ttf",
 )
-ME = pwd.getpwuid(os.getuid()).pw_name
+#: The runner account the fake machine has: never the user running the tests,
+#: who may be root, which the script leaves out (root reaches Docker without
+#: the group).
+RUNNER = "fleet-runner"
 
 FAKE_APT_GET = """#!/bin/sh
 echo "apt-get $*" >> "$CALL_LOG"
@@ -152,6 +158,19 @@ case "$1" in
   -nG) sed -n "s/^$2://p" "$FAKE_GROUPS" ;;
   *) grep -q "^$1:" "$FAKE_GROUPS" ;;
 esac
+"""
+FAKE_GETENT = """#!/bin/sh
+[ "$1" = passwd ] && grep -q "^$2:" "$FAKE_GROUPS" || exit 2
+printf '%s:x:1001:1001::/home/%s:/bin/bash\\n' "$2" "$2"
+"""
+# Who owns a path, from the test's map; the script asks only about runner
+# directories.
+FAKE_STAT = """#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = -c ] && [ "$2" = %U ] || exit 2
+STAT_PATH="$3" awk -F '\\t' '
+  $1 == ENVIRON["STAT_PATH"] { print $2; found = 1 }
+  END { exit(found ? 0 : 1) }
+' "$FAKE_OWNERS"
 """
 FAKE_USERMOD = """#!/bin/sh
 echo "usermod $*" >> "$CALL_LOG"
@@ -221,9 +240,11 @@ class Host:
         if self.vsock:
             (self.root / "dev/vhost-vsock").write_text("")
         (self.root / "var/lib/docker").mkdir(parents=True)
-        runner = self.root / "home" / ME / "actions-runner"
+        runner = self.root / "home" / RUNNER / "actions-runner"
         runner.mkdir(parents=True)
         (runner / ".runner").write_text("{}")
+        self.owners = tmp / "owners"
+        self.owners.write_text(f"{runner}\t{RUNNER}\n")
 
         # A copy of the script, beside a stand-in for the Kata installer it calls.
         repo = tmp / "repo"
@@ -241,6 +262,8 @@ class Host:
             ("dpkg-query", FAKE_DPKG_QUERY),
             ("systemctl", FAKE_SYSTEMCTL),
             ("id", FAKE_ID),
+            ("getent", FAKE_GETENT),
+            ("stat", FAKE_STAT),
             ("usermod", FAKE_USERMOD),
             ("modprobe", FAKE_MODPROBE),
             ("uname", FAKE_UNAME),
@@ -264,7 +287,7 @@ class Host:
         self.known = tmp / "known"
         self.known.write_text("".join(f"{p}\n" for p in T64))
         self.groups = tmp / "groups"
-        self.groups.write_text(f"{ME}:{ME} {self.runner_groups}\n")
+        self.groups.write_text(f"{RUNNER}:{RUNNER} {self.runner_groups}\n")
         self.units = tmp / "units"
         self.units.write_text("")
         self.path = f"{self.bin}{os.pathsep}{_path_without(tmp, set(JOB_COMMANDS) | set(FAKED))}"
@@ -280,6 +303,7 @@ class Host:
             "FAKE_INSTALLED": str(self.installed_file),
             "FAKE_KNOWN": str(self.known),
             "FAKE_GROUPS": str(self.groups),
+            "FAKE_OWNERS": str(self.owners),
             "FAKE_UNITS": str(self.units),
             "FAKE_UID": str(self.uid),
             "FAKE_MACHINE": self.machine,
@@ -314,10 +338,26 @@ def _resolved(name: str) -> str:
     return f"{name}t64" if f"{name}t64" in T64 else name
 
 
-def _provisioned(tmp_path: Path, **overrides: object) -> Host:
-    """A machine that already has everything, unless an override takes it away."""
+def _provisioned(
+    tmp_path: Path,
+    *,
+    kvm: bool = True,
+    vsock: bool = True,
+    missing_commands: tuple[str, ...] = (),
+    runner_groups: str = "docker",
+    kata_check: int = 0,
+) -> Host:
+    """A machine that already has everything, unless an argument takes it away."""
     installed = [_resolved(name) for name in CHROMIUM] + ["docker-buildx", "docker-compose-v2"]
-    return Host(tmp_path, installed=installed, **overrides)  # type: ignore[arg-type]
+    return Host(
+        tmp_path,
+        kvm=kvm,
+        vsock=vsock,
+        installed=installed,
+        missing_commands=missing_commands,
+        runner_groups=runner_groups,
+        kata_check=kata_check,
+    )
 
 
 def test_a_provisioned_machine_reports_ready(tmp_path: Path) -> None:
@@ -325,7 +365,7 @@ def test_a_provisioned_machine_reports_ready(tmp_path: Path) -> None:
     result = host.run("--check", "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ready: this machine can take every job of the chameleon fleet" in result.stdout
-    assert f"runner account {ME} is in the docker group" in result.stdout
+    assert f"runner account {RUNNER} is in the docker group" in result.stdout
     assert "kata --check" in host.calls
 
 
@@ -344,7 +384,7 @@ def test_the_report_names_everything_a_machine_lacks_and_changes_nothing(tmp_pat
     assert "commands jobs run: zstd gh" in out
     assert "Chromium runtime packages: libasound2t64" in out
     assert "the docker buildx plugin" in out
-    assert f"runner account {ME} is not in the docker group" in out
+    assert f"runner account {RUNNER} is not in the docker group" in out
     assert "GiB free of" in out and "jobs need 999999999" in out
     assert "NOT READY: 5 problem(s) above." in result.stderr
     # A report: nothing was installed, loaded, granted or started.
@@ -414,7 +454,7 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
     # Enabled and started, never restarted: jobs may be running.
     assert "systemctl enable --now docker" in calls
     assert not [call for call in calls if "restart" in call or "stop" in call]
-    assert f"usermod -aG docker {ME}" in calls
+    assert f"usermod -aG docker {RUNNER}" in calls
     assert "restart their runners" in result.stderr
     assert calls.index("modprobe vhost_vsock") < calls.index("kata install")
     assert "modprobe vhost_net" in calls
@@ -458,7 +498,7 @@ def test_install_grants_docker_to_a_named_runner_account(tmp_path: Path) -> None
     result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "usermod -aG docker ci-runner" in host.calls
-    assert f"usermod -aG docker {ME}" not in host.calls
+    assert f"usermod -aG docker {RUNNER}" not in host.calls
     assert "usermod -aG docker root" not in host.calls
     assert "runner account root" not in result.stdout
 
