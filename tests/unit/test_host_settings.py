@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from cloud_agent_shared.host_settings import (
@@ -17,6 +20,8 @@ from cloud_agent_shared.host_settings import (
     validate_admin_change,
 )
 
+_HOST_COMPOSE = Path(__file__).resolve().parents[2] / "deploy/host/docker-compose.sandbox.yml"
+
 
 def test_every_setting_names_its_host_variable_and_a_default_inside_its_bounds():
     assert len(HOST_SETTINGS_BY_KEY) == len(HOST_SETTINGS)
@@ -25,6 +30,23 @@ def test_every_setting_names_its_host_variable_and_a_default_inside_its_bounds()
         assert setting.env.startswith("AGENT_")
         assert setting.minimum <= setting.default <= setting.maximum
         assert setting.accepts(setting.default)
+
+
+def test_a_host_compose_fallback_is_the_settings_default():
+    """A host boots on its compose fallback until its first settings answer.
+
+    That first complete report imports each non-default value once as the
+    server's own, so a fallback left behind a new default would pin every new
+    server to the old value.
+    """
+    defaults = {setting.env: setting.default for setting in HOST_SETTINGS}
+    fallbacks = [
+        (env, int(value))
+        for env, value in re.findall(r"\$\{(AGENT_\w+):-(\d+)\}", _HOST_COMPOSE.read_text())
+        if env in defaults
+    ]
+    assert "AGENT_TIMEOUT_S" in {env for env, _ in fallbacks}
+    assert [(env, value) for env, value in fallbacks if value != defaults[env]] == []
 
 
 def test_each_setting_is_applied_by_the_runner_the_sandbox_manager_or_both():
@@ -103,7 +125,7 @@ def test_reset_emits_every_default_even_if_an_old_host_environment_differs():
 
     assert set(merged) == set(HOST_SETTINGS_BY_KEY)
     assert resolve(merged, {"agent_timeout_s": 9999, "terminal_input_max_kib": 2}) == {
-        "agent_timeout_s": 3600,
+        "agent_timeout_s": 7200,
         "terminal_input_max_kib": 64,
     }
 

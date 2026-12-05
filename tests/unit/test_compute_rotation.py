@@ -311,7 +311,7 @@ def old_node_scheduler(operations, *, expires, existing=None):
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        # No configured turn limit: the default hour applies.
+        # No configured turn limit: the default two hours apply.
         host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),  # type: ignore[arg-type]
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
@@ -334,7 +334,7 @@ def move(state: str, **result) -> dict:
     [
         # The drain deadline (a turn, the switch and a margin before expiry)
         # is still ahead: the move is on time and replaces the extension.
-        (NOW + timedelta(hours=2), False),
+        (NOW + timedelta(minutes=170), False),
         # Past it, the replacement is late; the old node must outlive the move.
         (NOW + timedelta(minutes=90), True),
     ],
