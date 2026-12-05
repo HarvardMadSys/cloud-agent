@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
+    sandbox_manager_from_env,
 )
 
 
@@ -39,6 +41,40 @@ def _client(handler) -> SandboxManagerClient:
         headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
     )
     return client
+
+
+def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(monkeypatch):
+    """uvicorn closes an idle connection after its keep-alive timeout.
+
+    A request sent on a connection the server is closing is lost with it, so the
+    host must let go first. The sandbox manager runs uvicorn at its default, and
+    the host keeps clients of it across calls: the heartbeat thread's, the
+    settings relay's and the profiling sync's. httpx keeps the limits only in
+    its connection pool, so they are read where the client is built.
+    """
+    import uvicorn
+
+    built: list[dict[str, Any]] = []
+    build = httpx.Client
+
+    def recorded(**kwargs: Any) -> httpx.Client:
+        built.append(kwargs)
+        return build(**kwargs)
+
+    monkeypatch.setattr(httpx, "Client", recorded)
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", "http://sandbox_manager")
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-secret")
+    sandbox_manager_from_env(timeout=10.0).close()
+
+    server_idle_s = uvicorn.Config(
+        app="cloud_agent_host.sandbox_manager:create_app"
+    ).timeout_keep_alive
+    (kwargs,) = built
+    keepalive = kwargs["limits"].keepalive_expiry
+    assert keepalive is not None
+    assert keepalive < server_idle_s
+    assert kwargs["timeout"] == 10.0
+    assert kwargs["headers"] == {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
 
 
 _SSH_ACCESS = SimpleNamespace(model_dump=lambda **_kwargs: {"revision": 7})
