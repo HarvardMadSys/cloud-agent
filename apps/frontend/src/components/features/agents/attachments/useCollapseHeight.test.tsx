@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCollapseHeight } from './useCollapseHeight';
@@ -47,12 +48,25 @@ function removeAnimationSupport() {
 /** Every element reports `contentHeight` as its content and the frame its drawn height. */
 let drawnHeight = 0;
 let contentHeight = CONTENT_HEIGHT;
+/**
+ * How the frame was styled each time the contents were measured. In a browser
+ * that read lays the page out, so this is the height the composer had in that
+ * layout.
+ */
+let reads: { height: string; overflow: string }[] = [];
 function installMeasurements() {
   drawnHeight = 0;
   contentHeight = CONTENT_HEIGHT;
+  reads = [];
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
-    get: () => contentHeight,
+    get(this: HTMLElement) {
+      const frame = this.parentElement;
+      if (frame?.hasAttribute('data-frame')) {
+        reads.push({ height: frame.style.height, overflow: frame.style.overflow });
+      }
+      return contentHeight;
+    },
   });
   Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
     configurable: true,
@@ -77,6 +91,27 @@ function Probe({ count }: { count: number }) {
 
 function state(): string {
   return document.querySelector('[data-state]')!.getAttribute('data-state')!;
+}
+
+function frameStyle(): { height: string; overflow: string } {
+  const frame = document.querySelector<HTMLElement>('[data-frame]')!;
+  return { height: frame.style.height, overflow: frame.style.overflow };
+}
+
+/** Stands in for ResizeObserver; the test calls the callbacks as the browser would. */
+function observeResizes(): ResizeObserverCallback[] {
+  const observers: ResizeObserverCallback[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  return observers;
 }
 
 beforeEach(() => {
@@ -265,5 +300,257 @@ describe('useCollapseHeight', () => {
     // finish either, or the strip would hang on screen forever.
     rerender(<Probe count={0} />);
     expect(state()).toBe('false');
+  });
+});
+
+/**
+ * The contents are measured after React has committed them, and in a browser
+ * that read lays the page out. With the frame unstyled, the composer would
+ * already be at its new height in that layout, before the motion that starts
+ * from the old one, and a transcript at its end would have its scroll offset
+ * clamped: it takes that for the reader leaving the end and stops following.
+ */
+describe('useCollapseHeight while it measures the contents', () => {
+  it('holds the frame at the height it rested at when one of several is removed', () => {
+    installAnimationSupport();
+    contentHeight = CONTENT_HEIGHT * 2;
+    drawnHeight = CONTENT_HEIGHT * 2;
+    const { rerender } = render(<Probe count={2} />);
+    reads = [];
+
+    // The removed one is already unmounted, so an unstyled frame would lay out
+    // at the shorter height as soon as what is left is measured.
+    contentHeight = CONTENT_HEIGHT;
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '200px', overflow: 'hidden' }]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '200px' }, { height: '100px' }]);
+    // The hold gives way to the motion's own target, and that to nothing.
+    expect(frameStyle()).toEqual({ height: '100px', overflow: 'hidden' });
+    act(() => animations.at(-1)!.onfinish?.());
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('holds the frame at zero while the strip appears', () => {
+    const { rerender } = render(<Probe count={0} />);
+    installAnimationSupport();
+
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
+  });
+
+  it('holds the frame where a motion was cut short, not where cancelling it snaps to', () => {
+    installAnimationSupport();
+    contentHeight = CONTENT_HEIGHT * 3;
+    drawnHeight = CONTENT_HEIGHT * 3;
+    const { rerender } = render(<Probe count={3} />);
+    contentHeight = CONTENT_HEIGHT * 2;
+    rerender(<Probe count={2} />);
+
+    // A second removal while the first is still closing: cancelling that motion
+    // leaves the frame at its target, which is not the height on screen.
+    drawnHeight = 260;
+    contentHeight = CONTENT_HEIGHT;
+    reads = [];
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '260px', overflow: 'hidden' }]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '260px' }, { height: '100px' }]);
+  });
+
+  it('holds the frame at the height it rested at when the contents resize on their own', () => {
+    installAnimationSupport();
+    const observers = observeResizes();
+    drawnHeight = CONTENT_HEIGHT;
+    render(<Probe count={1} />);
+
+    // A picture that cannot be decoded becomes a short chip.
+    contentHeight = 40;
+    drawnHeight = 40;
+    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    expect(reads.at(-1)).toEqual({ height: '100px', overflow: 'hidden' });
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '40px' }]);
+  });
+
+  it('holds the frame where the motion was when the contents resize in the middle of it', () => {
+    installAnimationSupport();
+    const observers = observeResizes();
+    const { rerender } = render(<Probe count={0} />);
+    rerender(<Probe count={1} />);
+
+    drawnHeight = 30;
+    contentHeight = 40;
+    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    expect(reads.at(-1)).toEqual({ height: '30px', overflow: 'hidden' });
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '30px' }, { height: '40px' }]);
+  });
+
+  it('measures a strip that mounts with contents at its own height, and lets go', () => {
+    installAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    render(<Probe count={1} />);
+
+    // Nothing was drawn before it, so nothing moves and nothing keeps the hold.
+    expect(reads).toEqual([{ height: '100px', overflow: 'hidden' }]);
+    expect(animations).toHaveLength(0);
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('lets go of the frame at once under prefers-reduced-motion', () => {
+    installAnimationSupport();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true }) as MediaQueryList),
+    );
+    contentHeight = CONTENT_HEIGHT * 2;
+    drawnHeight = CONTENT_HEIGHT * 2;
+    const { rerender } = render(<Probe count={2} />);
+    reads = [];
+
+    contentHeight = CONTENT_HEIGHT;
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '200px', overflow: 'hidden' }]);
+    // No motion follows, so nothing may keep the old height: the frame lands
+    // on the new one at once.
+    expect(animations).toHaveLength(0);
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('lets go of the frame at once where the browser has no Web Animations API', () => {
+    removeAnimationSupport();
+    contentHeight = CONTENT_HEIGHT * 2;
+    drawnHeight = CONTENT_HEIGHT * 2;
+    const { rerender } = render(<Probe count={2} />);
+    reads = [];
+
+    contentHeight = CONTENT_HEIGHT;
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '200px', overflow: 'hidden' }]);
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('measures nothing when the last one goes, and closes from the height on screen', () => {
+    installAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+    reads = [];
+
+    rerender(<Probe count={0} />);
+    expect(reads).toEqual([]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '0px' }]);
+    expect(frameStyle()).toEqual({ height: '0px', overflow: 'hidden' });
+    act(() => animations.at(-1)!.onfinish?.());
+    expect(state()).toBe('false');
+  });
+});
+
+/**
+ * An emptied strip asks React to unmount it once it has closed, and React does
+ * that a little later, after the browser may have drawn a frame. Until then the
+ * strip must stay closed: let go, it takes its contents' own height (their
+ * padding) for that frame, and the composer grows and shrinks again under a
+ * transcript that is following its end.
+ */
+describe('useCollapseHeight once an emptied strip has closed', () => {
+  it('holds the frame at nothing until the strip is unmounted', () => {
+    installAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+    rerender(<Probe count={0} />);
+    const closing = animations.at(-1)!;
+
+    act(() => {
+      closing.onfinish?.();
+      // React has not unmounted it yet.
+      expect(state()).toBe('true');
+      expect(frameStyle()).toEqual({ height: '0px', overflow: 'hidden' });
+    });
+    expect(state()).toBe('false');
+
+    // Attached again later: it grows from nothing, and lets go once grown.
+    reads = [];
+    rerender(<Probe count={1} />);
+    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
+    act(() => animations.at(-1)!.onfinish?.());
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('keeps the strip up when something is attached before it is unmounted', () => {
+    installAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+    rerender(<Probe count={0} />);
+    const closing = animations.at(-1)!;
+    const contents = document.querySelector('[data-frame] > div');
+    reads = [];
+
+    act(() => {
+      closing.onfinish?.();
+      // An attachment arrives before React gets to the unmount, from an input
+      // event that React renders straight away.
+      flushSync(() => rerender(<Probe count={1} />));
+    });
+    // The unmount was taken back rather than done and undone: the same
+    // contents, and one motion, growing from where the frame was held.
+    expect(state()).toBe('true');
+    expect(document.querySelector('[data-frame] > div')).toBe(contents);
+    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
+    expect(animations.slice(animations.indexOf(closing) + 1)).toHaveLength(1);
+    const growing = animations.at(-1)!;
+    expect(growing.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
+    expect(growing.finished).toBe(false);
+
+    // Nothing holds it once it has grown, and nothing takes it down.
+    act(() => growing.onfinish?.());
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+    expect(state()).toBe('true');
+  });
+
+  it('grows from nothing when something is attached as the strip is unmounted', () => {
+    installAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+    rerender(<Probe count={0} />);
+    const closing = animations.at(-1)!;
+    reads = [];
+
+    act(() => {
+      closing.onfinish?.();
+      // This time React handles the attachment together with the unmount.
+      rerender(<Probe count={1} />);
+    });
+    expect(state()).toBe('true');
+    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
+    expect(animations.slice(animations.indexOf(closing) + 1)).toHaveLength(1);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
+    act(() => animations.at(-1)!.onfinish?.());
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+  });
+
+  it('closes at once under prefers-reduced-motion, held at nothing', () => {
+    installAnimationSupport();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true }) as MediaQueryList),
+    );
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+
+    rerender(<Probe count={0} />);
+    expect(animations).toHaveLength(0);
+    expect(state()).toBe('false');
+    // Straight from where it was drawn to nothing, never to its contents' own
+    // height. (This probe keeps the frame; the strip unmounts it.)
+    expect(frameStyle()).toEqual({ height: '0px', overflow: 'hidden' });
+  });
+
+  it('closes at once where the browser has no Web Animations API, held at nothing', () => {
+    removeAnimationSupport();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={1} />);
+
+    rerender(<Probe count={0} />);
+    expect(state()).toBe('false');
+    expect(frameStyle()).toEqual({ height: '0px', overflow: 'hidden' });
   });
 });

@@ -65,13 +65,18 @@ export function useCollapseHeight(count: number): CollapseHeight {
   const interruptedAt = useRef<number | null>(null);
   /**
    * The height the frame rests at once its motion is over. It has to be
-   * remembered: this effect runs after the new contents are laid out, and an
-   * unstyled frame already measures *their* height by then, so measuring it
+   * remembered: this effect runs once the new contents are in the document, and
+   * an unstyled frame already measures *their* height by then, so measuring it
    * here would make every change look like no change at all. Unknown (null)
    * until the first measurement, so a strip that mounts with contents does not
    * animate in from nothing.
    */
   const resting = useRef<number | null>(null);
+  /**
+   * Set once an emptied strip has finished closing and asked to be unmounted,
+   * until it is unmounted, or filled again before that.
+   */
+  const closing = useRef(false);
   const counted = useRef(count);
   counted.current = count;
   /** Bumped when the contents resized on their own, to run the motion again. */
@@ -94,19 +99,27 @@ export function useCollapseHeight(count: number): CollapseHeight {
   }, [mounted]);
 
   useLayoutEffect(() => {
-    // Appearing: the contents have to exist before they can be measured, so
-    // mount them first and let the next layout effect grow from nothing.
-    if (count > 0 && !mounted) {
-      growFromZero.current = true;
-      setMounted(true);
+    if (!mounted) {
+      closing.current = false;
+      // Appearing: the contents have to exist before they can be measured, so
+      // mount them first and let the next layout effect grow from nothing.
+      if (count > 0) {
+        growFromZero.current = true;
+        setMounted(true);
+      }
       return;
     }
-    if (!mounted) return;
     const frame = frameRef.current;
     const content = contentRef.current;
     if (!frame || !content) return;
+    if (closing.current) {
+      // Something was attached after the strip closed but before it was
+      // unmounted. Take the unmount back rather than tear the strip down and
+      // build it again: it is still held at nothing, and grows from there.
+      closing.current = false;
+      setMounted(true);
+    }
 
-    const target = count > 0 ? content.offsetHeight : 0;
     // Start where the box is drawn: at zero when appearing, at the height an
     // interrupted motion had reached, or at the height it was resting at.
     const from = growFromZero.current
@@ -114,6 +127,15 @@ export function useCollapseHeight(count: number): CollapseHeight {
       : (interruptedAt.current ?? resting.current ?? frame.getBoundingClientRect().height);
     growFromZero.current = false;
     interruptedAt.current = null;
+    // Hold the box there while the contents are measured. Reading them lays
+    // the page out, and an unstyled frame would already take their new height
+    // in that layout, although the motion starts from the old one. A composer
+    // that is shorter for that one layout is enough for the browser to clamp
+    // the scroll offset of a transcript at its end, and the conversation takes
+    // the jump for the reader leaving the end and stops following.
+    frame.style.overflow = 'hidden';
+    frame.style.height = `${from}px`;
+    const target = count > 0 ? content.offsetHeight : 0;
     resting.current = target;
 
     const current = ++generation.current;
@@ -122,12 +144,22 @@ export function useCollapseHeight(count: number): CollapseHeight {
 
     const settle = () => {
       if (generation.current !== current) return;
-      frame.style.height = '';
-      frame.style.overflow = '';
       frame.style.willChange = '';
       // Only an emptied strip goes away; a motion whose delta is zero (an
-      // unmeasurable layout, say) leaves what is drawn alone.
-      if (count === 0) setMounted(false);
+      // unmeasurable layout, say) leaves what is drawn alone. An emptied strip
+      // stays held at nothing until it is gone: letting go first would draw
+      // its contents' padding for the frame before React unmounts it, so the
+      // composer would grow and shrink again, and a transcript at its end
+      // would stop following.
+      if (count === 0) {
+        frame.style.height = '0px';
+        frame.style.overflow = 'hidden';
+        closing.current = true;
+        setMounted(false);
+        return;
+      }
+      frame.style.height = '';
+      frame.style.overflow = '';
     };
 
     // Nothing to animate — no layout engine, reduced motion, or no change at
@@ -137,7 +169,6 @@ export function useCollapseHeight(count: number): CollapseHeight {
       return;
     }
 
-    frame.style.overflow = 'hidden';
     frame.style.height = `${target}px`;
     frame.style.willChange = 'height';
     const animation = frame.animate([{ height: `${from}px` }, { height: `${target}px` }], {
