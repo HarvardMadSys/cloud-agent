@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.settings import number_setting
+from cloud_agent_shared.storable_text import is_storable_json, storable_text
 
 if TYPE_CHECKING:
     import httpx
@@ -105,7 +106,7 @@ def _utf8_within(value: str, limit: int) -> bool:
 
 def _https(value: Any) -> str | None:
     """Allow plain public HTTPS metadata links, without fetching their targets."""
-    if not isinstance(value, str) or re.search(r"[\s{}$]", value):
+    if not isinstance(value, str) or re.search(r"[\s{}$\x00]", value):
         return None
     try:
         if not _utf8_within(value, _MAX_METADATA_URL_BYTES):
@@ -134,7 +135,16 @@ def _https(value: Any) -> str | None:
 
 
 def _config(label: str, body: dict[str, Any], title: str) -> dict[str, str] | None:
-    rendered = json.dumps({"mcpServers": {label: body}}, indent=2)
+    document = {"mcpServers": {label: body}}
+    # A backstop: the validators refuse NUL and surrogates in each address and
+    # value, and the label is made storable. An import writes the label, address
+    # and plain environment values to the connection row, which Postgres would
+    # refuse with either character in them. A header value or secret is stored
+    # encrypted, but no HTTP header or process environment can carry a NUL. The
+    # title is built from the same validated values.
+    if not is_storable_json(document):
+        return None
+    rendered = json.dumps(document, indent=2)
     if len(rendered.encode()) > _MAX_CONFIGURATION_BYTES:
         return None
     return {"label": title, "json": rendered}
@@ -167,7 +177,7 @@ def _header_value(header: dict[str, Any]) -> str | None:
     match = re.fullmatch(r"(?:(Bearer|Basic|Token) )?\{[\w.-]+\}", value, re.I)
     if match:
         return (f"{match[1]} " if match[1] else "") + "${env:MCP_TOKEN}"
-    if "{" in value or "$" in value:
+    if "{" in value or "$" in value or "\x00" in value:
         return None
     return value
 
@@ -244,7 +254,7 @@ def _package_environment(variables: list[Any]) -> dict[str, str] | None:
         if (
             isinstance(value, str)
             and _utf8_within(value, _MAX_HEADER_VALUE_BYTES)
-            and not re.search(r"[{}$]", value)
+            and not re.search(r"[{}$\x00]", value)
         ):
             env[name] = value
         elif variable.get("isRequired"):
@@ -350,7 +360,7 @@ def _entry_label(server: Mapping[str, Any], name: str) -> str:
         publisher = name.split("/", 1)[0].partition(".")[2]
         fallback = (publisher or name).removesuffix(".mcp")
         fallback = fallback[:1].upper() + fallback[1:]
-    return str(server.get("title") or fallback)[:200]
+    return storable_text(str(server.get("title") or fallback)[:200])
 
 
 def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -359,7 +369,9 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     if server is None:
         return None
     name = server.get("name")
-    if not isinstance(name, str) or not name or len(name) > 250:
+    # The name is the server's identity, so one that cannot be stored drops the
+    # record: replacing a character would list it under another name.
+    if not isinstance(name, str) or not name or len(name) > 250 or not is_storable_json(name):
         return None
     label = _entry_label(server, name)
     options: dict[str, dict[str, str]] = {}
@@ -397,15 +409,19 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
                 break
     repository = server.get("repository")
     repository_url = repository.get("url") if isinstance(repository, Mapping) else None
-    return {
+    entry: dict[str, Any] = {
         "name": name,
         "label": label,
-        "description": str(server.get("description") or "")[:2000],
-        "version": str(server.get("version") or "")[:100],
+        "description": storable_text(str(server.get("description") or "")[:2000]),
+        "version": storable_text(str(server.get("version") or "")[:100]),
         "icon_url": _icon_url(server.get("icons")),
         "website_url": _https(server.get("websiteUrl")) or _https(repository_url),
         "configurations": list(options.values()),
     }
+    # A backstop: the directory is saved as one document, so one string Postgres
+    # refuses would fail every sync while the record stays listed. Every field
+    # above is validated or made storable; drop a record that still is not.
+    return entry if is_storable_json(entry) else None
 
 
 def _registry_url(value: str) -> str:

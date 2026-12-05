@@ -9,7 +9,9 @@ string between the two halves of a pair, or from a file name that is not UTF-8.
 What a turn reports is kept rather than refused, so each such character becomes
 U+FFFD, the character a UTF-8 decoder puts where it could not read a byte. An
 answer that only repeats what it was sent needs less: :func:`encodable_json`
-replaces the surrogates alone.
+replaces the surrogates alone. Text that names something cannot be repaired
+without naming something else, so :func:`is_storable_json` says whether it can
+be kept as it is.
 """
 
 from __future__ import annotations
@@ -30,6 +32,24 @@ def storable_text(value: str) -> str:
 def storable_json(value: Any) -> Any:
     """A copy of a JSON value whose strings, object keys included, are storable."""
     return _replaced(value, _UNSTORABLE)
+
+
+def is_storable_json(value: Any) -> bool:
+    """Whether every string in a JSON value, object keys included, is storable.
+
+    For text that is dropped rather than repaired, such as an identifier, which
+    :func:`storable_json` would turn into a different one.
+    """
+    if isinstance(value, str):
+        return _UNSTORABLE.search(value) is None
+    if isinstance(value, dict):
+        return all(
+            (not isinstance(key, str) or is_storable_json(key)) and is_storable_json(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list | tuple):
+        return all(is_storable_json(item) for item in value)
+    return True
 
 
 def encodable_json(value: Any) -> Any:
