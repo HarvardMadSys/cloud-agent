@@ -134,9 +134,12 @@ PLACES = [
         id="deep-json",
     ),
     pytest.param(
-        ".".join(f"k{part}" for part in range(200))
+        "["
+        + ".".join(f"k{part}" for part in range(65))
+        + "]\n"
+        + ".".join(f"k{part}" for part in range(65, 130))
         + ' = "a\\u0000b"\n[mcp_servers.wiki]\ncommand = "npx"\n',
-        "k0.k1.k2.k3.k4.k5.k6.k7\u2026.k192.k193.k194.k195.k196.k197.k198.k199",
+        "k0.k1.k2.k3.k4.k5.k6.k7\u2026.k122.k123.k124.k125.k126.k127.k128.k129",
         id="deep-toml-dotted-key",
     ),
     pytest.param(

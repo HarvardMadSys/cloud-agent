@@ -15,26 +15,20 @@ import pytest
 from tests.unit.test_mcp_connections_api import _ENCRYPTION_KEY, FakeStore
 from tests.unit.test_mcp_import_unstorable_text import _client, _message, _post
 
-#: Far deeper than either parser follows.
-_TOO_DEEP = 100_000
 _SERVERS = '"mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}'
 _TOML_SERVERS = '[mcp_servers.wiki]\ncommand = "npx"\nargs = ["-y", "@scope/wiki@1.0.0"]\n'
 
-#: Each way to nest in each format, past what its parser follows.
+#: Each way to nest in each format, past what its parser follows, within the
+#: 65,536 characters the import reads.
 DOCUMENTS = [
+    pytest.param("{" + _SERVERS + ', "a": ' + "[" * 30_000 + "]" * 30_000 + "}", id="json-array"),
     pytest.param(
-        "{" + _SERVERS + ', "a": ' + "[" * _TOO_DEEP + "]" * _TOO_DEEP + "}", id="json-array"
-    ),
-    pytest.param(
-        "{" + _SERVERS + ', "a": ' + '{"a": ' * _TOO_DEEP + "{}" + "}" * _TOO_DEEP + "}",
+        "{" + _SERVERS + ', "a": ' + '{"":' * 12_000 + "{}" + "}" * 12_000 + "}",
         id="json-object",
     ),
+    pytest.param("a = " + "[" * 30_000 + "]" * 30_000 + "\n" + _TOML_SERVERS, id="toml-array"),
     pytest.param(
-        "a = " + "[" * _TOO_DEEP + "]" * _TOO_DEEP + "\n" + _TOML_SERVERS, id="toml-array"
-    ),
-    pytest.param(
-        "a = " + "{ a = " * _TOO_DEEP + "1" + " }" * _TOO_DEEP + "\n" + _TOML_SERVERS,
-        id="toml-table",
+        "a = " + "{ a = " * 7_000 + "1" + " }" * 7_000 + "\n" + _TOML_SERVERS, id="toml-table"
     ),
 ]
 

@@ -77,8 +77,25 @@ _PACKAGE_RUNNERS: Mapping[str, str] = {
 }
 
 
+#: The longest paste the import reads, in characters. Every server a person
+#: uses fits in a few kilobytes, and the bound keeps what one paste costs to
+#: read small and fixed, whatever it holds.
+_MAX_PASTE = 65_536
+
+#: The most dots one line of a TOML paste may hold. Reading a dotted key costs
+#: tomllib the square of its parts, and a key never spans lines, so this bounds
+#: every key without a second parser. A server's lines hold a few dots (an
+#: address, a version). A list of many addresses on one line is over it, and
+#: its refusal says to split the line.
+_TOML_LINE_DOTS = 64
+
+
 class ImportError_(ValueError):
     """Raised when pasted configuration cannot be read as an MCP config."""
+
+
+class _CrowdedLine(ValueError):
+    """A line of a TOML paste holds more dots than the import reads."""
 
 
 @dataclass(frozen=True)
@@ -177,6 +194,11 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
     because a Codex config is never valid JSON and a JSON config is never valid
     TOML.
     """
+    if len(text) > _MAX_PASTE:
+        raise ImportError_(
+            f"that configuration is longer than {_MAX_PASTE:,} characters; "
+            "paste only the part that lists the MCP servers"
+        )
     try:
         return _read(text, kind=(format_hint or "").lower())
     except RecursionError as exc:
@@ -193,7 +215,12 @@ def _read(text: str, *, kind: str) -> ImportResult:
     errors: list[str] = []
     for candidate in _candidate_formats(kind):
         try:
-            payload = json.loads(text) if candidate == "json" else tomllib.loads(text)
+            payload = json.loads(text) if candidate == "json" else _toml(text)
+        except _CrowdedLine as exc:
+            # Not "neither JSON nor TOML": the paste may well be TOML, and that
+            # line is what to change. What JSON said, when it was tried, follows.
+            tried = "".join(f" ({error})" for error in errors)
+            raise ImportError_(f"{exc}{tried}") from exc
         except (json.JSONDecodeError, tomllib.TOMLDecodeError, ValueError) as exc:
             errors.append(f"{candidate}: {exc}")
             continue
@@ -201,6 +228,22 @@ def _read(text: str, *, kind: str) -> ImportResult:
     raise ImportError_(
         "that is neither a JSON nor a TOML MCP configuration (" + "; ".join(errors) + ")"
     )
+
+
+def _toml(text: str) -> Any:
+    r"""Decode TOML, refusing first a line with more dots than any key needs.
+
+    Lines are split where TOML ends them, at ``\n``: a quoted key may hold any
+    other line break, so splitting there too would let one key span two lines.
+    """
+    for number, line in enumerate(text.split("\n"), start=1):
+        if line.count(".") > _TOML_LINE_DOTS:
+            raise _CrowdedLine(
+                f"line {number} holds more than {_TOML_LINE_DOTS} dots, more than the import "
+                "reads in one line of TOML; split it across lines, for example one list item "
+                "per line"
+            )
+    return tomllib.loads(text)
 
 
 def _candidate_formats(kind: str) -> tuple[str, ...]:
