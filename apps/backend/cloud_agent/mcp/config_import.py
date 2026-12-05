@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -40,6 +40,7 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
+from cloud_agent_shared.storable_text import storable_text
 
 #: Where an imported entry runs, decided by its shape: an address is a remote
 #: service and a command is a program in each chat's sandbox. A ``command``
@@ -176,8 +177,19 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
     because a Codex config is never valid JSON and a JSON config is never valid
     TOML.
     """
+    try:
+        return _read(text, kind=(format_hint or "").lower())
+    except RecursionError as exc:
+        # Neither format bounds how deeply a document nests, and json.loads,
+        # tomllib and str() of a nested value each follow a level with a call of
+        # their own. A paste deeper than they can follow is refused like any
+        # other unreadable one: no configuration nests more than a few levels.
+        raise ImportError_("that configuration is nested too deeply to read") from exc
+
+
+def _read(text: str, *, kind: str) -> ImportResult:
+    """Decode ``text`` in the first format that reads it, and build its drafts."""
     payload: Any
-    kind = (format_hint or "").lower()
     errors: list[str] = []
     for candidate in _candidate_formats(kind):
         try:
@@ -204,6 +216,7 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
     """Build drafts from a decoded configuration document."""
     if not isinstance(payload, Mapping):
         raise ImportError_("an MCP configuration must be an object at the top level")
+    _refuse_unstorable(payload)
     servers = _find_servers(payload)
     if servers is None:
         raise ImportError_(
@@ -221,6 +234,39 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
         except ImportError_ as exc:
             rejected.append((str(name), str(exc)))
     return ImportResult(drafts=tuple(drafts), rejected=tuple(rejected), dialect=dialect)
+
+
+def _strings(payload: Any) -> Iterator[tuple[str, str]]:
+    """Every string in a decoded document, object keys included, with where it is."""
+    pending: list[tuple[str, Any]] = [("", payload)]
+    while pending:
+        where, value = pending.pop()
+        if isinstance(value, str):
+            yield where, value
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                path = f"{where}.{key}" if where else str(key)
+                if isinstance(key, str):
+                    yield path, key
+                pending.append((path, item))
+        elif isinstance(value, list):
+            pending.extend((f"{where}[{index}]", item) for index, item in enumerate(value))
+
+
+def _refuse_unstorable(payload: Mapping[str, Any]) -> None:
+    r"""Refuse a document in which any string, a key included, cannot be stored.
+
+    Postgres keeps NUL in neither ``text`` nor ``jsonb``, and a surrogate code
+    point is not UTF-8: what :func:`storable_text` would replace. Every name and
+    value an import keeps comes from the document, so one walk covers the label,
+    address, headers, command, arguments and environment. The check every
+    person's request body gets cannot see these characters: in the pasted text
+    they are still escapes (``\u0000`` in JSON and TOML, ``\ud800`` in JSON).
+    """
+    for where, text in _strings(payload):
+        if storable_text(text) != text:
+            what = "a NUL character" if "\x00" in text else "half of a surrogate pair"
+            raise ImportError_(f"{storable_text(where)} holds {what}, which cannot be saved")
 
 
 def _find_servers(
