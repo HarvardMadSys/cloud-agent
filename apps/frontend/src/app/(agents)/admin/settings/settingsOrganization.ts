@@ -342,6 +342,16 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.secret',
     ],
   },
+  // Subscription sign-in (on the Models tab)
+  {
+    title: 'Agents on their own subscriptions',
+    keys: [
+      'subscription.claude_code.enabled',
+      'subscription.claude_code.models',
+      'subscription.codex.enabled',
+      'subscription.codex.models',
+    ],
+  },
 ];
 
 interface SettingPlacement {
