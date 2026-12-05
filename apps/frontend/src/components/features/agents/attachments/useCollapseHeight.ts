@@ -51,8 +51,14 @@ interface CollapseHeight {
 
 /**
  * @param count how many items the strip is currently showing.
+ * @param shape a value the caller replaces, compared by identity, whenever what
+ *   it draws may have changed without a change in count: a picture that becomes
+ *   a chip, an upload that lands or is refused. The motion then starts in that
+ *   commit, before the browser lays the new contents out, instead of a frame
+ *   later through the ResizeObserver. A replacement that changes no height
+ *   costs one measurement; a running motion carries on from where it is.
  */
-export function useCollapseHeight(count: number): CollapseHeight {
+export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHeight {
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(count > 0);
@@ -83,10 +89,13 @@ export function useCollapseHeight(count: number): CollapseHeight {
   const [resized, remeasure] = useReducer((n: number) => n + 1, 0);
 
   // The contents can change height without a change in count: a picture that
-  // cannot be decoded becomes a chip, a refused upload turns into its reason,
-  // a row rewraps when the window is resized. That can happen in the middle
-  // of a motion, too. Whenever what the contents need differs from where the
-  // frame is resting or heading, run the motion again from where it is.
+  // cannot be decoded becomes a chip, an upload lands or is refused and its
+  // chip says something else, a row rewraps when the window is resized. That
+  // can happen in the middle of a motion, too. Whenever what the contents need
+  // differs from where the frame is resting or heading, run the motion again
+  // from where it is. Changes the caller reports through `shape` have started
+  // their motion by the time this sees them; the rest start here, a frame after
+  // they are drawn.
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!mounted || !content || typeof ResizeObserver !== 'function') return;
@@ -188,7 +197,7 @@ export function useCollapseHeight(count: number): CollapseHeight {
       interruptedAt.current = frame.getBoundingClientRect().height;
       animation.cancel();
     };
-  }, [count, mounted, resized]);
+  }, [count, mounted, resized, shape]);
 
   return { frameRef, contentRef, mounted };
 }

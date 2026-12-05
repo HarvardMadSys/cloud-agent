@@ -77,8 +77,8 @@ function installMeasurements() {
   });
 }
 
-function Probe({ count }: { count: number }) {
-  const { frameRef, contentRef, mounted } = useCollapseHeight(count);
+function Probe({ count, shape }: { count: number; shape?: number }) {
+  const { frameRef, contentRef, mounted } = useCollapseHeight(count, shape);
   return (
     <div>
       <div ref={frameRef} data-frame="">
@@ -552,5 +552,51 @@ describe('useCollapseHeight once an emptied strip has closed', () => {
     rerender(<Probe count={0} />);
     expect(state()).toBe('false');
     expect(frameStyle()).toEqual({ height: '0px', overflow: 'hidden' });
+  });
+});
+
+/**
+ * Left to the ResizeObserver, a change of shape that keeps the count is drawn
+ * once before the motion starts: the frame is unstyled, so the composer takes
+ * the new height for a frame, and a transcript at its end has its offset
+ * clamped. A caller that knows about the change says so through `shape`.
+ */
+describe('useCollapseHeight when the contents change shape without a change in count', () => {
+  it('starts the motion in the same commit, held at the height it rested at', () => {
+    installAnimationSupport();
+    const observers = observeResizes();
+    drawnHeight = CONTENT_HEIGHT;
+    const { rerender } = render(<Probe count={2} shape={1} />);
+    reads = [];
+
+    // The picture could not be decoded and is a chip now: the same two items,
+    // in less height.
+    contentHeight = 40;
+    rerender(<Probe count={2} shape={0} />);
+    expect(reads).toEqual([{ height: '100px', overflow: 'hidden' }]);
+    expect(animations.map((animation) => animation.keyframes)).toEqual([
+      [{ height: '100px' }, { height: '40px' }],
+    ]);
+
+    // The observer then finds the contents where the motion is already going,
+    // and starts nothing more.
+    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    expect(animations).toHaveLength(1);
+  });
+
+  it('continues from where a running motion was cut', () => {
+    installAnimationSupport();
+    const { rerender } = render(<Probe count={0} shape={0} />);
+    rerender(<Probe count={2} shape={1} />);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
+
+    // Part-way through appearing, the picture turns into a chip.
+    drawnHeight = 30;
+    contentHeight = 40;
+    reads = [];
+    rerender(<Probe count={2} shape={0} />);
+    expect(reads).toEqual([{ height: '30px', overflow: 'hidden' }]);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '30px' }, { height: '40px' }]);
+    expect(animations.at(-2)!.finished).toBe(true);
   });
 });
