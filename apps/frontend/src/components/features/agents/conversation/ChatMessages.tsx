@@ -953,6 +953,7 @@ export function HistoryTurn({
   presentation,
   onInspectEvent,
   results,
+  className,
 }: {
   turn: ConversationTurnDescription;
   rewindAnchorJobId?: string;
@@ -965,18 +966,17 @@ export function HistoryTurn({
   onInspectEvent?: InspectTranscriptEvent;
   /** Recorded artifacts stay within this turn's navigation boundary. */
   results?: ReactNode;
+  /** For the turn's section, such as how the browser may skip laying it out. */
+  className?: string;
 }) {
   // Rendered once, from the turn description the navigation rail also reads.
   const t = useT();
   const { jobId } = turn;
-  const lastEventMessageIndex = turn.events.reduce(
-    (last, event, index) => (event.kind === 'message' ? index : last),
-    -1,
-  );
+  const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
 
   return (
-    <section aria-label={`Turn ${turn.displayNo}`} data-turn-key={turn.key}>
+    <section aria-label={`Turn ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
       {turn.promptCard !== null ? (
         <UserMessage text={turn.promptCard} blockKey={`${jobId}:prompt`} />
       ) : null}
