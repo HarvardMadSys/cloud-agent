@@ -665,6 +665,39 @@ describe('a scroll with no input event', () => {
 
     expect(layout.turnTops.t3 - region.scrollTop).toBe(24 + 300);
   });
+
+  it('holds a reader when focus that does not scroll lays out a turn that fills the view', async () => {
+    layout = {
+      ...layout,
+      contentHeight: 3000,
+      turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
+    await settle();
+
+    // The same script, but turn 1 is laid out 5000px taller: its rows now fill
+    // the view while the control focused at its top stays far above it. Focus
+    // laid turn 1 out without scrolling to it, so nothing was revealed.
+    const control = screen.getByTestId('prompt-t1');
+    control.tabIndex = -1;
+    control.focus({ preventScroll: true });
+    layout = {
+      ...layout,
+      contentHeight: 8000,
+      turnTops: { t1: 0, t2: 5400, t3: 6400, t4: 6800 },
+      skipped: [],
+    };
+    region.scrollTop = 1376 - 300;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(layout.turnTops.t3 - region.scrollTop).toBe(24 + 300);
+    expect(screen.getByTestId('new')).toHaveTextContent('false');
+  });
 });
 
 describe('a scroll that leaves the end while output streams', () => {

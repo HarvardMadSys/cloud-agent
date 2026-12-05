@@ -432,9 +432,9 @@ export function useConversationScroll({
         // and scrolled to it in one task, so the offset is already in the new
         // layout. A turn laid out because a scroll neared it is not: Chrome
         // reports that to the ResizeObserver first, never to this read. Nor is
-        // one out of view, laid out by focus that did not scroll. Where the
-        // browser put the reader is the reading position: `sync` measures it
-        // afresh and judges the end against the new page.
+        // one out of view, or holding focus out of view (focus that did not
+        // scroll). Where the browser put the reader is the reading position:
+        // `sync` measures it afresh and judges the end against the new page.
         geometryStaleRef.current = true;
         return;
       }
