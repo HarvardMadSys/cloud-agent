@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import json
-from typing import TYPE_CHECKING, Any
+from contextlib import aclosing, asynccontextmanager
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync
-from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, AsyncIterator
+
     import asyncpg
+
+# Entries per fetch: what one read holds of a snapshot's rows at a time.
+_BATCH = 1024
 
 
 class PostgresMcpCatalogRepository:
@@ -18,22 +22,34 @@ class PostgresMcpCatalogRepository:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    async def load_mcp_catalog(self) -> dict[str, Any] | None:
-        """Read the last complete snapshot and its source fence."""
-        async with self._pool.acquire() as conn:
+    @asynccontextmanager
+    async def read_mcp_catalog(self) -> AsyncIterator[StoredMcpCatalog | None]:
+        """Open one consistent read of the last complete snapshot and its source fence.
+
+        Postgres splits the entries array and streams it in array order
+        through a cursor, so this process never decodes the whole document
+        or holds every entry's fields at once. Both statements read one
+        snapshot of the row.
+        """
+        async with (
+            self._pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
+        ):
             row = await conn.fetchrow(
-                """SELECT entries, synced_at, registry_url, settings_revision, generation
+                """SELECT synced_at, registry_url, settings_revision, generation
                    FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE"""
             )
-        if row is None:
-            return None
-        return {
-            "entries": load_json(row["entries"]),
-            "synced_at": row["synced_at"],
-            "registry_url": row["registry_url"],
-            "settings_revision": row["settings_revision"],
-            "generation": int(row["generation"]),
-        }
+            if row is None:
+                yield None
+                return
+            async with aclosing(_entry_batches(conn)) as batches:
+                yield StoredMcpCatalog(
+                    synced_at=row["synced_at"],
+                    registry_url=row["registry_url"],
+                    settings_revision=row["settings_revision"],
+                    generation=int(row["generation"]),
+                    batches=batches,
+                )
 
     async def begin_mcp_catalog_sync(self) -> McpCatalogSync:
         """Issue a database-ordered generation for the current Registry setting."""
@@ -51,9 +67,7 @@ class PostgresMcpCatalogRepository:
             generation=int(row["generation"]),
         )
 
-    async def save_mcp_catalog(
-        self, entries: list[dict[str, Any]], sync: McpCatalogSync
-    ) -> McpCatalogSave:
+    async def save_mcp_catalog(self, document: str, sync: McpCatalogSync) -> McpCatalogSave:
         """Publish only while the scan's authoritative settings still hold.
 
         The shared lock makes the settings check and cache write one ordered
@@ -91,7 +105,7 @@ class PostgresMcpCatalogRepository:
                        generation = EXCLUDED.generation
                    WHERE agent_mcp_catalog_snapshots.generation < EXCLUDED.generation
                    RETURNING synced_at""",
-                json.dumps(entries),
+                document,
                 sync.registry_url,
                 sync.settings_revision,
                 sync.generation,
@@ -101,3 +115,18 @@ class PostgresMcpCatalogRepository:
             registry_url=current_registry_url,
             settings_revision=current_settings_revision,
         )
+
+
+async def _entry_batches(
+    conn: asyncpg.Connection,
+) -> AsyncGenerator[list[tuple[bytes, str | None, str | None, str | None]]]:
+    cursor = await conn.cursor(
+        """SELECT convert_to(entry::text, 'UTF8'), entry ->> 'name',
+                  entry ->> 'label', entry ->> 'description'
+           FROM agent_mcp_catalog_snapshots,
+                jsonb_array_elements(entries) WITH ORDINALITY AS listed(entry, position)
+           WHERE singleton = TRUE
+           ORDER BY position"""
+    )
+    while rows := await cursor.fetch(_BATCH):
+        yield [(row[0], row[1], row[2], row[3]) for row in rows]
