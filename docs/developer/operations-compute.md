@@ -464,10 +464,10 @@ so does a terminal experiment object with the same UUID and project. A `404`
 alone does not, because token visibility can change: the adapter reports
 `resource_visibility_unknown` and keeps the reservation, and a lost DELETE
 acknowledgement followed by `404` stays pending until the provider confirms.
-The one exception is an experiment CloudLab failed or ended before placing a
-node in it: it holds no node, so after a DELETE a `404` lets its acquisition
-try the next type. Restore access and retry; never edit the database to infer
-deletion. A missing
+The one exception is an experiment its acquisition never saw with a node:
+CloudLab fails one it cannot place and removes it on its own, so after a DELETE
+a `404` lets the acquisition try the next type. Restore access and retry; never
+edit the database to infer deletion. A missing
 experiment counts as `expired_not_found` only ten minutes past a recorded lease
 deadline. Renewal continues while retirement waits on retained state, and does
 not clear a manual drain or resource-owned admission holds. The claim

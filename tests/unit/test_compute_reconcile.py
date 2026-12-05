@@ -896,6 +896,36 @@ async def test_a_rejected_delete_of_an_unplaced_experiment_is_confirmed_by_its_a
 
 
 @pytest.mark.asyncio
+async def test_an_experiment_gone_before_it_was_seen_placed_gives_way_to_the_next_type(
+    monkeypatch,
+):
+    """CloudLab removes an experiment it failed on its own. One gone before this
+    acquisition saw its failure was never placed either; waiting on it would
+    hold the server on an identity nothing can confirm."""
+    h = _preferring(monkeypatch)
+    submitted = _chosen("c6525-25g", UNPLACED_ID)
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=submitted)
+    h.provider.inspect.return_value = _seen(submitted, "pending")
+    await h.reconciler.execute(h.operation)
+    assert h.operation["step"] == "awaiting_placement"
+
+    h.operation["state"] = "running"
+    h.provider.inspect.side_effect = ProviderError(
+        "resource_visibility_unknown", "CloudLab cannot confirm this experiment's existence"
+    )
+    h.provider.release.return_value = ProviderReceipt(outcome="unknown", resource=submitted)
+    await h.reconciler.execute(h.operation)
+
+    assert h.provider.release.await_args.args[0].external_id == UNPLACED_ID
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "pending")
+    assert [entry["node_type"] for entry in h.operation["result"]["unplaced_node_types"]] == [
+        "c6525-25g"
+    ]
+    assert "resource_ref" not in h.operation["result"]
+    h.repository.observe_allocation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_an_unplaced_experiment_still_shown_is_deleted_again_before_the_next_type(
     monkeypatch,
 ):

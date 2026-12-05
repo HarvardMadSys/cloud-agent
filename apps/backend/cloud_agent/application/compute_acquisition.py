@@ -152,7 +152,17 @@ class ComputeAcquisition:
             if operation.get("step") == "releasing_unplaced":
                 await self.release_unplaced(operation, allocation, ref)
                 return
-            observation = await provider.inspect(ref)
+            try:
+                observation = await provider.inspect(ref)
+            except ProviderError as exc:
+                # The server has not taken this experiment, so it was never
+                # seen with a node. CloudLab removes one it failed on its own:
+                # gone before its failure was seen, it gives way to the next
+                # type, or nothing could ever confirm it and the server waits.
+                if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
+                    raise
+                await self.release_unplaced(operation, allocation, ref)
+                return
         elif operation.get("step") != "pending":
             resolution = await provider.recover_acquire(
                 self.reconciler._intent(operation, allocation)
