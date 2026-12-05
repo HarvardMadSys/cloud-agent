@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -236,21 +236,18 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
     return ImportResult(drafts=tuple(drafts), rejected=tuple(rejected), dialect=dialect)
 
 
-def _strings(payload: Any) -> Iterator[tuple[str, str]]:
-    """Every string in a decoded document, object keys included, with where it is."""
-    pending: list[tuple[str, Any]] = [("", payload)]
-    while pending:
-        where, value = pending.pop()
-        if isinstance(value, str):
-            yield where, value
-        elif isinstance(value, Mapping):
-            for key, item in value.items():
-                path = f"{where}.{key}" if where else str(key)
-                if isinstance(key, str):
-                    yield path, key
-                pending.append((path, item))
-        elif isinstance(value, list):
-            pending.extend((f"{where}[{index}]", item) for index, item in enumerate(value))
+#: Where a walk stands in a document: the key or index it took last, and the
+#: link it took that step from, or ``None`` at the top.
+_Link = tuple[str | int, Any] | None
+
+#: Characters of one key a refusal shows, and steps of a location it shows from
+#: each end: enough to find the place, however long a key or deep a document is.
+_SHOWN_KEY = 64
+_SHOWN_STEPS = 8
+
+#: What makes a key ambiguous to show bare: the separators a location uses, and
+#: the quotes that mark a key shown with them.
+_SEPARATORS = re.compile(r"[.\[\]'\"]")
 
 
 def _refuse_unstorable(payload: Mapping[str, Any]) -> None:
@@ -262,11 +259,62 @@ def _refuse_unstorable(payload: Mapping[str, Any]) -> None:
     address, headers, command, arguments and environment. The check every
     person's request body gets cannot see these characters: in the pasted text
     they are still escapes (``\u0000`` in JSON and TOML, ``\ud800`` in JSON).
+
+    Each value waits on the stack with a link to where it was reached, not with
+    its location spelled out: a location repeats every key above it, so spelling
+    one out per value would cost the document's width times its keys' length.
     """
-    for where, text in _strings(payload):
-        if storable_text(text) != text:
-            what = "a NUL character" if "\x00" in text else "half of a surrogate pair"
-            raise ImportError_(f"{storable_text(where)} holds {what}, which cannot be saved")
+    pending: list[tuple[Any, _Link]] = [(payload, None)]
+    while pending:
+        value, at = pending.pop()
+        if isinstance(value, str):
+            if storable_text(value) != value:
+                _refuse(value, at)
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                here = (key, at)
+                if isinstance(key, str) and storable_text(key) != key:
+                    _refuse(key, here)
+                pending.append((item, here))
+        elif isinstance(value, list):
+            pending.extend((item, (index, at)) for index, item in enumerate(value))
+
+
+def _refuse(text: str, at: _Link) -> None:
+    """Refuse the document, saying which character ``text`` holds and where it is."""
+    what = "a NUL character" if "\x00" in text else "half of a surrogate pair"
+    raise ImportError_(f"{_location(at)} holds {what}, which cannot be saved")
+
+
+def _location(at: _Link) -> str:
+    """Spell out where a walk stands, top first: ``mcpServers.wiki.args[2]``.
+
+    A long location keeps its first and last steps around an ellipsis, so the
+    refusal stays one readable line.
+    """
+    steps: list[str] = []
+    while at is not None:
+        key, at = at
+        steps.append(f"[{key}]" if isinstance(key, int) else "." + _shown_key(key))
+    steps.reverse()
+    if len(steps) > 2 * _SHOWN_STEPS:
+        steps[_SHOWN_STEPS:-_SHOWN_STEPS] = ["\u2026"]
+    return "".join(steps).removeprefix(".")
+
+
+def _shown_key(key: str) -> str:
+    """One key as a refusal shows it: storable, cut short, and quoted when bare is unclear.
+
+    A key that is empty, holds a character that does not print (a line break, an
+    escape sequence), or holds a separator is quoted and escaped as Python
+    quotes it, so a refusal can neither hide a step nor invent one.
+    """
+    text = storable_text(key)
+    if len(text) > _SHOWN_KEY:
+        text = text[:_SHOWN_KEY] + "\u2026"
+    if text and text.isprintable() and not _SEPARATORS.search(text):
+        return text
+    return repr(text)
 
 
 def _find_servers(

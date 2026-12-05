@@ -13,6 +13,7 @@ where, before it previews or saves anything.
 from __future__ import annotations
 
 import json
+import tracemalloc
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import install_admin_no_store
+from cloud_agent.mcp import config_import
 
 _OWNER = "user-owner"
 _IMPORT = "/v1/agent/mcp/connections/import"
@@ -110,6 +112,60 @@ TOML_NUL = (
 )
 TOML_NUL_REFUSAL = "mcp_servers.wiki.env.MODE holds a NUL character, which cannot be saved"
 
+#: Deeper than Python's own recursion limit, as a pasted document may be.
+_DEEP = 2_000
+
+#: Pastes whose refusal names an unusual place, and the place it names: a long
+#: key cut short, a deep location shown by its ends, a key quoted because bare
+#: it would hide or invent a step, and a key or label a TOML paste escapes.
+PLACES = [
+    pytest.param(
+        json.dumps({"mcpServers": {"docs": _URL}, "k" * 50_000: {"x": "\x00"}}),
+        "k" * 64 + "\u2026.x",
+        id="long-key",
+    ),
+    pytest.param(
+        "{"
+        + "".join(f'"k{depth}": {{' for depth in range(_DEEP))
+        + '"value": "\\u0000"'
+        + "}" * _DEEP
+        + ', "mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}}',
+        "k0.k1.k2.k3.k4.k5.k6.k7\u2026.k1993.k1994.k1995.k1996.k1997.k1998.k1999.value",
+        id="deep-json",
+    ),
+    pytest.param(
+        ".".join(f"k{part}" for part in range(200))
+        + ' = "a\\u0000b"\n[mcp_servers.wiki]\ncommand = "npx"\n',
+        "k0.k1.k2.k3.k4.k5.k6.k7\u2026.k192.k193.k194.k195.k196.k197.k198.k199",
+        id="deep-toml-dotted-key",
+    ),
+    pytest.param(
+        json.dumps({"mcpServers": {"a\n\x1b[31mred": {"url": "https://docs.example.com/\x00"}}}),
+        "mcpServers.'a\\n\\x1b[31mred'.url",
+        id="key-with-control-characters",
+    ),
+    pytest.param(
+        json.dumps({"mcpServers": {"docs.example": {"url": "https://docs.example.com/\x00"}}}),
+        "mcpServers.'docs.example'.url",
+        id="key-with-a-dot",
+    ),
+    pytest.param(
+        json.dumps({"": {"x": "\x00"}, "mcpServers": {"docs": _URL}}),
+        "''.x",
+        id="empty-key-at-the-top",
+    ),
+    pytest.param(
+        '[mcp_servers.wiki]\ncommand = "npx"\nenv = { "MO\\u0000DE" = "fast" }\n',
+        "mcp_servers.wiki.env.MO\ufffdDE",
+        id="toml-key",
+    ),
+    pytest.param(
+        '[mcp_servers."wi\\u0000ki"]\ncommand = "npx"\n',
+        "mcp_servers.wi\ufffdki",
+        id="toml-label",
+    ),
+]
+
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,6 +221,36 @@ def test_a_nul_escaped_in_toml_is_refused(save: bool) -> None:
     assert response.status_code == 400
     assert _message(response) == TOML_NUL_REFUSAL
     assert store.connections == {}
+
+
+@pytest.mark.parametrize(("text", "where"), PLACES)
+def test_a_refusal_names_the_place_in_one_readable_line(text: str, where: str) -> None:
+    store = FakeStore()
+
+    response = _post(_client(store), {"text": text})
+
+    assert response.status_code == 400
+    assert _message(response) == f"{where} holds a NUL character, which cannot be saved"
+    assert store.connections == {}
+
+
+def test_the_walk_spells_out_a_location_only_to_refuse() -> None:
+    """A value used to wait with its location spelled out: a copy of every key above it.
+
+    A 20,000-character key over 5,000 values held 5,000 copies of the key at
+    once, about 100 MB for a 35 KB paste. Each value now waits with a link to
+    where it was reached, and only a refusal spells its location out.
+    """
+    text = json.dumps({"mcpServers": {"docs": _URL}, "k" * 20_000: [0] * 5_000})
+    tracemalloc.start()
+    try:
+        result = config_import.parse_import(text)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert [draft.label for draft in result.drafts] == ["docs"]
+    assert peak < 8 * 1024 * 1024
 
 
 def test_a_character_beyond_the_basic_plane_is_imported() -> None:
