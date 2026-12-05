@@ -125,6 +125,10 @@ class StaleActivationWrite(DriverError):
     """A write was queued by an activation that no longer owns the process."""
 
 
+class QuestionWriteRefused(DriverError):
+    """A queued native answer lost its exact question authority before admission."""
+
+
 class NativeProcessInput:
     """Serialize native protocol lines and fence them to one activation.
 
@@ -164,6 +168,28 @@ class NativeProcessInput:
         with self._state_lock:
             return self._retired
 
+    def _validate_activation_locked(
+        self,
+        activation: object | None,
+        *,
+        activate: bool,
+        allow_ended_activation: bool,
+    ) -> None:
+        """Validate or claim activation ownership while the state lock is held."""
+        if activate:
+            self._activation = activation
+            self._last_activation = activation
+        elif (
+            activation is not None
+            and self._activation is not activation
+            and not (
+                allow_ended_activation
+                and self._activation is None
+                and self._last_activation is activation
+            )
+        ):
+            raise StaleActivationWrite("resident activation no longer owns process input")
+
     def write(
         self,
         line: str,
@@ -172,6 +198,7 @@ class NativeProcessInput:
         activate: bool = False,
         end_activation: bool = False,
         allow_ended_activation: bool = False,
+        admission: Callable[[], bool] | None = None,
     ) -> None:
         """Write one complete line, admitting it only for its activation."""
         if activate and activation is None:
@@ -197,21 +224,25 @@ class NativeProcessInput:
             with self._state_lock:
                 if self._retired:
                     raise DriverError("resident process input is retired")
-                if activate:
-                    self._activation = activation
-                    self._last_activation = activation
-                elif activation is not None and self._activation is not activation:
-                    # A terminal interrupt may follow the result frame before
-                    # the caller finishes draining that activation. Admit it
-                    # only while no successor has claimed this process input.
-                    if not (
-                        allow_ended_activation
-                        and self._activation is None
-                        and self._last_activation is activation
-                    ):
-                        raise StaleActivationWrite(
-                            "resident activation no longer owns process input"
-                        )
+                self._validate_activation_locked(
+                    activation,
+                    activate=activate,
+                    allow_ended_activation=allow_ended_activation,
+                )
+            # The process writer lock is the transport-admission boundary. A
+            # question callback may take its short-lived ownership lock here,
+            # after serialization is acquired and before any bytes are sent.
+            # It must never wait for this writer lock while holding that lock.
+            if admission is not None and not admission():
+                raise QuestionWriteRefused("native question was withdrawn before delivery")
+            with self._state_lock:
+                if self._retired:
+                    raise DriverError("resident process input is retired")
+                self._validate_activation_locked(
+                    activation,
+                    activate=False,
+                    allow_ended_activation=allow_ended_activation,
+                )
                 self._writing_activation = activation
             try:
                 self._write_line(line)
@@ -332,6 +363,9 @@ class _PendingQuestion:
 
     snapshot: dict[str, Any]
     respond: Callable[[dict[str, list[str]], bool], None]
+    respond_with_admission: (
+        Callable[[dict[str, list[str]], bool, Callable[[], bool]], None] | None
+    ) = None
 
 
 @dataclass(frozen=True)
@@ -523,6 +557,9 @@ class HarnessTurn(Generic[_RuntimeT]):
         native_key: str,
         questions: list[dict[str, Any]],
         respond: Callable[[dict[str, list[str]], bool], None],
+        *,
+        respond_with_admission: Callable[[dict[str, list[str]], bool, Callable[[], bool]], None]
+        | None = None,
     ) -> None:
         """Register a request while the stream keeps reading the active turn."""
         with self._questions_lock:
@@ -530,7 +567,11 @@ class HarnessTurn(Generic[_RuntimeT]):
                 return
             request_id = uuid.uuid4().hex
             self._question_keys[native_key] = request_id
-            pending = _PendingQuestion({"request_id": request_id, "questions": questions}, respond)
+            pending = _PendingQuestion(
+                {"request_id": request_id, "questions": questions},
+                respond,
+                respond_with_admission,
+            )
             self._questions[request_id] = pending
             self._question_records[native_key] = pending
 
@@ -543,12 +584,6 @@ class HarnessTurn(Generic[_RuntimeT]):
             end_activation = getattr(self._session, "end_activation", None)
             if callable(end_activation):
                 end_activation(self)
-
-    def _discard_questions(self) -> None:
-        """Drop requests at a result boundary without ending a live activation."""
-        with self._questions_lock:
-            self._discard_questions_locked()
-        self._discard_question_commands()
 
     def _discard_questions_locked(self) -> None:
         """Clear pending question identity while the question lock is held."""
@@ -597,7 +632,9 @@ class HarnessTurn(Generic[_RuntimeT]):
                 return
             request_id = uuid.uuid4().hex
             restored = _PendingQuestion(
-                {**pending.snapshot, "request_id": request_id}, pending.respond
+                {**pending.snapshot, "request_id": request_id},
+                pending.respond,
+                pending.respond_with_admission,
             )
             self._question_keys[native_key] = request_id
             self._question_records[native_key] = restored
@@ -689,16 +726,46 @@ class HarnessTurn(Generic[_RuntimeT]):
             if self._question_records.get(claim.native_key) is not claim.pending:
                 self._answer_claims.remove(claim.token)
                 return InputOutcome(False, INPUT_REFUSED)
-            self._answer_claims.remove(claim.token)
+
+        def admit() -> bool:
+            # Called only after the shared process writer lock is acquired.
+            # The exact pending object and public request token prevent a
+            # withdrawn/restored/replaced question from authorizing this write.
+            with self._questions_lock:
+                valid = (
+                    claim.owner is self._answer_claim_owner
+                    and claim.token in self._answer_claims
+                    and not self._questions_closed
+                    and not self._cancelled
+                    and self._result is None
+                    and self._question_records.get(claim.native_key) is claim.pending
+                    and self._question_keys.get(claim.native_key) == claim.request_id
+                )
+                if valid:
+                    self._answer_claims.remove(claim.token)
+                else:
+                    self._answer_claims.discard(claim.token)
+                return valid
+
         try:
-            claim.pending.respond(claim.answers, claim.reject)
+            if claim.pending.respond_with_admission is not None:
+                claim.pending.respond_with_admission(claim.answers, claim.reject, admit)
+            else:
+                if not admit():
+                    return InputOutcome(False, INPUT_REFUSED)
+                claim.pending.respond(claim.answers, claim.reject)
         except StaleActivationWrite:
             return InputOutcome(False, INPUT_TURN_ENDED)
+        except QuestionWriteRefused:
+            return InputOutcome(False, INPUT_REFUSED)
         except (DriverError, OSError):
             # A write can fail after the kernel accepted a prefix. Keep this
             # request consumed; automatically offering it again could deliver
             # the answer twice.
             return InputOutcome(False, INPUT_PROCESS_GONE)
+        finally:
+            with self._questions_lock:
+                self._answer_claims.discard(claim.token)
         # Keep the private native-key record until the runtime confirms it was
         # answered or explicitly reports a known pre-delivery failure. Bridge
         # protocols use that acknowledgement to restore eligibility safely;
@@ -1192,6 +1259,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         activate: bool = False,
         end_activation: bool = False,
         allow_ended_activation: bool = False,
+        admission: Callable[[], bool] | None = None,
     ) -> None:
         if self._process is None or self._input_writer is None:
             raise DriverError("resident process has not started")
@@ -1202,6 +1270,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
                 activate=activate,
                 end_activation=end_activation,
                 allow_ended_activation=allow_ended_activation,
+                admission=admission,
             )
         except OSError as exc:
             raise DriverError(f"resident process is gone: {exc}") from exc

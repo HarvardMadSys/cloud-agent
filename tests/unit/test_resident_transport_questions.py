@@ -563,7 +563,8 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     entered = threading.Event()
 
     def write_line(line):
-        entered.set()
+        if json.loads(line).get("kind") == "answer":
+            entered.set()
         child.stdin.write(line + "\n")
         child.stdin.flush()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
@@ -43,7 +44,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 
 #: How long a steer waits for the CLI to say it took the message. The reply is
@@ -314,7 +315,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 and questions
             ):
 
-                def respond(answers: dict[str, list[str]], reject: bool) -> None:
+                def respond(
+                    answers: dict[str, list[str]],
+                    reject: bool,
+                    admission: Callable[[], bool] | None = None,
+                ) -> None:
                     # Codex's pinned protocol has no reject discriminator:
                     # an empty answers map is its skipped-question response.
                     self._write_json(
@@ -327,9 +332,17 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                             },
                         },
                         activation=turn,
+                        admission=admission,
                     )
 
-                turn.remember_question(json.dumps(native_id), questions, respond)
+                turn.remember_question(
+                    json.dumps(native_id),
+                    questions,
+                    respond,
+                    respond_with_admission=lambda answers, reject, admission: respond(
+                        answers, reject, admission
+                    ),
+                )
             elif isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
                 self._write_json(
                     {

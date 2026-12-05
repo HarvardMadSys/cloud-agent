@@ -239,8 +239,8 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
     registered: queue.Queue[str] = queue.Queue()
     remember = turn.remember_question
 
-    def remember_and_signal(native_id, questions, respond):
-        remember(native_id, questions, respond)
+    def remember_and_signal(native_id, questions, respond, **kwargs):
+        remember(native_id, questions, respond, **kwargs)
         registered.put(native_id)
 
     turn.remember_question = remember_and_signal
@@ -269,11 +269,19 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
     )
     assert registered_request() == "question-after-notice"
     pending = turn.pending_questions()
+    assert len(pending) == 2
+    old_question = next(item for item in pending if item["request_id"] == stale_request_id)
+    assert old_question["questions"]
+    old_choice = old_question["questions"][0]["id"]
+    assert turn.answer_question(stale_request_id, {old_choice: ["A"]}).accepted
+    assert any(
+        json.loads(line).get("type") == "control_response"
+        and json.loads(line).get("response", {}).get("request_id") == "stale-question"
+        for line in process.sent
+    )
+    pending = turn.pending_questions()
     assert len(pending) == 1
     assert pending[0]["request_id"] != stale_request_id
-    sent_before_stale_answer = len(process.sent)
-    assert not turn.answer_question(stale_request_id, {"0": ["A"]}).accepted
-    assert len(process.sent) == sent_before_stale_answer
 
     assert turn.inject("release this held message", message_id="held-after-notice").accepted
     question_id = pending[0]["questions"][0]["id"]
@@ -320,6 +328,251 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
     with pytest.raises(StaleActivationWrite):
         turn._session._write_line('{"type":"late-control"}', activation=turn)
     assert len(process.sent) == before_stale_write
+
+
+class _ObservedLock:
+    """Real mutex with an event for proving a writer reached admission wait."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.contended = threading.Event()
+
+    def acquire(self, timeout: float = -1) -> bool:
+        if self._lock.locked():
+            self.contended.set()
+        if timeout < 0:
+            return self._lock.acquire()
+        return self._lock.acquire(timeout=timeout)
+
+    def release(self) -> None:
+        self._lock.release()
+
+
+def test_canceled_question_waiting_for_native_writer_admission_is_not_delivered(resident):
+    """Withdrawal before the writer lock is admission must fence the claim."""
+    process = resident.process
+    process.emit(_INIT, _running(), _claude_question("canceled-question"))
+    turn = _turn(resident, "answer the question")
+    registered: queue.Queue[str] = queue.Queue()
+    original_remember = turn.remember_question
+
+    def remember_and_signal(native_id, questions, respond, **kwargs):
+        original_remember(native_id, questions, respond, **kwargs)
+        if native_id in turn._question_keys:
+            registered.put(native_id)
+
+    turn.remember_question = remember_and_signal
+    _Background(lambda: list(turn.iter_events()))
+    assert registered.get(timeout=_SETTLE_S) == "canceled-question"
+    old_request_id = turn.pending_questions()[0]["request_id"]
+
+    writer = turn._session._input_writer
+    assert writer is not None
+    observed = _ObservedLock()
+    writer._write_lock = observed
+    assert observed.acquire()
+    canceled = threading.Event()
+    original_forget = turn.forget_question
+
+    def forget_and_signal(native_id, **kwargs):
+        original_forget(native_id, **kwargs)
+        if native_id == "canceled-question":
+            canceled.set()
+
+    turn.forget_question = forget_and_signal
+    outcomes: queue.Queue[InputOutcome] = queue.Queue()
+    answer = threading.Thread(
+        target=lambda: outcomes.put(turn.answer_question(old_request_id, {"0": ["A"]})),
+        daemon=True,
+    )
+    start = len(process.sent)
+    answer.start()
+    assert observed.contended.wait(_SETTLE_S), "answer never waited for writer admission"
+
+    # A replacement request gets a distinct native identity. The old claimed
+    # response must not acquire authority over that replacement.
+    process.emit(
+        {"type": "control_cancel_request", "request_id": "canceled-question"},
+        _claude_question("replacement-request-id"),
+    )
+    assert canceled.wait(_SETTLE_S), "native cancellation was not processed"
+    assert registered.get(timeout=_SETTLE_S) == "replacement-request-id"
+    replacement = turn.pending_questions()[0]
+    assert replacement["request_id"] != old_request_id
+
+    observed.release()
+    answer.join(_SETTLE_S)
+    assert not answer.is_alive(), "queued answer did not finish within its deadline"
+    outcome = outcomes.get(timeout=1)
+    assert not outcome.accepted
+    assert len(process.sent) == start
+
+    question_id = replacement["questions"][0]["id"]
+    assert turn.answer_question(replacement["request_id"], {question_id: ["B"]}).accepted
+    sent = [json.loads(line) for line in process.sent[start:]]
+    assert [
+        row["response"]["request_id"] for row in sent if row.get("type") == "control_response"
+    ] == ["replacement-request-id"]
+
+
+def test_nonsettling_result_preserves_queued_question_answer_authority(resident):
+    process = resident.process
+    process.emit(
+        _INIT,
+        _running(("agent-1", "local_agent")),
+        _claude_question("question-through-notice"),
+    )
+    turn = _turn(resident, "answer the question")
+    registered: queue.Queue[str] = queue.Queue()
+    original_remember = turn.remember_question
+
+    def remember_and_signal(native_id, questions, respond, **kwargs):
+        original_remember(native_id, questions, respond, **kwargs)
+        if native_id in turn._question_keys:
+            registered.put(native_id)
+
+    turn.remember_question = remember_and_signal
+    _Background(lambda: list(turn.iter_events()))
+    assert registered.get(timeout=_SETTLE_S) == "question-through-notice"
+    request_id = turn.pending_questions()[0]["request_id"]
+    writer = turn._session._input_writer
+    assert writer is not None
+    observed = _ObservedLock()
+    writer._write_lock = observed
+    assert observed.acquire()
+    outcomes: queue.Queue[InputOutcome] = queue.Queue()
+    answer = threading.Thread(
+        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        daemon=True,
+    )
+    answer.start()
+    assert observed.contended.wait(_SETTLE_S), "answer never waited for writer admission"
+
+    process.emit(
+        _notice("agent-1"),
+        _NOTIFIED,
+        _claude_question("question-after-notice"),
+    )
+    assert registered.get(timeout=_SETTLE_S) == "question-after-notice"
+    assert "question-through-notice" in turn._question_records
+    observed.release()
+    answer.join(_SETTLE_S)
+    assert not answer.is_alive(), "queued answer did not finish within its deadline"
+    assert outcomes.get(timeout=1).accepted
+    responses = [
+        json.loads(line)["response"]["request_id"]
+        for line in process.sent
+        if json.loads(line).get("type") == "control_response"
+    ]
+    assert responses.count("question-through-notice") == 1
+
+
+def test_terminal_result_fences_question_waiting_for_native_admission(resident):
+    process = resident.process
+    process.emit(_INIT, _claude_question("terminal-question"))
+    turn = _turn(resident, "answer the question")
+    registered = threading.Event()
+    original_remember = turn.remember_question
+
+    def remember_and_signal(native_id, questions, respond, **kwargs):
+        original_remember(native_id, questions, respond, **kwargs)
+        if native_id in turn._question_keys:
+            registered.set()
+
+    turn.remember_question = remember_and_signal
+    _Background(lambda: list(turn.iter_events()))
+    assert registered.wait(_SETTLE_S), "native question was not registered"
+    request_id = turn.pending_questions()[0]["request_id"]
+    writer = turn._session._input_writer
+    assert writer is not None
+    observed = _ObservedLock()
+    writer._write_lock = observed
+    assert observed.acquire()
+    cleared = threading.Event()
+    original_clear = turn._clear_questions
+
+    def clear_and_signal(*args, **kwargs):
+        original_clear(*args, **kwargs)
+        cleared.set()
+
+    turn._clear_questions = clear_and_signal
+    outcomes: queue.Queue[InputOutcome] = queue.Queue()
+    answer = threading.Thread(
+        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        daemon=True,
+    )
+    start = len(process.sent)
+    answer.start()
+    assert observed.contended.wait(_SETTLE_S), "answer never waited for writer admission"
+    process.emit(_read("answer the question"), _RESULT)
+    assert cleared.wait(_SETTLE_S), "terminal result did not clear question authority"
+    observed.release()
+    answer.join(_SETTLE_S)
+    assert not answer.is_alive(), "terminal queued answer did not finish within its deadline"
+    assert not outcomes.get(timeout=1).accepted
+    assert not any(
+        json.loads(line).get("type") == "control_response" for line in process.sent[start:]
+    )
+
+
+def test_cancel_after_question_transport_admission_does_not_restore_answer(resident):
+    process = resident.process
+    process.emit(_INIT, _claude_question("admitted-question"))
+    turn = _turn(resident, "answer the question")
+    registered = threading.Event()
+    original_remember = turn.remember_question
+
+    def remember_and_signal(native_id, questions, respond, **kwargs):
+        original_remember(native_id, questions, respond, **kwargs)
+        if native_id in turn._question_keys:
+            registered.set()
+
+    turn.remember_question = remember_and_signal
+    _Background(lambda: list(turn.iter_events()))
+    assert registered.wait(_SETTLE_S), "native question was not registered"
+    request_id = turn.pending_questions()[0]["request_id"]
+    writer = turn._session._input_writer
+    assert writer is not None
+    entered_write = threading.Event()
+    release_write = threading.Event()
+    actual_write = writer._write_line
+
+    def blocked_write(line):
+        entered_write.set()
+        if not release_write.wait(_SETTLE_S):
+            raise TimeoutError("test did not release admitted native write")
+        actual_write(line)
+
+    writer._write_line = blocked_write
+    canceled = threading.Event()
+    original_forget = turn.forget_question
+
+    def forget_and_signal(native_id, **kwargs):
+        original_forget(native_id, **kwargs)
+        if native_id == "admitted-question":
+            canceled.set()
+
+    turn.forget_question = forget_and_signal
+    outcomes: queue.Queue[InputOutcome] = queue.Queue()
+    answer = threading.Thread(
+        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        daemon=True,
+    )
+    answer.start()
+    assert entered_write.wait(_SETTLE_S), "answer did not reach the admitted write"
+    process.emit({"type": "control_cancel_request", "request_id": "admitted-question"})
+    assert canceled.wait(_SETTLE_S), "native cancellation was not processed"
+    release_write.set()
+    answer.join(_SETTLE_S)
+    assert not answer.is_alive(), "admitted answer did not finish within its deadline"
+    assert outcomes.get(timeout=1).accepted
+    assert not turn.pending_questions()
+    responses = [
+        json.loads(line)["response"]["request_id"]
+        for line in process.sent
+        if json.loads(line).get("type") == "control_response"
+    ]
+    assert responses.count("admitted-question") == 1
 
 
 def _tool_result(tool_use_id: str, text: str) -> dict[str, Any]:

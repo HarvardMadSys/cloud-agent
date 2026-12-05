@@ -48,7 +48,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.sandbox import SandboxProcess
 
@@ -272,12 +272,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self.forget_question(native_id)
             return
         if kind == "result":
-            # Claude can report a notification result without ending the turn.
-            # Drop that result's old request IDs, but keep input authority and
-            # allow later legitimate permission/question records.
-            if self._result_boundary_settles is False:
-                self._discard_questions()
-            else:
+            # A non-settling result reports progress for a background task; it
+            # does not cancel native control requests. Claude sends an explicit
+            # control_cancel_request when one is withdrawn, so keep those
+            # questions answerable until that signal or terminal settlement.
+            if self._result_boundary_settles is not False:
                 self._clear_questions()
             return
         request = record.get("request")
@@ -319,7 +318,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         assert isinstance(original, dict)
         original_input: dict[str, Any] = copy.deepcopy(original)
 
-        def respond(answers: dict[str, list[str]], reject: bool) -> None:
+        def respond(
+            answers: dict[str, list[str]],
+            reject: bool,
+            admission: Callable[[], bool] | None = None,
+        ) -> None:
             response: dict[str, Any] = {
                 "behavior": "deny",
                 "message": "The user skipped this question.",
@@ -335,9 +338,16 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                         },
                     },
                 }
-            self._reply_permission(native_id, response)
+            self._reply_permission(native_id, response, admission=admission)
 
-        self.remember_question(native_id, questions, respond)
+        self.remember_question(
+            native_id,
+            questions,
+            respond,
+            respond_with_admission=lambda answers, reject, admission: respond(
+                answers, reject, admission
+            ),
+        )
 
     def _track_plan_approval(self, native_id: str, original: Any) -> None:
         """Approve the native mode transition through the existing question channel."""
@@ -374,7 +384,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             }
         ]
 
-        def respond(answers: dict[str, list[str]], reject: bool) -> None:
+        def respond(
+            answers: dict[str, list[str]],
+            reject: bool,
+            admission: Callable[[], bool] | None = None,
+        ) -> None:
             feedback = ", ".join(answers.get("0", [])).strip()
             approved = not reject and feedback == "Approve plan"
             if approved:
@@ -386,11 +400,24 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     else f"The user declined this plan: {feedback}"
                 )
                 response = {"behavior": "deny", "message": declined}
-            self._reply_permission(native_id, response)
+            self._reply_permission(native_id, response, admission=admission)
 
-        self.remember_question(native_id, questions, respond)
+        self.remember_question(
+            native_id,
+            questions,
+            respond,
+            respond_with_admission=lambda answers, reject, admission: respond(
+                answers, reject, admission
+            ),
+        )
 
-    def _reply_permission(self, native_id: str, response: dict[str, Any]) -> None:
+    def _reply_permission(
+        self,
+        native_id: str,
+        response: dict[str, Any],
+        *,
+        admission: Callable[[], bool] | None = None,
+    ) -> None:
         self._session._write_line(
             json.dumps(
                 {
@@ -403,6 +430,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 }
             ),
             activation=self,
+            admission=admission,
         )
 
     def _track_tool_calls(self, record: dict[str, Any]) -> None:
@@ -560,6 +588,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         activate: bool = False,
         end_activation: bool = False,
         allow_ended_activation: bool = False,
+        admission: Callable[[], bool] | None = None,
     ) -> None:
         if self._process is None or self._input_writer is None:
             raise DriverError("Claude resident process is not started")
@@ -569,6 +598,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             activate=activate,
             end_activation=end_activation,
             allow_ended_activation=allow_ended_activation,
+            admission=admission,
         )
 
     def end_activation(self, turn: HarnessTurn[Any]) -> None:
