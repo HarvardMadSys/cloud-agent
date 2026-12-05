@@ -1172,9 +1172,10 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, ma
     deployed = h.bootstrap.deploy.await_args
     assert deployed.args[1].deployment_sha == release.sha
     assert deployed.args[1].source_sha256 == release.digest
-    assert deployed.args[1].source_bundle == str(release.path)
+    # The release's own bytes go out; the profile still names its stored bundle.
+    assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False}
+    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,

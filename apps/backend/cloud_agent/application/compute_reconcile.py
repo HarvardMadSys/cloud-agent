@@ -687,12 +687,12 @@ class ComputeReconciler:
                 retry=60,
             )
             return
+        # The release goes to the Host as the bytes read beside this control
+        # plane: the bootstrap deploys only a stored profile's bundle by its
+        # reference, and the stored profile records this release only once the
+        # Host runs it, so a failed rollout can still restore the stored bundle.
         release_profile = profile.model_copy(
-            update={
-                "source_bundle": str(release.path),
-                "source_sha256": release.digest,
-                "deployment_sha": release.sha,
-            }
+            update={"source_sha256": release.digest, "deployment_sha": release.sha}
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
@@ -714,6 +714,7 @@ class ComputeReconciler:
                     None,
                     prerequisites=False,
                     reenroll=False,
+                    bundle=release.bundle,
                 )
                 if not deployed.ready:
                     await self._recover_failed_release(

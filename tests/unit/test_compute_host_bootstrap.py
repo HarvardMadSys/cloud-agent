@@ -323,6 +323,51 @@ async def test_bundle_digest_and_archive_paths_are_verified_before_upload(tmp_pa
     assert transport.run.await_count == 1
 
 
+def _host_bundle(source: bytes) -> bytes:
+    """A host recipe archive whose files all hold ``source``."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for filename in [
+            "deploy/host/sandbox_host.sh",
+            "deploy/host/setup_kata_runtime.sh",
+            "deploy/host/docker-compose.sandbox.yml",
+            "pyproject.toml",
+        ]:
+            member = tarfile.TarInfo(filename)
+            member.size, member.mode = len(source), 0o755
+            archive.addfile(member, io.BytesIO(source))
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_a_host_release_installs_the_bundle_it_is_given_not_the_stored_one(tmp_path):
+    """An upgrade rolls out the control plane's release before any stored profile records it."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    release = _host_bundle(b"# the control plane's release\n")
+    profile = profile.model_copy(
+        update={"source_sha256": hashlib.sha256(release).hexdigest(), "deployment_sha": "c" * 40}
+    )
+    result = await bootstrap.deploy(
+        NODE, profile, INTENT, None, prerequisites=False, bundle=release
+    )
+    assert result.ready
+    stdin = transport.run.call_args.kwargs["stdin"]
+    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
+        assert archive.extractfile("pyproject.toml").read() == b"# the control plane's release\n"
+        env = dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+    assert env["AGENT_DEPLOYMENT_SHA"] == "c" * 40
+
+
+@pytest.mark.asyncio
+async def test_a_given_bundle_is_held_to_the_profiles_digest(tmp_path):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    with pytest.raises(ProviderError, match="digest"):
+        await bootstrap.deploy(NODE, profile, INTENT, None, bundle=_host_bundle(b"# other\n"))
+    assert transport.run.await_count == 1
+
+
 @pytest.mark.asyncio
 async def test_the_bundle_is_repacked_without_holding_the_event_loop(tmp_path, monkeypatch):
     """API requests and Host heartbeats share this loop; packing a release must not stall them."""
