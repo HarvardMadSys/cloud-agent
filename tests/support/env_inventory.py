@@ -706,9 +706,15 @@ FAMILIES: tuple[Family, ...] = (
     # -- tooling ----------------------------------------------------------
     Family(
         "tooling",
-        "Test seams of the host scripts: the tests point them at a temporary root, "
-        "CPU and KVM description and Docker daemon file.",
-        names=("KATA_EXTRACT_ROOT", "KATA_CPUINFO", "KATA_KVM_DEVICE", "DOCKER_DAEMON_JSON"),
+        "Test seams of the host scripts and the CI runner provisioning script: the tests "
+        "point them at a temporary root, CPU and KVM description and Docker daemon file.",
+        names=(
+            "KATA_EXTRACT_ROOT",
+            "KATA_CPUINFO",
+            "KATA_KVM_DEVICE",
+            "DOCKER_DAEMON_JSON",
+            "CI_RUNNER_ROOT",
+        ),
     ),
     Family(
         "tooling",
