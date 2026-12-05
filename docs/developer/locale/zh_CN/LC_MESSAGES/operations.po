@@ -3722,8 +3722,13 @@ msgid ""
 msgstr "释放它的云资源（不支持释放的接入服务器，在其主机停用后即可移除）。"
 
 #: ../developer/operations.md:1593
-msgid "Delete its retained sandboxes and wait for cleanup to finish."
-msgstr "删除它的保留沙箱，并等待清理完成。"
+msgid ""
+"Delete its retained sandboxes and wait for cleanup to finish. Once the "
+"provider confirms the machine is gone, a `lost` sandbox no longer holds the"
+" server: it lost its only copy, and its chats never run again."
+msgstr ""
+"删除它的保留沙箱，并等待清理完成。服务商确认机器已不存在后，`lost` "
+"状态的沙箱不再阻止移除服务器：它已失去唯一的副本，其对话也不会再运行。"
 
 #: ../developer/operations.md:1594
 msgid "Clear the default placement pin, running attempts and deployment drains."
