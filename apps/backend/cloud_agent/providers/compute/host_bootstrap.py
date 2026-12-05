@@ -922,17 +922,22 @@ class SshHostBootstrap:
             "identity": identity,
         }
 
-    async def _trusted_bundle(self, profile: DeploymentProfile) -> bytes:
-        """Read the stored profile's source bundle and verify its digest."""
+    async def _trusted_bundle(
+        self, profile: DeploymentProfile, bundle: bytes | None = None
+    ) -> bytes:
+        """Read the stored profile's source bundle, or take the one given, and verify its digest."""
         # The compute worker shares the API's event loop. Hashing and repacking
         # a bundle of up to 64 MiB takes seconds, so it runs in a thread:
         # requests and Host heartbeats are served meanwhile.
-        try:
-            source = await self._resolver.bundle(profile.source_bundle)
-        except ComputeSecretError:
-            raise ProviderError(
-                "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
-            ) from None
+        if bundle is not None:
+            source = bundle
+        else:
+            try:
+                source = await self._resolver.bundle(profile.source_bundle)
+            except ComputeSecretError:
+                raise ProviderError(
+                    "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
+                ) from None
         if (await asyncio.to_thread(hashlib.sha256, source)).hexdigest() != profile.source_sha256:
             raise ProviderError(
                 "deployment_profile_invalid",
@@ -945,8 +950,10 @@ class SshHostBootstrap:
         profile: DeploymentProfile,
         intent: BootstrapIntent,
         enrollment_token: SecretStr | None,
+        *,
+        bundle: bytes | None = None,
     ) -> bytes:
-        source = await self._trusted_bundle(profile)
+        source = await self._trusted_bundle(profile, bundle)
         approved = "stored-profile:"
         if not profile.environment_ref.startswith(approved) or any(
             not ref.startswith(approved) for ref in profile.files.values()
@@ -1026,13 +1033,15 @@ class SshHostBootstrap:
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier, which keeps a Host takeover's pause short.
         ``reenroll`` discards the node's persisted Host credential so the
-        supplied token enrolls it again.
+        supplied token enrolls it again. ``bundle`` is installed in place of
+        the profile's stored bundle and must match the profile's digest.
         """
         if reenroll and enrollment_token is None:
             raise ProviderError("invalid_configuration", "Re-enrollment needs a fresh token")
@@ -1042,6 +1051,7 @@ class SshHostBootstrap:
             self._params(profile, intent, install=prerequisites, activate=True, reenroll=reenroll),
             intent,
             enrollment_token,
+            bundle=bundle,
         )
 
     async def stage(
@@ -1059,6 +1069,8 @@ class SshHostBootstrap:
         params: dict[str, Any],
         intent: BootstrapIntent,
         enrollment_token: SecretStr | None,
+        *,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
         preflight = await self._preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
@@ -1070,7 +1082,7 @@ class SshHostBootstrap:
                 deployment_sha=profile.deployment_sha,
                 blocked_reasons=preflight.blocked_reasons,
             )
-        archive = await self._archive(profile, intent, enrollment_token)
+        archive = await self._archive(profile, intent, enrollment_token, bundle=bundle)
         command = (
             "sudo -n python3 -c " + shlex.quote(_DEPLOY) + " " + shlex.quote(json.dumps(params))
         )
