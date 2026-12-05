@@ -61,7 +61,8 @@ general-purpose families from 2021 or later with at least 16 physical cores,
 2026. The rest are older or smaller x86 fallbacks, roughly strongest first, for
 when reservations hold every one of the first six. They were checked against
 the same pages and the [Emulab hardware catalog](https://docs.emulab.net/hardware.html)
-on November 28, 2026. The catalogs give no introduction year for them.
+on November 28, 2026, and `rs630`, `rs620` and `c220g1` on December 4, 2026. The
+catalogs give no introduction year for them.
 
 | Preference | Type | Cluster | Introduced | Total nodes | Physical cores | RAM (GiB) |
 |---|---|---|---|---|---|---|
@@ -76,40 +77,46 @@ on November 28, 2026. The catalogs give no introduction year for them.
 | 9 | `d6515` | Utah | — | 28 | 32 | 128 |
 | 10 | `c6320` | Clemson | — | 84 | 28 | 256 |
 | 11 | `c220g2` | Wisconsin | — | 163 | 20 | 160 |
-| 12 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
-| 13 | `c8220` | Clemson | — | 96 | 20 | 256 |
-| 14 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
-| 15 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
-| 16 | `d820` | Emulab | — | 10 | 32 | 128 |
-| 17 | `xl170` | Utah | — | 199 | 10 | 64 |
-| 18 | `d430` | Emulab | — | 160 | 16 | 64 |
-| 19 | `c6220` | APT | — | 64 | 16 | 64 |
-| 20 | `m510` | Utah | — | 270 | 8 | 64 |
+| 12 | `rs630` | Mass | — | 38 | 20 | 256 |
+| 13 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
+| 14 | `c8220` | Clemson | — | 96 | 20 | 256 |
+| 15 | `rs620` | Mass | — | 38 | 16–20 | 128–384 |
+| 16 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
+| 17 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
+| 18 | `d820` | Emulab | — | 10 | 32 | 128 |
+| 19 | `c220g1` | Wisconsin | — | 88 | 16 | 128 |
+| 20 | `xl170` | Utah | — | 199 | 10 | 64 |
+| 21 | `d430` | Emulab | — | 160 | 16 | 64 |
+| 22 | `c6220` | APT | — | 64 | 16 | 64 |
+| 23 | `m510` | Utah | — | 270 | 8 | 64 |
 
-`c240g5` also has one NVIDIA P100 GPU. Smaller nodes hold fewer sandbox slots.
+`c240g5` also has one NVIDIA P100 GPU, and most `rs620` nodes have 256 GiB RAM.
+Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
 Change the list in **Admin → Settings → CloudLab**, or override it for one
-server or autoscaling policy; each allocation saves the list it used. Free
-counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
-the next type, an uncertain answer pauses acquisition for review, and when every
-type lacks capacity the operation waits and retries from the top five minutes
-later. A nonempty
+server or autoscaling policy; each allocation saves the list it used. A list
+holds up to 40 types. Free counts are shown but do not reorder it. A confirmed
+capacity refusal moves to the next type, an uncertain answer pauses acquisition
+for review, and when every type lacks capacity the operation waits and retries
+from the top five minutes later. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
 projects' reservations, and an experiment that needs one is accepted, then fails
-about a minute later with no reason in the API; the portal's experiment page
-shows "Resource reservation violation". So before creating an experiment,
-Cloud Agent asks CloudLab's reservation search when one node of each listed type
-fits for the experiment's duration, and submits the first type that fits now. A
-type it cannot check is submitted as before: one whose cluster the adapter does
-not know, or whose search fails. Cloud Agent never reserves a node. When no
-listed type fits now, the operation names the earliest slot it found, waits,
-and checks every listed type again five minutes later, for a server an
-administrator adds as for autoscaling and replacement nodes.
+about a minute later with no reason in the API; the portal's experiment page and
+CloudLab's email to the account show "Resource reservation violation". Its
+reservation search cannot tell beforehand: a project whose reservations need
+approval gets no slot before the next business morning, even with nodes free
+now. So Cloud Agent submits the first listed type and waits for CloudLab to place
+a node, and the server takes the experiment only then. An experiment CloudLab
+fails before placing a node is deleted and the next listed type submitted; the
+acquisition skips a type it could not place for an hour, and when no listed type
+is left it waits until the first hour has passed. This holds for a server an
+administrator adds as for autoscaling. A replacement node tries its renewal
+policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 Servers added by an earlier release may still hold a reservation and an
 experiment scheduled for it. Until CloudLab starts it, such a server shows

@@ -111,48 +111,24 @@ def _profile_list() -> httpx.Response:
     )
 
 
-def _reservation_search(handler, fits: dict[str, object] | None, searched: list[str] | None):
-    """Answer CloudLab's reservation search; every type fits now unless ``fits`` says otherwise.
-
-    ``fits`` maps a node type to its earliest start, or to the response the
-    search returns instead. ``searched`` collects the types searched, in order.
-    """
+def _never_reserves(handler):
+    """Fail a test whose adapter reserves a slot or searches for one."""
 
     def respond(request):
-        if request.method == "POST" and request.url.path.endswith("/resgroups/search"):
-            node_type = json.loads(request.content)["nodetypes"]["nodetypes"][0]["nodetype"]
-            if searched is not None:
-                searched.append(node_type)
-            answer = (fits or {}).get(node_type)
-            if isinstance(answer, httpx.Response):
-                return answer
-            start = answer if isinstance(answer, datetime) else datetime.now(UTC)
-            return httpx.Response(
-                200,
-                json={
-                    "start_at": start.isoformat(),
-                    "expires_at": (start + timedelta(hours=4)).isoformat(),
-                },
-            )
+        if request.method == "POST" and "/resgroups" in request.url.path:
+            raise AssertionError("acquisitions never search or make CloudLab reservations")
         return handler(request)
 
     return respond
 
 
-def provider(
-    handler: object,
-    *,
-    fits: dict[str, object] | None = None,
-    searched: list[str] | None = None,
-) -> CloudLabProvider:
+def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
     resolver.resolve.return_value = TOKEN
     return CloudLabProvider(
         api_url="https://cloudlab-api.example.org/v1",
         resolver=resolver,
-        client=httpx.AsyncClient(
-            transport=httpx.MockTransport(_reservation_search(handler, fits, searched))
-        ),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(_never_reserves(handler))),
     )
 
 

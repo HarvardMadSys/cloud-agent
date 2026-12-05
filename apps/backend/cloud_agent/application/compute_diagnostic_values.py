@@ -90,6 +90,7 @@ _SAFE_PROVIDER_REASONS = {
     "incomplete_resource_scope",
     "missing_or_invalid_experiment_id",
     "permission_denied",
+    "preferred_types_refused",
     "profile_not_found",
     "profile_rejected",
     "project_access_denied",
