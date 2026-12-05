@@ -13,6 +13,7 @@ import {
   type AgentTerminalApi,
 } from '@/lib/api/agents';
 
+import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
 
@@ -65,6 +66,11 @@ interface TerminalWorkspaceProps {
   workspaceKey?: string;
   active: boolean;
   ready?: boolean;
+  /**
+   * The chat runs its agent on the owner's own subscription: offer the sign-in
+   * that runs the agent's own login, as the chat's agent, in a terminal here.
+   */
+  signIn?: SubscriptionSignInTarget;
 }
 
 export function TerminalWorkspace({
@@ -72,6 +78,7 @@ export function TerminalWorkspace({
   workspaceKey = jobId,
   active,
   ready = true,
+  signIn,
 }: TerminalWorkspaceProps) {
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
@@ -230,7 +237,7 @@ export function TerminalWorkspace({
     setLoadFailed(false);
   }
 
-  async function create(mode: 'new' | 'split', paneIndex = 0) {
+  async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
     if (!canCreate || busy) return;
     const requestJobId = jobId;
     const requestWorkspace = workspaceKey;
@@ -238,7 +245,9 @@ export function TerminalWorkspace({
     setBusy(true);
     setError(null);
     try {
-      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current));
+      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current), {
+        signIn: signingIn,
+      });
       if (!requestIsCurrent(requestWorkspace, generation)) {
         void deleteAgentTerminal(requestJobId, session.id).catch(() => {
           // The old workspace may already have been reclaimed.
@@ -341,6 +350,12 @@ export function TerminalWorkspace({
       aria-label={t('terminal.region')}
       className="flex h-full min-h-0 flex-col overflow-y-auto"
     >
+      <SubscriptionSignIn
+        signIn={signIn}
+        canCreate={canCreate}
+        busy={busy}
+        onSignIn={() => void create('new', 0, true)}
+      />
       {error ? (
         <p
           role="alert"

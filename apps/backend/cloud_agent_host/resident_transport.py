@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import json
 import secrets
+import shlex
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
@@ -53,14 +54,21 @@ from cloud_agent_host.member_setup.member_preparation import (
     run_member_steps,
 )
 from cloud_agent_host.request_prefixes import TurnPrefixes
-from cloud_agent_host.runtimes import RuntimeMCPConfig, connection_base_url, meter_launch
+from cloud_agent_host.runtimes import (
+    RuntimeMCPConfig,
+    connection_base_url,
+    get_runtime,
+    meter_launch,
+)
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATHS
 from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.runtimes.live import get_driver, member_launch
+from cloud_agent_host.subscription_sign_in import require_signed_in
 from cloud_agent_shared.plugins import validate_sandbox_plugins
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -88,6 +96,18 @@ _SLOT_FIELDS = ("slot_id",)
 # in the container writable layer (not tmpfs or a host mount), so docker stop /
 # start preserves it just like /workspace and /agent-state.
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
+
+
+def _login_entries(runtime_id: str) -> str:
+    """The Fork copy's ``case`` alternatives for a provider home's vendor login.
+
+    A login is the chat's own, kept on its member's tmpfs behind a link in the
+    home (:mod:`cloud_agent_host.subscription_sign_in`): a Fork child signs in
+    for itself, so neither the link nor anything at its name is copied.
+    """
+    vendor = subscription_vendor(runtime_id)
+    names = vendor.credential_files if vendor is not None else ()
+    return "".join(f"|{shlex.quote(name)}" for name in names)
 
 
 @dataclass(frozen=True)
@@ -148,6 +168,11 @@ class ResidentLaunch:
     # is then this host's model relay and ``credential`` the residency's
     # placeholder for it, never a provider key. Fixed at process start.
     inference_relayed: str = ""
+    # ``"1"`` on its owner's own vendor sign-in (``cloud_agent_shared.subscriptions``):
+    # ``inference_base_url`` is the vendor's own origin, which the CLI is not
+    # given, ``credential`` is empty, and the CLI runs on the login its owner
+    # stored for its member (``cloud_agent_host.subscription_sign_in``).
+    inference_subscription: str = ""
 
     def __post_init__(self) -> None:
         if not self.thread_id or not self.runtime_id or not self.model:
@@ -160,6 +185,10 @@ class ResidentLaunch:
             raise ValueError("a translated launch needs its model connection")
         if bool(self.inference_client_protocol) != bool(self.inference_local_token):
             raise ValueError("a translated launch, and only one, carries its member's token")
+        if self.inference_subscription and (
+            self.credential or self.inference_relayed or self.inference_client_protocol
+        ):
+            raise ValueError("a subscription launch carries no key, relay or translation")
         if self.slot_id < 0:
             raise ValueError("resident slot id cannot be negative")
         if self.residency_generation < 0:
@@ -379,7 +408,7 @@ class ResidentTransportFactory:
         self, spec: ChatSandboxSpec, launch: ResidentLaunch
     ) -> ResidentTransport[DialectRuntime]:
         """Start and probe a runtime's persistent transport."""
-        if not launch.credential:
+        if not launch.credential and not launch.inference_subscription:
             raise DriverError("opening a resident transport requires a residency credential")
         if launch.slot_id >= spec.resident_slot_capacity:
             raise DriverError("resident slot is outside this sandbox's immutable capacity")
@@ -504,7 +533,7 @@ class ResidentTransportFactory:
             'set -eu; cd -- "$1"; set --; '
             "for entry in * .[!.]* ..?*; do "
             '  test -e "$entry" || continue; '
-            '  case "$entry" in tmp|.tmp) continue;; esac; '
+            f'  case "$entry" in tmp|.tmp{_login_entries(runtime_id)}) continue;; esac; '
             '  set -- "$@" "./$entry"; '
             "done; "
             'exec tar --create --file=- --files-from=/dev/null "$@"'
@@ -637,6 +666,7 @@ class ResidentTransportFactory:
             launch.inference_protocol,
             launch.inference_client_protocol,
             metered=launch.facet(InferenceFacet).metered,
+            subscription=bool(launch.inference_subscription),
         )
 
         reaped = False
@@ -669,6 +699,20 @@ class ResidentTransportFactory:
                     )
                 self._prepare_runtime_helpers(spec, launch)
                 reaped = True
+            if launch.inference_subscription:
+                # The owner's own login, kept on the member's own tmpfs: without
+                # one the CLI would start and fail its first request, or prompt.
+                env = require_signed_in(
+                    self._manager,
+                    spec,
+                    runtime_id=runtime_id,
+                    binary=get_runtime(runtime_id).binary,
+                    env=env,
+                    slot_id=launch.slot_id,
+                    thread_id=launch.thread_id,
+                    user_uid=uid,
+                    user_gid=self._manager.backend.gid,
+                )
             pidfile = f"{MEMBER_TMPFS_ROOT}/{launch.slot_id}/resident-{secrets.token_hex(16)}.pid"
             argv, env = steps.with_platform_instructions(argv, env, instructions)
             if model_base_url.metered:

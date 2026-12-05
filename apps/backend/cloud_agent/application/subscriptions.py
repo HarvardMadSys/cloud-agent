@@ -1,0 +1,116 @@
+"""Turns on an owner's own vendor subscription: what is offered, and the one predicate.
+
+A subscription is a source a turn names in ``model_connection_id``
+(``sub_<runtime>``) and is no connection: no row, no key, nothing verified.
+Whether it may run is the administrator's switch and model list for its agent
+(``domain.subscriptions``), asked by the same paths that ask of a connection
+-- admission, follow-ups, waiting messages, goal rounds, claims, residencies
+and Fork -- through :func:`require_subscription`. Whether the owner is signed
+in is known only to their member's CLI, which the host asks before the CLI
+starts.
+"""
+
+from __future__ import annotations
+
+from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.subscriptions import (
+    SUBSCRIPTION_SETTINGS,
+    SubscriptionOffer,
+    configured_subscription,
+)
+from cloud_agent.settings import get_setting
+from cloud_agent_shared.model_connections import (
+    ModelConnectionAccess,
+    ProtocolPlan,
+    runtime_protocol,
+)
+from cloud_agent_shared.subscriptions import (
+    SUBSCRIPTION_REVISION,
+    SUBSCRIPTION_VENDORS,
+    subscription_runtime,
+)
+
+
+def _values() -> dict[str, object]:
+    return {setting.key: get_setting(setting.key) for setting in SUBSCRIPTION_SETTINGS}
+
+
+def subscription_offers() -> list[SubscriptionOffer]:
+    """Every agent this deployment offers on owners' own subscriptions, in runtime order."""
+    values = _values()
+    offers = (configured_subscription(values, runtime) for runtime in sorted(SUBSCRIPTION_VENDORS))
+    return [offer for offer in offers if offer is not None]
+
+
+def subscription_offer(runtime: str) -> SubscriptionOffer | None:
+    """``runtime``'s offer, or ``None`` while the deployment does not make one."""
+    return configured_subscription(_values(), runtime)
+
+
+def require_subscription(
+    source_id: str, *, runtime: str, model: str, reasoning_effort: str | None = None
+) -> ProtocolPlan:
+    """The plan a turn on a subscription runs with, or the owner-facing refusal.
+
+    A subscription runs only its own agent, only while the deployment offers
+    it, and only a listed model, at Auto: the CLI on its vendor's sign-in
+    chooses its own level, and nothing here knows which levels the owner's
+    plan allows. The plan is always direct, in the agent's own protocol.
+    """
+    subscribed = subscription_runtime(source_id)
+    if subscribed is None:
+        raise ModelConnectionUnusable("not_found")
+    if subscribed != runtime:
+        raise ModelConnectionUnusable("subscription_agent_mismatch")
+    offer = subscription_offer(runtime)
+    if offer is None:
+        raise ModelConnectionUnusable("subscription_unavailable")
+    if model not in offer.models:
+        raise ModelConnectionUnusable("subscription_model_unavailable")
+    if reasoning_effort is not None:
+        raise ModelConnectionUnusable("subscription_effort_auto")
+    protocol = runtime_protocol(runtime)
+    if protocol is None:
+        raise ModelConnectionUnusable("runtime_unsupported")
+    return ProtocolPlan(protocol, protocol)
+
+
+def subscription_access(source_id: str, plan: ProtocolPlan) -> ModelConnectionAccess:
+    """What a claim and a residency hand a host for a turn on a subscription: no secret."""
+    runtime = subscription_runtime(source_id)
+    assert runtime is not None
+    return ModelConnectionAccess(
+        connection_id=source_id,
+        revision=SUBSCRIPTION_REVISION,
+        base_url=SUBSCRIPTION_VENDORS[runtime].origin,
+        protocol=plan.upstream_protocol,
+        subscription=True,
+    )
+
+
+def subscription_sources() -> list[dict[str, object]]:
+    """The offers as the composer and the default-model rule read sources.
+
+    The shape of a provided source: ``id``, ``name``, ``models`` and, for each
+    model, the one agent that runs it. No reasoning levels: Auto only.
+    """
+    return [
+        {
+            "id": offer.source_id,
+            "name": offer.account,
+            "agent": offer.agent,
+            "enabled": True,
+            "models": list(offer.models),
+            "model_runtimes": {model: [offer.runtime] for model in offer.models},
+        }
+        for offer in subscription_offers()
+    ]
+
+
+__all__ = [
+    "require_subscription",
+    "subscription_access",
+    "subscription_offer",
+    "subscription_offers",
+    "subscription_sources",
+]

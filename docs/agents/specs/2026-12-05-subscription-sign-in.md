@@ -1,0 +1,61 @@
+# Running an agent on its owner's own subscription
+
+- **Date**: 2026-12-05.
+- **Status**: Claude Code and Codex implemented, in the same pull request. Grok Build, Antigravity and Muse Code are follow-ups (below).
+- **Builds on**: model connections, which stay the only other source a turn runs on ([operations](../../developer/operations.md#owner-model-connections)).
+
+## Decision
+
+Owners asked to run Claude Code on their own Claude plan, and Codex on their own ChatGPT plan, instead of on an API key. Each vendor's own CLI already signs a person in to their plan. Cloud Agent runs those CLIs, unmodified, inside each chat's sandbox.
+
+So the owner signs in **inside the sandbox, with the vendor's own CLI and its own login command**, as the chat's member, in a terminal the platform only relays. Cloud Agent never holds the login. A turn on a subscription starts the CLI with no key, Base URL, relay, meter or translator, and the CLI reaches its vendor with the login it holds.
+
+A deployment offers it per agent, off by default. The vendor's terms decide whether a hosted deployment may turn it on, so the setting's description and the [operations section](../../developer/operations.md#subscription-sign-in) quote them.
+
+**Not chosen: pasting a token into a form.** For example, the owner would run `claude setup-token` on their own machine and paste the result into Cloud Agent. That is the platform collecting and storing a Claude.ai credential, which Anthropic's [Claude Code legal page](https://code.claude.com/docs/en/legal-and-compliance) forbids. Anthropic allows an end user signing in to the unmodified binary, including where a platform hosts it.
+
+**Not chosen: keeping the login in the member's provider home and filtering what leaves the sandbox.** That home is on the sandbox's disk. A checkpoint commits the container's whole writable layer to object storage with no path filter (`docker commit`), and so does a deletion backup (`docker container export`). A lifecycle archive copies `/agent-state`, where Codex homes are. Filtering would mean rewriting an OCI layer inside the checkpoint pipeline. The platform already keeps every other credential on tmpfs for this reason (a deletion backup records `credentials_tmpfs_excluded`).
+
+**Deferred: a login that survives a stop.** For example, a per-sandbox Docker volume, which no commit, export or archive includes. It would add a mount to container creation, which today refuses every extra mount. Until owners find signing in again after a stop too costly, tmpfs is enough.
+
+**Not chosen: one login for every chat in a group.** All of a group's chats belong to one owner, but each runs as its own UID so that one cannot plant anything in another's private home. A shared login would need a shared readable place.
+
+## The contract, per agent
+
+Each agent is described once, in `cloud_agent_shared/subscriptions.py`:
+
+| | Claude Code 2.1.220 | Codex 0.145.0 |
+|---|---|---|
+| Account | Claude | ChatGPT |
+| Login | `claude auth login --claudeai` (paste the code claude.ai shows) | `codex login --device-auth` (enter a one-time code) |
+| Status | `claude auth status`, exit 0 when signed in | `codex login status`, exit 0 when signed in |
+| Where the login is kept | the directory `CLAUDE_SECURESTORAGE_CONFIG_DIR` names | `$CODEX_HOME/auth.json`, a link into the member's tmpfs |
+| Launch | no `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` or cloud-provider variable | `-c model_provider="openai" -c forced_login_method="chatgpt"`, no `OPENAI_*` or `CODEX_API_KEY` |
+
+The placement was checked against the pinned binaries, with no network:
+
+- **Claude Code** writes its login to `<dir>/.credentials.json.tmp.<random>`, then renames it over `.credentials.json`. A link would therefore be replaced by a file on the disk. It reads `CLAUDE_SECURESTORAGE_CONFIG_DIR` before `CLAUDE_CONFIG_DIR` to choose `<dir>`. With the variable set, `auth status` read a login from that directory only, and `auth logout` removed it there.
+- **Codex** opens `auth.json` in place (`OpenOptions` with `truncate`, `write` and `create`, in `codex-rs/login/src/auth/storage.rs`). An API-key login written through the link landed on the stand-in tmpfs, and the home kept only the link. `login status` succeeded, and reported "Not logged in" once the tmpfs was emptied.
+
+## What Cloud Agent does
+
+- **Settings.** Two per agent in the `Subscription sign-in` category, on the Models tab: a switch, off by default, and up to sixteen model ids.
+- **Source.** A turn names a subscription in `model_connection_id` as `sub_<runtime>`. It is no connection: no row, no key, revision 1, Auto effort only. Admission, follow-ups, waiting messages, goal rounds, claims, residencies and Fork all ask `require_subscription`, which refuses when the agent is wrong, the offer is off, the model is not listed, or an effort is set. `/v1/agent/config` lists the offers as `subscription_sources`.
+- **Claim and residency.** The access carries `subscription: true`, the vendor's origin and no secret. A claim needs a host that advertises `subscription-sign-in-v1`. A residency binds nothing and hands the host an empty credential.
+- **Host.** A launch with `inference_subscription` refuses any key, relay or translation. Before the CLI starts, it runs one step as the member. That step creates the chat's login directory, `/run/agent-members/<slot>/logins/<sha256(chat)>`, removes the slot's earlier chats' logins, and links or removes the login file in the home. Then it runs the CLI's status command; a non-zero exit ends the turn with `subscription_sign_in_required`.
+- **Sign-in terminal.** `POST /v1/agent/jobs/{id}/terminals` with `sign_in: true` is refused unless the chat runs on an offered subscription and its member has a slot. The sandbox manager then runs the same step followed by the CLI's login command, as the member UID. The terminal has the member's home and pinned PATH, and nothing else: no shell, no environment and no credential.
+- **Web app.** The composer lists *model · your Claude plan*. A chat on a subscription shows **Sign in to *account*** in its Terminal tab, with the vendor's steps. Prompt rewriting is not offered, since nothing outside the sandbox can call the model.
+
+## Risks accepted
+
+- **The member can read the login.** The CLI holds it, so anything that runs as the member during a turn can send it out, as with an owner's own key.
+- **Signing in again.** A login lasts while the sandbox runs. A stop (30 idle minutes by default), a move to another host, and each new chat or Fork child mean another sign-in.
+- **A sign-in can be cut short.** A sign-in terminal and the chat's turns share the member UID. A new CLI start ends a sign-in still in progress, and a sign-in opened during a turn ends with that turn.
+- **The vendor's terms change.** The switch is per agent and off by default. Before turning one on, an administrator reads the terms the operations section links.
+
+## Follow-ups
+
+- **Grok Build** (`grok`, xAI, Apache-2.0). `grok login --device-auth` keeps its login in `$GROK_HOME/auth.json`, and `grok agent stdio` speaks ACP. A new runtime, baked into the sandbox image. I found no xAI rule for or against hosted sign-in.
+- **Antigravity** (`agy`, Google). `agy acp --login`, and headless `agy -p` with `stream-json`. Google's terms permit wrapping it, forbid using its OAuth tokens outside the runtime or pooling entitlements, and forbid redistributing the binary. So each host installs a pinned release itself, rather than the image carrying it.
+- **Muse Code** (`muse`, Meta). `muse login` (device code), `muse exec --json` and `muse acp`. The credential is for the harness only, and the binary may not be redistributed. So it is installed per host as well, and written permission from Meta is advisable before offering it.
+- **Signed-in state before sending.** A status route, so the composer can offer sign-in before a turn fails.

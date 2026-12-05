@@ -266,7 +266,9 @@ design change, not a configuration.
   On a provided model the sandbox holds only a placeholder
   ([Provided models](#provided-models)). So does it on an owner's connection
   to the sign-in provider while the deployment holds a secret for that
-  provider ([Owner model connections](#owner-model-connections)).
+  provider ([Owner model connections](#owner-model-connections)). On an
+  agent's own subscription the member's CLI holds its owner's vendor login
+  instead ([Subscription sign-in](#subscription-sign-in)).
 
 ### GitHub
 
@@ -460,6 +462,34 @@ sixteen) to every admitted owner alike, with no setup on their part
   owner's connection, on the administrator's explicit action, and write nothing
   unless at least one model has an agent that can use it. Every change is in
   the admin audit trail, without the key.
+
+### Subscription sign-in
+
+An administrator may let owners run an agent on their own vendor subscription
+(Claude Code on a Claude plan, Codex on a ChatGPT plan) instead of a model
+connection. Each agent is off by default, and the vendor's terms decide whether
+a deployment may turn it on
+([operations](docs/developer/operations.md#subscription-sign-in)).
+
+- The owner signs in with the agent's own, unmodified CLI and its own login
+  command, run as the chat's member in a terminal the platform only relays.
+  Cloud Agent never reads, stores, copies or forwards the login, never takes a
+  token pasted into a form, and never calls a vendor with it. A subscription
+  turn starts the CLI with no key, Base URL, relay, meter or translator, and
+  without any variable that would outrank the login.
+- The login is kept on the member's own tmpfs, never on the sandbox's disk, so
+  no checkpoint, archive, deletion backup or Fork copy carries it out of the
+  sandbox. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;
+  Codex's `auth.json` is a link there, which holds only because Codex writes
+  that file in place. A pinned CLI that moves its login, or renames a new file
+  over the link, breaks this boundary: check both on every upgrade.
+- Before the CLI starts, the host runs the CLI's own status command as the
+  member and reads only its exit status.
+- The deployment never pays for subscription use and never shares one owner's
+  login with another; a slot keeps only its current chat's login.
+- Accepted: anything that runs as the member during a turn can read the
+  owner's login and send it out, as with an owner's own key; a login is lost
+  when the sandbox stops, and the owner signs in again.
 
 ### Isolation and the Docker socket
 

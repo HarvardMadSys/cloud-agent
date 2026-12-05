@@ -2,6 +2,7 @@ import type {
   AgentConfigApi,
   ModelConnectionOptionApi,
   ProvidedModelSourceApi,
+  SubscriptionModelSourceApi,
 } from '@/lib/api/agents';
 
 // Models the deployment provides, as their owner-facing pages read them.
@@ -12,10 +13,38 @@ import type {
 // deployment's key; nothing here counts what an owner may spend on it.
 
 const PROVIDED_PREFIX = 'oconn_';
+const SUBSCRIPTION_PREFIX = 'sub_';
 
 /** Whether an id names a connection the deployment provides. */
 export function isProvidedId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(PROVIDED_PREFIX);
+}
+
+/** Whether an id names an agent's own subscription (`sub_<runtime>`), not a connection. */
+export function isSubscriptionId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(SUBSCRIPTION_PREFIX);
+}
+
+/** The agents on offer on the owner's own subscriptions; none where model connections are off. */
+export function subscriptionSources(config: AgentConfigApi | null): SubscriptionModelSourceApi[] {
+  return config?.model_connections_enabled === false ? [] : (config?.subscription_sources ?? []);
+}
+
+/**
+ * The subscription a chat runs on, while this deployment offers it for the
+ * chat's agent: what its sign-in is named by. `undefined` for any other source.
+ */
+export function chatSubscription(
+  config: AgentConfigApi | null,
+  connectionId: string | null | undefined,
+  runtime: string | null | undefined,
+): SubscriptionModelSourceApi | undefined {
+  if (!isSubscriptionId(connectionId) || !runtime) return undefined;
+  return subscriptionSources(config).find(
+    (source) =>
+      source.id === connectionId &&
+      Object.values(source.model_runtimes).some((runtimes) => runtimes.includes(runtime)),
+  );
 }
 
 /** The provided sources on offer; none where model connections are switched off. */
@@ -42,7 +71,11 @@ export function findSource(
   id: string | null | undefined,
 ): ModelConnectionOptionApi | undefined {
   if (!id) return undefined;
-  return providedSource(config, id) ?? config?.model_connections.find((entry) => entry.id === id);
+  return (
+    providedSource(config, id) ??
+    config?.subscription_sources?.find((entry) => entry.id === id) ??
+    config?.model_connections.find((entry) => entry.id === id)
+  );
 }
 
 /** Whether any provided source has a model some agent can run for this owner. */

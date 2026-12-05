@@ -26,6 +26,7 @@ from cloud_agent.application.operator_models import (
     provided_sources,
     without_own_models,
 )
+from cloud_agent.application.subscriptions import subscription_sources
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.profile.model_preference import resolve_connection_default
@@ -36,6 +37,7 @@ from cloud_agent.schemas import (
     ModelEffortOffer,
     ModelSignInOffer,
     ProvidedModelSource,
+    SubscriptionModelSource,
 )
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.source_control.entitlement import repos_for_user
@@ -129,10 +131,14 @@ async def get_agent_config(
         _model_connections_for_user(store, user["user_id"]),
         _provided_sources(store),
     )
+    # Agents the owner may run on their own vendor subscription: the
+    # administrator's offer, the same for every owner.
+    subscriptions = subscription_sources()
     if not model_connections_enabled():
         # Switched off: nothing is offered, so the control stays empty.
         model_connections = []
         provided = []
+        subscriptions = []
     # One name, one source: a model the owner's own connection offers runs on
     # their key, and the deployment's copy of it is not listed for them.
     provided = without_own_models(provided, model_connections)
@@ -142,13 +148,17 @@ async def get_agent_config(
     # connection is not moved there: a source is never swapped for another of
     # the same model name, since the two bill different accounts.
     connection_default = resolve_connection_default(
-        preference, [*model_connections, *provided]
+        preference, [*model_connections, *provided, *subscriptions]
     ) or provided_default(provided)
     options = [_connection_option(row) for row in model_connections if row.get("enabled")]
     # Where the owner can create or link a provider account for a key: none
     # once one of their connections already uses that provider.
     offer = sign_in_offer(model_connections)
     sources = [ProvidedModelSource(**source) for source in provided]
+    subscribed = [
+        SubscriptionModelSource(**{key: value for key, value in source.items() if key != "enabled"})
+        for source in subscriptions
+    ]
     if github.load_status == "unavailable":
         # The create endpoint answers 503 until the App is back, so a form that
         # looked ready would only fail on submit — whatever else is true.
@@ -180,6 +190,7 @@ async def get_agent_config(
         model_connection_required=not (
             any(option.model_runtimes for option in options)
             or any(source.model_runtimes for source in sources)
+            or any(source.model_runtimes for source in subscribed)
         ),
         # A disabled connection that could run is one Enable away: the composer
         # says so instead of asking for a connection the owner already has.
@@ -205,6 +216,7 @@ async def get_agent_config(
         # deployment provides to this owner: the only models there are.
         model_connections=options,
         provided_sources=sources,
+        subscription_sources=subscribed,
         mcp_runtimes=runtimes_supporting_mcp(),
         github_connected=github_connected,
         # OAuth starts on the signed-in integrations settings, so the server

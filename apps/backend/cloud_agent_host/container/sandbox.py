@@ -204,6 +204,10 @@ class SandboxSpec:
     #: Keep stdin open for a resident session (HOT, design §7). Bounded helper
     #: commands such as setup/Git probes leave this false.
     live_input: bool = False
+    #: A terminal that runs ``argv`` as this member slot: a member's own
+    #: sign-in (``cloud_agent_host.subscription_sign_in``). Only a retained
+    #: chat backend opens one.
+    member_slot: int | None = None
 
 
 class SandboxProcess(ABC):

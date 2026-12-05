@@ -44,6 +44,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.model_connections import residency_credential
+from cloud_agent_shared.subscriptions import is_subscription_source
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
@@ -869,9 +870,11 @@ async def worker_establish_shared_sandbox_residency(
         host=str(host["host"]),
         fence={"job_id": job_id, **claims},
     )
-    if not credential:
+    if not credential and not is_subscription_source(row.get("model_connection_id")):
         # Resident processes cannot safely outlive an attempt-scoped token, so
-        # renewable residency is all-or-nothing at admission.
+        # renewable residency is all-or-nothing at admission. A turn on its
+        # owner's own subscription has none to hand over: its CLI holds the
+        # owner's sign-in.
         await job_store.residency.release_residency(
             thread_id=thread_id,
             generation=int(row["generation"]),

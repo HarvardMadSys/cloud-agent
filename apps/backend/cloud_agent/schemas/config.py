@@ -73,6 +73,25 @@ class ProvidedModelSource(BaseModel):
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
 
 
+class SubscriptionModelSource(BaseModel):
+    """An agent this deployment lets an owner run on their own vendor subscription.
+
+    The shape of a provided source, so the composer lists it beside them:
+    ``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with
+    (Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that
+    one agent, at Auto only, so ``model_efforts`` stays empty. Whether the owner
+    is signed in is known only inside a chat's sandbox; a turn that is not
+    ends with ``subscription_sign_in_required``.
+    """
+
+    id: str
+    name: str
+    agent: str
+    models: list[str]
+    model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
+    model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
+
+
 class ModelSignInOffer(BaseModel):
     """A model provider this owner can sign in to for a key of their own.
 
@@ -154,6 +173,14 @@ class AgentConfigResponse(BaseModel):
         description=(
             "Connections this deployment provides to every admitted owner. A model "
             "chosen from one is submitted with the source's id as `model_connection_id`."
+        ),
+    )
+    subscription_sources: list[SubscriptionModelSource] = Field(
+        default_factory=list,
+        description=(
+            "Agents this deployment lets an owner run on their own vendor subscription, "
+            "signed in inside the chat's sandbox. A model chosen from one is submitted with "
+            "the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only."
         ),
     )
     model_connections_enabled: bool = Field(

@@ -382,6 +382,10 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
   ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
+  [
+    'Subscription sign-in',
+    { tab: 'models', section: 'Models', title: 'Agents on their own subscriptions' },
+  ],
 ]);
 
 /** The settings tab that shows an application settings category. */

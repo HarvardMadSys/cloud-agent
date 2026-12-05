@@ -54,6 +54,22 @@ class FileWriteRequest(BaseModel):
     content: str = Field(..., max_length=MAX_FILE_WRITE_BYTES)
 
 
+class TerminalSignIn(BaseModel):
+    """The member whose own agent CLI a sign-in terminal runs its login command for.
+
+    The control plane names the chat's member: its runtime and pinned version,
+    its slot and its thread. The terminal runs that CLI's login as that
+    member, with the private home its CLI keeps its login in, and nothing
+    else: no shell, no environment, no credential.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    runtime_id: str = Field(..., min_length=1, max_length=64)
+    runtime_version: str | None = Field(None, max_length=128)
+    slot_id: int = Field(..., ge=0, le=127)
+    thread_id: str = Field(..., min_length=1, max_length=128)
+
+
 class TerminalCreateRequest(BaseModel):
     """Dimensions and fixed environment for one interactive terminal."""
 
@@ -61,6 +77,8 @@ class TerminalCreateRequest(BaseModel):
     environment: BoundEnvironment | None = Field(None, repr=False)
     action_id: str | None = Field(None, max_length=80)
     run_id: str | None = Field(None, max_length=80)
+    #: A member's sign-in, instead of a shell or an action.
+    sign_in: TerminalSignIn | None = None
 
     rows: int = Field(24, ge=2, le=200)
     cols: int = Field(80, ge=20, le=500)

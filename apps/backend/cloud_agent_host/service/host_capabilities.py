@@ -24,6 +24,7 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_OWNER_CAPABILITY,
     MODEL_RELAY_URL_ENV,
 )
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
@@ -154,6 +155,9 @@ def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any
         *capabilities,
         ENVIRONMENT_SNAPSHOT_CAPABILITY,
         *HOST_MODEL_CONNECTION_CAPABILITIES,
+        # Runs a member on its owner's own vendor sign-in, checking it before
+        # the CLI starts, and opens that member's sign-in terminal.
+        SUBSCRIPTION_CAPABILITY,
         # Only a host whose sandboxes reach the model relay runs a turn on a
         # relayed connection: one the deployment provides, or an owner's that
         # the control plane keeps the key of.

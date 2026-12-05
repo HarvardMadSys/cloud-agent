@@ -29,6 +29,7 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
+    SubscriptionBaseUrl,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     CodexTurnUsage,
@@ -74,6 +75,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     """Codex 0.145.0 app-server, one persisted thread per live process."""
 
     _PROVIDER = "hybridinference"
+
+    @property
+    def _provider(self) -> str:
+        """The provider the thread RPCs name: the platform's, or Codex's own on a sign-in."""
+        if isinstance(self._context.model_base_url, SubscriptionBaseUrl):
+            return CodexRuntime.SUBSCRIPTION_PROVIDER
+        return self._PROVIDER
 
     def __init__(
         self,
@@ -133,7 +141,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         request_id = self._request_id("thread")
         params: dict[str, Any] = {
             "model": self._model,
-            "modelProvider": self._PROVIDER,
+            "modelProvider": self._provider,
             "cwd": self._context.workdir,
             "approvalPolicy": "never",
             "sandbox": "danger-full-access"
@@ -530,7 +538,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 "params": {
                     "threadId": source_session_id,
                     "model": self._model,
-                    "modelProvider": self._PROVIDER,
+                    "modelProvider": self._provider,
                     "cwd": self._context.workdir,
                     "approvalPolicy": "never",
                     "sandbox": "danger-full-access"
