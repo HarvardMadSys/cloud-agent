@@ -114,8 +114,10 @@ now. So Cloud Agent submits the first listed type and waits for CloudLab to plac
 a node, and the server takes the experiment only then. An experiment CloudLab
 fails before placing a node is deleted and the next listed type submitted; the
 acquisition skips a type it could not place for an hour, and when no listed type
-is left it waits until the first hour has passed. This holds for a server an
-administrator adds as for autoscaling. A replacement node tries its renewal
+is left it waits until the first hour has passed. CloudLab may still hold a
+deleted experiment's name, so each later attempt's experiment name ends in its
+type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
+fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
 policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 Servers added by an earlier release may still hold a reservation and an

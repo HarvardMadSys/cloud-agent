@@ -208,12 +208,14 @@ async def test_cloudlab_submits_the_most_preferred_type_without_searching_reserv
     reservations need approval no slot before the next business morning."""
     requests = []
     config = {**_provision(), "node_types": ["c6525-25g", "c6620", "m510"]}
+    submitted = intent()
     receipt = await provider(_portal(requests)).acquire(
-        AcquireRequest(mode="provision", config=config), intent()
+        AcquireRequest(mode="provision", config=config), submitted
     )
     ((path, experiment),) = _posts(requests)
     assert path == "/v1/experiments/"
     assert experiment["bindings"]["phystype"] == "c6525-25g"
+    assert experiment["name"] == "ca-" + submitted.allocation_id.replace("-", "")[:13]
     assert "start_at" not in experiment
     assert [request.method for request in requests] == ["GET", "POST"]
     assert receipt.resource.config["bindings"]["phystype"] == "c6525-25g"
@@ -224,14 +226,31 @@ async def test_cloudlab_submits_the_most_preferred_type_without_searching_reserv
 async def test_cloudlab_skips_the_types_this_acquisition_could_not_place():
     requests = []
     config = {**_provision(), "node_types": ["c6525-25g", "c6620", "m510"]}
+    submitted = intent()
     receipt = await provider(_portal(requests)).acquire(
         AcquireRequest(mode="provision", config=config, skip_node_types=("c6525-25g", "c6620")),
-        intent(),
+        submitted,
     )
     assert [body["bindings"]["phystype"] for _, body in _posts(requests)] == ["m510"]
     assert receipt.resource.config["bindings"]["phystype"] == "m510"
+    # CloudLab may still hold the name of the experiment deleted seconds ago,
+    # so a later attempt is named after its type's place in the list.
+    name = "ca-" + submitted.allocation_id.replace("-", "")[:10] + "-02"
+    assert [body["name"] for _, body in _posts(requests)] == [name]
+    assert receipt.resource.config["name"] == name
     # The saved preferences stay whole: a later acquisition starts at the top.
     assert receipt.resource.config["node_types"] == ["c6525-25g", "c6620", "m510"]
+
+
+@pytest.mark.asyncio
+async def test_cloudlab_names_a_later_attempt_within_sixteen_characters():
+    requests = []
+    config = {**_provision(), "name": "sandbox-pool-abc", "node_types": ["c6620", "m510"]}
+    receipt = await provider(_portal(requests)).acquire(
+        AcquireRequest(mode="provision", config=config, skip_node_types=("c6620",)), intent()
+    )
+    assert [body["name"] for _, body in _posts(requests)] == ["sandbox-pool-01"]
+    assert receipt.resource.config["name"] == "sandbox-pool-01"
 
 
 @pytest.mark.asyncio

@@ -455,6 +455,23 @@ def _diagnostic_context(
     return context
 
 
+def _attempt_name(
+    name: str, node_types: list[str], node_type: str | None, skipped: tuple[str, ...]
+) -> str:
+    """The experiment name for one submission of an acquisition.
+
+    An acquisition that moves on from an experiment CloudLab could not place
+    submits the next type seconds after deleting it, and CloudLab may still
+    hold the deleted experiment's name while it tears it down. So once a type
+    was skipped, each submission is named after its type's place in the list:
+    a type is tried again only an hour after its experiment was deleted. The
+    first submission keeps the plain name, within CloudLab's 16 characters.
+    """
+    if not skipped or node_type is None or node_type not in node_types:
+        return name
+    return f"{name[:13].rstrip('-')}-{node_types.index(node_type):02d}"
+
+
 def _acquire_payload(
     config: CloudLabConfig, request: AcquireRequest, *, name: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -924,6 +941,9 @@ class CloudLabProvider(ComputeProvider):
                 payload["bindings"] = _wire_bindings(
                     {**bindings, config.node_type_binding: node_type}
                 )
+            payload["name"] = attempt_name = _attempt_name(
+                name, config.node_types, node_type, request.skip_node_types
+            )
             try:
                 response = await self._request(
                     "POST",
@@ -975,7 +995,7 @@ class CloudLabProvider(ComputeProvider):
             ref_config = {
                 **validated,
                 "bindings": selected_bindings,
-                "name": name,
+                "name": attempt_name,
                 "external_id": external_id,
             }
             ref = ResourceRef(external_id=external_id, config=ref_config)
