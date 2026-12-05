@@ -119,7 +119,10 @@ STARTUP_SINK_NAME = "records.jsonl"
 LEASE_TTL_S = 600.0
 #: Frozen for the life of the process: the manifest is the experiment's
 #: identity, and a descriptor re-derived per call would state a different one.
-RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(minutes=30)).replace(microsecond=0)
+#: A day ahead, because it is fixed at import: a serial run of the whole
+#: database tier reaches this module long after, and a run that expired before
+#: its test began selects nothing.
+RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0)
 
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,

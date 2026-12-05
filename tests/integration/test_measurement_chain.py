@@ -39,7 +39,10 @@ from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING
 RUN_ID = "e2e-run-1"
 # Frozen for the module: a helper that re-derived it per call would state a
 # different experiment every time, and the repository compares the instant.
-EXPIRES_AT = (datetime.now(UTC) + timedelta(minutes=30)).replace(microsecond=0)
+# A day ahead, because it is fixed at import: a slow or serial run can reach
+# these tests long after, and a run that expired before its test began selects
+# nothing.
+EXPIRES_AT = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0)
 
 
 @pytest.fixture(autouse=True)
