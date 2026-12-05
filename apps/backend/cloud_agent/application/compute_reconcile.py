@@ -1191,14 +1191,21 @@ class ComputeReconciler:
         }
 
     async def _checkpoint(
-        self, operation: dict[str, Any], step: str, result: dict[str, Any] | None = None
+        self,
+        operation: dict[str, Any],
+        step: str,
+        result: dict[str, Any] | None = None,
+        *,
+        drop: tuple[str, ...] = (),
     ) -> None:
+        """Save a step and merge ``result``, first removing the ``drop`` keys."""
         if not await self.repository.checkpoint_operation(
-            **self._fence(operation), step=step, result=result
+            **self._fence(operation), step=step, result=result, drop=drop
         ):
             raise StorageConflict(ConflictCode.OPERATION_LEASE_LOST)
         operation["step"] = step
-        operation["result"] = {**operation.get("result", {}), **(result or {})}
+        kept = {k: v for k, v in operation.get("result", {}).items() if k not in drop}
+        operation["result"] = {**kept, **(result or {})}
 
     async def _finish(
         self,

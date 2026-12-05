@@ -59,6 +59,9 @@ class AcquireRequest(ComputeValue):
     mode: Literal["attach", "provision"]
     config: dict[str, Any]
     registration: NodeRegistration | None = None
+    #: Preferred node types the provider could not place earlier in this
+    #: acquisition. A provider that picks one from a preference list skips them.
+    skip_node_types: tuple[str, ...] = ()
 
 
 class OperationIntent(ComputeValue):

@@ -438,6 +438,51 @@ async def test_acquisition_its_release_cancelled_does_not_keep_the_server(
     assert await repo.get_allocation(allocation_id) is None
 
 
+async def test_an_acquisition_past_an_unplaced_experiment_is_cancelled_by_the_release(
+    host_pool_store,
+):
+    """CloudLab could not place the first experiment: it was deleted, and the
+    acquisition waits to submit the next preferred type. Its identity was
+    removed from the result, not nulled, so releasing the server stops the
+    acquisition before it posts another experiment."""
+    repo = host_pool_store.compute_resources
+    allocation_id, acquisition = await pending_allocation(host_pool_store)
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == acquisition["id"]
+    ref = {"external_id": "unplaced", "config": {}}
+    assert await repo.checkpoint_operation(
+        **fence(claimed),
+        step="resource_identified",
+        result={"resource_ref": ref, "external_id": "unplaced", "external_pending": True},
+    )
+    unplaced = [{"node_type": "c6525-25g", "at": datetime.now(UTC).isoformat()}]
+    assert await repo.checkpoint_operation(
+        **fence(claimed),
+        step="pending",
+        result={"external_pending": False, "unplaced_node_types": unplaced},
+        drop=("resource_ref", "external_id"),
+    )
+    result = (await repo.get_operation(acquisition["id"]))["result"]
+    assert "resource_ref" not in result
+    assert "external_id" not in result
+    assert result["unplaced_node_types"] == unplaced
+    assert await repo.finish_operation(
+        **fence(claimed),
+        state="waiting",
+        step="pending",
+        message="Trying c6620 next.",
+        result={"blocked_reasons": []},
+    )
+    retire = await operation(repo, allocation_id)
+    await repo.begin_retirement(allocation_id=allocation_id, **fence(retire))
+    assert (await repo.commit_release(allocation_id=allocation_id, **fence(retire)))[
+        "release_committed"
+    ]
+    cancelled = await repo.get_operation(acquisition["id"])
+    assert cancelled["state"] == "cancelled"
+    assert cancelled["message"] == "released before a provider resource existed"
+
+
 @pytest.mark.parametrize("external_pending", [False, True])
 async def test_a_retirement_takes_over_an_acquisition_waiting_for_its_scheduled_start(
     host_pool_store, external_pending

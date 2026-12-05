@@ -387,8 +387,12 @@ class ComputeResourceRepository(Protocol):
         worker_id: str,
         step: str,
         result: dict[str, Any] | None = None,
+        drop: tuple[str, ...] = (),
     ) -> bool:
-        """Merge a durable step receipt without releasing the external-call lease."""
+        """Merge a durable step receipt without releasing the external-call lease.
+
+        ``drop`` names result keys to remove first, as if never written.
+        """
         ...
 
     async def finish_operation(

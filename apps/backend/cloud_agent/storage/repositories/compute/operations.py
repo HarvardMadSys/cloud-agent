@@ -214,8 +214,13 @@ class OperationsMixin(ComputeRepositoryBase):
         worker_id: str,
         step: str,
         result: dict[str, Any] | None = None,
+        drop: tuple[str, ...] = (),
     ) -> bool:
-        """Merge a durable step receipt without releasing the external-call lease."""
+        """Merge a durable step receipt without releasing the external-call lease.
+
+        ``drop`` names result keys to remove first, as if never written: checks
+        that ask whether a key exists then see it absent, not null.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 await self._fence(conn, operation_id, generation, worker_id)
@@ -224,7 +229,7 @@ class OperationsMixin(ComputeRepositoryBase):
             return bool(
                 await conn.fetchval(
                     """UPDATE agent_compute_operations
-                SET step=$4,result=result || $5::jsonb,updated_at=NOW()
+                SET step=$4,result=(result - $6::text[]) || $5::jsonb,updated_at=NOW()
                 WHERE id=$1 AND generation=$2 AND worker_id=$3 AND state='running'
                   AND lease_expires_at>clock_timestamp() RETURNING id""",
                     operation_id,
@@ -232,6 +237,7 @@ class OperationsMixin(ComputeRepositoryBase):
                     worker_id,
                     step,
                     _json(result or {}),
+                    list(drop),
                 )
             )
 
