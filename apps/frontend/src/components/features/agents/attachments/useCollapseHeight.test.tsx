@@ -186,6 +186,9 @@ describe('useCollapseHeight', () => {
     // Nothing moved, so no motion is started — and the strip stays up.
     expect(animations).toHaveLength(0);
     expect(state()).toBe('true');
+    // The frame was held while the contents were measured; with nothing to
+    // animate, that hold is let go in the same task.
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
   });
 
   it('keeps the change continuous when a row wraps onto a second line', () => {
