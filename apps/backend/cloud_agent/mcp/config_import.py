@@ -329,7 +329,7 @@ def _find_servers(
     inputs: Mapping[str, Any] = {}
     if isinstance(payload.get("inputs"), list):
         inputs = {
-            str(item.get("id")): item
+            _text(item.get("id"), "inputs"): item
             for item in payload["inputs"]
             if isinstance(item, Mapping) and item.get("id")
         }
@@ -428,6 +428,19 @@ def _draft(
     raise ImportError_("the entry names neither a URL nor a command")
 
 
+def _text(value: Any, where: str) -> str:
+    """A pasted value written out as text, refusing a number too long to write out.
+
+    TOML reads a hexadecimal, octal or binary integer of any length, but Python
+    writes out no integer of more than 4,300 decimal digits: ``str()`` raises
+    ``ValueError`` instead, for the number and for anything that holds it.
+    """
+    try:
+        return str(value)
+    except ValueError as exc:
+        raise ImportError_(f"a number in {where} is too long to read") from exc
+
+
 def _first_string(entry: Mapping[str, Any], *keys: str) -> str | None:
     """The first non-empty string among ``keys``."""
     for key in keys:
@@ -448,7 +461,7 @@ def _string_list(raw: Any, field_name: str) -> list[str]:
     values: list[str] = []
     for item in raw:
         if isinstance(item, (str, int, float)):
-            values.append(str(item))
+            values.append(_text(item, field_name))
         else:
             raise ImportError_(f"{field_name} must contain only strings")
     return values
@@ -466,7 +479,7 @@ def _headers(
     secrets: list[ImportSecret] = []
     if isinstance(raw, Mapping):
         for header_name, value in raw.items():
-            text = _resolve_value(str(value), declared_inputs, warnings)
+            text = _resolve_value(_text(value, "headers"), declared_inputs, warnings)
             if text is None:
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
@@ -487,7 +500,7 @@ def _headers(
         and secrets[0].value is None
         and isinstance(raw, Mapping)
     ):
-        prefix, _, remainder = str(raw.get(header_name, "")).partition(" ")
+        prefix, _, remainder = _text(raw.get(header_name, ""), "headers").partition(" ")
         if remainder and prefix.lower() in _AUTH_SCHEMES:
             scheme = prefix
     if header_name.lower() == "authorization" and secrets[0].value:
@@ -525,7 +538,7 @@ def _env(
     if not isinstance(raw, Mapping):
         raise ImportError_("env must be an object")
     for key, value in raw.items():
-        text = _resolve_value(str(value), declared_inputs, warnings)
+        text = _resolve_value(_text(value, "env"), declared_inputs, warnings)
         if text is None:
             secrets.append(ImportSecret(name=str(key), target="env", value=None))
             env[str(key)] = f"secret://{key}"
