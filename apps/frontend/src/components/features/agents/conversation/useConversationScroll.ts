@@ -427,13 +427,14 @@ export function useConversationScroll({
       if (seenHeight && clientHeight === lastClientHeightRef.current) return;
       const seen = geometryRef.current;
       const moved = Math.abs(target.scrollTop - lastScrollTopRef.current) >= 1;
-      if (moved && seen !== null && resizedSkippedTurn(seen.turns)) {
+      if (moved && seen !== null && resizedSkippedTurn(seen.turns, target)) {
         // Focus, find in page or assistive technology laid a skipped turn out
         // and scrolled to it in one task, so the offset is already in the new
         // layout. A turn laid out because a scroll neared it is not: Chrome
-        // reports that to the ResizeObserver first, never to this read. Where
-        // the browser put the reader is the reading position: `sync` measures
-        // it afresh and judges the end against the new page.
+        // reports that to the ResizeObserver first, never to this read. Nor is
+        // one out of view, laid out by focus that did not scroll. Where the
+        // browser put the reader is the reading position: `sync` measures it
+        // afresh and judges the end against the new page.
         geometryStaleRef.current = true;
         return;
       }
@@ -445,9 +446,16 @@ export function useConversationScroll({
         const previous = readingAnchorRef.current;
         readingAnchorRef.current = anchorOfView(seen, target.scrollTop, readingHeight, previous);
       }
+      // The end is judged from where this scroll left the view, unless it moved
+      // no further than the composer shrank: the browser clamping the offset of
+      // a page that got shorter under the end (the back-to-bottom control hid).
+      const clamp = Math.max(0, lastComposerHeightRef.current - measureComposerOcclusion(target));
+      if (lastScrollTopRef.current - target.scrollTop > clamp + 1) {
+        lastScrollTopRef.current = target.scrollTop;
+      }
       absorbLayout(target);
     },
-    [absorbLayout],
+    [absorbLayout, measureComposerOcclusion],
   );
 
   const sync = useCallback(

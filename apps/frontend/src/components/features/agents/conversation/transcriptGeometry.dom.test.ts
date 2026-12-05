@@ -100,7 +100,7 @@ describe('measureTranscript', () => {
 });
 
 describe('resizedSkippedTurn', () => {
-  it('tells a skipped turn laid out since from a laid-out turn that grew', () => {
+  it('tells a skipped turn laid out in view from a laid-out turn that grew', () => {
     const specs: TurnSpec[] = [
       { key: 't1', top: 0, skipped: true },
       { key: 't2', top: 1000 },
@@ -116,12 +116,16 @@ describe('resizedSkippedTurn', () => {
     // Turn 2, laid out, grows 500px and moves the turns below it.
     specs[2].top = 2500;
     specs[3].top = 3500;
-    expect(resizedSkippedTurn(turns)).toBe(false);
+    expect(resizedSkippedTurn(turns, container)).toBe(false);
 
     // Turn 1, skipped when measured, is laid out 4000px taller.
     specs[0].skipped = false;
     for (const spec of specs.slice(1)) spec.top += 4000;
-    expect(resizedSkippedTurn(turns)).toBe(true);
+    expect(resizedSkippedTurn(turns, container)).toBe(true);
+
+    // The same far above the view: focus that did not scroll laid turn 1 out.
+    for (const spec of specs) spec.top -= 6000;
+    expect(resizedSkippedTurn(turns, container)).toBe(false);
     container.remove();
   });
 });

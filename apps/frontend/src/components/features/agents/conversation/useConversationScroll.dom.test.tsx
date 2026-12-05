@@ -30,6 +30,7 @@ interface Layout {
   turnTops: Record<string, number>;
   /** Stored turns the browser is not laying out (`content-visibility: auto`). */
   skipped: string[];
+  composerHeight: number;
 }
 
 let layout: Layout;
@@ -155,6 +156,7 @@ beforeEach(() => {
     contentHeight: CONTENT_HEIGHT,
     turnTops: { ...TURN_TOPS },
     skipped: [],
+    composerHeight: COMPOSER_HEIGHT,
   };
   FakeResizeObserver.instances = [];
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -184,8 +186,8 @@ function renderConversation(
   });
   stubRect(region, () => ({ top: 0, height: layout.containerHeight }));
   stubRect(screen.getByTestId('composer'), () => ({
-    top: layout.containerHeight - COMPOSER_HEIGHT,
-    height: COMPOSER_HEIGHT,
+    top: layout.containerHeight - layout.composerHeight,
+    height: layout.composerHeight,
   }));
   for (const key of turnKeys) {
     const turn = screen.getByTestId(`turn-${key}`);
@@ -631,6 +633,133 @@ describe('a scroll with no input event', () => {
 
     expect(layout.turnTops.t4 - region.scrollTop).toBe(1200 - 1420);
     expect(screen.getByTestId('new')).toHaveTextContent('true');
+  });
+
+  it('holds a reader when focus that does not scroll lays out a turn far above them', async () => {
+    layout = {
+      ...layout,
+      contentHeight: 3000,
+      turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
+    await settle();
+    expect(layout.turnTops.t3 - region.scrollTop).toBe(24);
+
+    // A script scrolls the view 300px up and, in the same task, focuses a
+    // control in turn 1 without scrolling to it. The browser lays turn 1 out
+    // 250px taller, far above the view, and this scroll event is the first to
+    // see it. Nothing was revealed: the reader moves by the script's 300px.
+    layout = {
+      ...layout,
+      contentHeight: 3250,
+      turnTops: { t1: 0, t2: 650, t3: 1650, t4: 2050 },
+      skipped: [],
+    };
+    region.scrollTop = 1376 - 300;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(layout.turnTops.t3 - region.scrollTop).toBe(24 + 300);
+  });
+});
+
+describe('a scroll that leaves the end while output streams', () => {
+  it('keeps a reveal into a turn laid out at the size it had, with output in that frame', async () => {
+    layout = {
+      ...layout,
+      contentHeight: 2400,
+      turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 },
+      skipped: ['t2'],
+    };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    expect(region.scrollTop).toBe(1800);
+
+    // Find in page lays turn 2 out at the size the browser kept for it, so no
+    // turn moves, and scrolls to a match in it. 50px of output reached the
+    // live end since the last frame, and this scroll event is the first to
+    // see it.
+    layout = { ...layout, contentHeight: 2450, skipped: [] };
+    region.scrollTop = 500;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(500);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+  });
+
+  it('lets an autoscroll step leave the end when output lands in its frame', async () => {
+    const region = renderConversation(['t1', 't2', 't3'], false, true);
+    await settle();
+    expect(region.scrollTop).toBe(1400);
+
+    // A selection or middle-button autoscroll moves the view 8px up, and its
+    // scroll event is the first to see 50px of output.
+    layout = { ...layout, contentHeight: 2050 };
+    region.scrollTop = 1392;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(1392);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+  });
+
+  it('keeps a reveal into a turn skipped since it was measured, laid out at a new size', async () => {
+    layout = { ...layout, contentHeight: 2400, turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 } };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    expect(region.scrollTop).toBe(1800);
+
+    // Turn 2 was laid out when the hook measured it. The browser skips it
+    // now, at the size it had, and following the end measures nothing.
+    layout = { ...layout, skipped: ['t2'] };
+    await settle();
+    // It gained rows meanwhile, so focus lays it out 1000px taller and
+    // scrolls to a control in it, in one task. No output arrives.
+    layout = {
+      ...layout,
+      contentHeight: 3400,
+      turnTops: { t1: 0, t2: 400, t3: 2400, t4: 2800 },
+      skipped: [],
+    };
+    region.scrollTop = 1100;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(1100);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+  });
+
+  it('keeps following when the composer shrinks under the end before more output', async () => {
+    const region = renderConversation();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-first' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'bottom' }));
+    await settle();
+    expect(region.scrollTop).toBe(1400);
+
+    // Back at the end, the back-to-bottom control hides and the composer is
+    // 40px shorter. A layout read clamps the offset to the shorter page, and a
+    // token lands before the next frame. A scroll event sees both before the
+    // observer does: while output streams, the one from the hook's own last
+    // write is pending at the start of every frame.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 40, contentHeight: 1960 };
+    region.scrollTop = 1360;
+    layout = { ...layout, contentHeight: 2010 };
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1410);
   });
 });
 

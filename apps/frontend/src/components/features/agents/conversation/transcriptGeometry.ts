@@ -106,13 +106,15 @@ export function measureTranscript(
 }
 
 /**
- * Whether a turn that `turns` measured as skipped now takes a different size:
- * its distance to the next turn changed. A skipped turn holds its size until
- * the browser lays it out, so this is a turn laid out since. Reads the turns'
- * own boxes only.
+ * Whether a turn that `turns` measured as skipped now takes a different size
+ * and reaches into what `container` shows: its distance to the next turn
+ * changed. A skipped turn holds its size until the browser lays it out, so
+ * this is a turn laid out since, in view. Reads the turns' own boxes and the
+ * container's only.
  */
-export function resizedSkippedTurn(turns: readonly TurnBox[]): boolean {
+export function resizedSkippedTurn(turns: readonly TurnBox[], container: Element): boolean {
   let top: number | undefined; // The current top of `turns[index]`, once read.
+  let view: DOMRect | undefined;
   for (let index = 0; index + 1 < turns.length; index += 1) {
     const turn = turns[index];
     const next = turns[index + 1];
@@ -122,7 +124,9 @@ export function resizedSkippedTurn(turns: readonly TurnBox[]): boolean {
     }
     const turnTop = top ?? turn.element.getBoundingClientRect().top;
     top = next.element.getBoundingClientRect().top;
-    if (Math.abs(top - turnTop - (next.top - turn.top)) >= 1) return true;
+    if (Math.abs(top - turnTop - (next.top - turn.top)) < 1) continue;
+    view ??= container.getBoundingClientRect();
+    if (turnTop < view.bottom && top > view.top) return true;
   }
   return false;
 }
