@@ -7,22 +7,34 @@
 // "follow the newest reply" and "leave me where I am reading" two states of one
 // machine instead of two effects fighting over `scrollTop`.
 //
-// The geometry lives in pure functions above the hook so the arithmetic that
-// decides where a click lands and which mark is current is testable without a
-// browser; the hook is the DOM shell around it.
+// The arithmetic that decides where a click lands and which mark is current
+// lives in pure functions (`readingPosition.ts`), testable without a browser;
+// the hook is the DOM shell around it.
 
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { measureTranscript, type BlockBox, type TurnBox } from './transcriptGeometry';
+import {
+  activeTurnKey,
+  grewAtLiveEnd,
+  liveEndOf,
+  maxScrollTop,
+  readingAnchorOf,
+  readingLine,
+  restoreScrollTop,
+  turnScrollTop,
+  type LiveEnd,
+  type ReadingAnchor,
+} from './readingPosition';
+import {
+  measureTranscript,
+  resizedSkippedTurn,
+  rowSpanAround,
+  rowsCoverView,
+  type BlockBox,
+  type TurnBox,
+} from './transcriptGeometry';
 
-export type { BlockBox };
-
-/** Distance between the turn's opening and the top of the reading area. */
-export const TURN_SCROLL_OFFSET_PX = 24;
-/** Reading line from the top of the visible area, capped so a tall window does not push it down. */
-const READING_LINE_MAX_PX = 96;
-const READING_LINE_FRACTION = 0.2;
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const BOTTOM_EPSILON_PX = 2;
 /**
@@ -33,22 +45,6 @@ const BOTTOM_EPSILON_PX = 2;
 const GESTURE_WINDOW_MS = 500;
 
 type ConversationScrollMode = 'following' | 'reading' | 'jumping';
-
-/**
- * Where the reader is, in terms that survive a layout change.
- *
- * A row under the reading line is the precise answer; the turn that owns it is
- * kept beside the row so a row that disappears — an attempt switch, a folded
- * tool result — still falls back inside the turn the reader was reading.
- */
-interface ReadingAnchor {
-  blockKey?: string;
-  turnKey: string;
-  /** Position of that turn in the transcript, for the clamped fallback. */
-  turnIndex: number;
-  /** The anchored element's top minus the scroll offset when it was captured. */
-  offset: number;
-}
 
 interface ViewportMetrics {
   /** Reading width of the Chat column in CSS pixels. */
@@ -97,137 +93,6 @@ interface ConversationScroll {
   holdReading: () => void;
 }
 
-/** Clamp a desired scroll offset to what the container can actually reach. */
-export function clampScrollTop(top: number, maxScroll: number): number {
-  if (!Number.isFinite(top)) return 0;
-  return Math.min(Math.max(top, 0), Math.max(0, maxScroll));
-}
-
-/** Maximum scroll offset of a container, never negative. */
-export function maxScrollTop(scrollHeight: number, clientHeight: number): number {
-  return Math.max(0, scrollHeight - clientHeight);
-}
-
-/** Where a click on a turn's mark should land. */
-export function turnScrollTop(anchorTop: number, maxScroll: number): number {
-  return clampScrollTop(anchorTop - TURN_SCROLL_OFFSET_PX, maxScroll);
-}
-
-/** Where the reading line sits, in content coordinates, for a given scroll offset. */
-export function readingLine(scrollTop: number, readingHeight: number): number {
-  return scrollTop + Math.min(READING_LINE_MAX_PX, READING_LINE_FRACTION * readingHeight);
-}
-
-/**
- * The turn the reader is on.
- *
- * The last turn that starts at or above the reading line, so a long turn stays
- * current after its own question has scrolled off the top. At the end of the
- * transcript the newest turn wins outright: short content that cannot be
- * scrolled far enough to line up would otherwise leave an older mark lit.
- */
-export function activeTurnKey(
-  turns: readonly Pick<TurnBox, 'key' | 'top'>[],
-  line: number,
-  atEnd: boolean,
-): string | null {
-  if (turns.length === 0) return null;
-  if (atEnd) return turns[turns.length - 1].key;
-  let active = turns[0].key;
-  for (const turn of turns) {
-    if (turn.top > line) break;
-    active = turn.key;
-  }
-  return active;
-}
-
-/** The anchor a layout change should restore, or null when nothing is anchored. */
-export function readingAnchorOf(
-  turns: readonly Pick<TurnBox, 'key' | 'top'>[],
-  blocks: readonly BlockBox[],
-  scrollTop: number,
-  line: number,
-): ReadingAnchor | null {
-  if (turns.length === 0) return null;
-  let row: BlockBox | null = null;
-  for (const block of blocks) {
-    if (block.top > line) break;
-    row = block;
-  }
-  let turnIndex = 0;
-  for (let index = 0; index < turns.length; index += 1) {
-    if (turns[index].top > line) break;
-    turnIndex = index;
-  }
-  const anchored = row?.top ?? turns[turnIndex].top;
-  return {
-    ...(row === null ? {} : { blockKey: row.key }),
-    turnKey: turns[turnIndex].key,
-    turnIndex,
-    offset: anchored - scrollTop,
-  };
-}
-
-/**
- * The scroll offset that puts a reading anchor back where it was.
- *
- * A missing row falls back to the opening of the turn it belonged to, and a
- * missing turn to the nearest one still on the page — a definite landing spot,
- * never the end of the transcript.
- */
-export function restoreScrollTop(
-  anchor: ReadingAnchor,
-  turns: readonly Pick<TurnBox, 'key' | 'top'>[],
-  blocks: readonly BlockBox[],
-  maxScroll: number,
-): number | null {
-  if (turns.length === 0) return null;
-  if (anchor.blockKey !== undefined) {
-    const row = blocks.find((block) => block.key === anchor.blockKey);
-    if (row !== undefined) return clampScrollTop(row.top - anchor.offset, maxScroll);
-  }
-  const turn = turns.find((candidate) => candidate.key === anchor.turnKey);
-  if (turn !== undefined) {
-    // When no row was available, the turn itself was the original anchor.
-    // Preserve its offset instead of treating it as a missing-row fallback.
-    if (anchor.blockKey === undefined) return clampScrollTop(turn.top - anchor.offset, maxScroll);
-    return turnScrollTop(turn.top, maxScroll);
-  }
-  const nearest = turns[Math.min(anchor.turnIndex, turns.length - 1)];
-  return turnScrollTop(nearest.top, maxScroll);
-}
-
-/** Which attempt the transcript is showing, and for which turn. */
-interface AttemptSelection {
-  jobId: string;
-  /** Display number of the selected attempt; 0 means "every attempt". */
-  attemptNo: number;
-}
-
-/**
- * Whether a change of attempt should hold the reader's position.
- *
- * Only the reader choosing an older run is a reading position. The selection
- * also moves on its own — a queued turn starts and gains its first attempt, a
- * retry arrives and becomes the live one — and that must not stop the newest
- * output from being followed, which is what counting every change did.
- */
-export function shouldHoldReading(
-  previous: AttemptSelection,
-  next: AttemptSelection,
-  /** Attempt the reader last asked for, or null if they never chose one. */
-  chosenAttemptNo: number | null,
-  /** Display number of the newest attempt; 0 when the turn has none yet. */
-  liveAttemptNo: number,
-): boolean {
-  if (previous.jobId !== next.jobId) return false;
-  if (previous.attemptNo === next.attemptNo) return false;
-  // Not something the reader asked for: the turn moved on by itself.
-  if (chosenAttemptNo !== next.attemptNo) return false;
-  // Asking for the newest run is not settling on a fixed older one.
-  return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
-}
-
 /**
  * Move to an offset without animating.
  *
@@ -253,6 +118,25 @@ interface Geometry {
   signature: string;
   turns: TurnBox[];
   blocks: BlockBox[];
+  /** The content span whose turns had their rows read, and every turn that did. */
+  rowSpan: { top: number; bottom: number };
+  rowTurns: ReadonlySet<string>;
+}
+
+/** The reading anchor of a view at `scrollTop` in a measured layout. */
+function anchorOfView(
+  geometry: Geometry,
+  scrollTop: number,
+  readingHeight: number,
+  previous: ReadingAnchor | null,
+): ReadingAnchor | null {
+  return readingAnchorOf(
+    geometry.turns,
+    geometry.blocks,
+    scrollTop,
+    readingLine(scrollTop, readingHeight),
+    { bottom: scrollTop + readingHeight, previous },
+  );
 }
 
 /** Keys the browser scrolls a focused region with. */
@@ -304,11 +188,15 @@ export function useConversationScroll({
   /** Set when the rows may have moved since `geometryRef` measured them. */
   const geometryStaleRef = useRef(false);
   const readingAnchorRef = useRef<ReadingAnchor | null>(null);
+  /** The live end where the reader last saw it, while reading. */
+  const liveEndRef = useRef<LiveEnd | null>(null);
   const generationRef = useRef(0);
   const frameRef = useRef<number | null>(null);
-  const lastGestureAtRef = useRef(0);
+  const lastGestureAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** Set by every write this hook makes, consumed by the scroll event it causes. */
   const wroteScrollRef = useRef(false);
+  /** The offset when this hook last looked or wrote, before anything since. */
+  const lastScrollTopRef = useRef(0);
   const lastContentHeightRef = useRef(0);
   const lastClientHeightRef = useRef(0);
   const lastWidthRef = useRef(0);
@@ -357,26 +245,43 @@ export function useConversationScroll({
 
   /**
    * The turns and rows, measured only when the cache cannot answer: `force`,
-   * different turns or viewport, or rows that moved while `positions` matter.
+   * different turns or viewport, or, while `positions` matter, rows that moved,
+   * a view outside the rows read, or a `turnKey` whose rows were not read.
    * Without `positions`, a stale measurement still knows which turn is newest.
+   *
+   * Rows are read only in laid-out turns near the view, and in `turnKey`
+   * wherever it is (see `measureTranscript`).
    */
-  const readGeometry = useCallback((force: boolean, positions = true): Geometry | null => {
-    const target = containerElement.current;
-    if (!target) return null;
-    // Deliberately not keyed on `scrollHeight`: rows do not move when the
-    // container scrolls, and a layout change marks the cache stale explicitly.
-    // Keying on the content height would re-measure every row on every frame a
-    // streamed token made the page taller.
-    const signature = `${turnKeysRef.current.join('\u0001')}|${target.clientWidth}|${target.clientHeight}`;
-    const cached = geometryRef.current;
-    const fresh = !positions || !geometryStaleRef.current;
-    if (!force && fresh && cached !== null && cached.signature === signature) return cached;
+  const readGeometry = useCallback(
+    (force: boolean, positions = true, turnKey?: string): Geometry | null => {
+      const target = containerElement.current;
+      if (!target) return null;
+      // Deliberately not keyed on `scrollHeight`: rows do not move when the
+      // container scrolls, and a layout change marks the cache stale explicitly.
+      // Keying on the content height would re-measure every row on every frame a
+      // streamed token made the page taller.
+      const signature = `${turnKeysRef.current.join('\u0001')}|${target.clientWidth}|${target.clientHeight}`;
+      const cached = geometryRef.current;
+      const fresh =
+        !positions ||
+        (cached !== null &&
+          !geometryStaleRef.current &&
+          rowsCoverView(cached.rowSpan, target.scrollTop, target.clientHeight) &&
+          (turnKey === undefined || cached.rowTurns.has(turnKey)));
+      if (!force && fresh && cached !== null && cached.signature === signature) return cached;
 
-    const geometry: Geometry = { signature, ...measureTranscript(target) };
-    geometryRef.current = geometry;
-    geometryStaleRef.current = false;
-    return geometry;
-  }, []);
+      const rowSpan = rowSpanAround(target.scrollTop, target.clientHeight);
+      const geometry: Geometry = {
+        signature,
+        rowSpan,
+        ...measureTranscript(target, { ...rowSpan, turnKey }),
+      };
+      geometryRef.current = geometry;
+      geometryStaleRef.current = false;
+      return geometry;
+    },
+    [],
+  );
 
   /**
    * Move the transcript, and mark the movement as this hook's own.
@@ -393,6 +298,7 @@ export function useConversationScroll({
     if (Math.abs(target.scrollTop - top) < 1) return;
     wroteScrollRef.current = true;
     applyScrollTop(target, top);
+    lastScrollTopRef.current = target.scrollTop;
   }, []);
 
   const publishViewport = useCallback((next: ViewportMetrics) => {
@@ -421,10 +327,142 @@ export function useConversationScroll({
     setMode(next);
   }, []);
 
+  const restoreReadingPosition = useCallback(
+    (force: boolean) => {
+      const target = containerElement.current;
+      const anchor = readingAnchorRef.current;
+      if (!target || anchor === null) return;
+      // The anchored turn's rows are read wherever it now is: a turn above it
+      // laid out for the first time can push it far below the view.
+      const geometry = readGeometry(force, true, anchor.turnKey);
+      if (geometry === null) return;
+      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
+      const top = restoreScrollTop(anchor, geometry.turns, geometry.blocks, maxScroll);
+      if (top === null) return;
+      writeScrollTop(target, top);
+    },
+    [readGeometry, writeScrollTop],
+  );
+
+  /**
+   * Answer a layout change: keep following the end, or hold the reader's place.
+   *
+   * The ResizeObserver normally sees a change first, after the frame's layout.
+   * A queued frame and a scroll event run before it, though, and their first
+   * layout read applies whatever changed since: output committed after the
+   * observer last ran, or a stored turn laid out to reveal something in it.
+   * `sync` answers such a change itself before it records the new height;
+   * recorded unanswered, the observer would judge the change against itself
+   * and stop following a reader who was at the end.
+   */
+  const absorbLayout = useCallback(
+    (target: HTMLElement) => {
+      const height = target.scrollHeight;
+      const width = target.clientWidth;
+      const occlusion = measureComposerOcclusion(target);
+      const maxScroll = maxScrollTop(height, target.clientHeight);
+      // Whether the reader was at the end *before* this layout change, judged
+      // against the page and the viewport that were there at the time. Asking
+      // afterwards answers about a page that has already grown or a window that
+      // has already shrunk, so a streamed token would read as "no longer at the
+      // end" and a shorter window would silently stop following.
+      const previousMaxScroll = maxScrollTop(
+        lastContentHeightRef.current,
+        lastClientHeightRef.current,
+      );
+      // So is the offset: shrinking content clamps scrollTop before this runs,
+      // even for a single frame (a stored turn mounting at its guessed size).
+      // Reaching the new maximum still means the reader is at the end.
+      const before = Math.max(target.scrollTop, lastScrollTopRef.current);
+      const wasAtEnd = before >= Math.min(previousMaxScroll, maxScroll) - BOTTOM_EPSILON_PX;
+      // Growth that came from a reflow, or from the composer itself, is not
+      // something the reader has not been shown. The composer is a sibling of
+      // the rows inside the same scroller, so its height has to be excluded by
+      // name rather than by assuming only output can make the page taller.
+      const grew =
+        height > lastContentHeightRef.current &&
+        width === lastWidthRef.current &&
+        occlusion === lastComposerHeightRef.current;
+      lastContentHeightRef.current = height;
+      lastClientHeightRef.current = target.clientHeight;
+      lastWidthRef.current = width;
+      lastComposerHeightRef.current = occlusion;
+
+      // The rows may have moved. Following the end reads none of them, so they
+      // are measured when a position is needed, not on every frame of output.
+      geometryStaleRef.current = true;
+
+      if (modeRef.current === 'following' && wasAtEnd) {
+        writeScrollTop(target, maxScroll);
+      } else if (modeRef.current === 'following') {
+        // Something other than the reader moved the transcript away from the
+        // end: find in page or focus scrolling an older turn into view.
+        // Snapping to the end on the next frame would fight them for as long
+        // as the run keeps producing output, so where it landed becomes the
+        // reading position instead, held through this change (the stored turns
+        // around it may have just taken their real size) and anchored anew.
+        restoreReadingPosition(false);
+        readGeometry(false);
+        enterMode('reading');
+      } else {
+        restoreReadingPosition(false);
+        // Only output at the live end is news. A stored turn taking its real
+        // size as the reader nears it makes the page taller as well.
+        const geometry = geometryStaleRef.current ? null : geometryRef.current;
+        const liveEnd = geometry === null ? null : liveEndOf(geometry.turns, height);
+        if (grew && grewAtLiveEnd(liveEndRef.current, liveEnd)) setHasNewContent(true);
+        liveEndRef.current = liveEnd;
+      }
+      lastScrollTopRef.current = target.scrollTop;
+    },
+    [enterMode, measureComposerOcclusion, readGeometry, restoreReadingPosition, writeScrollTop],
+  );
+
+  /** Answer a layout change that this read is the first to see (see `absorbLayout`). */
+  const absorbUnseenLayout = useCallback(
+    (target: HTMLElement) => {
+      if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
+      const { scrollHeight, clientHeight } = target;
+      const seenHeight = scrollHeight === lastContentHeightRef.current;
+      if (seenHeight && clientHeight === lastClientHeightRef.current) return;
+      const seen = geometryRef.current;
+      const moved = Math.abs(target.scrollTop - lastScrollTopRef.current) >= 1;
+      if (moved && seen !== null && resizedSkippedTurn(seen.turns, target)) {
+        // Focus, find in page or assistive technology laid a skipped turn out
+        // and scrolled to it in one task, so the offset is already in the new
+        // layout. A turn laid out because a scroll neared it is not: Chrome
+        // reports that to the ResizeObserver first, never to this read. Nor is
+        // one out of view, laid out by focus that did not scroll. Where the
+        // browser put the reader is the reading position: `sync` measures it
+        // afresh and judges the end against the new page.
+        geometryStaleRef.current = true;
+        return;
+      }
+      // Any other scroll moved through the layout the reader last saw, whether
+      // they scrolled, a fling carried on or the browser autoscrolled, with an
+      // input event or none. It is anchored in the cached rows, then held.
+      if (modeRef.current !== 'following' && seen !== null && !geometryStaleRef.current) {
+        const { readingHeight } = viewportRef.current;
+        const previous = readingAnchorRef.current;
+        readingAnchorRef.current = anchorOfView(seen, target.scrollTop, readingHeight, previous);
+      }
+      // The end is judged from where this scroll left the view, unless it moved
+      // no further than the composer shrank: the browser clamping the offset of
+      // a page that got shorter under the end (the back-to-bottom control hid).
+      const clamp = Math.max(0, lastComposerHeightRef.current - measureComposerOcclusion(target));
+      if (lastScrollTopRef.current - target.scrollTop > clamp + 1) {
+        lastScrollTopRef.current = target.scrollTop;
+      }
+      absorbLayout(target);
+    },
+    [absorbLayout, measureComposerOcclusion],
+  );
+
   const sync = useCallback(
     (force: boolean) => {
       const target = containerElement.current;
       if (!target || !activeRef.current) return;
+      absorbUnseenLayout(target); // Before `force` discards the rows the reader last saw.
       if (force) geometryStaleRef.current = true; // Means "mark stale", not "measure now".
 
       const occlusion = measureComposerOcclusion(target);
@@ -459,20 +497,33 @@ export function useConversationScroll({
       const geometry = readGeometry(false, !(atEnd && modeRef.current === 'following'));
       if (geometry === null) return;
       setActive(activeTurnKey(geometry.turns, line, atEnd));
-      if (modeRef.current !== 'following') {
-        readingAnchorRef.current = readingAnchorOf(
-          geometry.turns,
-          geometry.blocks,
+      // Away from the end, even while following because the browser scrolled
+      // there, the reader is somewhere a layout change must not move.
+      if (modeRef.current !== 'following' || !atEnd) {
+        const previous = readingAnchorRef.current;
+        readingAnchorRef.current = anchorOfView(
+          geometry,
           target.scrollTop,
-          line,
+          readingHeight,
+          previous,
         );
+        liveEndRef.current = liveEndOf(geometry.turns, target.scrollHeight);
       } else {
         readingAnchorRef.current = null;
+        liveEndRef.current = null;
       }
       lastContentHeightRef.current = target.scrollHeight;
       lastClientHeightRef.current = target.clientHeight;
+      lastScrollTopRef.current = target.scrollTop;
     },
-    [measureComposerOcclusion, publishViewport, readGeometry, setActive, writeScrollTop],
+    [
+      absorbUnseenLayout,
+      measureComposerOcclusion,
+      publishViewport,
+      readGeometry,
+      setActive,
+      writeScrollTop,
+    ],
   );
 
   const scheduleSync = useCallback(
@@ -486,26 +537,13 @@ export function useConversationScroll({
     [sync],
   );
 
-  const restoreReadingPosition = useCallback(
-    (force: boolean) => {
-      const target = containerElement.current;
-      const anchor = readingAnchorRef.current;
-      if (!target || anchor === null) return;
-      const geometry = readGeometry(force);
-      if (geometry === null) return;
-      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
-      const top = restoreScrollTop(anchor, geometry.turns, geometry.blocks, maxScroll);
-      if (top === null) return;
-      writeScrollTop(target, top);
-    },
-    [readGeometry, writeScrollTop],
-  );
-
   /** Start this conversation at its end, the way a chat opens. */
   const resetForConversation = useCallback(() => {
     geometryRef.current = null;
     readingAnchorRef.current = null;
+    liveEndRef.current = null;
     lastContentHeightRef.current = 0;
+    lastScrollTopRef.current = 0;
     landAtEndRef.current = true;
     generationRef.current += 1;
     setUnavailableKey(null);
@@ -526,22 +564,20 @@ export function useConversationScroll({
       if (!target) return false;
       const geometry = readGeometry(true);
       if (geometry === null) return false;
-      const turn = geometry.turns.find((candidate) => candidate.key === key);
-      if (turn === undefined) return false;
+      const turnIndex = geometry.turns.findIndex((candidate) => candidate.key === key);
+      if (turnIndex < 0) return false;
+      const { top } = geometry.turns[turnIndex];
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
-      writeScrollTop(target, turnScrollTop(turn.top, maxScroll));
+      writeScrollTop(target, turnScrollTop(top, maxScroll));
       // The write above is the new truth for the reading line, and the
       // geometry is still valid — scrolling does not move the rows — so the
       // mark is re-derived from it directly instead of waiting for a frame.
       const line = readingLine(target.scrollTop, viewportRef.current.readingHeight);
       const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
       setActive(activeTurnKey(geometry.turns, line, atEnd));
-      readingAnchorRef.current = readingAnchorOf(
-        geometry.turns,
-        geometry.blocks,
-        target.scrollTop,
-        line,
-      );
+      // The reader is on the turn they asked for, laid out yet or not: it is
+      // what holds still while the turns around it take their real size.
+      readingAnchorRef.current = { turnKey: key, turnIndex, offset: top - target.scrollTop };
       setAwayFromBottom(!atEnd);
       return true;
     },
@@ -635,72 +671,14 @@ export function useConversationScroll({
     const content = container.firstElementChild;
     const observer = new ResizeObserver(() => {
       if (!activeRef.current) return;
-      const height = container.scrollHeight;
-      const width = container.clientWidth;
-      const occlusion = measureComposerOcclusion(container);
-      const maxScroll = maxScrollTop(height, container.clientHeight);
-      // Whether the reader was at the end *before* this layout change, judged
-      // against the page and the viewport that were there at the time. Asking
-      // afterwards answers about a page that has already grown or a window that
-      // has already shrunk, so a streamed token would read as "no longer at the
-      // end" and a shorter window would silently stop following.
-      const previousMaxScroll = maxScrollTop(
-        lastContentHeightRef.current,
-        lastClientHeightRef.current,
-      );
-      // Shrinking content clamps scrollTop before this callback runs (for
-      // example, hiding the back-to-bottom control in the sticky composer).
-      // Reaching that new maximum still means the reader is at the end.
-      const wasAtEnd =
-        container.scrollTop >= Math.min(previousMaxScroll, maxScroll) - BOTTOM_EPSILON_PX;
-      // Growth that came from a reflow, or from the composer itself, is not
-      // something the reader has not been shown. The composer is a sibling of
-      // the rows inside the same scroller, so its height has to be excluded by
-      // name rather than by assuming only output can make the page taller.
-      const grew =
-        height > lastContentHeightRef.current &&
-        width === lastWidthRef.current &&
-        occlusion === lastComposerHeightRef.current;
-      lastContentHeightRef.current = height;
-      lastClientHeightRef.current = container.clientHeight;
-      lastWidthRef.current = width;
-      lastComposerHeightRef.current = occlusion;
-
-      // The rows may have moved. Following the end reads none of them, so they
-      // are measured when a position is needed, not on every frame of output.
-      geometryStaleRef.current = true;
-
-      if (modeRef.current === 'following' && wasAtEnd) {
-        writeScrollTop(container, maxScroll);
-      } else if (modeRef.current === 'following') {
-        // Something other than the reader moved the transcript away from the
-        // end: focus scrolling an older turn into view, or the browser's own
-        // anchor adjustment. Snapping to the end on the next frame would fight
-        // them for as long as the run keeps producing output, so where it
-        // landed becomes the reading position instead, anchored in this layout.
-        readGeometry(false);
-        enterMode('reading');
-      } else {
-        restoreReadingPosition(false);
-        if (grew) setHasNewContent(true);
-      }
+      absorbLayout(container);
       scheduleSync(false);
     });
     observer.observe(container);
     if (content !== null) observer.observe(content);
     if (composer !== null) observer.observe(composer);
     return () => observer.disconnect();
-  }, [
-    active,
-    composer,
-    container,
-    enterMode,
-    measureComposerOcclusion,
-    readGeometry,
-    restoreReadingPosition,
-    scheduleSync,
-    writeScrollTop,
-  ]);
+  }, [absorbLayout, active, composer, container, scheduleSync]);
 
   useEffect(() => {
     if (container === null || !active) return undefined;

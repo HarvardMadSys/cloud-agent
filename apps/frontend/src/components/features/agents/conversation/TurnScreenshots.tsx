@@ -6,6 +6,7 @@
 // it ran, and the agent is not asked to say anything about them.
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
@@ -164,7 +165,9 @@ function ScreenshotDialog({
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
-  return (
+  // Drawn at the document's root: a stored turn is contained (see
+  // `JobTranscript`), and would confine a fixed overlay to its own box.
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4 dark:bg-black/70">
       <div
         ref={panel}
@@ -195,6 +198,7 @@ function ScreenshotDialog({
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

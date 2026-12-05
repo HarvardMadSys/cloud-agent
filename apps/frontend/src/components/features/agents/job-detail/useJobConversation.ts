@@ -11,7 +11,8 @@ import {
   type ConversationTurnNavigationEntry,
 } from '../conversation/conversationTurnNavigation';
 import type { AgentJob } from '../types';
-import { shouldHoldReading, useConversationScroll } from '../conversation/useConversationScroll';
+import { shouldHoldReading } from '../conversation/readingPosition';
+import { useConversationScroll } from '../conversation/useConversationScroll';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /** Shared turn descriptions, navigation announcements, and reader-controlled scrolling. */
