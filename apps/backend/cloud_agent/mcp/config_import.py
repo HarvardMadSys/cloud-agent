@@ -407,6 +407,12 @@ def _draft(
             warnings.append(
                 "this server's arguments name paths on your computer, which a chat cannot reach"
             )
+        try:
+            launch = LaunchSpec(command=command, args=args, env=env)
+        except ValueError as exc:
+            # The spec refuses what no process can be started with, such as an
+            # environment variable named "" or "A=B".
+            raise ImportError_(str(exc)) from exc
         runner = command.rsplit("/", 1)[-1].lower()
         ecosystem = _PACKAGE_RUNNERS.get(runner)
         return ImportDraft(
@@ -414,7 +420,7 @@ def _draft(
             transport=Transport.STDIO,
             # A command runs where the agent runs: in each chat's sandbox.
             location="sandbox",
-            launch=LaunchSpec(command=command, args=args, env=env),
+            launch=launch,
             # Its keys are environment values, sealed with the launch, not a
             # header the platform sends: there is nothing to sign in to.
             auth_kind=AuthKind.NONE,
