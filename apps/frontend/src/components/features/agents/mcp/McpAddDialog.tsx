@@ -14,6 +14,7 @@ import {
   type McpConnectionApi,
   type McpTemplateApi,
 } from '@/lib/api/mcp';
+import { failureText } from '@/lib/utils/errors';
 
 export type McpAddMode = 'servers' | 'directory' | 'json';
 
@@ -53,7 +54,7 @@ export function McpAddDialog({
       setSecret('');
       onAdded([connection]);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not add this server.');
+      setError(failureText(cause, 'Could not add this server.'));
     } finally {
       submission.current = false;
       setSaving(false);

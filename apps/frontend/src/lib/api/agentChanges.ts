@@ -6,13 +6,15 @@
 // Read with fetch + ReadableStream for the same reason as the job stream: the
 // endpoint is authenticated. It replays nothing; `hello` and `resync` tell the
 // tab to read its lists again, which is how nothing between two connections is
-// lost.
+// lost. A connection that goes quiet, not even a keepalive arriving, is given
+// up and replaced (`streamWatchdog.ts`).
 import { config } from '@/config/env';
 
 import type { AgentJobApi, AgentJobUsageApi } from './agents';
 import { parseFrame } from './agents';
 import { fetchWithAuth } from './client';
 import { reconnectDelay, retryAfterMs } from './reconnect';
+import { watchConnection } from './streamWatchdog';
 
 const API_BASE = config.apiBase;
 
@@ -45,6 +47,13 @@ export interface AgentThreadChangeApi {
   archived_at?: string | null;
   deleted_at?: string | null;
   updated_at?: string | null;
+  /**
+   * The goal's revision, which every write of its goal moves (set, edit,
+   * pause, resume, clear); 0 for a conversation that never had one. A goal
+   * write moves `updated_at` as a stored answer does, and this is how a push
+   * tells the two apart.
+   */
+  goal_revision?: number;
 }
 
 /**
@@ -102,19 +111,25 @@ export async function streamAgentChanges(
     delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
   };
   while (!signal.aborted) {
+    const connection = watchConnection(signal);
     let resp: Response;
     try {
       resp = await fetchWithAuth(API_BASE, '/v1/agent/changes', {
         headers: { Accept: 'text/event-stream' },
-        signal,
+        signal: connection.signal,
       });
     } catch {
+      connection.close();
       if (signal.aborted) break;
       await reconnectLater();
       continue;
     }
-    if ([401, 403, 404].includes(resp.status)) return 'unavailable';
+    if ([401, 403, 404].includes(resp.status)) {
+      connection.close();
+      return 'unavailable';
+    }
     if (!resp.ok || !resp.body) {
+      connection.close();
       // A 429 (the cap on how many streams this account holds open) or a 503
       // may say how long to wait at least.
       await reconnectLater(retryAfterMs(resp));
@@ -126,7 +141,7 @@ export async function streamAgentChanges(
     let buffer = '';
     try {
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await connection.read(reader);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const boundary = /\r?\n\r?\n/;
@@ -161,10 +176,12 @@ export async function streamAgentChanges(
         }
       }
     } catch {
-      // A connection dropped mid-stream. The server's stream cap ends a stream
-      // cleanly instead, through `done` above; either way the tab reconnects
-      // below, and the next `hello` has it read its lists again.
+      // A connection dropped mid-stream, or went quiet and its watchdog gave
+      // it up. The server's stream cap ends a stream cleanly instead, through
+      // `done` above; either way the tab reconnects below, and the next
+      // `hello` has it read its lists again.
     } finally {
+      connection.close();
       reader.releaseLock();
     }
     if (signal.aborted) break;

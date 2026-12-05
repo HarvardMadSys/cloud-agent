@@ -15,11 +15,9 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import db as db
+from tests.support.agent_jobs import create_job as _create_job
 from tests.support.follow_ups import append_follow_up
 from tests.support.owners import CONNECTION_ID, use_session_secret
 from tests.unit.test_codex_usage import _completed, _run, _session, _spawn, _usage
@@ -28,7 +26,6 @@ from cloud_agent.api import admin_usage, owner_usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.ports import admin_queries
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.usage.admin_usage import MAX_USAGE_ATTEMPTS, MAX_USAGE_RUNS
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -132,11 +129,6 @@ async def _selection(store, **changes):
     return await store.admin_usage.selection(**arguments)
 
 
-@pytest_asyncio.fixture
-async def store(db):
-    return Storage(db)
-
-
 @pytest.fixture
 def admin_token(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-usage-integration-test")
@@ -144,16 +136,18 @@ def admin_token(monkeypatch):
     return ADMIN
 
 
-async def test_a_finished_connection_turn_shows_its_agents_tokens(db, store, admin_token):
+async def test_a_finished_connection_turn_shows_its_agents_tokens(
+    ledger_db, ledger_store, admin_token
+):
     """The owner's Usage page sums what the agent reported, never a cost.
 
     Two events carry the same response's usage (Claude Code repeats it on a
     tool call), and the conversation's next turn is its own run: each response
     counts once, each turn once.
     """
-    first = await _create_job(store, user_id="owner-one", model_connection_id=CONNECTION_ID)
+    first = await _create_job(ledger_store, user_id="owner-one", model_connection_id=CONNECTION_ID)
     await _attempt(
-        db,
+        ledger_db,
         first,
         events=[
             ("message", report("msg_1")),
@@ -163,13 +157,13 @@ async def test_a_finished_connection_turn_shows_its_agents_tokens(db, store, adm
     )
     # The conversation's next turn, written as production writes it.
     follow_up = await append_follow_up(
-        db, parent_job_id=first["id"], user_id="owner-one", prompt="and the docs"
+        ledger_db, parent_job_id=first["id"], user_id="owner-one", prompt="and the docs"
     )
     assert follow_up is not None and "error" not in follow_up
-    await _attempt(db, follow_up, events=[("message", report("msg_3", output=1))])
-    await _settle(db, [first["id"], follow_up["id"]], START)
+    await _attempt(ledger_db, follow_up, events=[("message", report("msg_3", output=1))])
+    await _settle(ledger_db, [first["id"], follow_up["id"]], START)
 
-    async with _client(store, owner="owner-one") as client:
+    async with _client(ledger_store, owner="owner-one") as client:
         mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
@@ -190,15 +184,17 @@ async def test_a_finished_connection_turn_shows_its_agents_tokens(db, store, adm
     assert admin.json()["summary"]["totals"] == totals
 
     # The same rollups now serve the thread's statistics, without a rescan.
-    stats = await store.execution_queries.thread_stats(job_id=first["id"], user_id="owner-one")
+    stats = await ledger_store.execution_queries.thread_stats(
+        job_id=first["id"], user_id="owner-one"
+    )
     assert stats is not None
     assert stats["stats"].output_tokens == 20
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_attempt_thread_stats") == 2
 
 
 async def test_codex_turns_show_what_the_app_server_reported_once_each(
-    db, store, admin_token, tmp_path
+    ledger_db, ledger_store, admin_token, tmp_path
 ):
     """Codex's ``thread/tokenUsage/updated``, as its driver stores it, reaches the Usage page.
 
@@ -225,17 +221,17 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
         _completed("thread-a", "turn-b"),
     )
     first = await _create_job(
-        store, user_id="owner-one", runtime="codex", model_connection_id=CONNECTION_ID
+        ledger_store, user_id="owner-one", runtime="codex", model_connection_id=CONNECTION_ID
     )
-    await _attempt(db, first, events=[(e.event_type, e.payload) for e in first_events])
+    await _attempt(ledger_db, first, events=[(e.event_type, e.payload) for e in first_events])
     follow_up = await append_follow_up(
-        db, parent_job_id=first["id"], user_id="owner-one", prompt="and the docs"
+        ledger_db, parent_job_id=first["id"], user_id="owner-one", prompt="and the docs"
     )
     assert follow_up is not None and "error" not in follow_up
-    await _attempt(db, follow_up, events=[(e.event_type, e.payload) for e in second_events])
-    await _settle(db, [first["id"], follow_up["id"]], START)
+    await _attempt(ledger_db, follow_up, events=[(e.event_type, e.payload) for e in second_events])
+    await _settle(ledger_db, [first["id"], follow_up["id"]], START)
 
-    async with _client(store, owner="owner-one") as client:
+    async with _client(ledger_store, owner="owner-one") as client:
         mine = await client.get("/v1/agent/usage/tokens", params={"range": "all"})
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
@@ -252,29 +248,33 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
     assert body["summary"]["runs_with_snapshot"] == 2
     assert body["summary"]["unknown_rows"]["reasoning"] == 0
     assert admin.json()["summary"]["totals"] == totals
-    stats = await store.execution_queries.thread_stats(job_id=first["id"], user_id="owner-one")
+    stats = await ledger_store.execution_queries.thread_stats(
+        job_id=first["id"], user_id="owner-one"
+    )
     assert stats is not None and stats["stats"].output_tokens == 160
 
 
-async def test_another_owners_turns_are_not_in_mine(db, store, admin_token):
-    await _turn(db, store, user_id="owner-one")
-    await _turn(db, store, user_id="owner-two")
-    async with _client(store, owner="owner-two") as client:
+async def test_another_owners_turns_are_not_in_mine(ledger_db, ledger_store, admin_token):
+    await _turn(ledger_db, ledger_store, user_id="owner-one")
+    await _turn(ledger_db, ledger_store, user_id="owner-two")
+    async with _client(ledger_store, owner="owner-two") as client:
         body = (await client.get("/v1/agent/usage/tokens", params={"range": "all"})).json()
     assert body["summary"]["run_count"] == 1
     assert body["summary"]["totals"]["tokens_out"] == 10
 
 
-async def test_a_turn_that_reported_nothing_is_coverage_not_zero(db, store, admin_token):
-    unstarted = await _create_job(store, user_id="owner-one", model="model-a")
-    silent = await _create_job(store, user_id="owner-one", model="model-a")
-    await _attempt(db, silent, events=[("message", {"text": "no usage here"})])
-    running = await _create_job(store, user_id="owner-one", model="model-a")
-    await _attempt(db, running)
-    await _settle(db, [unstarted["id"], silent["id"]], START)
-    await _settle(db, [running["id"]], START, state="running")
+async def test_a_turn_that_reported_nothing_is_coverage_not_zero(
+    ledger_db, ledger_store, admin_token
+):
+    unstarted = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    silent = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    await _attempt(ledger_db, silent, events=[("message", {"text": "no usage here"})])
+    running = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    await _attempt(ledger_db, running)
+    await _settle(ledger_db, [unstarted["id"], silent["id"]], START)
+    await _settle(ledger_db, [running["id"]], START, state="running")
 
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         summary = (
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
@@ -288,13 +288,13 @@ async def test_a_turn_that_reported_nothing_is_coverage_not_zero(db, store, admi
 
 
 async def test_a_retry_adds_its_own_report_and_the_silent_attempt_is_missing(
-    db, store, admin_token
+    ledger_db, ledger_store, admin_token
 ):
-    job = await _create_job(store, user_id="owner-one", model="model-a")
-    await _attempt(db, job, attempt_no=1, events=[("message", {"text": "crashed"})])
-    await _attempt(db, job, attempt_no=2, events=[("message", report("msg_retry"))])
-    await _settle(db, [job["id"]], START)
-    async with _client(store) as client:
+    job = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    await _attempt(ledger_db, job, attempt_no=1, events=[("message", {"text": "crashed"})])
+    await _attempt(ledger_db, job, attempt_no=2, events=[("message", report("msg_retry"))])
+    await _settle(ledger_db, [job["id"]], START)
+    async with _client(ledger_store) as client:
         summary = (
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
@@ -303,30 +303,30 @@ async def test_a_retry_adds_its_own_report_and_the_silent_attempt_is_missing(
     assert summary["totals"]["tokens_out"] == 10
 
 
-async def test_a_forks_copied_turns_are_not_counted_as_runs(db, store, admin_token):
+async def test_a_forks_copied_turns_are_not_counted_as_runs(ledger_db, ledger_store, admin_token):
     """A Fork's copies of its source's turns are history to display, not runs."""
-    source = await _turn(db, store)
-    copy = await _create_job(store, user_id="owner-one", model="model-a")
-    await _settle(db, [copy["id"]], START)
-    async with db.acquire() as conn:
+    source = await _turn(ledger_db, ledger_store)
+    copy = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    await _settle(ledger_db, [copy["id"]], START)
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET fork_source_job_id = $2 WHERE id = $1", copy["id"], source["id"]
         )
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         summary = (
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
     assert (summary["run_count"], summary["attempt_count"]) == (1, 1)
     assert summary["status_counts"]["unavailable"] == 0
-    cohort, _ = await _selection(store, user_id="owner-one")
+    cohort, _ = await _selection(ledger_store, user_id="owner-one")
     assert [row["id"] for row in cohort] == [source["id"]]
 
 
-async def test_the_window_is_half_open_on_job_creation_time(db, store, admin_token):
-    await _turn(db, store, created_at=START)
-    await _turn(db, store, created_at=datetime(2026, 9, 11, tzinfo=UTC))
-    await _turn(db, store, created_at=datetime(2026, 9, 8, 23, 59, 59, tzinfo=UTC))
-    async with _client(store) as client:
+async def test_the_window_is_half_open_on_job_creation_time(ledger_db, ledger_store, admin_token):
+    await _turn(ledger_db, ledger_store, created_at=START)
+    await _turn(ledger_db, ledger_store, created_at=datetime(2026, 9, 11, tzinfo=UTC))
+    await _turn(ledger_db, ledger_store, created_at=datetime(2026, 9, 8, 23, 59, 59, tzinfo=UTC))
+    async with _client(ledger_store) as client:
         response = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         offset = await client.get(
             "/admin/agent/usage",
@@ -339,27 +339,29 @@ async def test_the_window_is_half_open_on_job_creation_time(db, store, admin_tok
     assert [day["date"] for day in body["days"]] == ["2026-09-09", "2026-09-10"]
 
 
-async def test_a_run_is_counted_once_on_its_creation_day(db, store, admin_token):
-    await _turn(db, store, created_at=datetime(2026, 9, 9, 23, 59, tzinfo=UTC))
-    async with _client(store) as client:
+async def test_a_run_is_counted_once_on_its_creation_day(ledger_db, ledger_store, admin_token):
+    await _turn(ledger_db, ledger_store, created_at=datetime(2026, 9, 9, 23, 59, tzinfo=UTC))
+    async with _client(ledger_store) as client:
         body = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
     days = {day["date"]: day for day in body["days"]}
     assert days["2026-09-09"]["usage"]["totals"]["tokens_out"] == 10
     assert days["2026-09-10"]["usage"]["totals"] is None
 
 
-async def test_every_day_and_both_breakdowns_add_up_to_the_summary(db, store, admin_token):
+async def test_every_day_and_both_breakdowns_add_up_to_the_summary(
+    ledger_db, ledger_store, admin_token
+):
     users = ["owner-one", "owner-two"]
     models = ["model-a", "model-b", ""]
     for index in range(6):
         await _turn(
-            db,
-            store,
+            ledger_db,
+            ledger_store,
             user_id=users[index % 2],
             model=models[index % 3],
             created_at=datetime(2026, 9, 9, tzinfo=UTC) + timedelta(days=index % 2, hours=index),
         )
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         body = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
     summary = body["summary"]
     assert summary["run_count"] == 6
@@ -372,10 +374,10 @@ async def test_every_day_and_both_breakdowns_add_up_to_the_summary(db, store, ad
     assert {group["key"] for group in body["by_model"]["groups"]} == {"model-a", "model-b", None}
 
 
-async def test_an_exact_filter_selects_only_that_group(db, store, admin_token):
-    await _turn(db, store, user_id="owner-one", model="model-a")
-    await _turn(db, store, user_id="owner-two", model="model-b")
-    async with _client(store) as client:
+async def test_an_exact_filter_selects_only_that_group(ledger_db, ledger_store, admin_token):
+    await _turn(ledger_db, ledger_store, user_id="owner-one", model="model-a")
+    await _turn(ledger_db, ledger_store, user_id="owner-two", model="model-b")
+    async with _client(ledger_store) as client:
         body = (
             await client.get(
                 "/admin/agent/usage", params={**WINDOW, "user_id": "owner-two"}, headers=admin_token
@@ -386,16 +388,16 @@ async def test_an_exact_filter_selects_only_that_group(db, store, admin_token):
 
 
 async def test_too_many_runs_or_attempts_is_refused_without_a_partial_total(
-    db, store, admin_token, monkeypatch
+    ledger_db, ledger_store, admin_token, monkeypatch
 ):
     for minute in range(2):
-        await _turn(db, store, created_at=START + timedelta(minutes=minute))
+        await _turn(ledger_db, ledger_store, created_at=START + timedelta(minutes=minute))
     monkeypatch.setattr(admin_usage, "MAX_USAGE_RUNS", 1)
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         runs = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     monkeypatch.setattr(admin_usage, "MAX_USAGE_RUNS", MAX_USAGE_RUNS)
     monkeypatch.setattr(admin_usage, "MAX_USAGE_ATTEMPTS", 1)
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         attempts = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     for response in (runs, attempts):
         assert response.status_code == 422
@@ -403,14 +405,14 @@ async def test_too_many_runs_or_attempts_is_refused_without_a_partial_total(
 
 
 async def test_the_cohort_and_its_usage_come_from_one_read_view(
-    db, store, admin_token, monkeypatch
+    ledger_db, ledger_store, admin_token, monkeypatch
 ):
     """A run selected as active is never summed with events written after the read began."""
-    job = await _create_job(store, user_id="owner-one", model="model-a")
-    attempt_id = await _attempt(db, job, events=[("message", report("msg_1"))])
-    await _settle(db, [job["id"]], START, state="running")
+    job = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    attempt_id = await _attempt(ledger_db, job, events=[("message", report("msg_1"))])
+    await _settle(ledger_db, [job["id"]], START, state="running")
 
-    queries = store.admin_usage
+    queries = ledger_store.admin_usage
     original = queries._attempt_usage
     ready = asyncio.Event()
     updated = asyncio.Event()
@@ -421,12 +423,12 @@ async def test_the_cohort_and_its_usage_come_from_one_read_view(
         return await original(conn, **kwargs)
 
     monkeypatch.setattr(queries, "_attempt_usage", usage_after_update)
-    async with _client(store) as client:
+    async with _client(ledger_store) as client:
         request = asyncio.create_task(
             client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         )
         await ready.wait()
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_jobs SET state = 'succeeded', native_turn_no = 1 WHERE id = $1",
                 job["id"],
@@ -445,13 +447,13 @@ async def test_the_cohort_and_its_usage_come_from_one_read_view(
     assert pair in {(1, 10), (0, 20)}, pair
 
 
-async def test_a_stale_rollup_is_reduced_again_and_stored(db, store, admin_token):
-    job = await _create_job(store, user_id="owner-one", model="model-a")
-    attempt_id = await _attempt(db, job, events=[("message", report("msg_1"))])
-    await _settle(db, [job["id"]], START)
-    async with _client(store) as client:
+async def test_a_stale_rollup_is_reduced_again_and_stored(ledger_db, ledger_store, admin_token):
+    job = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    attempt_id = await _attempt(ledger_db, job, events=[("message", report("msg_1"))])
+    await _settle(ledger_db, [job["id"]], START)
+    async with _client(ledger_store) as client:
         await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
-        async with db.acquire() as conn:
+        async with ledger_db.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload)"
                 " VALUES ($1, $2, 2, 'message', $3::jsonb)",
@@ -461,7 +463,7 @@ async def test_a_stale_rollup_is_reduced_again_and_stored(db, store, admin_token
             )
         body = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
     assert body["summary"]["totals"]["tokens_out"] == 15
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1", attempt_id
@@ -476,27 +478,27 @@ async def _run_at(db, store, created_at: datetime, *, user_id: str = "owner-one"
     return job
 
 
-async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
+async def test_batches_partition_exactly_the_runs_the_cohort_selects(ledger_db, ledger_store):
     """Batches read every selected run once, in order, with its attempts' usage.
 
     A Fork's copy and another owner's run are not counted.
     """
     day = datetime(2026, 9, 1, tzinfo=UTC)
     until = day + timedelta(days=3, hours=18)
-    first = await _run_at(db, store, day + timedelta(hours=10))
+    first = await _run_at(ledger_db, ledger_store, day + timedelta(hours=10))
     others = [
-        await _run_at(db, store, day + timedelta(days=1, hours=8)),
-        await _run_at(db, store, day + timedelta(days=1, hours=9)),
-        await _run_at(db, store, day + timedelta(days=2, hours=12)),
+        await _run_at(ledger_db, ledger_store, day + timedelta(days=1, hours=8)),
+        await _run_at(ledger_db, ledger_store, day + timedelta(days=1, hours=9)),
+        await _run_at(ledger_db, ledger_store, day + timedelta(days=2, hours=12)),
     ]
-    attempt_id = await _attempt(db, first, events=[("message", report("msg-first"))])
-    copy = await _run_at(db, store, day - timedelta(days=5))
-    async with db.acquire() as conn:
+    attempt_id = await _attempt(ledger_db, first, events=[("message", report("msg-first"))])
+    copy = await _run_at(ledger_db, ledger_store, day - timedelta(days=5))
+    async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET fork_source_job_id = $2 WHERE id = $1", copy["id"], first["id"]
         )
-    await _run_at(db, store, day - timedelta(days=9), user_id="owner-two")
-    await _run_at(db, store, until)
+    await _run_at(ledger_db, ledger_store, day - timedelta(days=9), user_id="owner-two")
+    await _run_at(ledger_db, ledger_store, until)
 
     async def batches(**changes) -> list[tuple[list[dict], list[dict]]]:
         arguments = {
@@ -509,7 +511,7 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(db, store):
             "deadline": time.monotonic() + 30,
             **changes,
         }
-        return [batch async for batch in store.admin_usage.batched_selection(**arguments)]
+        return [batch async for batch in ledger_store.admin_usage.batched_selection(**arguments)]
 
     read = await batches()
     assert [len(cohort) for cohort, _ in read] == [2, 2]

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
 
-import { GlobalSettingsCard, ServerSettingsPanel } from './HostSettings';
+import { GlobalSettingsCard, ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
 import { runnerHost } from '@/test/runnerHost';
 
 afterEach(cleanup);
@@ -169,4 +169,20 @@ describe('sandbox setting organization', () => {
       expect(onChange).toHaveBeenCalledWith('terminal_hard_ttl_s', 7200);
     },
   );
+});
+
+describe('ServerDefaultsNote', () => {
+  it('links to each Settings tab whose values every server shares', () => {
+    render(<ServerDefaultsNote />);
+    for (const [name, tab] of [
+      ['sandbox defaults', 'sandbox'],
+      ['agent versions', 'versions'],
+      ['CloudLab defaults', 'cloudlab'],
+    ]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        `/admin/settings?tab=${tab}`,
+      );
+    }
+  });
 });

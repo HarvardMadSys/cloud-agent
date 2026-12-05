@@ -251,6 +251,23 @@ or accept that for the length of the deployment. The table's lock is waited
 for at most five seconds, as above. The downgrade puts the column back, every
 group `quiescent`, and records its changes again.
 
+### Only the host handed a snapshot deletion may confirm it
+
+`0137_snapshot_deletion_host` adds a nullable `deletion_host` column to
+`agent_environment_snapshots`. It rewrites no row and holds the table's lock
+only for the catalog change. A retired environment snapshot waits in `deleting`
+until a host deletes its stored object and confirms. Until now any enrolled
+host's confirmation closed it, even for a deletion that host was never handed,
+which left the object stored and never tried again. Handing a deletion out now
+names the host and leases the deletion to it for 15 minutes, so no other host is
+handed it meanwhile, and only the named host's confirmation closes it; any other
+is answered 409 `snapshot_deletion_not_held`. A row already in `deleting` names
+no host, so a confirmation of it is answered 409 until a host is handed it
+again, and that host's confirmation closes it. The control plane being replaced
+neither reads nor writes the column and keeps serving; until its replacement
+serves, a confirmation it receives still closes a deletion, whichever host sends
+it. The downgrade drops the column, and any host may confirm again.
+
 ### Rows only an earlier release wrote are settled
 
 `0138_settle_older_release_rows` settles what only an earlier release left:
@@ -275,6 +292,24 @@ most five seconds for each of its locks on `agent_threads`, `agent_jobs` and
 `agent_mcp_connections`; on a timeout it changes nothing and can be applied
 again. The control plane being replaced keeps serving on it. The downgrade
 puts the dropped schema back, empty, and leaves the settled rows as they are.
+
+### An answer's conversation is told after its upload commits
+
+`0139_owner_wake_after_commit` changes `agent_notify_owner_change`, the
+function behind the job and conversation owner triggers. It now leaves out the
+one row that a transaction names in the setting
+`cloud_agent.owner_wake_after_commit`, which ends with that transaction. An
+upload that carries the main agent's answer moves its conversation's
+`updated_at`, and that notification went out from inside the upload: each
+answer's upload took Postgres's single notify lock at commit. The upload now
+names its conversation and tells the owner's tabs itself once it has
+committed: at once in its own process, and within 25 ms in any other. Every
+other writer of jobs and conversations names nothing and is notified as
+before. Only the function changes: no table is locked and no row is written.
+The control plane being replaced never names a row, so it keeps serving and
+notifying as before. The downgrade restores the function as
+`0101_notification_state_deltas` made it; this release serves on that schema
+too, where an answer's conversation is told twice.
 
 ## MCP servers must speak Streamable HTTP
 

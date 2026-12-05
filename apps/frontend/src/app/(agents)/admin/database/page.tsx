@@ -5,6 +5,7 @@ import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { DatabaseBackup } from './DatabaseBackup';
 import { DatabaseExplorer } from './DatabaseExplorer';
 import { PgAdminTools } from './PgAdminTools';
 
@@ -53,6 +54,7 @@ function DatabaseView() {
         <AdminNavigation current="database" />
         <DatabaseExplorer trackRequest={trackRequest} onDenied={onDenied} />
         <PgAdminTools trackRequest={trackRequest} onDenied={onDenied} />
+        <DatabaseBackup trackRequest={trackRequest} onDenied={onDenied} />
       </section>
     </div>
   );

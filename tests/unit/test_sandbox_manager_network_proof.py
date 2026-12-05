@@ -13,7 +13,7 @@ import time
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.unit.test_agent_sandbox_manager import _app, _SharedSupervisor
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
 
 @pytest.mark.asyncio
@@ -23,7 +23,7 @@ async def test_workspace_routes_leave_the_network_proof_to_admission(monkeypatch
     No route proves it a second time, and a command an operation spawns
     stands on its admission's proof rather than making another.
     """
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
     proofs: list[object] = []
     supervisor.workspace_backend.manager.require_network = lambda spec, **_kwargs: proofs.append(
         spec
@@ -39,7 +39,7 @@ async def test_workspace_routes_leave_the_network_proof_to_admission(monkeypatch
         "cloud_agent_host.manager_api.workspaces.read_retained_file",
         lambda *_args, **_kwargs: {"path": "", "kind": "directory", "entries": []},
     )
-    app = _app(supervisor)
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     before = time.monotonic()
     async with AsyncClient(

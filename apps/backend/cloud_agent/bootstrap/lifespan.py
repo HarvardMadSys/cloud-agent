@@ -344,6 +344,10 @@ async def _shutdown_lifespan(
     await _invoke(close_sandbox_manager_clients, errors)
     source_control = getattr(app.state, "source_control", None)
     if source_control is not None:
+        # A token rotation in flight may have spent its single-use refresh
+        # token, and needs the App's client and the pool to keep the new one.
+        # The loops that start them have stopped; the wait is bounded.
+        await _invoke(source_control.drain_token_rotations, errors)
         await _invoke(source_control.aclose, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
@@ -378,7 +382,10 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     import httpx
 
     from cloud_agent.accounts.config import refuse_retired_configuration
-    from cloud_agent.application.profiling_control import ProfilingControlService
+    from cloud_agent.application.profiling_control import (
+        PolicySnapshots,
+        ProfilingControlService,
+    )
     from cloud_agent.deployment.key_files import refuse_retired_settings_root
     from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
@@ -546,20 +553,25 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             profiling_worker = ProfilingPolicyWorker(service=profiling_service)
             app.state.profiling_policy_worker = profiling_worker
             _spawn(app, "profiling_policy_task", profiling_worker.run())
+            # Every host asks for the same configuration every few seconds; the
+            # asks that come within a second of one read share it.
+            app.state.host_policy_snapshots = PolicySnapshots()
             _spawn(app, "queue_monitor_task", monitor_queue(storage.host_pool))
             # One connection to Postgres answers what waits on a change: idle hosts
             # parked on the worker wait endpoint (a job was queued, requeued or
-            # ended), owners' event streams (their job stored an event or changed
-            # state), owners' change streams (one of their jobs, conversations,
-            # usage, queue or tool approvals changed), and this process's own
-            # usage workers. It also sends the outbox, so the events this
-            # process stores reach the streams of any other process too.
+            # ended, or an environment run was queued), owners' event streams
+            # (their job stored an event or changed state), owners' change streams
+            # (one of their jobs, conversations, usage, queue or tool approvals
+            # changed), and this process's own usage workers. It also sends the
+            # outbox, so the events this process stores reach the streams of any
+            # other process too.
             app.state.work_signal = WorkSignal()
             app.state.job_event_signal = JobEventSignal()
             app.state.owner_change_signal = OwnerChangeSignal()
             wakes.serve(
                 job_events=app.state.job_event_signal,
                 owner_changes=app.state.owner_change_signal,
+                work=app.state.work_signal,
             )
             _spawn(
                 app,
@@ -581,6 +593,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             # The relay listener roots no file or terminal request, so it has no
             # configuration to apply and nothing to collect.
             app.state.profiling_policy_worker = None
+            app.state.host_policy_snapshots = None
             app.state.work_signal = None
             app.state.job_event_signal = None
             app.state.owner_change_signal = None
@@ -600,8 +613,9 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         # including when a later setup step fails.
         entered = True
         # Each listener owns upstream sockets in its own process, even when it
-        # does not run the control plane's grant reaper or maintenance.
-        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage))
+        # does not run the control plane's grant reaper or maintenance, and
+        # reaps them; only the background one expires and applies approvals.
+        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage, background=background))
         # Created per process, but worker tasks remain lazy until a selected
         # file/terminal record is actually offered.
         local_measurement_writer = MeasurementWriter()

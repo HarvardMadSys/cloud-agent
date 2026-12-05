@@ -14,12 +14,11 @@ import time
 
 import pytest
 from fastapi import HTTPException
+from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
 from tests.unit.test_agent_sandbox_manager import (
     _finish_within,
     _listed_session,
-    _RunningTerminalProcess,
     _TerminalManager,
-    _TerminalProcess,
 )
 
 from cloud_agent_host.terminal_session import _TerminalSession
@@ -27,7 +26,7 @@ from cloud_agent_host.terminal_session import _TerminalSession
 
 def test_a_shortened_terminal_lifetime_closes_terminals_already_past_it():
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
-    process = _RunningTerminalProcess()
+    process = RunningTerminalProcess()
     session = _TerminalSession(
         terminal_id="term_old",
         process=process,
@@ -51,7 +50,7 @@ def test_a_shortened_terminal_lifetime_closes_terminals_already_past_it():
     assert process.killed
 
 
-class _SlowToKillTerminalProcess(_RunningTerminalProcess):
+class _SlowToKillTerminalProcess(RunningTerminalProcess):
     """A shell whose teardown waits to be released: a hangup, polling, then a kill."""
 
     def __init__(self) -> None:
@@ -79,7 +78,7 @@ def test_a_keystroke_never_waits_on_an_expired_terminals_teardown(tmp_path):
     a listing or an attach anywhere on the host.
     """
     terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
-    live = _started_session(terminals, "athr_source", _RunningTerminalProcess(), tmp_path)
+    live = _started_session(terminals, "athr_source", RunningTerminalProcess(), tmp_path)
     slow = _SlowToKillTerminalProcess()
     expired = _started_session(terminals, "athr_other", slow, tmp_path)
     expired.last_active_at -= 120
@@ -113,7 +112,7 @@ def test_a_keystroke_never_waits_on_an_expired_terminals_teardown(tmp_path):
 def test_a_terminal_whose_cleanup_failed_stays_listed_for_another_kill(tmp_path):
     """It still holds its process: hiding it would hide what a kill can retry."""
     terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
-    session = _listed_session(terminals, "athr_source", _TerminalProcess(), tmp_path)
+    session = _listed_session(terminals, "athr_source", RecordingTerminalProcess(), tmp_path)
     session.state = "cleanup_failed"
     session.last_active_at -= 120
 

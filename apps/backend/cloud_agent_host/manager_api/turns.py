@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import queue
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
-from fastapi.concurrency import iterate_in_threadpool
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, OutputPump, utf8_tail
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
@@ -201,9 +202,8 @@ def _turn_frames(
             try:
                 event = events.get(timeout=0.25)
             except queue.Empty:
-                # Hand the pulling thread back while the CLI is quiet:
-                # a response whose reader has gone can end only once
-                # the pull it is waiting on returns.
+                # Not a frame: while the CLI is quiet, this is where the
+                # thread pulling the frames learns that its stream ended.
                 yield ""
                 continue
             if event is None:
@@ -213,7 +213,14 @@ def _turn_frames(
                     "kind": "event",
                     "event_type": event.event_type,
                     "payload": event.payload,
-                    "raw_line": event.raw_line,
+                    # The runner keeps only a tail of the raw lines (its
+                    # ``TextTail``), so no line's bytes before its last
+                    # ``STDERR_TAIL_BYTES`` can reach it: they are not sent.
+                    "raw_line": (
+                        None
+                        if event.raw_line is None
+                        else utf8_tail(event.raw_line, STDERR_TAIL_BYTES)
+                    ),
                 }
             )
         result = turn.wait()
@@ -255,6 +262,108 @@ def _turn_frames(
                 boundary.closed = True
 
 
+_Fed = str | Exception | None
+
+
+class _TurnFeed:
+    """A turn's frames, pulled on a thread of their own and awaited on the event loop.
+
+    The frames block: on the CLI for up to a quarter of a second at a time,
+    and on the supervisor at the turn's end. Pulled through anyio's thread
+    pool, an idle turn held one of its forty tokens nearly all the time, and
+    every request that needed one, each request's token check among them,
+    queued behind the open streams. This thread hands each frame to the loop
+    instead, and an idle turn borrows nothing.
+
+    It pulls as the pool did, one frame each time the response asks for one,
+    so a turn computes no checkpoint, event or result ahead of its reader.
+    """
+
+    def __init__(self, frames: Generator[str, None, None]) -> None:
+        self._frames = frames
+        self._wanted = threading.Semaphore(0)
+        self._ended = threading.Event()
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    async def stream(self) -> AsyncIterator[str]:
+        """Each frame as the response asks for it; the thread starts at the first."""
+        loop = asyncio.get_running_loop()
+        fed: asyncio.Queue[_Fed] = asyncio.Queue()
+        with self._lock:
+            if self._ended.is_set():
+                return
+            self._thread = threading.Thread(
+                target=self._feed, args=(loop, fed), name="shared-turn-frames", daemon=True
+            )
+            self._thread.start()
+        try:
+            while True:
+                self._wanted.release()
+                item = await fed.get()
+                if item is None:
+                    return
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            # However the response stopped reading -- its reader went, its
+            # task was cancelled, or the frames ended -- the thread stops.
+            self._stop()
+
+    def end(self) -> None:
+        """Stop the thread and wait while it closes the frames; close unstarted ones here."""
+        with self._lock:
+            self._ended.set()
+            thread = self._thread
+        self._wanted.release()
+        if thread is None:
+            self._frames.close()
+        else:
+            thread.join()
+
+    def _stop(self) -> None:
+        self._ended.set()
+        self._wanted.release()
+
+    def _feed(self, loop: asyncio.AbstractEventLoop, fed: asyncio.Queue[_Fed]) -> None:
+        outcome: Exception | None = None
+        try:
+            while self._is_wanted():
+                frame = self._next_frame()
+                if frame is None:
+                    break
+                self._post(loop, fed, frame)
+        except Exception as exc:
+            outcome = exc
+        finally:
+            try:
+                # Closing frames left unfinished runs their own cleanup,
+                # which aborts a turn they started and did not close.
+                self._frames.close()
+            finally:
+                self._post(loop, fed, outcome)
+
+    def _is_wanted(self) -> bool:
+        self._wanted.acquire()
+        return not self._ended.is_set()
+
+    def _next_frame(self) -> str | None:
+        """The next frame, or None once the frames or the stream have ended."""
+        for frame in self._frames:
+            if frame:
+                return frame
+            if self._ended.is_set():
+                return None
+        return None
+
+    @staticmethod
+    def _post(loop: asyncio.AbstractEventLoop, fed: asyncio.Queue[_Fed], item: _Fed) -> None:
+        # A closed loop has no reader left to hand anything to.
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(fed.put_nowait, item)
+
+
 class TurnRoutes:
     """The one route that runs a prompt on a member's resident process."""
 
@@ -279,17 +388,13 @@ class TurnRoutes:
             raise supervisor_error(exc) from exc
 
         boundary = _TurnBoundary()
-        lines = _turn_frames(owner, thread_id, body.token, turn, boundary)
-
-        async def stream() -> AsyncIterator[str]:
-            async for line in iterate_in_threadpool(lines):
-                if line:
-                    yield line
+        feed = _TurnFeed(_turn_frames(owner, thread_id, body.token, turn, boundary))
 
         def end_stream() -> None:
-            # Closing the frames aborts a turn they started and did not
-            # close; a reader gone before they started leaves it to this.
-            lines.close()
+            # Ending the feed closes the frames, which aborts a turn they
+            # started and did not close; a reader gone before they started
+            # leaves it to this.
+            feed.end()
             if not boundary.closed:
                 with contextlib.suppress(Exception):
                     owner.abort_turn(thread_id, body.token, turn)
@@ -303,7 +408,7 @@ class TurnRoutes:
                 await endpoint_calls.run(end_stream)
 
         return _EndingStreamingResponse(
-            stream(),
+            feed.stream(),
             on_end=ended,
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},

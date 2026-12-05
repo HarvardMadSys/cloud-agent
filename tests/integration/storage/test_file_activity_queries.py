@@ -16,95 +16,13 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import UTC, datetime, timedelta
 
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_attempt_ledger import db as db
+from tests.support.file_activity import OTHER, OWNER, conversation
 
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-OWNER = "fa-owner"
-OTHER = "fa-other"
-
-_TEMPLATE: dict[str, str] = {}
-
-_CLONE_THREAD_SQL = """
-    INSERT INTO agent_threads
-    SELECT (jsonb_populate_record(NULL::agent_threads, to_jsonb(t) || jsonb_build_object(
-        'id', $2::text, 'user_id', $3::text, 'title', $4::text))).*
-    FROM agent_threads t WHERE t.id = $1
-"""
-
-_CLONE_JOB_SQL = """
-    INSERT INTO agent_jobs
-    SELECT (jsonb_populate_record(NULL::agent_jobs, to_jsonb(j) || jsonb_build_object(
-        'id', $2::text, 'thread_id', $3::text, 'user_id', $4::text, 'parent_job_id', $5::text,
-        'turn_no', $6::int, 'native_turn_no', $6::int, 'state', 'succeeded',
-        'task_prompt', $7::text, 'created_at', $8::timestamptz, 'current_attempt_id', NULL,
-        'runtime', $9::text, 'model', $10::text))).*
-    FROM agent_jobs j WHERE j.id = $1
-"""
-
-
-@pytest_asyncio.fixture
-async def store(db):
-    _TEMPLATE.clear()
-    return Storage(db)
-
-
-async def _template(db, store) -> tuple[str, str]:
-    if not _TEMPLATE:
-        job = await _create_job(store, user_id="fa-template")
-        _TEMPLATE.update(thread=job["thread_id"], job=job["id"])
-    return _TEMPLATE["thread"], _TEMPLATE["job"]
-
-
-async def conversation(
-    db, store, thread_id: str, *, user_id: str = OWNER, turns: int = 1
-) -> list[str]:
-    """One conversation with ``turns`` turns, each one finished attempt."""
-    template_thread, template_job = await _template(db, store)
-    base = datetime.now(UTC) - timedelta(hours=2)
-    job_ids: list[str] = []
-    async with db.acquire() as conn:
-        await conn.execute(
-            _CLONE_THREAD_SQL, template_thread, thread_id, user_id, f"Title {thread_id}"
-        )
-        parent = None
-        for turn in range(1, turns + 1):
-            job_id = f"{thread_id}-j{turn}"
-            at = base + timedelta(minutes=turn)
-            await conn.execute(
-                _CLONE_JOB_SQL,
-                template_job,
-                job_id,
-                thread_id,
-                user_id,
-                parent,
-                turn,
-                "p",
-                at,
-                "claude-code",
-                "m",
-            )
-            await conn.execute(
-                """
-                INSERT INTO agent_attempts (job_id, thread_id, attempt_no, lease_owner,
-                    lease_generation, lease_expires_at, status, started_at, finished_at)
-                VALUES ($1, $2, 1, 'fa-test', 1, NOW(), 'finished', $3, $3)
-                """,
-                job_id,
-                thread_id,
-                at,
-            )
-            parent = job_id
-            job_ids.append(job_id)
-    return job_ids
 
 
 async def events(db, job_id: str, rows: list[tuple[str, dict]]) -> None:
@@ -149,10 +67,10 @@ async def _view(store, job_id: str, **overrides):
     return await store.file_activity_queries.file_activity(**options)
 
 
-async def test_a_conversations_files_across_runtimes_and_turns(db, store):
-    [first, second] = await conversation(db, store, "fa_thread", turns=2)
+async def test_a_conversations_files_across_runtimes_and_turns(ledger_db, ledger_store):
+    [first, second] = await conversation(ledger_db, ledger_store, "fa_thread", turns=2)
     await events(
-        db,
+        ledger_db,
         first,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -170,7 +88,7 @@ async def test_a_conversations_files_across_runtimes_and_turns(db, store):
         ],
     )
     await events(
-        db,
+        ledger_db,
         second,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -181,7 +99,7 @@ async def test_a_conversations_files_across_runtimes_and_turns(db, store):
         ],
     )
 
-    view = await _view(store, second)
+    view = await _view(ledger_store, second)
     assert view is not None
     rows = {row.path: row for row in view.files}
     assert set(rows) == {
@@ -208,10 +126,10 @@ async def test_a_conversations_files_across_runtimes_and_turns(db, store):
     assert app.type_label == "TS"
 
 
-async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(db, store):
-    [job] = await conversation(db, store, "fa_statuses")
+async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_statuses")
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -222,7 +140,7 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(db, st
             result("r1"),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     row = view.files[0]
     assert row.path == "/workspace/a.ts"
@@ -230,7 +148,7 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(db, st
     assert (row.writes, row.reads) == (0, 1)
     assert (row.failed, row.not_recorded) == (1, 1)
     assert (view.totals.failed, view.totals.not_recorded) == (1, 1)
-    page = await store.file_activity_queries.file_operations(
+    page = await ledger_store.file_activity_queries.file_operations(
         job_id=job, user_id=OWNER, path=row.path, cursor=None, limit=50
     )
     assert page is not None
@@ -241,8 +159,8 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(db, st
     }
 
 
-async def test_multi_file_patch_add_delete_rename_and_duplicate_results(db, store):
-    [job] = await conversation(db, store, "fa_patch")
+async def test_multi_file_patch_add_delete_rename_and_duplicate_results(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_patch")
     patch = (
         "*** Begin Patch\n"
         "*** Add File: new.ts\n"
@@ -260,7 +178,7 @@ async def test_multi_file_patch_add_delete_rename_and_duplicate_results(db, stor
         "*** End Patch\n"
     )
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -270,7 +188,7 @@ async def test_multi_file_patch_add_delete_rename_and_duplicate_results(db, stor
             result("p1", "Success"),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     rows = {row.path: row for row in view.files}
     assert set(rows) == {
@@ -285,7 +203,7 @@ async def test_multi_file_patch_add_delete_rename_and_duplicate_results(db, stor
     assert rows["/workspace/old.ts"].removed_unknown_ops == 1
     assert rows["/workspace/moved.ts"].added == 1
     assert rows["/workspace/moved.ts"].removed == 1
-    page = await store.file_activity_queries.file_operations(
+    page = await ledger_store.file_activity_queries.file_operations(
         job_id=job, user_id=OWNER, path="/workspace/moved.ts", cursor=None, limit=10
     )
     assert page is not None
@@ -305,9 +223,9 @@ def _codex_notification(method: str, item: dict) -> tuple[str, dict]:
     )
 
 
-async def test_one_codex_item_announced_across_rows_counts_once(db, store):
+async def test_one_codex_item_announced_across_rows_counts_once(ledger_db, ledger_store):
     """item/started and item/completed are two rows for one native item."""
-    [job] = await conversation(db, store, "fa_codex_merge")
+    [job] = await conversation(ledger_db, ledger_store, "fa_codex_merge")
     item = {
         "id": "fc-merge",
         "type": "fileChange",
@@ -322,7 +240,7 @@ async def test_one_codex_item_announced_across_rows_counts_once(db, store):
         ],
     }
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -332,7 +250,7 @@ async def test_one_codex_item_announced_across_rows_counts_once(db, store):
             _codex_notification("item/completed", completed),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     rows = {row.path: row for row in view.files}
     assert set(rows) == {"/workspace/app/a.py"}
@@ -342,8 +260,8 @@ async def test_one_codex_item_announced_across_rows_counts_once(db, store):
     assert view.totals.pending == 0
 
 
-async def test_a_codex_change_without_a_diff_has_no_line_count(db, store):
-    [job] = await conversation(db, store, "fa_codex_no_diff")
+async def test_a_codex_change_without_a_diff_has_no_line_count(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_codex_no_diff")
     item = {
         "id": "fc-nodiff",
         "type": "fileChange",
@@ -351,14 +269,14 @@ async def test_a_codex_change_without_a_diff_has_no_line_count(db, store):
         "changes": [{"path": "app/b.py", "kind": {"type": "update"}}],
     }
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
             _codex_notification("item/completed", item),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     row = view.files[0]
     # Absent data stays unknown: not zero.
@@ -366,10 +284,10 @@ async def test_a_codex_change_without_a_diff_has_no_line_count(db, store):
     assert (row.added_unknown_ops, row.removed_unknown_ops) == (1, 1)
 
 
-async def test_a_multiedit_reads_its_pairs_from_the_real_projection(db, store):
-    [job] = await conversation(db, store, "fa_multiedit")
+async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_multiedit")
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/w"}),
@@ -385,7 +303,7 @@ async def test_a_multiedit_reads_its_pairs_from_the_real_projection(db, store):
             result("m1"),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     row = view.files[0]
     # 2 + 1 lines added, 1 + 2 removed, from the pairs the projection kept.
@@ -393,8 +311,8 @@ async def test_a_multiedit_reads_its_pairs_from_the_real_projection(db, store):
     assert (row.added_unknown_ops, row.removed_unknown_ops) == (0, 0)
 
 
-async def test_codex_file_change_notifications_are_read_from_raw_rows(db, store):
-    [job] = await conversation(db, store, "fa_codex")
+async def test_codex_file_change_notifications_are_read_from_raw_rows(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_codex")
     notification = {
         "method": "item/completed",
         "params": {
@@ -414,7 +332,7 @@ async def test_codex_file_change_notifications_are_read_from_raw_rows(db, store)
         },
     }
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -428,7 +346,7 @@ async def test_codex_file_change_notifications_are_read_from_raw_rows(db, store)
             ),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     rows = {row.path: row for row in view.files}
     assert rows["/workspace/src/a.py"].writes == 1
@@ -441,10 +359,10 @@ async def test_codex_file_change_notifications_are_read_from_raw_rows(db, store)
     assert rows["/workspace/src/gone.py"].removed_unknown_ops == 1
 
 
-async def test_relative_paths_need_the_attempts_own_cwd(db, store):
-    [first, second] = await conversation(db, store, "fa_cwd", turns=2)
+async def test_relative_paths_need_the_attempts_own_cwd(ledger_db, ledger_store):
+    [first, second] = await conversation(ledger_db, ledger_store, "fa_cwd", turns=2)
     await events(
-        db,
+        ledger_db,
         first,
         [
             ("lifecycle", {"phase": "started", "cwd": "/one"}),
@@ -453,7 +371,7 @@ async def test_relative_paths_need_the_attempts_own_cwd(db, store):
         ],
     )
     await events(
-        db,
+        ledger_db,
         second,
         [
             # No cwd recorded: the relative path must stay relative.
@@ -463,7 +381,7 @@ async def test_relative_paths_need_the_attempts_own_cwd(db, store):
             result("c"),
         ],
     )
-    view = await _view(store, second)
+    view = await _view(ledger_store, second)
     assert view is not None
     rows = {row.path: row for row in view.files}
     assert set(rows) == {"/one/shared.ts", "shared.ts"}
@@ -472,25 +390,25 @@ async def test_relative_paths_need_the_attempts_own_cwd(db, store):
     assert rows["shared.ts"].path == "shared.ts"
 
 
-async def test_ownership_and_deleted_conversations_read_as_absent(db, store):
-    [mine] = await conversation(db, store, "fa_mine")
-    [theirs] = await conversation(db, store, "fa_theirs", user_id=OTHER)
-    await events(db, mine, [call("Read", "a", file_path="a.ts"), result("a")])
-    await events(db, theirs, [call("Read", "b", file_path="b.ts"), result("b")])
+async def test_ownership_and_deleted_conversations_read_as_absent(ledger_db, ledger_store):
+    [mine] = await conversation(ledger_db, ledger_store, "fa_mine")
+    [theirs] = await conversation(ledger_db, ledger_store, "fa_theirs", user_id=OTHER)
+    await events(ledger_db, mine, [call("Read", "a", file_path="a.ts"), result("a")])
+    await events(ledger_db, theirs, [call("Read", "b", file_path="b.ts"), result("b")])
 
-    assert await _view(store, theirs, user_id=OWNER) is None
-    assert await _view(store, mine, user_id=OTHER) is None
-    assert await _view(store, mine) is not None
+    assert await _view(ledger_store, theirs, user_id=OWNER) is None
+    assert await _view(ledger_store, mine, user_id=OTHER) is None
+    assert await _view(ledger_store, mine) is not None
 
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_threads SET deleted_at = NOW() WHERE id = 'fa_mine'")
-    assert await _view(store, mine) is None
+    assert await _view(ledger_store, mine) is None
 
 
-async def test_sort_filter_search_and_cursor_consistency(db, store):
-    [job] = await conversation(db, store, "fa_sort")
+async def test_sort_filter_search_and_cursor_consistency(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_sort")
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/w"}),
@@ -504,21 +422,21 @@ async def test_sort_filter_search_and_cursor_consistency(db, store):
             result("e1"),
         ],
     )
-    by_active = await _view(store, job, sort="active")
+    by_active = await _view(ledger_store, job, sort="active")
     assert by_active is not None
     # alpha has two operations; zed and zeta tie at one, so the path orders them.
     assert [row.path for row in by_active.files] == ["/w/alpha.ts", "/w/zed.ts", "/w/zeta.ts"]
-    by_lines = await _view(store, job, sort="lines")
+    by_lines = await _view(ledger_store, job, sort="lines")
     assert by_lines is not None
     assert [row.path for row in by_lines.files] == ["/w/alpha.ts", "/w/zed.ts", "/w/zeta.ts"]
-    by_path = await _view(store, job, sort="path")
+    by_path = await _view(ledger_store, job, sort="path")
     assert by_path is not None
     assert [row.path for row in by_path.files] == ["/w/alpha.ts", "/w/zed.ts", "/w/zeta.ts"]
-    by_name = await _view(store, job, sort="name")
+    by_name = await _view(ledger_store, job, sort="name")
     assert by_name is not None
     assert [row.name for row in by_name.files] == ["alpha.ts", "zed.ts", "zeta.ts"]
 
-    written = await _view(store, job, filter_key="written")
+    written = await _view(ledger_store, job, filter_key="written")
     assert written is not None
     # Written means a recorded write or edit, so an edited file belongs here.
     assert [row.path for row in written.files] == ["/w/alpha.ts", "/w/zed.ts"]
@@ -527,34 +445,34 @@ async def test_sort_filter_search_and_cursor_consistency(db, store):
     assert written.filter_counts["searched"] == 0
     assert written.totals.files == 3
 
-    searched = await _view(store, job, q="zed")
+    searched = await _view(ledger_store, job, q="zed")
     assert searched is not None
     assert [row.path for row in searched.files] == ["/w/zed.ts"]
     assert searched.totals.files == 1
 
     # A page at a time never repeats or skips a file.
-    first = await _view(store, job, sort="path", limit=2)
+    first = await _view(ledger_store, job, sort="path", limit=2)
     assert first is not None
     assert len(first.files) == 2 and first.has_more is True
-    rest = await _view(store, job, sort="path", limit=2, cursor=first.next_cursor)
+    rest = await _view(ledger_store, job, sort="path", limit=2, cursor=first.next_cursor)
     assert rest is not None
     assert [row.path for row in rest.files] == ["/w/zeta.ts"]
     assert rest.has_more is False
 
 
-async def test_cursor_from_another_list_is_refused(db, store):
-    [job] = await conversation(db, store, "fa_cursor")
-    await events(db, job, [call("Read", "a", file_path="a.ts"), result("a")])
-    page = await _view(store, job, sort="path", limit=1)
+async def test_cursor_from_another_list_is_refused(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_cursor")
+    await events(ledger_db, job, [call("Read", "a", file_path="a.ts"), result("a")])
+    page = await _view(ledger_store, job, sort="path", limit=1)
     assert page is not None
     with pytest.raises(ValueError, match="cursor"):
-        await _view(store, job, sort="active", limit=1, cursor="not-a-cursor")
+        await _view(ledger_store, job, sort="active", limit=1, cursor="not-a-cursor")
 
 
-async def test_search_scope_is_unknown_not_assumed(db, store):
-    [job] = await conversation(db, store, "fa_search")
+async def test_search_scope_is_unknown_not_assumed(ledger_db, ledger_store):
+    [job] = await conversation(ledger_db, ledger_store, "fa_search")
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/w"}),
@@ -569,14 +487,14 @@ async def test_search_scope_is_unknown_not_assumed(db, store):
             result("s3", "src/b.ts:2:y"),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     assert view.totals.search_unknown_scope == 2
     assert [row.path for row in view.files] == ["/w/src/b.ts"]
     assert view.files[0].searches == 1
 
 
-async def test_large_history_scan_is_bounded_and_says_so(db, store, monkeypatch):
+async def test_large_history_scan_is_bounded_and_says_so(ledger_db, ledger_store, monkeypatch):
     # This is about how much a scan reads and reports, not how fast. Locally it
     # takes about 2.5 s of the 8 s deadline; a busy CI database ran past it.
     # The deadline's own behaviour is tested with a small one, below.
@@ -584,13 +502,13 @@ async def test_large_history_scan_is_bounded_and_says_so(db, store, monkeypatch)
     monkeypatch.setattr(
         "cloud_agent.storage.repositories.file_activity.STATEMENT_TIMEOUT_MS", 60_000
     )
-    [job] = await conversation(db, store, "fa_large")
+    [job] = await conversation(ledger_db, ledger_store, "fa_large")
     rows: list[tuple[str, dict]] = [("lifecycle", {"phase": "started", "cwd": "/w"})]
     for index in range(2_000):
         rows.append(call("Read", f"c{index}", file_path=f"f{index}.ts"))
         rows.append(result(f"c{index}"))
-    await events(db, job, rows)
-    view = await _view(store, job)
+    await events(ledger_db, job, rows)
+    view = await _view(ledger_store, job)
     assert view is not None
     # A 4,000-row history is one bounded scan and reports its own size; the
     # cap's behaviour is unit-tested without a database.
@@ -602,21 +520,23 @@ async def test_large_history_scan_is_bounded_and_says_so(db, store, monkeypatch)
     assert view.has_more is True
 
 
-async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(db, store, monkeypatch):
+async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(
+    ledger_db, ledger_store, monkeypatch
+):
     """The bound retains recent activity, and coverage reports the window.
 
     The cap is lowered for this test so a real ledger crosses it; the scanned
     window must still hold the newest operations, the newest turn's cwd must
     still resolve its relative paths, and coverage must say it was capped.
     """
-    [job] = await conversation(db, store, "fa_cap")
+    [job] = await conversation(ledger_db, ledger_store, "fa_cap")
     rows: list[tuple[str, dict]] = [("lifecycle", {"phase": "started", "cwd": "/workspace"})]
     for index in range(40):
         rows.append(call("Read", f"cap-{index}", file_path=f"file_{index:02d}.py"))
         rows.append(result(f"cap-{index}"))
-    await events(db, job, rows)
+    await events(ledger_db, job, rows)
     monkeypatch.setattr("cloud_agent.storage.repositories.file_activity.MAX_SCAN_EVENTS", 20)
-    view = await _view(store, job, sort="latest")
+    view = await _view(ledger_store, job, sort="latest")
     assert view is not None
     assert view.coverage.events_capped is True
     assert view.coverage.events_scanned <= 20
@@ -656,7 +576,9 @@ async def _read_result(db, store, thread: str, content: str) -> tuple[int, int]:
     return row.images, row.reads
 
 
-async def test_a_root_content_block_with_source_first_and_huge_data_is_an_image(db, store):
+async def test_a_root_content_block_with_source_first_and_huge_data_is_an_image(
+    ledger_db, ledger_store
+):
     """A base64 body larger than any transport bound still counts.
 
     ``source``/``data`` precede ``type`` and the payload is 120 kB, so a prefix
@@ -665,40 +587,40 @@ async def test_a_root_content_block_with_source_first_and_huge_data_is_an_image(
     content = json.dumps(
         {"source": {"media_type": "image/png", "data": "A" * 120_000}, "type": "image"}
     )
-    assert await _read_result(db, store, "fa_img_root", content) == (1, 0)
+    assert await _read_result(ledger_db, ledger_store, "fa_img_root", content) == (1, 0)
 
 
-async def test_a_text_then_image_block_list_is_an_image(db, store):
+async def test_a_text_then_image_block_list_is_an_image(ledger_db, ledger_store):
     content = json.dumps(
         [
             {"type": "text", "text": "Here is the screenshot."},
             {"source": {"media_type": "image/png", "data": "B" * 120_000}, "type": "image"},
         ]
     )
-    assert await _read_result(db, store, "fa_img_list", content) == (1, 0)
+    assert await _read_result(ledger_db, ledger_store, "fa_img_list", content) == (1, 0)
 
 
-async def test_a_nested_schema_that_describes_an_image_is_not_an_image(db, store):
+async def test_a_nested_schema_that_describes_an_image_is_not_an_image(ledger_db, ledger_store):
     """A root block of type ``text`` whose nested value mentions an image."""
     content = json.dumps(
         {"type": "text", "schema": {"type": "image", "source": {"media_type": "image/png"}}}
     )
-    assert await _read_result(db, store, "fa_img_nested", content) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_img_nested", content) == (0, 1)
 
 
-async def test_invalid_json_that_starts_like_an_image_is_not_an_image(db, store):
+async def test_invalid_json_that_starts_like_an_image_is_not_an_image(ledger_db, ledger_store):
     content = '{"type":"image" broken'
-    assert await _read_result(db, store, "fa_img_broken", content) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_img_broken", content) == (0, 1)
 
 
-async def test_source_text_describing_an_image_block_is_a_read(db, store):
+async def test_source_text_describing_an_image_block_is_a_read(ledger_db, ledger_store):
     content = 'const block = {"type": "image", "source": {"media_type": "image/png"}};\n'
-    assert await _read_result(db, store, "fa_img_source", content) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_img_source", content) == (0, 1)
 
 
-async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(db, store):
+async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(ledger_db, ledger_store):
     """A clipped started/completed pair is one item, and a failed one stays failed."""
-    [job] = await conversation(db, store, "fa_clipped_codex")
+    [job] = await conversation(ledger_db, ledger_store, "fa_clipped_codex")
 
     def change_list() -> list[dict]:
         return [
@@ -736,7 +658,7 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(db, store
             "padding": "x" * 90_000,
         },
     }
-    async with db.acquire() as conn:
+    async with ledger_db.acquire() as conn:
         attempt_id, start = await conn.fetchrow(
             "SELECT a.id, COALESCE(MAX(e.seq), 0) FROM agent_attempts a"
             " LEFT JOIN agent_job_events e ON e.attempt_id = a.id"
@@ -761,7 +683,7 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(db, store
                 kind,
                 json.dumps(payload),
             )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     # One item, so one operation, and its failed outcome is not read as success.
     assert view.totals.operations == 1
@@ -770,8 +692,10 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(db, store
     assert view.totals.unknown_path_operations == 1
 
 
-async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(db, store):
-    [job] = await conversation(db, store, "fa_empty_codex")
+async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
+    ledger_db, ledger_store
+):
+    [job] = await conversation(ledger_db, ledger_store, "fa_empty_codex")
     notification = {
         "method": "item/completed",
         "params": {
@@ -779,7 +703,7 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(d
         },
     }
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -793,16 +717,16 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(d
             ),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     # An explicit empty change list records no file operation, and invents none.
     assert view.totals.operations == 0
     assert view.totals.files == 0
 
 
-async def test_an_image_block_with_source_first_and_a_text_block_counts(db, store):
+async def test_an_image_block_with_source_first_and_a_text_block_counts(ledger_db, ledger_store):
     """Key order and a leading text block must not hide a real image block."""
-    [job] = await conversation(db, store, "fa_image_order")
+    [job] = await conversation(ledger_db, ledger_store, "fa_image_order")
     big = json.dumps(
         [
             {"type": "text", "text": "Here is the screenshot."},
@@ -813,7 +737,7 @@ async def test_an_image_block_with_source_first_and_a_text_block_counts(db, stor
         ]
     )
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -821,16 +745,18 @@ async def test_an_image_block_with_source_first_and_a_text_block_counts(db, stor
             result("img-order", big),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     assert (view.files[0].images, view.files[0].reads) == (1, 0)
 
 
-async def test_source_text_that_mentions_an_image_block_is_not_image_activity(db, store):
-    [job] = await conversation(db, store, "fa_image_source")
+async def test_source_text_that_mentions_an_image_block_is_not_image_activity(
+    ledger_db, ledger_store
+):
+    [job] = await conversation(ledger_db, ledger_store, "fa_image_source")
     source = 'const block = {"type": "image", "source": {"media_type": "image/png"}};\n'
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
@@ -838,12 +764,14 @@ async def test_source_text_that_mentions_an_image_block_is_not_image_activity(db
             result("src-1", source),
         ],
     )
-    view = await _view(store, job)
+    view = await _view(ledger_store, job)
     assert view is not None
     assert (view.files[0].images, view.files[0].reads) == (0, 1)
 
 
-async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(db, store):
+async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
+    ledger_db, ledger_store
+):
     """A read that cannot acquire a connection is cancelled by its deadline.
 
     A pool of one connection is built for this case and that connection is
@@ -853,9 +781,9 @@ async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(db
     """
     import asyncpg
 
-    [job] = await conversation(db, store, "fa_blocked")
+    [job] = await conversation(ledger_db, ledger_store, "fa_blocked")
     await events(
-        db,
+        ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/w"}),
@@ -905,7 +833,7 @@ async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(db
         await small.close()
 
 
-async def test_a_text_block_with_escaped_quotes_before_a_big_image_counts(db, store):
+async def test_a_text_block_with_escaped_quotes_before_a_big_image_counts(ledger_db, ledger_store):
     """A valid block keeps valid JSON after the skeleton replaces its text."""
     content = json.dumps(
         [
@@ -913,18 +841,18 @@ async def test_a_text_block_with_escaped_quotes_before_a_big_image_counts(db, st
             {"type": "image", "source": {"media_type": "image/png", "data": "C" * 120_000}},
         ]
     )
-    assert await _read_result(db, store, "fa_escaped_ok", content) == (1, 0)
+    assert await _read_result(ledger_db, ledger_store, "fa_escaped_ok", content) == (1, 0)
 
 
-async def test_source_text_with_escaped_json_looking_content_is_a_read(db, store):
+async def test_source_text_with_escaped_json_looking_content_is_a_read(ledger_db, ledger_store):
     content = 'const s = "{\\"type\\": \\"image\\"}";\n'
-    assert await _read_result(db, store, "fa_escaped_src", content) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_escaped_src", content) == (0, 1)
 
 
-async def test_a_raw_control_character_in_image_data_keeps_it_invalid(db, store):
+async def test_a_raw_control_character_in_image_data_keeps_it_invalid(ledger_db, ledger_store):
     """A raw newline inside a JSON string is invalid JSON, so nothing counts."""
     content = '{"type":"image","source":{"media_type":"image/png","data":"AA\nBB"}}'
-    assert await _read_result(db, store, "fa_control", content) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_control", content) == (0, 1)
 
 
 @pytest.mark.parametrize(
@@ -937,14 +865,16 @@ async def test_a_raw_control_character_in_image_data_keeps_it_invalid(db, store)
     ],
     ids=["invalid-escape", "invalid-unicode-escape"],
 )
-async def test_an_invalid_json_escape_in_image_data_keeps_it_invalid(db, store, escaped):
-    assert await _read_result(db, store, "fa_bad_escape", escaped) == (0, 1)
+async def test_an_invalid_json_escape_in_image_data_keeps_it_invalid(
+    ledger_db, ledger_store, escaped
+):
+    assert await _read_result(ledger_db, ledger_store, "fa_bad_escape", escaped) == (0, 1)
 
 
-async def test_a_valid_unicode_escape_before_a_big_image_still_counts(db, store):
+async def test_a_valid_unicode_escape_before_a_big_image_still_counts(ledger_db, ledger_store):
     """A well-formed \\u escape is part of a valid JSON string, not a defect."""
     content = (
         '[{"type":"text","text":"A\\u0041 and \\u4e2d\\u6587 before the shot."},'
         '{"type":"image","source":{"media_type":"image/png","data":"' + "D" * 120_000 + '"}}]'
     )
-    assert await _read_result(db, store, "fa_unicode_ok", content) == (1, 0)
+    assert await _read_result(ledger_db, ledger_store, "fa_unicode_ok", content) == (1, 0)

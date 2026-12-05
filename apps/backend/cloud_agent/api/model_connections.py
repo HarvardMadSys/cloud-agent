@@ -299,9 +299,10 @@ class RefreshedConnectionView(ModelConnectionView):
     """A connection as a refresh of its reasoning levels left it.
 
     ``kept_previous_efforts`` is true when a model listing the provider
-    answered at an earlier read could not be read this time, so the levels it
-    declared then were kept for its APIs; false when every listing was read,
-    or when the one that failed could not be read before either.
+    answered at an earlier read could not be read this time, so what it said
+    then was kept for its APIs: the levels it declared, or that it declared
+    none or did not list the model. False when every listing was read, or
+    when the one that failed could not be read before either.
     """
 
     kept_previous_efforts: bool = False
@@ -751,11 +752,29 @@ async def discover_for_form(
     )
 
 
+#: What a verified commit compares besides the connection being live
+#: (``commit_verified_update``): a new key or Base URL and a disable raise a
+#: revision; a model edit raises none, so the list and its facts count too.
+_GUARDED_COLUMNS = ("credential_revision", "config_revision", "models", "model_checks")
+
+
+async def _require_unchanged(store: _Storage, user_id: str, row: dict[str, Any]) -> None:
+    """Refuse as a guarded commit would once the connection moved on from ``row``.
+
+    404 once it is deleted, 409 once it changed: an answer about ``row`` would
+    speak of a key, models or a connection that are no longer this one's.
+    """
+    live = await _live(store, user_id, row["id"])
+    if any(live[column] != row[column] for column in _GUARDED_COLUMNS):
+        raise _changed()
+
+
 def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPException:
     """Why a refresh that could read neither listing wrote nothing, and what helps.
 
     ``stored`` is the check entries the refresh read for, which say which
-    listing answered this key here before.
+    listing answered this key here before. "Try again later" only when a
+    listing failed in a way that may pass: each retry spends an hourly check.
     """
     if read.key_refused(stored):
         return _refused(
@@ -763,6 +782,13 @@ def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPEx
             "model_connection_key_refused",
             "The provider refused this connection's key. Nothing was changed; update the "
             "key to read the reasoning levels again.",
+        )
+    if read.lasting():
+        return _refused(
+            422,
+            "model_connection_listing_unusable",
+            "The provider's model list cannot be read at this Base URL. Nothing was "
+            "changed; trying again will not help.",
         )
     return _refused(
         422,
@@ -787,13 +813,19 @@ async def refresh_efforts(
     listing that cannot be read changes nothing it describes: its APIs keep
     the facts last read, and ``kept_previous_efforts`` says so when that
     listing was read before. When neither listing can be read, nothing is
-    written and the check is spent: 422 ``model_connection_key_refused`` when
-    the provider refused the key, from both listings (401 or 403) or with a
-    401 from one that answered it before, which a new key fixes and a retry
-    does not, and
-    ``model_connection_listing_unavailable`` otherwise. Nothing else
-    changes and no running process is closed: a turn re-checks its level when
-    it is claimed.
+    written and the check is spent. A connection deleted or changed meanwhile
+    answers 404 or 409, as for a write. Otherwise it answers 422:
+    ``model_connection_key_refused`` when the provider refused the key, from
+    both listings (401 or 403) or with a 401 from one that answered it before,
+    which a new key fixes and a retry does not;
+    ``model_connection_listing_unusable`` when each listing failed in a way a
+    retry repeats (no listing, a refusal, a redirect, an address that cannot
+    be used, a rejected request, an answer too large);
+    and ``model_connection_listing_unavailable`` when one failed in a way
+    that may pass (a timeout, a 5xx, a rate limit, an unexpected status, or
+    an answer that is not a model list, as some gateways send a passing error
+    with a 200), which a later retry may cure. Nothing else changes and no running process
+    is closed: a turn re-checks its level when it is claimed.
     """
     _require_enabled()
     store = require_store(store)
@@ -820,6 +852,8 @@ async def refresh_efforts(
     )
     refreshed = refreshed_efforts(current, read.facts)
     if refreshed is None:
+        # No commit guards this answer, so check what it would have.
+        await _require_unchanged(store, user_id, row)
         raise _nothing_read(read, current)
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id,

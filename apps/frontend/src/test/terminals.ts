@@ -14,3 +14,16 @@ export function terminalListing(
 ): AgentTerminalListApi {
   return { terminals, max_sessions: 4, max_input_bytes: TERMINAL_INPUT_LIMIT, ...limits };
 }
+
+/** A running shell in the workspace, as the control plane lists it. */
+export function terminal(id: string, shell = 'zsh'): AgentTerminalApi {
+  return {
+    id,
+    shell,
+    state: 'running',
+    cwd: '/workspace',
+    rows: 24,
+    cols: 80,
+    last_seq: 0,
+  };
+}

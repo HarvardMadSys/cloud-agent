@@ -306,9 +306,9 @@ describe('AdminHostsPage', () => {
     const location = within(servers).getByLabelText('New sandbox location');
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
     const server = await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings?tab=sandbox',
     );
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
@@ -1742,9 +1742,9 @@ describe('runtime settings', () => {
     await openPanel();
 
     const panel = screen.getByRole('region', { name: 'Sandbox settings for runner-a' });
-    expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    expect(within(panel).getByRole('link', { name: 'Settings › Sandbox' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings?tab=sandbox',
     );
     expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
     const timeout = within(panel)

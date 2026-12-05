@@ -9,6 +9,10 @@ export const accountsEn = {
   'common.loading': 'Loading…',
   'common.retry': 'Retry',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
+  // A failure that came with no words of its own, where nothing more is known.
+  'common.failed': 'Something went wrong. Try again.',
+  // A request that got no answer at all: the reader can check their connection.
+  'common.networkError': 'Network error. Please check your connection.',
 
   'account.login': 'Sign in',
   'signup.stepAccount': 'Account',

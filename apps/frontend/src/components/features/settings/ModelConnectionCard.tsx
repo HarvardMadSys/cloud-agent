@@ -6,6 +6,7 @@ import {
   deleteModelConnection,
   KEY_REFUSED,
   LISTING_UNAVAILABLE,
+  LISTING_UNUSABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type ModelConnection,
@@ -29,17 +30,20 @@ type CardError =
   | 'connections.error'
   | 'connections.refreshEffortsFailed'
   | 'connections.refreshEffortsUnreadable'
+  | 'connections.refreshEffortsUnusable'
   | 'connections.refreshEffortsKeyRefused';
 
 /**
  * What a failed refresh says. When the provider's model list could not be
  * read, the server keeps the levels it had: neither "updated" nor "the same"
  * would be true. When it refused the key, trying again later cannot help, and
- * a new key is read when it is saved.
+ * a new key is read when it is saved; nor can it when the list cannot be read
+ * at this Base URL at all, and each retry would spend a check.
  */
 function refreshFailure(cause: unknown): CardError {
   if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
   if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
+  if (cause.code === LISTING_UNUSABLE) return 'connections.refreshEffortsUnusable';
   if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
   return 'connections.refreshEffortsFailed';
 }
@@ -50,19 +54,24 @@ export interface Refreshed {
   message:
     | 'connections.refreshEffortsChanged'
     | 'connections.refreshEffortsSame'
-    | 'connections.refreshEffortsKept';
+    | 'connections.refreshEffortsKept'
+    | 'connections.refreshEffortsChangedKept';
 }
 
 /**
  * What a refresh says it found. When a model list the provider answered
- * before could not be read, its levels were kept: "updated" or "the same"
- * would speak for a list that was not read.
+ * before could not be read, what was last read from it was kept, levels or
+ * none: "the same" would speak for a list that was not read, so the card says
+ * it was kept, and that levels were updated when the list that was read
+ * changed any. The model line joins every API's levels, so a level one API
+ * no longer declares may not show there.
  */
 function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
-  if (after.kept_previous_efforts) return 'connections.refreshEffortsKept';
-  return sameEfforts(before, after)
-    ? 'connections.refreshEffortsSame'
-    : 'connections.refreshEffortsChanged';
+  const same = sameEfforts(before, after);
+  if (after.kept_previous_efforts) {
+    return same ? 'connections.refreshEffortsKept' : 'connections.refreshEffortsChangedKept';
+  }
+  return same ? 'connections.refreshEffortsSame' : 'connections.refreshEffortsChanged';
 }
 
 export function ModelConnectionCard({

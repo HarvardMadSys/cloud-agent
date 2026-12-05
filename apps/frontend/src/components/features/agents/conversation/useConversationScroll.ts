@@ -425,7 +425,7 @@ export function useConversationScroll({
     (force: boolean) => {
       const target = containerElement.current;
       if (!target || !activeRef.current) return;
-      if (force) geometryStaleRef.current = true;
+      if (force) geometryStaleRef.current = true; // Means "mark stale", not "measure now".
 
       const occlusion = measureComposerOcclusion(target);
       const readingHeight = Math.max(0, target.clientHeight - occlusion);

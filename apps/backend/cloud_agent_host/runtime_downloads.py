@@ -13,17 +13,22 @@ capability dropped, and only the first has a network:
 
 1. **Fetch.** ``npm install --ignore-scripts``: npm — part of the reviewed
    image — downloads and unpacks the package and its dependencies, checking
-   each against the registry's integrity hash, and runs nothing else. ``--before``
-   pins dependency resolution to the moment the admin asked, so every host
-   installs the same tree.
+   each against the registry's integrity hash, and runs nothing else: a script
+   npm would run all the same, as it does a git dependency's ``prepare``, fails
+   the fetch instead (``_FETCH``). On Docker's default bridge the fetch runs
+   under the sandboxes' runtime, as the steps after it do. A network a host
+   names for it may be one a Kata guest cannot use, so on one it runs on
+   Docker's default runtime, as it can with no package code in it.
+   ``--before`` pins dependency resolution to the moment the admin asked, so
+   every host installs the same tree.
 2. **Install scripts, offline.** ``npm rebuild`` runs the packages' own install
    scripts (Claude Code's puts its native binary in place) with no network,
-   then the binary must report exactly the version asked for. The finished
-   tree is copied onto a fresh container of the sandbox image, so the image
-   kept is one layer holding the tree once, not the fetch and the scripts'
-   changes stacked.
+   under the sandboxes' runtime, then the binary must report exactly the
+   version asked for. The finished tree is copied onto a fresh container of
+   the sandbox image, so the image kept is one layer holding the tree once,
+   not the fetch and the scripts' changes stacked.
 3. **Check.** One real turn through this release's driver against a model on
-   loopback (``runtime_probe``).
+   loopback (``runtime_probe``), under the sandboxes' runtime too.
 4. **Keep.** Only a version that passed is tagged where hosts look for it.
 
 The sandbox image's own ``docker build`` runs those install scripts as root
@@ -60,7 +65,13 @@ from cloud_agent_host.runtime_images import (
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ProbeResult, probe_runtime
+from cloud_agent_host.runtime_probe import (
+    ContainerBounds,
+    ProbeResult,
+    probe_runtime,
+    sandbox_bounds,
+)
+from cloud_agent_host.service.local_settings import sandbox_resource_setting
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
@@ -74,7 +85,7 @@ from cloud_agent_shared.runtime_downloads import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from cloud_agent_host.runtime_images import RuntimeImage
 
@@ -83,6 +94,9 @@ logger = logging.getLogger(__name__)
 #: The Docker network the fetch step runs on: it needs the registry and
 #: nothing else. Docker's default bridge unless a host names another.
 ENV_RUNTIME_DOWNLOAD_NETWORK = "AGENT_RUNTIME_DOWNLOAD_NETWORK"
+#: Docker's default bridge, which a Kata guest can use: the one network the
+#: fetch keeps the sandboxes' runtime on.
+DEFAULT_DOWNLOAD_NETWORK = "bridge"
 #: The npm registry to download from; empty is the public one.
 ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 
@@ -116,15 +130,16 @@ _PROGRESS_SCRIPTS = 55
 _PROGRESS_CHECK = 75
 _PROGRESS_DONE = 100
 
+#: ``--ignore-scripts`` skips the packages' lifecycle scripts, but npm (10, as
+#: the image ships it) still runs a git dependency's ``prepare``, both while it
+#: packs the clone and in the install it starts there. Every script npm runs
+#: goes through its script shell, so with ``/bin/false`` as that shell such a
+#: script fails the fetch rather than run in it.
 _FETCH = (
-    'set -e; npm install --global --prefix "$1" --ignore-scripts --no-audit --no-fund '
-    '--before "$2" "$3"; rm -rf /tmp/npm-cache'
+    'set -e; npm install --global --prefix "$1" --ignore-scripts --script-shell=/bin/false '
+    '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
-#: What an install container may use. Its scripts are a package's and its
-#: dependencies' code, so it gets a sandbox's bounds, not the host's.
-_INSTALL_MEMORY = "4g"
-_INSTALL_CPUS = "2"
 
 
 class _StepError(Exception):
@@ -157,6 +172,8 @@ class RuntimeDownloads:
     runs on a thread of its own, one version at a time, so a long fetch never
     delays a beat. ``on_change`` is called when a report changes, or a version
     is removed, so the heartbeat can carry it now rather than an interval later.
+    ``sandbox_settings`` reads the settings this host's next sandbox is sized
+    by; without it, the host's own values (its environment, or the defaults).
     """
 
     def __init__(
@@ -166,9 +183,10 @@ class RuntimeDownloads:
         image: str,
         namespace: str,
         image_menu: Callable[[], dict[str, list[str]]],
-        network: str = "bridge",
+        network: str = DEFAULT_DOWNLOAD_NETWORK,
         registry: str | None = None,
         container_runtime: str | None = None,
+        sandbox_settings: Callable[[], Mapping[str, float]] | None = None,
         probe: Callable[..., ProbeResult] = probe_runtime,
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -180,6 +198,7 @@ class RuntimeDownloads:
         self._network = network
         self._registry = registry
         self._container_runtime = container_runtime
+        self._sandbox_settings = sandbox_settings
         self._probe = probe
         self._on_change = on_change
         self._clock = clock
@@ -451,13 +470,48 @@ class RuntimeDownloads:
         except subprocess.TimeoutExpired as exc:
             raise _StepError(f"docker {args[0]} timed out after {int(timeout)}s") from exc
 
-    def _container(self, image: str, network: str, script: str, *args: str) -> str:
+    def _bounds(self) -> ContainerBounds:
+        """What package code may use here: the size of this host's next sandbox.
+
+        Install scripts and the check are a package's and its dependencies'
+        code, so they get a sandbox's bounds, not the host's: the memory and
+        CPU an admin set for this host's sandboxes, as a turn would create one
+        now. Never more CPUs than Docker counts, though, since it refuses to
+        create a container that asks for more.
+        """
+        settings = {} if self._sandbox_settings is None else self._sandbox_settings()
+        try:
+            memory_mib = sandbox_resource_setting("sandbox_memory_mib", settings)
+            millicores = sandbox_resource_setting("sandbox_cpu_millicores", settings)
+        except ValueError as exc:
+            raise _StepError(str(exc)) from exc
+        # A daemon that cannot say leaves the size as set, and answers for
+        # itself when the container is created.
+        counted = self._docker_run(["info", "--format", "{{.NCPU}}"])
+        try:
+            cpus = int(counted.stdout) if counted.returncode == 0 else 0
+        except ValueError:
+            cpus = 0
+        if cpus > 0:
+            millicores = min(millicores, cpus * 1000)
+        return sandbox_bounds(memory_mib, millicores)
+
+    def _container(
+        self,
+        image: str,
+        network: str,
+        script: str,
+        *args: str,
+        runtime: str | None,
+        bounds: ContainerBounds,
+    ) -> str:
         created = self._docker_run(
             [
                 "create",
-                # The sandboxes' runtime: on a Kata host the scripts' root is
-                # a guest kernel's, not the host's.
-                *(["--runtime", self._container_runtime] if self._container_runtime else []),
+                # The sandboxes' runtime where one is given: on a Kata host
+                # the root of the scripts, and of a fetch on the default
+                # bridge, is a guest kernel's, not the host's.
+                *(["--runtime", runtime] if runtime else []),
                 "--network",
                 network,
                 # Root, so the tree is owned by root, but a root with nothing
@@ -471,12 +525,12 @@ class RuntimeDownloads:
                 "--pids-limit",
                 "1024",
                 "--memory",
-                _INSTALL_MEMORY,
+                bounds.memory,
                 # No swap beyond it: the memory limit is the whole allowance.
                 "--memory-swap",
-                _INSTALL_MEMORY,
+                bounds.memory,
                 "--cpus",
-                _INSTALL_CPUS,
+                bounds.cpus,
                 "--label",
                 f"{WORK_LABEL}={self._namespace}",
                 "--env",
@@ -515,7 +569,14 @@ class RuntimeDownloads:
         candidate = final.replace(
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
+        bounds = self._bounds()
 
+        # The sandboxes' runtime on Docker's default bridge: npm's own code
+        # still unpacks what the registry sent. A network a host names for the
+        # fetch may be the host's own, or one whose names only Docker's
+        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
+        # fetch runs on Docker's default runtime, as it can with no package
+        # code in it.
         fetch = self._container(
             self._image,
             self._network,
@@ -523,6 +584,10 @@ class RuntimeDownloads:
             prefix,
             target.before,
             f"{definition.npm_package}@{target.version}",
+            runtime=(
+                self._container_runtime if self._network == DEFAULT_DOWNLOAD_NETWORK else None
+            ),
+            bounds=bounds,
         )
         try:
             fetched = self._attach(fetch, FETCH_TIMEOUT_S)
@@ -544,7 +609,15 @@ class RuntimeDownloads:
         try:
             # Inside the try: a container Docker refuses to create, as on a
             # full disk, must not strand the fetched tree below.
-            scripts = self._container(fetched_image, "none", _SCRIPTS, prefix, definition.binary)
+            scripts = self._container(
+                fetched_image,
+                "none",
+                _SCRIPTS,
+                prefix,
+                definition.binary,
+                runtime=self._container_runtime,
+                bounds=bounds,
+            )
             ran = self._attach(scripts, SCRIPTS_TIMEOUT_S)
             if ran.returncode != 0:
                 raise _StepError(f"{name} did not install: {_tail(ran.stdout + ran.stderr)}")
@@ -574,6 +647,7 @@ class RuntimeDownloads:
                 version=target.version,
                 label=f"{WORK_LABEL}={self._namespace}",
                 container_runtime=self._container_runtime,
+                bounds=bounds,
             )
             if not result.ok:
                 raise _StepError(result.detail or f"{name} failed its check")

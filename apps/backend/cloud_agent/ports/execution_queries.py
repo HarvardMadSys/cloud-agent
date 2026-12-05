@@ -104,8 +104,10 @@ class ExecutionQueries(Protocol):
     ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
         """One wake-up of a job's event stream: its next events and its state.
 
-        The events are :meth:`list_events_after`'s, and the state is the owned
-        job's, read together so they come from one snapshot. ``None`` when the
-        job is not this owner's.
+        The events are :meth:`list_events_after`'s, except that each carries
+        its payload undecoded, as ``payload_json``: the stored ``jsonb`` text
+        (``None`` for no payload), which the stream writes into its frame as it
+        is. The state is the owned job's, read together so they come from one
+        snapshot. ``None`` when the job is not this owner's.
         """
         ...

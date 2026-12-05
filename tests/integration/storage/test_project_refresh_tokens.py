@@ -8,17 +8,10 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_conversation_queries_store import (
-    db as db,
-    queries as queries,
-    store as store,
-)
+from tests.support.agent_jobs import create_job as _create_job
 
-from cloud_agent.storage.repositories.conversation_queries import (
-    _CUSTOM_PLANS_SQL,
-    PostgresConversationQueries,
-)
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
+from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -44,56 +37,60 @@ async def tokens(queries, owner="user-1", archived=False, field="refresh_token")
     ],
 )
 async def test_project_token_detects_nonmaximal_and_membership_mutations(
-    store, queries, db, mutation
+    conversation_store, conversation_queries, conversation_db, mutation
 ):
-    changed = await _create_job(store, repo="org/changed")
-    newest = await _create_job(store, repo="org/changed")
-    await _create_job(store, repo="org/unchanged")
-    async with db.acquire() as conn:
+    changed = await _create_job(conversation_store, repo="org/changed")
+    newest = await _create_job(conversation_store, repo="org/changed")
+    await _create_job(conversation_store, repo="org/unchanged")
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET updated_at='2099-01-01' WHERE id=$1", newest["id"]
         )
-    before = await tokens(queries)
-    members_before = await tokens(queries, field="membership_token")
-    assert before == await tokens(queries)
-    async with db.acquire() as conn:
+    before = await tokens(conversation_queries)
+    members_before = await tokens(conversation_queries, field="membership_token")
+    assert before == await tokens(conversation_queries)
+    async with conversation_db.acquire() as conn:
         # Give every statement the same typed arguments, even if it uses only one.
         await conn.execute(
             "WITH args AS (SELECT $1::text,$2::text) " + mutation,
             changed["id"],
             changed["thread_id"],
         )
-    after = await tokens(queries)
+    after = await tokens(conversation_queries)
     assert after["org/changed"] != before["org/changed"]
     assert after["org/unchanged"] == before["org/unchanged"]
     assert all(len(value) == 128 for value in after.values())
-    members_after = await tokens(queries, field="membership_token")
+    members_after = await tokens(conversation_queries, field="membership_token")
     if any(column in mutation for column in ("archived_at", "deleted_at", "repo=")):
         assert members_after["org/changed"] != members_before["org/changed"]
     else:
         assert members_after == members_before
 
 
-async def test_tokens_stay_owner_scoped_and_cover_same_count_replacements(store, queries, db):
-    mine = await _create_job(store, repo="org/shared")
-    theirs = await _create_job(store, repo="org/shared", user_id="user-2")
-    before = await tokens(queries)
-    async with db.acquire() as conn:
+async def test_tokens_stay_owner_scoped_and_cover_same_count_replacements(
+    conversation_store, conversation_queries, conversation_db
+):
+    mine = await _create_job(conversation_store, repo="org/shared")
+    theirs = await _create_job(conversation_store, repo="org/shared", user_id="user-2")
+    before = await tokens(conversation_queries)
+    async with conversation_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET detail='other owner' WHERE id=$1", theirs["id"])
-    assert await tokens(queries) == before
-    async with db.acquire() as conn:
+    assert await tokens(conversation_queries) == before
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET deleted_at=NOW() WHERE id=$1", mine["thread_id"]
         )
-    await _create_job(store, repo="org/shared")
-    assert (await queries.list_projects(user_id="user-1"))[0]["task_count"] == 1
-    assert await tokens(queries) != before
+    await _create_job(conversation_store, repo="org/shared")
+    assert (await conversation_queries.list_projects(user_id="user-1"))[0]["task_count"] == 1
+    assert await tokens(conversation_queries) != before
 
 
-async def test_tokens_use_one_grouped_query_for_twenty_long_projects(store, db, capsys):
+async def test_tokens_use_one_grouped_query_for_twenty_long_projects(
+    conversation_store, conversation_db, capsys
+):
     for n in range(20):
-        await _create_job(store, repo=f"org/repo-{n}")
-    async with db.acquire() as conn:
+        await _create_job(conversation_store, repo=f"org/repo-{n}")
+    async with conversation_db.acquire() as conn:
         await conn.execute("""
             INSERT INTO agent_jobs(id,thread_id,user_id,parent_job_id,turn_no,task_prompt,runtime,model,state)
             SELECT 'history_'||t.id||'_'||n,t.id,t.user_id,j.id,n,'prompt','codex','model','cancelled'
@@ -117,7 +114,7 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(store, db, 
         await asyncio.sleep(0)
         conn.remove_query_logger(logs.append)
         # One grouped query, in the read-only transaction that plans it for its owner.
-        assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", _CUSTOM_PLANS_SQL]
+        assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", CUSTOM_PLANS_SQL]
         assert logs[-1].query == "COMMIT;"
         (read,) = logs[2:-1]
         measured = json.loads(
@@ -154,17 +151,21 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(store, db, 
         )
 
 
-async def test_equal_count_repository_swap_changes_both_memberships(store, queries, db):
-    left = await _create_job(store, repo="org/left")
-    right = await _create_job(store, repo="org/right")
-    before = await tokens(queries, field="membership_token")
-    async with db.acquire() as conn:
+async def test_equal_count_repository_swap_changes_both_memberships(
+    conversation_store, conversation_queries, conversation_db
+):
+    left = await _create_job(conversation_store, repo="org/left")
+    right = await _create_job(conversation_store, repo="org/right")
+    before = await tokens(conversation_queries, field="membership_token")
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET repo=CASE WHEN id=$1 THEN 'org/right' ELSE 'org/left' END WHERE id=ANY($2::text[])",
             left["thread_id"],
             [left["thread_id"], right["thread_id"]],
         )
-    after = await tokens(queries, field="membership_token")
+    after = await tokens(conversation_queries, field="membership_token")
     assert set(after) == set(before)
     assert all(after[repo] != before[repo] for repo in before)
-    assert all(row["task_count"] == 1 for row in await queries.list_projects(user_id="user-1"))
+    assert all(
+        row["task_count"] == 1 for row in await conversation_queries.list_projects(user_id="user-1")
+    )

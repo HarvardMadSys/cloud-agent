@@ -147,9 +147,9 @@ afterEach(() => {
 });
 
 describe('settings categories', () => {
-  it('lists the tabs administrators reach for first, with service internals last', async () => {
+  it('groups the tabs by what they configure, with every sandbox server tab together', async () => {
     open();
-    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
     await screen.findByRole('tab', { name: 'General' });
     expect(
       within(tablist)
@@ -158,21 +158,59 @@ describe('settings categories', () => {
     ).toEqual([
       'General',
       'Accounts',
+      'Content',
       'Source control',
       'MCP',
       'Web search',
-      'Content',
+      'Models',
+      'Sandbox',
+      'Agent versions',
+      'CloudLab',
       'Security',
       'Operations',
-      'Agent versions',
-      'Sandbox',
-      'Models',
-      'CloudLab',
     ]);
+    expect(
+      within(screen.getByRole('tablist', { name: 'Sandbox servers' }))
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Sandbox', 'Agent versions', 'CloudLab']);
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     // Branding and the public addresses share the first tab.
     expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
     expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
+  });
+
+  it('groups the sandbox server tabs and points from them to Servers and Sandboxes', async () => {
+    open();
+    await screen.findByRole('tab', { name: 'General' });
+    const group = screen.getByRole('tablist', { name: 'Sandbox servers' });
+    expect(
+      within(group)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Sandbox', 'Agent versions', 'CloudLab']);
+    const sections = screen.getByRole('navigation', { name: 'Settings sections' });
+    expect(within(sections).getByRole('link', { name: 'Servers →' })).toHaveAttribute(
+      'href',
+      '/admin/hosts',
+    );
+    expect(within(sections).getByRole('link', { name: 'Sandboxes →' })).toHaveAttribute(
+      'href',
+      '/admin/sandboxes',
+    );
+
+    const guide = () => screen.queryByText(/apply to every sandbox server/);
+    expect(guide()).not.toBeInTheDocument();
+    for (const name of ['Sandbox', 'Agent versions', 'CloudLab']) {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      expect(guide()).toBeVisible();
+      expect(within(guide()!).getByRole('link', { name: 'Servers' })).toHaveAttribute(
+        'href',
+        '/admin/hosts',
+      );
+    }
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(guide()).not.toBeInTheDocument();
   });
 
   it('shows execution and compute services on the Sandbox and CloudLab tabs', async () => {

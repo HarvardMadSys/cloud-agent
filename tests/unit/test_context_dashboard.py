@@ -354,8 +354,8 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
         scope=scope, turns=prompts, events=annotated, superseded={}, tool_names={}
     )
     expected = [
-        (f"e{e.event_id}" if e.event_id is not None else f"p{e.job_id}", e.category, e.tokens)
-        for e in walk.entries
+        (f"e{event_id}" if event_id is not None else f"p{job_id}", category, tokens)
+        for category, _, event_id, job_id, _, _, tokens, _, _ in walk.entries
     ]
 
     assert [tuple(item) for item in bands.items] == expected

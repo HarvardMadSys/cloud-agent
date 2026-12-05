@@ -3,6 +3,8 @@
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
+import { failure, say } from '@/lib/i18n/translate';
+import { failureText } from '@/lib/utils/errors';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -62,7 +64,7 @@ export function useJobRunActions({
     } catch (cause: unknown) {
       stopRequestedRef.current = false;
       setStopping(false);
-      onError(cause instanceof Error ? cause.message : 'Could not stop this run');
+      onError(failureText(cause, 'Could not stop this run'));
     }
   }, [job.id, onReload, onError]);
 
@@ -124,7 +126,7 @@ export function useJobRunActions({
     } catch (cause: unknown) {
       if (forkGenerationRef.current !== generation) return;
       forkRequestedRef.current = false;
-      onError(cause instanceof Error ? cause.message : 'Could not fork the conversation');
+      onError(failureText(cause, 'Could not fork the conversation'));
       setForking(false);
     }
   }
@@ -137,7 +139,7 @@ export function useJobRunActions({
       await restoreAgentJob(job.id);
       onReload?.();
     } catch (cause: unknown) {
-      onError(cause instanceof Error ? cause.message : t('sessionArchive.restoreFailed'));
+      onError(say(t, failure(cause, 'sessionArchive.restoreFailed')));
     } finally {
       setRestoring(false);
     }

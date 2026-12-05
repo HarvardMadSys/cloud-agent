@@ -19,8 +19,8 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSand
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
-    _sandbox_resource_setting,
     local_shared_resident_capacity,
+    sandbox_resource_setting,
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
@@ -200,9 +200,9 @@ def _group_limits(
             int(existing["disk_limit_mib"]),
         )
     try:
-        memory_limit = f"{_sandbox_resource_setting('sandbox_memory_mib', settings)}m"
-        cpu_limit = f"{_sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
-        disk_limit_mib = _sandbox_resource_setting("sandbox_disk_mib", settings)
+        memory_limit = f"{sandbox_resource_setting('sandbox_memory_mib', settings)}m"
+        cpu_limit = f"{sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
+        disk_limit_mib = sandbox_resource_setting("sandbox_disk_mib", settings)
     except ValueError as exc:
         raise GroupRefused(str(exc)) from exc
     if job.execution_profile == UNTRUSTED_EXECUTION_PROFILE and not disk_limit_mib:

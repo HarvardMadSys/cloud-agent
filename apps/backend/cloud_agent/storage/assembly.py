@@ -145,16 +145,16 @@ class Storage:
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes | None = None) -> None:
         """Build one implementation per capability against the caller's pool.
 
-        ``wakes`` is told what a transaction that stored job events changed,
-        once it has committed: the lifespan passes its process's notifier.
-        Without one, each such commit notifies every listener at once, as the
-        trigger it replaced did.
+        ``wakes`` is told what a transaction that stored job events, or queued
+        an environment run, changed, once it has committed: the lifespan passes
+        its process's notifier. Without one, each such commit notifies every
+        listener at once, as the trigger it replaced did.
         """
         wakes = wakes if wakes is not None else PostgresChangeWakes(pool)
         self._admin_read_models(pool)
-        self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool)
+        self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool, wakes)
         self.environment_snapshots: EnvironmentSnapshotRepository = (
-            PostgresEnvironmentSnapshotRepository(pool)
+            PostgresEnvironmentSnapshotRepository(pool, wakes)
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.audit: AuditRepository = PostgresAuditRepository(pool)

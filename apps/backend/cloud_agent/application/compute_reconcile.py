@@ -33,8 +33,10 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
     RECLAIMED_QUIET_SECONDS,
+    REJECTED_RECHECK_SECONDS,
     ComputeRefusal,
     fingerprint,
     move_out_window_seconds,
@@ -114,6 +116,10 @@ _EXPIRY_GRACE = timedelta(minutes=10)
 # Every other operation of the allocation waits for it meanwhile; afterwards
 # it blocks, so a move can start and a retry can send the same target again.
 _EXTENSION_CONFIRMATION = timedelta(minutes=10)
+# How often an operation that found no node free checks again. Nothing is
+# reserved meanwhile, and each check asks the provider about every preferred
+# node type, so it waits longer than other retryable refusals.
+_CAPACITY_RECHECK_SECONDS = 300
 
 
 def _now() -> datetime:
@@ -164,8 +170,18 @@ class ComputeReconciler:
             if row.get("observed_state") in {"terminated", "absent"}:
                 continue
             operations = snapshot.operations.get(row["id"], [])
+            # A rejected credential is most likely refused again, so its
+            # servers are read hourly rather than at every interval. A read
+            # the provider answers clears a refusal that was passing, and
+            # saving a new credential queues one at once (update_connection).
+            rejected = row.get("connection_status") == CONNECTION_REJECTED
             if row.get("external_id"):
-                await self._queue_due_inspection(row, operations, now, observation_seconds)
+                await self._queue_due_inspection(
+                    row,
+                    operations,
+                    now,
+                    REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
+                )
             if row.get("release_committed_at"):
                 continue
             if release is not None and row.get("desired_state") == "present":
@@ -175,7 +191,10 @@ class ComputeReconciler:
             if expires is not None and row.get("expiration_known"):
                 await self._report_blocked_move_out(row, policy, now, expires)
                 await self._remind_unfinished_move_out(row, policy, now, expires)
-            if not policy.enabled or expires is None or not row.get("expiration_known"):
+            # Renewal and node replacement wait for a working credential: a
+            # renewal refused now would use up its request, so none would be
+            # sent once the account works again.
+            if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
                 continue
             # An extension is tried, and granted or given up, before the
             # move-out window opens, so a granted one keeps the groups where
@@ -323,6 +342,7 @@ class ComputeReconciler:
 
     async def execute(self, operation: dict[str, Any]) -> None:  # noqa: C901, PLR0912 complexity baseline, #771
         """Execute one claimed operation; public diagnostics contain no remote output."""
+        allocation: dict[str, Any] | None = None
         try:
             kind = operation["kind"]
             allocation = await self.repository.get_allocation(operation["allocation_id"])
@@ -422,12 +442,15 @@ class ComputeReconciler:
                         ),
                         "blocked_reasons": [{"code": code, "message": str(exc)}],
                     },
-                    retry=30 if retryable else None,
+                    retry=(_CAPACITY_RECHECK_SECONDS if code == "capacity_unavailable" else 30)
+                    if retryable
+                    else None,
                 )
             logger.warning(
                 "compute_operation_needs_attention",
                 extra={"operation_id": operation["id"], "reason": code},
             )
+            await self._record_account_answer(allocation, code)
         except ValueError as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 return
@@ -819,7 +842,45 @@ class ComputeReconciler:
                 raise
             observation = expired
         await self._save_observation(operation, allocation, observation)
+        # Either way the provider accepted the credential: an absence is a 404.
+        await self._record_account_answer(allocation, None)
         return observation
+
+    async def _record_account_answer(
+        self, allocation: dict[str, Any] | None, code: str | None
+    ) -> None:
+        """Keep on the provider account whether the provider refused its credential.
+
+        ``code`` is None when the provider answered, which clears a rejection,
+        and ``credential_invalid`` when it refused the credential, which marks
+        the account rejected; any other failure says nothing about it. The
+        revision is the one read with the allocation, before any provider
+        call, so a credential saved since is never marked by this answer.
+        The status read with it may be out of date (an answered read earlier
+        in this operation, or another operation, may have changed it), so
+        every answer goes to the repository, which changes only a status
+        that differs. Best effort, after the observation or the operation's
+        outcome is saved: a storage failure here never replaces that.
+        """
+        if allocation is None or code not in {None, "credential_invalid"}:
+            return
+        refused = code is not None
+        connection_id = allocation.get("connection_id")
+        revision = allocation.get("connection_revision")
+        if not connection_id or revision is None:
+            return
+        record = self.repository.reject_connection if refused else self.repository.accept_connection
+        try:
+            await record(connection_id=connection_id, revision=int(revision))
+        except Exception as exc:
+            logger.warning(
+                "compute_account_answer_not_recorded",
+                extra={
+                    "connection_id": connection_id,
+                    "refused": refused,
+                    "error_type": type(exc).__name__,
+                },
+            )
 
     def _expired_absence(
         self, allocation: dict[str, Any], exc: ProviderError
@@ -985,7 +1046,18 @@ class ComputeReconciler:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        if allocation.get("desired_state") != "present" and observation.state != "terminated":
+        # An experiment still waiting for its reserved start has no machine
+        # yet: there is no node scope to compare and no node to record.
+        not_started = (
+            observation.scheduled_start_at is not None
+            and not observation.nodes
+            and not allocation.get("nodes")
+        )
+        if (
+            allocation.get("desired_state") != "present"
+            and observation.state != "terminated"
+            and not not_started
+        ):
             expected = {
                 (node["provider_node_id"], node["instance_identity"])
                 for node in allocation.get("nodes", [])
@@ -1011,7 +1083,9 @@ class ComputeReconciler:
                 "expires_at": observation.expires_at,
                 "expiration_known": observation.lease_known,
                 "scope_complete": observation.scope_complete,
-                "nodes": [
+                "nodes": None
+                if not_started
+                else [
                     {
                         "provider_node_id": node.provider_node_id,
                         "instance_identity": node.instance_identity,

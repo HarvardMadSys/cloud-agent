@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -33,8 +35,13 @@ class PostgresWorkInsightsRepository:
 
         Only messages the owner wrote count: not assistant replies, forked
         copies, automatic goal turns, or messages in deleted conversations.
+
+        Planned for the owner every time (``CUSTOM_PLANS_SQL``): the generic
+        plan walked the owner's conversations to find their newest requests,
+        with 10,000 of them 170 ms instead of 1.4 ms.
         """
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 RECENT_REQUESTS_SQL,
                 user_id,

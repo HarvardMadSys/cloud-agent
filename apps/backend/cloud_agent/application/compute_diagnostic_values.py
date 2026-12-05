@@ -70,6 +70,7 @@ _SAFE_PROVIDER_OPERATIONS = {
     "reservations.search",
 }
 _SAFE_PROVIDER_REASONS = {
+    "account_not_found",
     "authorization_denied",
     "capacity_unavailable",
     "connect_failed",

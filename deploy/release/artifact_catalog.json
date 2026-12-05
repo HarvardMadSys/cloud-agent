@@ -39,7 +39,7 @@
       "platform": "linux/amd64",
       "architecture": "amd64",
       "dockerfile": "deploy/host/Dockerfile.agent-runner",
-      "runner_labels": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
       "smoke_key": "runner",
       "ci_scopes": ["backend"]
     },
@@ -52,7 +52,7 @@
       "platform": "linux/amd64",
       "architecture": "amd64",
       "dockerfile": "deploy/sandbox/Dockerfile.agent-sandbox",
-      "runner_labels": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
       "smoke_key": "sandbox",
       "ci_scopes": ["backend"]
     },
@@ -65,7 +65,7 @@
       "platform": "linux/amd64",
       "architecture": "amd64",
       "dockerfile": "deploy/host/Dockerfile.agent-ssh-tunnel",
-      "runner_labels": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
       "smoke_key": "tunnel",
       "ci_scopes": []
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -30,10 +31,23 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.service.host_control import WorkWait
+
 #: Snapshot ids per question to the control plane; one Sandbox Manager delete
 #: request takes as many.
 _RETIRED_IMAGES_BATCH = 100
 _HEARTBEAT_INTERVAL_S = 10.0
+
+#: The least time between two environment claims of an idle host while it has
+#: no wait's answer to say which runs were announced (before its first wait, or
+#: after one failed), and after a claim that took a run or failed.
+POLL_INTERVAL_S = 5.0
+#: The most time between two environment claims of an idle host, whatever was
+#: announced: a run whose announcement never arrived is still found. The orphan
+#: sweep, which goes with a claim, runs at the same interval.
+BACKSTOP_INTERVAL_S = 60.0
+#: How often a poll also cleans up retired snapshot images.
+_SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
 
 
 def environment_run_spec(run_id: str, generation: int, image_digest: str | None) -> ChatSandboxSpec:
@@ -479,6 +493,70 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
             supervisor.delete_environment_snapshots(drop)
 
 
+def _announced_since(announced: str, looked: str | None) -> bool:
+    """Whether the announcement ``announced`` came after ``looked``.
+
+    Both are ``process:number``: one from another control-plane process (it
+    restarted, or its listener reconnected) counts as after.
+    """
+    if looked is None:
+        return True
+    process, _, number = announced.rpartition(":")
+    looked_process, _, looked_number = looked.rpartition(":")
+    if process != looked_process:
+        return True
+    try:
+        return int(number) > int(looked_number)
+    except ValueError:
+        return announced != looked
+
+
+class EnvironmentClaimClock:
+    """When an idle host next asks the control plane for an environment run.
+
+    Every idle host asked every five seconds, and nearly every ask found an
+    empty queue. Each wait's answer now says which run the control plane
+    announced (``WorkWait.environment``, ``cloud_agent.workers.work_signal``),
+    and the host asks when it names one announced after this host's last claim
+    that found nothing, and otherwise once every :data:`BACKSTOP_INTERVAL_S`,
+    so no claim depends on an announcement arriving. Without an answer (before
+    the first wait, or after one failed) the host asks every
+    :data:`POLL_INTERVAL_S`, as before, and so after a claim that took a run or
+    failed, until a claim finds nothing.
+    """
+
+    def __init__(self) -> None:
+        self._sent = -math.inf
+        #: The last wait's answer when the claim in flight was sent.
+        self._sending: WorkWait | None = None
+        #: Whether the last claim, sent under a wait's answer, found nothing,
+        #: and so whether only a later announcement calls for the next claim
+        #: before the backstop.
+        self._settled = False
+        #: The announcement that claim was sent under; ``None`` for none.
+        self._looked: str | None = None
+
+    def due(self, answer: WorkWait | None, *, now: float) -> bool:
+        """Whether to claim at ``now`` (monotonic), given the claim loop's last wait answer."""
+        since = now - self._sent
+        if answer is None or not self._settled:
+            return since >= POLL_INTERVAL_S
+        if since >= BACKSTOP_INTERVAL_S:
+            return True
+        return answer.environment is not None and _announced_since(answer.environment, self._looked)
+
+    def sending(self, answer: WorkWait | None, *, now: float) -> None:
+        """A claim is going out at ``now``, under ``answer``."""
+        self._sent = now
+        self._sending = answer
+
+    def answered(self, *, found: bool | None) -> None:
+        """The claim found a run, found none, or (``None``) failed."""
+        answer = self._sending
+        self._settled = found is False and answer is not None
+        self._looked = answer.environment if self._settled and answer is not None else None
+
+
 class EnvironmentTestWorker:
     """Keep test execution and orphan RPCs off the host's coding-task claim loop."""
 
@@ -496,7 +574,7 @@ class EnvironmentTestWorker:
         #: before ``on_idle``: the loop that call wakes must find the slot free,
         #: and the thread may still be alive for a moment as it exits.
         self._in_flight = False
-        self._next_poll = 0.0
+        self._claims = EnvironmentClaimClock()
         self._next_cleanup = 0.0
         self._next_snapshot_cleanup = 0.0
         #: The keep-alive client every poll and run uses, and the credential it
@@ -509,26 +587,38 @@ class EnvironmentTestWorker:
         """Count an in-flight claim or test as one reserved local slot."""
         return self._in_flight
 
-    def poll(self, credential: str, attestation: dict[str, Any] | None = None) -> None:
+    def poll(
+        self,
+        credential: str,
+        attestation: dict[str, Any] | None = None,
+        answer: WorkWait | None = None,
+    ) -> None:
         """Start at most one bounded poll without waiting for its HTTP or script work.
 
         ``attestation`` is the proof the claim loop built for the claim that
-        just found nothing; without one, the poll builds its own.
+        just found nothing; without one, the poll builds its own. ``answer`` is
+        the claim loop's last wait answer, which says what the control plane
+        announced (:class:`EnvironmentClaimClock`). A poll claims, and sweeps
+        orphans and retired snapshots when theirs are due.
         """
-        if self._stop.is_set() or self.busy or time.monotonic() < self._next_poll:
+        if self._stop.is_set() or self.busy:
             return
-        self._next_poll = time.monotonic() + 5
-        cleanup = time.monotonic() >= self._next_cleanup
+        now = time.monotonic()
+        cleanup = now >= self._next_cleanup
+        snapshots = now >= self._next_snapshot_cleanup
+        if not (cleanup or snapshots or self._claims.due(answer, now=now)):
+            return
         if cleanup:
-            self._next_cleanup = time.monotonic() + 60
-        snapshots = time.monotonic() >= self._next_snapshot_cleanup
+            self._next_cleanup = now + BACKSTOP_INTERVAL_S
         if snapshots:
-            self._next_snapshot_cleanup = time.monotonic() + 600
+            self._next_snapshot_cleanup = now + _SNAPSHOT_CLEANUP_INTERVAL_S
+        self._claims.sending(answer, now=now)
         client = self._client_for(credential)
 
         def execute() -> None:
+            found: bool | None = None
             try:
-                claim_and_execute(
+                found = claim_and_execute(
                     base_url=self._base_url,
                     credential=credential,
                     backend=self._backend,
@@ -541,6 +631,7 @@ class EnvironmentTestWorker:
             except Exception:
                 logging.getLogger(__name__).warning("environment_test_poll_failed")
             finally:
+                self._claims.answered(found=found)
                 self._in_flight = False
                 if self._on_idle is not None:
                     self._on_idle()

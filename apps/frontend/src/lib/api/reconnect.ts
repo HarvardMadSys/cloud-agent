@@ -3,10 +3,10 @@
 // the turn view opening that stream again (`useAgentJobs.ts`).
 //
 // Every wait is drawn at random. Tabs lose their streams at the same moments:
-// a deploy that restarts the control plane drops all of them at once, and
-// fifteen minutes after they reconnect together the server's stream cap ends
-// them together again. On a fixed schedule every tab would come back within
-// about 100 ms of the others, each time.
+// a deploy that restarts the control plane drops all of them at once, and on a
+// fixed schedule every tab would come back within about 100 ms of the others.
+// The server's stream cap does not line them up again: it ends each stream at
+// its own point in the last 135 seconds of its fifteen minutes.
 //
 // The draw is "equal jitter": half the ceiling, which doubles after each
 // failure, plus a random part of the other half. No wait is longer than the

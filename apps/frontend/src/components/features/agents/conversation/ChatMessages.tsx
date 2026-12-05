@@ -1,10 +1,8 @@
 'use client';
 
 import {
-  createContext,
   Fragment,
   memo,
-  useCallback,
   useContext,
   useEffect,
   useId,
@@ -26,53 +24,17 @@ import {
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
 import type { AgentEvent } from '../types';
+import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
+import { SubagentSwitch } from './SubagentSwitch';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { Chevron, ToolIcon } from './activityIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
+import { drawsSame } from './drawsSame';
 
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
-
-/** The subagent a delegating call started, when its own conversation can be shown. */
-export type SubagentOfCall = (
-  jobId: string,
-  event: Extract<AgentEvent, { kind: 'tool_use' }>,
-) => { title: string; open: () => void } | undefined;
-
-/**
- * Supplied by the page around the main conversation, so a delegating call can
- * switch to the subagent it started. Absent elsewhere, including inside a
- * subagent's own conversation.
- */
-export const SubagentLinks = createContext<SubagentOfCall | null>(null);
-
-function SubagentSwitch({
-  event,
-  jobId,
-  compact = false,
-}: {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  jobId?: string;
-  compact?: boolean;
-}) {
-  const t = useT();
-  const subagentOf = useContext(SubagentLinks);
-  const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
-  if (!subagent) return null;
-  return (
-    <button
-      type="button"
-      onClick={subagent.open}
-      aria-label={t('activityWindow.switch', { title: subagent.title })}
-      title={t('activityWindow.switchTitle')}
-      className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
-    >
-      {compact ? null : t('subagent.switch')}
-      <Chevron />
-    </button>
-  );
-}
 
 // What a first run's milestones mean, said once: on the first turn of the
 // owner's first conversation, and never again. The rest need no gloss.
@@ -146,15 +108,6 @@ type ToolActivityItem = {
   blockKey?: string;
 };
 
-type DisclosureState = {
-  expanded: boolean;
-  presentation?: TranscriptPresentation;
-};
-
-// A compact process body is unmounted while folded. Its small state store
-// remembers the reader's disclosures without retaining the transcript DOM.
-const ProcessDisclosureState = createContext<Map<string, DisclosureState> | null>(null);
-
 function useToolDisclosure(key: string, presentation?: TranscriptPresentation) {
   const states = useContext(ProcessDisclosureState);
   const [expanded, setExpanded] = useState(() => {
@@ -199,7 +152,7 @@ const ACTIVITY_CARDS = {
   delegation: { heading: 'subagent.badge', region: 'subagent.activity' },
 } as const satisfies Record<string, { heading: TranslationKey; region: TranslationKey }>;
 
-function RichToolActivity({
+function RichToolActivityView({
   event,
   blockKey,
   presentation,
@@ -266,7 +219,7 @@ function RichToolActivity({
             onToggle={(event) => setDetailsExpanded(event.currentTarget.open)}
           >
             <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">
-              Call details
+              {t('transcript.callDetails')}
             </summary>
             {detailsExpanded ? (
               <>
@@ -292,6 +245,10 @@ function RichToolActivity({
   );
 }
 
+// A row is drawn again only when its own props change: a running turn draws
+// its list for every streamed event, and most of its rows are as they were.
+const RichToolActivity = memo(RichToolActivityView);
+
 function ToolActivityBody({
   tools,
   presentation,
@@ -309,14 +266,14 @@ function ToolActivityBody({
     `tools:${tools[0]?.blockKey ?? detailsId}`,
     presentation,
   );
-  const label = tools.length === 1 ? 'tool call' : 'tool calls';
+  const calls = tools.length === 1 ? 'one' : 'other';
 
   return (
     <div className={`my-1 min-w-0 ${tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
       <div className="flex min-w-0 items-center gap-2 py-1 text-xs text-gray-500 dark:text-gray-400">
         <ul
           role="list"
-          aria-label="Tool calls"
+          aria-label={t('transcript.calls')}
           tabIndex={0}
           className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-md focus-visible:outline-crimson"
         >
@@ -333,10 +290,10 @@ function ToolActivityBody({
                 <ToolIcon tool={event.tool} />
                 {event.parentToolUseId ? (
                   <span
-                    title={`Delegated by ${event.parentToolUseId}`}
+                    title={t('transcript.delegatedBy', { id: event.parentToolUseId })}
                     className="text-[10px] text-gray-600 dark:text-gray-400"
                   >
-                    Subagent tool
+                    {t('transcript.subagentTool')}
                   </span>
                 ) : null}
                 {onInspectEvent && jobId ? (
@@ -380,7 +337,7 @@ function ToolActivityBody({
           className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
           <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          {expanded ? `Hide ${label}` : `Show ${label}`}
+          {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
         </button>
       </div>
       <div
@@ -403,28 +360,26 @@ function ToolActivityBody({
               >
                 <p className="flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300">
                   <ToolIcon tool={event.tool} />
-                  <span>
-                    {event.tool} · Call {index + 1}
-                  </span>
+                  <span>{t('transcript.callNumber', { tool: event.tool, number: index + 1 })}</span>
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Tool call</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.call')}</p>
                 <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-100 px-3 py-2.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-900 dark:text-gray-300">
                   {call}
                 </pre>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Result</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.result')}</p>
                 {event.output !== undefined ? (
                   <pre
                     className={`max-h-72 overflow-auto whitespace-pre-wrap rounded-md px-3 py-2.5 font-mono text-xs leading-relaxed ${
                       event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'
                     }`}
                   >
-                    {event.output.join('\n') || 'No output text recorded.'}
+                    {event.output.join('\n') || t('transcript.noOutputText')}
                   </pre>
                 ) : (
                   <p className="text-xs text-muted">
                     {event.resultState && event.resultState !== 'waiting'
                       ? toolResultLabel(event, t)
-                      : 'Waiting for the tool result…'}
+                      : t('transcript.waitingResult')}
                   </p>
                 )}
               </section>
@@ -537,9 +492,6 @@ export function EventList({
     }
     index = nextIndex - 1;
     const firstReasoning = reasoning[0];
-    const reasoningBlocks = reasoning.flatMap(
-      ({ event: thought }) => thought.reasoningBlocks ?? [{ text: thought.text }],
-    );
     rows.push({
       key: blockKey,
       node: (
@@ -548,13 +500,7 @@ export function EventList({
             <div key="reasoning" data-block-key={firstReasoning.blockKey} className="relative">
               {/* The group owns its anchors outside the collapsed disclosure;
                   the shared view keeps standalone and grouped reasoning identical. */}
-              <ReasoningMessage
-                event={{
-                  ...firstReasoning.event,
-                  text: reasoningBlocks.map((block) => block.text).join('\n\n'),
-                  reasoningBlocks,
-                }}
-              />
+              <ReasoningGroup events={reasoning.map((item) => item.event)} />
               {/* Grouped reasoning keeps each reading anchor at its shared section. */}
               {reasoning.slice(1).map((item) => (
                 <span
@@ -594,7 +540,7 @@ export function EventList({
       process.push(rows[++index]);
     }
     content.push(
-      <ProcessDisclosure
+      <ProcessSection
         key={row.key}
         enabled={completed && presentation === 'compact' && process.every((item) => item.foldable)}
         count={process.reduce((count, item) => count + item.count, 0)}
@@ -602,7 +548,7 @@ export function EventList({
         {process.map((item) => (
           <Fragment key={item.key}>{item.node}</Fragment>
         ))}
-      </ProcessDisclosure>,
+      </ProcessSection>,
     );
   }
   return <>{content}</>;
@@ -687,6 +633,16 @@ function ProcessDisclosure({
     </section>
   );
 }
+
+// A section whose rows draw as they did is left as it was: a streamed event
+// changes the newest rows, not the sections before them.
+const ProcessSection = memo(
+  ProcessDisclosure,
+  (previous, next) =>
+    previous.enabled === next.enabled &&
+    previous.count === next.count &&
+    drawsSame(previous.children, next.children),
+);
 
 function CopyIcon() {
   return (
@@ -894,69 +850,7 @@ export function UserMessage({
   );
 }
 
-function ReasoningMessage({
-  event,
-  blockKey,
-}: {
-  event: Extract<AgentEvent, { kind: 'thinking' }>;
-  blockKey?: string;
-}) {
-  const states = useContext(ProcessDisclosureState);
-  const details = useRef<HTMLDetailsElement | null>(null);
-  const disclosureKey = `reasoning:${blockKey ?? event.sourceEventId ?? 'group'}`;
-  const rememberDetails = useCallback(
-    (element: HTMLDetailsElement | null) => {
-      if (element === null && details.current) {
-        states?.set(disclosureKey, { expanded: details.current.open });
-      }
-      details.current = element;
-    },
-    [states, disclosureKey],
-  );
-  const blocks = (event.reasoningBlocks ?? [{ text: event.text, channel: undefined }]).filter(
-    (block) => block.text.trim(),
-  );
-  if (blocks.length) {
-    return (
-      <details
-        ref={rememberDetails}
-        open={states?.get(disclosureKey)?.expanded}
-        data-block-key={blockKey}
-        aria-label="Agent reasoning"
-        className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
-      >
-        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
-          <Chevron className="transition-transform group-open:rotate-90" />
-          Reasoning
-        </summary>
-        <div className="space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400">
-          {blocks.map((block, index) => (
-            <div key={`${block.channel ?? 'text'}:${index}`}>
-              {blocks.length > 1 && block.channel ? (
-                <p className="mb-1 text-xs font-medium">
-                  {block.channel === 'summary' ? 'Summary' : 'Detailed reasoning'}
-                </p>
-              ) : null}
-              <Markdown text={block.text} />
-            </div>
-          ))}
-        </div>
-      </details>
-    );
-  }
-  return (
-    <div
-      data-block-key={blockKey}
-      aria-label="Agent reasoning"
-      className="flex items-center gap-2.5 py-2 text-[13px] text-muted"
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
-      Agent is reasoning
-    </div>
-  );
-}
-
-export function EventRow({
+function EventRowView({
   event,
   onFork,
   busy,
@@ -1044,6 +938,9 @@ export function EventRow({
   }
   return null;
 }
+
+/** One transcript row, drawn again only when its own props change (see `RichToolActivity`). */
+export const EventRow = memo(EventRowView);
 
 export function HistoryTurn({
   turn,

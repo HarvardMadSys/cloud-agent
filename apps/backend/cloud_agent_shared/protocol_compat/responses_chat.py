@@ -20,6 +20,7 @@ It is pure (no I/O, no logging). Three concerns:
 
 from __future__ import annotations
 
+import io
 import json
 import time
 import uuid
@@ -548,13 +549,15 @@ class ResponsesStreamTranslator:
         # text → tool call → text). Each is tracked as its own output item.
         self._cur_text_id: str | None = None
         self._cur_text_index: int | None = None
-        self._cur_text = ""
+        # Text, reasoning and arguments arrive a token at a time; buffers keep
+        # gathering them linear, where ``+=`` would copy all of it every time.
+        self._cur_text = io.StringIO()
         # Completed text segments: {"item_id", "output_index", "text"}.
         self._text_segments: list[dict[str, Any]] = []
         # Accumulated reasoning_content (not emitted as Responses output, but
         # carried into the persisted assistant message for chaining — some
         # providers require it echoed in thinking-mode tool flows).
-        self._reasoning_accum = ""
+        self._reasoning = io.StringIO()
 
         # Tool call accumulation, keyed by chat delta index.
         self._tool_calls: dict[int, dict[str, Any]] = {}
@@ -681,7 +684,7 @@ class ResponsesStreamTranslator:
             delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
         )
         if isinstance(reasoning, str) and reasoning:
-            self._reasoning_accum += reasoning
+            self._reasoning.write(reasoning)
 
         tool_calls = delta.get("tool_calls")
         if tool_calls:
@@ -692,7 +695,7 @@ class ResponsesStreamTranslator:
             self._cur_text_id = _msg_item_id()
             self._cur_text_index = self._next_output_index
             self._next_output_index += 1
-            self._cur_text = ""
+            self._cur_text = io.StringIO()
             item = {
                 "type": "message",
                 "id": self._cur_text_id,
@@ -713,7 +716,7 @@ class ResponsesStreamTranslator:
                     "part": {"type": "output_text", "text": "", "annotations": []},
                 },
             )
-        self._cur_text += content
+        self._cur_text.write(content)
         yield self._emit(
             "response.output_text.delta",
             {
@@ -741,7 +744,7 @@ class ResponsesStreamTranslator:
                     "output_index": self._next_output_index,
                     "call_id": "",
                     "name": "",
-                    "arguments": "",
+                    "arguments": io.StringIO(),
                 }
                 self._next_output_index += 1
                 self._tool_order.append(idx)
@@ -769,7 +772,7 @@ class ResponsesStreamTranslator:
                 )
             arg_delta = fn.get("arguments")
             if arg_delta:
-                state["arguments"] += arg_delta
+                state["arguments"].write(arg_delta)
                 yield self._emit(
                     "response.function_call_arguments.delta",
                     {
@@ -784,11 +787,11 @@ class ResponsesStreamTranslator:
         if item_id is None:
             return
         text_oi = self._cur_text_index
-        text = self._cur_text
+        text = self._cur_text.getvalue()
         # Reset current-item state so a later text run opens a fresh item.
         self._cur_text_id = None
         self._cur_text_index = None
-        self._cur_text = ""
+        self._cur_text = io.StringIO()
         yield self._emit(
             "response.output_text.done",
             {
@@ -867,12 +870,13 @@ class ResponsesStreamTranslator:
         tool_calls_for_msg: list[dict[str, Any]] = []
         for idx in self._tool_order:
             st = self._tool_calls[idx]
+            arguments = st["arguments"].getvalue()
             item = {
                 "type": "function_call",
                 "id": st["item_id"],
                 "call_id": st["call_id"],
                 "name": st["name"],
-                "arguments": st["arguments"],
+                "arguments": arguments,
                 "status": "completed",
             }
             yield self._emit(
@@ -880,7 +884,7 @@ class ResponsesStreamTranslator:
                 {
                     "item_id": st["item_id"],
                     "output_index": st["output_index"],
-                    "arguments": st["arguments"],
+                    "arguments": arguments,
                 },
             )
             yield self._emit(
@@ -892,7 +896,7 @@ class ResponsesStreamTranslator:
                 {
                     "id": st["call_id"],
                     "type": "function",
-                    "function": {"name": st["name"], "arguments": st["arguments"]},
+                    "function": {"name": st["name"], "arguments": arguments},
                 }
             )
 
@@ -914,8 +918,8 @@ class ResponsesStreamTranslator:
         }
         if tool_calls_for_msg:
             assistant_msg["tool_calls"] = tool_calls_for_msg
-        if self._reasoning_accum:
-            assistant_msg["reasoning_content"] = self._reasoning_accum
+        if reasoning := self._reasoning.getvalue():
+            assistant_msg["reasoning_content"] = reasoning
         self._assistant_message = assistant_msg
 
         # Truncated responses (length / content_filter) terminate with

@@ -8,13 +8,11 @@ reads it.
 
 from __future__ import annotations
 
-# ruff: noqa: F811 -- imported pytest fixtures remain parameters
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.integration.storage.test_agent_job_store import pool, store  # noqa: F401
 
 from cloud_agent.api import mcp_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -70,8 +68,8 @@ async def _create(client: AsyncClient) -> dict[str, Any]:
     return created.json()
 
 
-async def test_editing_the_launch_keeps_the_stored_key(store) -> None:
-    async with _client(store) as client:
+async def test_editing_the_launch_keeps_the_stored_key(job_store) -> None:
+    async with _client(job_store) as client:
         connection = await _create(client)
         edited = await client.patch(
             f"{_PATH}/{connection['id']}",
@@ -84,11 +82,11 @@ async def test_editing_the_launch_keeps_the_stored_key(store) -> None:
     assert edited.status_code == 200, edited.text
     assert _KEY not in edited.text
     assert edited.json()["argv"] == ["npx", "-y", "@scope/search-mcp@1.1.0"]
-    assert await _opened_keys(store, connection["id"]) == {"API_KEY": _KEY}
+    assert await _opened_keys(job_store, connection["id"]) == {"API_KEY": _KEY}
 
 
-async def test_an_edit_that_sets_the_key_replaces_it(store) -> None:
-    async with _client(store) as client:
+async def test_an_edit_that_sets_the_key_replaces_it(job_store) -> None:
+    async with _client(job_store) as client:
         connection = await _create(client)
         edited = await client.patch(
             f"{_PATH}/{connection['id']}",
@@ -100,11 +98,11 @@ async def test_an_edit_that_sets_the_key_replaces_it(store) -> None:
 
     assert edited.status_code == 200, edited.text
     assert "search-key-0002" not in edited.text
-    assert await _opened_keys(store, connection["id"]) == {"API_KEY": "search-key-0002"}
+    assert await _opened_keys(job_store, connection["id"]) == {"API_KEY": "search-key-0002"}
 
 
-async def test_a_launch_without_the_reference_removes_the_key(store) -> None:
-    async with _client(store) as client:
+async def test_a_launch_without_the_reference_removes_the_key(job_store) -> None:
+    async with _client(job_store) as client:
         connection = await _create(client)
         edited = await client.patch(
             f"{_PATH}/{connection['id']}",
@@ -115,6 +113,6 @@ async def test_a_launch_without_the_reference_removes_the_key(store) -> None:
         )
 
     assert edited.status_code == 200, edited.text
-    row = await store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
+    row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
     assert "env_secrets" not in row["launch_spec"]
-    assert await _opened_keys(store, connection["id"]) == {}
+    assert await _opened_keys(job_store, connection["id"]) == {}

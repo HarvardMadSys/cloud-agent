@@ -23,8 +23,8 @@ import { useComposerConfig } from './useComposerConfig';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { useOfferedEffort } from './effort';
 import { EffortPicker } from './EffortPicker';
-import { useT } from '@/components/providers';
-import { useAuth } from '@/components/providers/AuthProvider';
+import { useAuth, useT } from '@/components/providers';
+import { failure, say } from '@/lib/i18n/translate';
 import { useComposerDraft } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
@@ -312,7 +312,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     applyConfig,
     (cause) => {
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
-      setError(cause instanceof Error ? cause.message : tRef.current('composer.loadConfigFailed'));
+      setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
     },
     githubUnavailable,
   );
@@ -425,7 +425,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       }
       router.push('/settings/integrations');
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('composer.loadConfigFailed'));
+      setError(say(t, failure(cause, 'composer.loadConfigFailed')));
     }
     setLeaving(null);
   }
@@ -582,7 +582,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       draftStore.acknowledge(snapshot);
       if (mounted.current) router.push(`/${job.id}`);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('composer.startFailed'));
+      setError(say(t, failure(cause, 'composer.startFailed')));
       setSubmitting(false);
     }
   }

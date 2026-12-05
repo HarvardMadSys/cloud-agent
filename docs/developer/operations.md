@@ -19,6 +19,7 @@ Start with the task you need:
 | Change application behavior, integrations, or appearance | [Admin Settings](#admin-settings) |
 | Open PostgreSQL administration | [pgAdmin](#pgadmin) |
 | Browse and filter database rows | [Database browser](#database-browser) |
+| Download a database backup | [Database backup download](#database-backup-download) |
 | Change concurrency, sandbox settings, or placement | [How many runners](#how-many-runners), [which machine runs the jobs](#which-machine-runs-the-jobs) |
 | Add a host on another machine | [Tunnels and sandbox manager routing](#running-runners-on-another-machine) |
 | Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
@@ -257,6 +258,42 @@ and time-limited, each checks current `agent.admin`, and outcomes appear under
 **Audit log → Database** without filter values or returned data. The API is
 `GET /admin/agent/database/tables` and `POST /admin/agent/database/query`. For
 writes and arbitrary SQL, use pgAdmin.
+
+## Database backup download
+
+**Admin → Database → Download backup** saves a full backup of the Agent
+database to the administrator's computer. It is off until an administrator turns
+on **Allow database backup download** under **Settings → Database tools**. The
+control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
+streams the archive to the browser without writing it to its own disk; the
+password reaches `pg_dump` in its environment, never on its command line, and
+`pg_dump` gets none of the control plane's other secrets. One backup runs at a
+time in a control-plane process. A dump that fails before it starts answers 503
+and logs `pg_dump`'s error in the control plane; one that fails part way ends the
+download with an error, so the browser does not keep a truncated file. The API is
+`GET /admin/agent/database-backup` (whether it is allowed, and whether the image
+has `pg_dump`) and `POST /admin/agent/database-backup`.
+
+The archive holds every account, conversation and setting; treat it as the
+database itself. Saved secrets stay encrypted under
+`AGENT_SETTINGS_ENCRYPTION_KEY`, which the download does not contain: keep the
+deployment keys apart from it
+([what belongs in a recovery set](disaster-recovery.md#what-belongs-in-a-recovery-set)).
+Each download is recorded under **Audit log → Data access** as
+`agent.database.backup.download`, with its size and whether `pg_dump` finished.
+
+The image's `pg_dump` is PostgreSQL 17's, so the archive needs `pg_restore` 17
+or newer; the bundled `postgres` service's 16 refuses it as an unsupported
+version. Convert it to SQL with the control plane's, then load the SQL with any
+`psql`, into an isolated database first:
+
+```bash
+docker compose -p "${COMPOSE_PROJECT:?}" --env-file .env -f "${COMPOSE_FILE:?}" \
+  exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
+```
+
+On a PostgreSQL 16 server, `psql` reports `unrecognized configuration parameter
+"transaction_timeout"` once, for a setting 17 added, and restores the rest.
 
 ## pgAdmin
 
@@ -1219,12 +1256,27 @@ to the control plane's GitHub relay, a listener of its own that holds the
 certificate.
 
 The relay accepts the placeholder only while its residency serves a running,
-leased, unstopped turn on an enrolled host. It then sends the request with the
-owner's GitHub App user token when the request concerns the conversation's
-repository and is on the relay's allowlist, and with no credential otherwise. It
-refuses repository administration, secrets, GraphQL, branch deletion and tags. A
-pull request it sees created is recorded for the conversation. The control plane
-renews the owner's token, so a long turn does not outlive it.
+leased, unstopped turn on an enrolled host. It then sends a request about the
+conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
+makes first, with the owner's GitHub App user token, and any other request with
+no credential. It refuses GraphQL, which can name any repository, and a path
+that GitHub could route differently from how the relay reads it: one with a dot
+segment, or with an escaped character in the segments that name a repository.
+In the conversation's repository it also refuses:
+
+- deleting a branch or a tag, and pushing or creating any ref that is not a
+  branch;
+- any other API write that is not on its allowlist, which holds the work of
+  opening, updating, reviewing, checking and merging a pull request, and of the
+  issues around it;
+- reads of the repository's administration, its secrets, variables and
+  secret-scanning alerts, and its unpublished vulnerability data: security
+  advisories, code scanning, Dependabot and vulnerability alerts;
+- an API path with an empty segment or a backslash, and anything but git's
+  smart HTTP protocol at the repository's Git address.
+
+A pull request it sees created is recorded for the conversation. The control
+plane renews the owner's token, so a long turn does not outlive it.
 
 To turn it on:
 
@@ -1330,7 +1382,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off; the scripts and the check run with no network |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -1579,10 +1631,12 @@ an existing sandbox keeps its size and capacity, and a shortened terminal
 lifetime closes terminals already past it at the next sweep.
 
 Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
-no quota) and stays with it through follow-ups, restarts, snapshots and Fork. A
-positive disk limit bounds the writable layer with `--storage-opt size=`, which
-needs `overlay2` on XFS mounted with project quotas (`pquota` or `prjquota`);
-elsewhere Docker refuses to create the container.
+no quota) and stays with it through follow-ups, restarts, snapshots and Fork.
+The CPU and memory also size an agent-version download's containers and its
+check on that server, as each download starts, with no more CPUs than Docker
+counts there. A positive disk limit bounds the writable layer with
+`--storage-opt size=`, which needs `overlay2` on XFS mounted with project quotas
+(`pquota` or `prjquota`); elsewhere Docker refuses to create the container.
 
 **Set a disk limit on servers that run untrusted work.** A Kata sandbox's
 writable layer, workspace and installed files included, shares one disk with
@@ -1839,7 +1893,12 @@ stored like a checkpoint.
   keeps the reason it failed or was retired in `detail`.
 - **Deletion.** Hosts poll `/v1/agent/worker/environment-snapshots/deletions`
   every 10 minutes and ask `/v1/agent/worker/environment-snapshots/retired`
-  which local `freeinference-environment/*` images to drop. Without the optional
+  which local `freeinference-environment/*` images to drop. A deletion handed to
+  a host is leased to it for 15 minutes, so no other host is handed it
+  meanwhile, and only that host's confirmation closes it. Any other
+  confirmation, such as one from a host whose lease ran out and whose deletion
+  was handed on, is answered 409 `snapshot_deletion_not_held`; the host logs
+  `environment_snapshot_deletion_not_held` and goes on. Without the optional
   delete permissions, the host logs `environment_snapshot_delete_failed` and
   retries; as a backstop, give the `cloud-agent/sandbox/env/` prefix a lifecycle
   rule that expires current versions after 30 days and noncurrent ones after 1
@@ -2777,10 +2836,13 @@ accepted risks.
 - **Checks dial out from the control plane.** A check resolves the address and
   refuses it if any answer is private, reserved or protected, reads the host
   keys with `ssh-keyscan`, and, after the owner confirms a fingerprint, logs in
-  once with the platform key and runs `true`. The control plane needs outbound
-  TCP to owners' SSH ports; set `AGENT_EGRESS_PROTECTED_CIDRS` on it to the
-  hosts' value so that checks refuse the same blocks. Each owner may run 20
-  checks an hour, and a check reads at most 64 KB of each output stream.
+  once with the platform key and runs `true`. A stored name that a save would
+  now refuse, such as one ending in a number (`8.8`, which a resolver reads as
+  8.0.0.8), is refused as unresolvable without being resolved, until its owner
+  saves the address again. The control plane needs outbound TCP to owners' SSH
+  ports; set `AGENT_EGRESS_PROTECTED_CIDRS` on it to the hosts' value so that
+  checks refuse the same blocks. Each owner may run 20 checks an hour, and a
+  check reads at most 64 KB of each output stream.
 - **Owner firewalls.** A server that limits who may connect must allow the
   control plane (for checks) and every host its chats may run on.
 

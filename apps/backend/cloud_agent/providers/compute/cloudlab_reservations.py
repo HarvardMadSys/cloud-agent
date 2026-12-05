@@ -5,8 +5,9 @@ projects' reservations. An experiment that needs one is accepted, then fails
 about a minute later with no reason the API shows; the Portal's experiment page
 says "Resource reservation violation". So before creating an experiment, the
 adapter asks the reservation search when one node of each preferred type fits:
-it submits a type that fits now, and otherwise names, or reserves, the earliest
-slot. This module holds the parts of that which need no HTTP.
+it submits a type that fits now, and otherwise refuses, naming the earliest
+slot. It never reserves one. This module holds the parts of that which need no
+HTTP.
 """
 
 from __future__ import annotations
@@ -39,9 +40,8 @@ NODE_TYPE_CLUSTERS = {
 #: The reservation search plans in whole hours: a slot that starts within the
 #: hour counts as free now.
 FITS_NOW_WITHIN = timedelta(hours=1)
-#: The furthest ahead an acquisition reserves a node and schedules its experiment.
-LONGEST_SCHEDULE = timedelta(days=7)
-#: Outputs of a submission that reserved a node; they never steer a new one.
+#: Outputs of a submission that reserved a node, which servers made before
+#: acquisitions stopped reserving still carry. They never steer a new one.
 SCHEDULE_FIELDS = ("reservation_id", "scheduled_start_at")
 
 
@@ -80,30 +80,6 @@ def reservation_body(project: str, group: str | None, node_type: str) -> dict[st
     return body
 
 
-def reservation_request(
-    project: str, group: str | None, node_type: str, start: datetime, hours: int, name: str
-) -> dict[str, Any]:
-    """Reserve one node from ``start`` for ``hours``, for server ``name``."""
-    return {
-        **reservation_body(project, group, node_type),
-        "reason": f"Cloud Agent server {name}: one {node_type} node for {hours} h",
-        "start_at": wire_time(start),
-        "expires_at": wire_time(start + timedelta(hours=hours)),
-    }
-
-
-def schedule_window(payload: dict[str, Any], start: datetime, hours: int) -> None:
-    """Give an experiment request its reservation's window.
-
-    CloudLab starts the experiment itself when the reservation begins, and
-    stops it when the reservation ends: an explicit window, since a duration
-    might be counted from now rather than from the start.
-    """
-    payload.pop("duration", None)
-    payload["start_at"] = wire_time(start)
-    payload["stop_at"] = wire_time(start + timedelta(hours=hours))
-
-
 async def plan(
     candidates: list[str], earliest_fit: Callable[[str], Awaitable[datetime | None]]
 ) -> tuple[list[str], tuple[str, datetime] | None]:
@@ -126,11 +102,6 @@ async def plan(
         elif earliest is None or start < earliest[1]:
             earliest = (node_type, start)
     return unknown, earliest
-
-
-def may_wait(start: datetime, *, allowed: bool) -> bool:
-    """Whether an acquisition may reserve this slot and wait for it."""
-    return allowed and start - datetime.now(UTC) <= LONGEST_SCHEDULE
 
 
 def slot_refusal(

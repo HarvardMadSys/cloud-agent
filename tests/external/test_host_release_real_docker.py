@@ -154,7 +154,7 @@ def _download_work(namespace: str) -> tuple[list[str], list[str], list[str]]:
 
     downloads._docker_run = record  # type: ignore[method-assign]
     with pytest.raises(Exception, match="install container"):
-        downloads._container(BASE, "none", "true")
+        downloads._container(BASE, "none", "true", runtime=None, bounds=downloads._bounds())
     target = SimpleNamespace(runtime="codex", version="0.1.0")
     downloads._keep_tree("install", "/opt/codex/0.1.0", "candidate", target)  # type: ignore[arg-type]
     install, tree = [c for c in commands if c[0] == "create"]

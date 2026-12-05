@@ -21,23 +21,26 @@ if TYPE_CHECKING:
 class CheckpointMixin(SandboxRepositoryBase):
     """Record the checkpoint receipts hosts report for a stopped group."""
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: Sequence[str]) -> set[str]:
-        """Return which of these checkpoint receipts are already recorded.
+    async def recorded_sandbox_checkpoints(
+        self, *, checkpoint_ids: Sequence[str]
+    ) -> dict[str, str]:
+        """Return the host each of these checkpoint receipts is recorded from.
 
-        Read without locks. Hosts repeat their latest receipt on every beat
-        until the group is gone, and :meth:`record_sandbox_checkpoint` takes
-        the compute fence and the group's lock only to find a recorded id
-        changes nothing. A receipt is never removed but with its group, so one
-        this read finds stays recorded.
+        Read without locks. Hosts repeat their latest receipt until a beat's
+        answer says it is held, and on every full beat, and
+        :meth:`record_sandbox_checkpoint` takes the compute fence and the
+        group's lock only to find a recorded id changes nothing. A receipt is
+        never removed but with its group, and its host never changes, so what
+        this read finds stays true.
         """
         if not checkpoint_ids:
-            return set()
+            return {}
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT id FROM agent_sandbox_checkpoints WHERE id = ANY($1::text[])",
+                "SELECT id, host FROM agent_sandbox_checkpoints WHERE id = ANY($1::text[])",
                 list(checkpoint_ids),
             )
-        return {row["id"] for row in rows}
+        return {row["id"]: row["host"] for row in rows}
 
     async def record_sandbox_checkpoint(
         self,

@@ -1,12 +1,17 @@
 """The agent API's single mount point: surface routers behind one prefix.
 
-The handlers live in the surface modules this mounts — ``jobs``, ``turns``,
-``threads``, ``changes``, ``workspace``, ``worker``,
-``worker_events``, ``source_control``, ``catalog``, ``config`` and
-``prompt_rewrite`` — each owns
-its own prefix, its own dependencies and the capabilities it reaches the store
-for. This module exists so that ``app.py`` mounts one router, and so that the
-surfaces have a fixed order.
+The handlers live in the surface modules this mounts — ``worker_events``,
+``worker``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
+``prompt_rewrite``, ``catalog``, ``turns`` and ``workspace`` — each owns its
+own prefix, its own dependencies and the capabilities it reaches the store for.
+This module exists so that ``app.py`` mounts one router, and so that the
+surfaces have a fixed order, busiest first. FastAPI 0.141.1 compares a request
+with each route in that order until one matches, and does it twice: once to
+find the route and again to dispatch to it. A host's event batch, sent about
+five times a second per streaming turn, used to be compared with the 84 routes
+declared ahead of it on each pass. The order changes nothing else: no request
+is fully matched by routes of two routers, which
+``tests/unit/test_route_order_independence.py`` proves for the whole app.
 
 The prefix is composed by FastAPI rather than by string concatenation: this
 router carries none and each surface carries ``/v1/agent``, so the effective
@@ -42,22 +47,24 @@ from cloud_agent.api import (
 
 router = APIRouter()
 
-#: The leaf routers this aggregator mounts, in the order the concerns first
-#: appear. Each carries ``/v1/agent`` and this router carries none, so FastAPI
-#: composes one prefix and not two. Tests walk these rather than
-#: ``router.routes``, which holds lazy include wrappers rather than routes.
+#: The leaf routers this aggregator mounts, busiest first: the hosts' event
+#: batches, then the rest of their worker calls, then the browser's streams,
+#: then the others in the order their concerns first appear. Each carries
+#: ``/v1/agent`` and this router carries none, so FastAPI composes one prefix
+#: and not two. Tests walk these rather than ``router.routes``, which holds
+#: lazy include wrappers rather than routes.
 SURFACE_ROUTERS = (
+    worker_events.router,
+    worker.router,
+    threads.router,
+    changes.router,
     config.router,
     source_control.router,
     jobs.router,
     prompt_rewrite.router,
     catalog.router,
     turns.router,
-    threads.router,
-    changes.router,
     workspace.router,
-    worker.router,
-    worker_events.router,
 )
 
 for _surface in SURFACE_ROUTERS:

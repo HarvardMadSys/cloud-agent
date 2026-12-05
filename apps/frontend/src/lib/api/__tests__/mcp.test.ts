@@ -242,6 +242,32 @@ describe('mcp api', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/mcp/invocations?job_id=job%2F1&pending_only=true',
+      { signal: undefined },
+    );
+  });
+
+  it("cancels a call list read with the caller's signal, which stays out of the query", async () => {
+    const controller = new AbortController();
+    fetchWithAuth.mockImplementation(
+      (_base: string, _path: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(controller.signal.reason), {
+            once: true,
+          });
+        }),
+    );
+    const request = listMcpInvocations({
+      jobId: 'job-1',
+      pendingOnly: true,
+      signal: controller.signal,
+    });
+    const cancellation = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await cancellation;
+    expect(fetchWithAuth).toHaveBeenCalledWith(
+      expect.any(String),
+      '/v1/agent/mcp/invocations?job_id=job-1&pending_only=true',
+      { signal: controller.signal },
     );
   });
 
@@ -254,6 +280,7 @@ describe('mcp api', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/mcp/invocations?pending_only=true&limit=50&before_id=100',
+      { signal: undefined },
     );
   });
 
@@ -265,6 +292,7 @@ describe('mcp api', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/mcp/invocations?thread_id=conversation%2F1&limit=100&before_id=9',
+      { signal: undefined },
     );
   });
 

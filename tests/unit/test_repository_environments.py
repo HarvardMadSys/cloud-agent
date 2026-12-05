@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 from cloud_agent_host import environment_preparation
@@ -611,7 +612,7 @@ async def test_environment_gc_is_hourly_but_lease_reaping_runs_every_tick():
     async def acquire():
         yield connection
 
-    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire))
+    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire), RecordedWakes())
     await repository.maintain_environments()
     await repository.maintain_environments()
     assert connection.execute.await_count == 2
@@ -647,7 +648,7 @@ async def test_failed_environment_gc_remains_due_for_the_next_pass():
     async def acquire():
         yield connection
 
-    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire))
+    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire), RecordedWakes())
     with pytest.raises(RuntimeError, match="owner cleanup failed"):
         await repository.maintain_environments()
     await repository.maintain_environments()

@@ -5,6 +5,12 @@ What has to hold:
 * a tab is told ``hello`` only once its changes are being collected, so a list
   it reads after that misses nothing;
 * a changed job or thread reaches it at once, with its revision and values;
+* a thread's values are flat, so a tab can compare two of its pushes;
+* the owner's tabs told of the same changes share one read of them; a tab told
+  of other or newer changes, or opened meanwhile, reads its own and gets
+  exactly its own; a tab that goes away leaves the read to the others; a
+  shared read that fails is made once more, and ends every tab that waited on
+  it only if that fails too;
 * a job's changed usage reaches it with its value, from this process's store
   as from a notification; the queue and tool approvals as hints to read again;
 * a row that is gone is reported as deleted, not silently skipped;
@@ -13,7 +19,9 @@ What has to hold:
   pushes are flowing;
 * where nothing pushes, the endpoint says so (404) and the tab polls;
 * no stream outlives the owner-stream cap: the tab's reconnect is admitted
-  again, and its ``hello`` has it read its lists.
+  again, and its ``hello`` has it read its lists. Each ends at the deadline
+  drawn for it within the cap, so tabs that connected together do not all
+  reconnect together.
 
 The endpoint's generator is driven directly: an HTTP client test transport
 collects the whole body before returning.
@@ -22,6 +30,7 @@ collects the whole body before returning.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -58,6 +67,56 @@ class Queries:
             "jobs": [self.jobs[i] for i in job_ids if i in self.jobs],
             "threads": [self.threads[i] for i in thread_ids if i in self.threads],
         }
+
+
+class GatedQueries(Queries):
+    """Reads that see the rows as they are when they start, and answer once let go."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gates: list[asyncio.Event] = []
+        self.error: Exception | None = None
+
+    async def owner_changes(
+        self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        rows = await super().owner_changes(user_id=user_id, job_ids=job_ids, thread_ids=thread_ids)
+        seen = {kind: [dict(row) for row in found] for kind, found in rows.items()}
+        gate = asyncio.Event()
+        self.gates.append(gate)
+        await gate.wait()
+        if self.error is not None:
+            raise self.error
+        return seen
+
+    def let_go(self) -> None:
+        for gate in self.gates:
+            gate.set()
+
+
+def _job_row(job_id: str, revision: int) -> dict[str, Any]:
+    return {
+        "id": job_id,
+        "thread_id": "athr_1",
+        "revision": revision,
+        "state": "running",
+        "conversation_state": "running",
+        "published_pr_url": None,
+    }
+
+
+def _thread_row(thread_id: str, revision: int) -> dict[str, Any]:
+    return {
+        "id": thread_id,
+        "revision": revision,
+        "goal_revision": 0,
+        "title": "Fix the flaky test",
+        "title_source": "generated",
+        "pinned_at": None,
+        "archived_at": None,
+        "deleted_at": None,
+        "updated_at": None,
+    }
 
 
 class Request:
@@ -127,6 +186,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
         "archived_at": None,
         "deleted_at": None,
         "updated_at": datetime(2026, 10, 10, tzinfo=UTC),
+        "goal_revision": 2,
     }
     signal = _listening()
     stream = await _open(queries, signal)
@@ -149,6 +209,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
             "archived_at": None,
             "deleted_at": None,
             "updated_at": "2026-10-10T00:00:00+00:00",
+            "goal_revision": 2,
         },
     )
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == (
@@ -164,6 +225,30 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
     )
     assert queries.reads == [(["ajob_1"], ["athr_1"])], "one read for both"
     await stream.aclose()
+
+
+def test_a_conversation_is_pushed_as_flat_values():
+    """A tab compares two pushes of a conversation field by field with ``===``.
+
+    That compares a string, a number, a boolean or ``null`` whole, and anything
+    else by identity: a nested value would differ in every push, and the tab
+    would read for each stored answer again.
+    """
+    pushed = changes._thread(
+        {
+            "id": "athr_1",
+            "revision": 7,
+            "title": "Fix the flaky test",
+            "title_source": "manual",
+            "pinned_at": datetime(2026, 10, 9, tzinfo=UTC),
+            "archived_at": datetime(2026, 10, 10, tzinfo=UTC),
+            "deleted_at": None,
+            "updated_at": datetime(2026, 10, 10, tzinfo=UTC),
+            "goal_revision": 2,
+        }
+    )
+    flat = (str, int, float, bool, type(None))
+    assert [field for field, value in pushed.items() if type(value) not in flat] == []
 
 
 async def test_usage_arrives_with_its_value_and_the_rest_as_hints(monkeypatch):
@@ -332,6 +417,213 @@ async def test_a_tab_that_goes_away_leaves_the_shared_read_to_the_others(monkeyp
     await staying.aclose()
 
 
+def _seen(frame: str) -> tuple[str, str, int]:
+    event, data = _parse(frame)
+    return event, data["id"], data["revision"]
+
+
+async def _open_tabs(queries: Queries, signal: OwnerChangeSignal, count: int) -> list[Any]:
+    tabs = [await _open(queries, signal) for _ in range(count)]
+    for tab in tabs:
+        assert _parse(await asyncio.wait_for(anext(tab), AT_ONCE_S))[0] == "hello"
+    return tabs
+
+
+async def _quiet(tab: Any) -> bool:
+    """True when the tab has nothing more to send; it is closed after."""
+    frame = asyncio.create_task(anext(tab))
+    await asyncio.sleep(0.05)
+    quiet = not frame.done()
+    frame.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await frame
+    return quiet
+
+
+async def test_the_owners_tabs_share_one_read_of_the_same_changes():
+    """Every tab is woken by the same notifications and takes the same changes."""
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 3)
+    queries.threads["athr_1"] = _thread_row("athr_1", 5)
+    signal = _listening()
+    tabs = await _open_tabs(queries, signal, 3)
+
+    _notify(signal, "job", "ajob_1")
+    _notify(signal, "thread", "athr_1")
+    firsts = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+    assert queries.reads == [(["ajob_1"], ["athr_1"])], "the other tabs joined the first read"
+    queries.let_go()
+    for tab, first in zip(tabs, firsts, strict=True):
+        assert _seen(await asyncio.wait_for(first, AT_ONCE_S)) == ("thread", "athr_1", 5)
+        assert _seen(await asyncio.wait_for(anext(tab), AT_ONCE_S)) == ("job", "ajob_1", 3)
+        assert await _quiet(tab)
+    assert running_reads(signal.reads) == 0
+
+
+async def test_tabs_told_of_different_changes_each_read_and_get_exactly_their_own():
+    """A tab that had not looked yet when a second change came takes both: its own read."""
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 3)
+    queries.threads["athr_1"] = _thread_row("athr_1", 5)
+    signal = _listening()
+    waiting, behind = await _open_tabs(queries, signal, 2)
+
+    _notify(signal, "job", "ajob_1")
+    first = asyncio.create_task(anext(waiting))
+    await asyncio.sleep(0.05)
+    _notify(signal, "thread", "athr_1")
+    late = asyncio.create_task(anext(behind))
+    await asyncio.sleep(0.05)
+    assert queries.reads == [(["ajob_1"], []), (["ajob_1"], ["athr_1"])]
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(first, AT_ONCE_S)) == ("job", "ajob_1", 3)
+    assert _seen(await asyncio.wait_for(late, AT_ONCE_S)) == ("thread", "athr_1", 5)
+    assert _seen(await asyncio.wait_for(anext(behind), AT_ONCE_S)) == ("job", "ajob_1", 3)
+    assert await _quiet(behind)
+
+    # The first tab takes the conversation on its own, and reads it on its own.
+    rest = asyncio.create_task(anext(waiting))
+    await asyncio.sleep(0.05)
+    assert queries.reads[2:] == [([], ["athr_1"])]
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(rest, AT_ONCE_S)) == ("thread", "athr_1", 5)
+    assert await _quiet(waiting)
+
+
+async def test_a_tab_told_of_a_newer_change_of_the_same_rows_does_not_join_an_older_read():
+    """The same rows, but the read under way may predate the change this tab was told of."""
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 3)
+    signal = _listening()
+    early, late = await _open_tabs(queries, signal, 2)
+
+    _notify(signal, "job", "ajob_1")
+    first = asyncio.create_task(anext(early))
+    await asyncio.sleep(0.05)
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 4)
+    _notify(signal, "job", "ajob_1")
+    second = asyncio.create_task(anext(late))
+    await asyncio.sleep(0.05)
+    assert queries.reads == [(["ajob_1"], [])] * 2, "the late tab made its own read"
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(first, AT_ONCE_S)) == ("job", "ajob_1", 3)
+    assert _seen(await asyncio.wait_for(second, AT_ONCE_S)) == ("job", "ajob_1", 4)
+
+    # Told of the newer change as well, the early tab is sent its value too.
+    again = asyncio.create_task(anext(early))
+    await asyncio.sleep(0.05)
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(again, AT_ONCE_S)) == ("job", "ajob_1", 4)
+    for tab in (early, late):
+        assert await _quiet(tab)
+
+
+async def test_a_tab_opened_meanwhile_reads_only_its_own_changes_and_the_others_join_it():
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 3)
+    queries.threads["athr_1"] = _thread_row("athr_1", 5)
+    signal = _listening()
+    tabs = await _open_tabs(queries, signal, 2)
+    _notify(signal, "job", "ajob_1")
+    firsts = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+
+    # A tab opens while the others' read is under way; then the conversation changes.
+    (opened,) = await _open_tabs(queries, signal, 1)
+    _notify(signal, "thread", "athr_1")
+    own = asyncio.create_task(anext(opened))
+    await asyncio.sleep(0.05)
+    assert queries.reads == [(["ajob_1"], []), ([], ["athr_1"])]
+    queries.gates[0].set()
+    for first in firsts:
+        assert _seen(await asyncio.wait_for(first, AT_ONCE_S)) == ("job", "ajob_1", 3)
+    seconds = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 2, "the first two tabs joined the new tab's read"
+    queries.gates[1].set()
+    for frame in (own, *seconds):
+        assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("thread", "athr_1", 5)
+    for tab in (opened, *tabs):
+        assert await _quiet(tab), "the new tab is sent nothing of the job it was never told of"
+
+
+async def test_a_tab_that_goes_away_leaves_the_shared_rows_read_to_the_others():
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
+    signal = _listening()
+    leaving, staying = await _open_tabs(queries, signal, 2)
+    _notify(signal, "job", "ajob_1")
+    gone = asyncio.create_task(anext(leaving))
+    await asyncio.sleep(0.05)
+    kept = asyncio.create_task(anext(staying))
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 1, "the staying tab joined the read the leaving tab started"
+
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(kept, AT_ONCE_S)) == ("job", "ajob_1", 2)
+    assert len(queries.reads) == 1
+    await staying.aclose()
+
+
+async def test_a_shared_read_that_fails_once_is_made_once_more_for_every_tab():
+    queries = GatedQueries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
+    signal = _listening()
+    tabs = await _open_tabs(queries, signal, 3)
+    _notify(signal, "job", "ajob_1")
+    frames = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+    queries.error = ConnectionError("one connection went away")
+    queries.let_go()
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 2 and not any(frame.done() for frame in frames)
+
+    queries.error = None
+    queries.let_go()
+    for frame in frames:
+        assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("job", "ajob_1", 2)
+    assert len(queries.reads) == 2, "the tabs shared the read and the one made after it failed"
+    assert subscribers(signal, OWNER) == 3, "no tab's stream ended"
+    for tab in tabs:
+        await tab.aclose()
+
+
+async def test_a_shared_read_that_fails_twice_ends_every_tab_that_waited_on_it():
+    queries = GatedQueries()
+    signal = _listening()
+    tabs = await _open_tabs(queries, signal, 3)
+    _notify(signal, "job", "ajob_1")
+    frames = [asyncio.create_task(anext(tab)) for tab in tabs]
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 1
+    queries.error = ConnectionError("the database went away")
+    queries.let_go()
+    await asyncio.sleep(0.05)
+    assert len(queries.reads) == 2 and not any(frame.done() for frame in frames)
+    queries.let_go()
+    for frame in frames:
+        with pytest.raises(ConnectionError):
+            await asyncio.wait_for(frame, AT_ONCE_S)
+    assert running_reads(signal.reads) == 0
+    assert subscribers(signal, OWNER) == 0, "every tab's stream ended, and its reconnect reads"
+
+    # The failure is not kept: the next notification is read afresh.
+    queries.error = None
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 3)
+    (tab,) = await _open_tabs(queries, signal, 1)
+    _notify(signal, "job", "ajob_1")
+    frame = asyncio.create_task(anext(tab))
+    await asyncio.sleep(0.05)
+    queries.let_go()
+    assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("job", "ajob_1", 3)
+    assert len(queries.reads) == 3
+    await tab.aclose()
+
+
 async def test_a_row_that_is_gone_is_reported_as_deleted():
     signal = _listening()
     stream = await _open(Queries(), signal)
@@ -406,6 +698,31 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
 
     assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
     assert subscribers(signal, OWNER) == 0, "an ended stream leaves no subscription behind"
+
+
+async def test_a_stream_ends_at_the_deadline_drawn_within_its_cap(monkeypatch):
+    """The stream asks for its own end within this module's cap, and keeps to it.
+
+    The cap is left long, so only the drawn deadline can end the stream in time.
+    """
+    asked: list[float] = []
+
+    def closes_at(opened_at: float, cap: float) -> float:
+        asked.append(cap)
+        return opened_at + 0.05
+
+    monkeypatch.setattr(changes, "OWNER_STREAM_MAX_S", 123.0)
+    monkeypatch.setattr(changes, "owner_stream_closes_at", closes_at)
+    signal = _listening()
+    stream = await _open(Queries(), signal)
+    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))[0] == "hello"
+
+    async def drain() -> list[str]:
+        return [rest async for rest in stream]
+
+    assert await asyncio.wait_for(drain(), 2) == [], "it ends, with no keepalive first"
+    assert asked == [123.0], "the deadline is drawn within this module's cap"
+    assert subscribers(signal, OWNER) == 0
 
 
 async def test_where_nothing_pushes_the_tab_is_told_to_poll():

@@ -15,7 +15,7 @@ limits are defined in :mod:`cloud_agent_host.control_plane_client`.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -28,6 +28,15 @@ logger = get_logger(__name__)
 #: Added to a wait's own timeout for the client's, so the control plane always
 #: answers first.
 _WORK_WAIT_GRACE_S = 10.0
+
+
+class WorkWait(NamedTuple):
+    """A wait's answer: the token for the next wait, and what it said of environment runs."""
+
+    token: str
+    #: The newest environment run announced that no claim has taken, as the
+    #: control plane's token for it; ``None`` when none waits.
+    environment: str | None = None
 
 
 def _post(client: httpx.Client | None, url: str, **kwargs: Any) -> httpx.Response:
@@ -86,8 +95,8 @@ def wait_for_work(
     since: str | None,
     timeout_s: float,
     client: httpx.Client | None = None,
-) -> str:
-    """Wait until the control plane says there may be work, and return its token.
+) -> WorkWait:
+    """Wait until the control plane says there may be work, and return its answer.
 
     Answers at once when ``since`` is stale and at the latest after
     ``timeout_s``; the host claims after either. ``client`` is the one the
@@ -105,7 +114,11 @@ def wait_for_work(
     except httpx.TransportError as exc:
         raise ClaimUnreachable(str(exc)) from exc
     response.raise_for_status()
-    return str(response.json()["token"])
+    body = response.json()
+    environment = body.get("environment")
+    return WorkWait(
+        token=str(body["token"]), environment=environment if isinstance(environment, str) else None
+    )
 
 
 def release_turn(

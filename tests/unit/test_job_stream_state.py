@@ -39,7 +39,9 @@ async def test_a_wake_up_reads_events_and_state_in_one_narrow_owner_scoped_state
 
     page = await repository.job_stream_page(job_id="ajob_1", user_id="owner", after_id=3, limit=500)
 
-    assert page == ([{**stored, "payload": {"text": "hi"}}], JobStreamState("running", None))
+    # The payload stays the text asyncpg handed over: the stream splices it.
+    event = {key: value for key, value in stored.items() if key != "payload"}
+    assert page == ([{**event, "payload_json": '{"text": "hi"}'}], JobStreamState("running", None))
     connection.fetch.assert_awaited_once()
     sql, job_id, owner, after_id, limit = connection.fetch.await_args.args
     assert (job_id, owner, after_id, limit) == ("ajob_1", "owner", 3, 500)
@@ -48,6 +50,9 @@ async def test_a_wake_up_reads_events_and_state_in_one_narrow_owner_scoped_state
     # subqueries, on every wake-up.
     assert "SELECT j.state, j.published_pr_url," in sql
     assert "WHERE j.id = $1 AND j.user_id = $2" in sql
+    # The payload is read as stored. A cast in the page's subquery would run
+    # for every row its scan reads, not only for the page it keeps.
+    assert "::text" not in sql
     for heavy in ("task_prompt", "agent_threads", "agent_sandboxes", "memberships"):
         assert heavy not in sql
 

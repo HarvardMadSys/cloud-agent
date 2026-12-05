@@ -106,6 +106,24 @@ class ComputeResourceRepository(Protocol):
         """Create or compare-and-swap encrypted connection metadata."""
         ...
 
+    async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
+        """Delete an account no server or autoscaling names, with its encrypted credential."""
+        ...
+
+    async def remove_deployment_profile(
+        self, *, profile_id: str, expected_revision: int
+    ) -> dict[str, Any]:
+        """Delete a setup no live server or autoscaling uses; return its metadata."""
+        ...
+
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Mark the credential saved at ``revision`` rejected; False if changed or already so."""
+        ...
+
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Clear the provider's rejection of the credential saved at ``revision``; False if not so."""
+        ...
+
     async def create_allocation_operation(
         self,
         *,

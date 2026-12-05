@@ -16,6 +16,7 @@ from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
     get_storage,
+    get_work_signal,
     require_agent_access,
     require_store,
 )
@@ -29,6 +30,7 @@ from cloud_agent.environments.environments import (
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas import REPO_PATTERN
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
     MAX_IMPORT_BYTES,
     MIN_SECRET_CHARS,
@@ -619,12 +621,21 @@ async def claim_environment_test(
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
+    signal: WorkSignal | None = Depends(get_work_signal),
 ) -> dict[str, Any] | None:
-    """Hand an enrolled host a test or prebuild lease."""
+    """Hand an enrolled host a test or prebuild lease.
+
+    The answer goes to the signal idle hosts wait on, which stops announcing
+    the run taken (``WorkSignal.environment_claim_answered``).
+    """
     store = require_store(store)
     run = await store.environments.claim_environment_run(
         host["host"], host["credential_hash"], body.attestation
     )
+    if signal is not None:
+        signal.environment_claim_answered(
+            host["host"], claimed=None if run is None else str(run["id"])
+        )
     if run is None:
         return None
     try:

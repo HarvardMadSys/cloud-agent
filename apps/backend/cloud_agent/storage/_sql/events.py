@@ -219,21 +219,69 @@ async def _insert_row(
     return int(existing), False
 
 
+#: Names the one row whose owner the writing transaction wakes itself, after
+#: its commit, as ``<kind>:<id>``: ``agent_notify_owner_change`` (migration
+#: ``0139``) then leaves that row's notification out of the transaction. It is
+#: set with ``is_local``, so it ends with the transaction.
+OWNER_WAKE_AFTER_COMMIT = "cloud_agent.owner_wake_after_commit"
+
+#: Bumps the conversation of job ``$1`` as the plain statement does, having
+#: first named it in :data:`OWNER_WAKE_AFTER_COMMIT`. ``MATERIALIZED``: the
+#: setting is made before the update, and so before the update's triggers run.
+_BUMP_CONVERSATION_WAKE_AFTER_COMMIT_SQL = f"""
+    WITH conversation AS MATERIALIZED (
+        SELECT thread_id,
+               set_config('{OWNER_WAKE_AFTER_COMMIT}', 'thread:' || thread_id, true)
+        FROM agent_jobs
+        WHERE id = $1 AND thread_id IS NOT NULL
+    )
+    UPDATE agent_threads t
+    SET updated_at = NOW()
+    FROM conversation
+    WHERE t.id = conversation.thread_id
+"""
+
+
+def mirrors_answer(event_type: str, payload: dict[str, Any] | None) -> bool:
+    """Whether an event that lands becomes an assistant message in the transcript.
+
+    The main agent's answer does, when it has text. A child agent's reply
+    stays in the recorded trajectory: mirroring it into the assistant
+    transcript would expose it as the main answer in fallback reads and let
+    goal reporting consume the child's response.
+    """
+    text = (payload or {}).get("text")
+    return (
+        event_type == "message"
+        and isinstance(text, str)
+        and bool(text.strip())
+        and not subagent_owned(payload)
+    )
+
+
 async def mirror_landed_event(
-    conn: Any, *, job_id: str, event_id: int, event_type: str, payload: dict[str, Any] | None
+    conn: Any,
+    *,
+    job_id: str,
+    event_id: int,
+    event_type: str,
+    payload: dict[str, Any] | None,
+    owner_wake_after_commit: bool = False,
 ) -> None:
     """Copy an event that just landed into the conversation's transcript, if it belongs there.
 
     The main agent's answer becomes an assistant message, and a message the
     owner sent into the turn moves from the queue to the transcript. A replayed
     event never comes here: it was copied when its row landed.
+
+    An answer moves its conversation's ``updated_at``, which tells the owner's
+    tabs. With ``owner_wake_after_commit`` the caller tells them itself, once
+    its transaction has committed, and the conversation's trigger sends nothing
+    from inside it: a transaction that notifies takes Postgres's notify lock at
+    commit.
     """
     text = (payload or {}).get("text")
-    is_subagent = subagent_owned(payload)
-    if event_type == "message" and isinstance(text, str) and text.strip() and not is_subagent:
-        # A child agent's reply stays in the recorded trajectory. Mirroring it
-        # into the assistant transcript would expose it as the main answer in
-        # fallback reads and let goal reporting consume the child's response.
+    if mirrors_answer(event_type, payload):
         # ``truncated`` travels with the text because it is a fact about the
         # text: the runtime clipped this message, so it is not the model's whole
         # answer and the part that was cut off may be the part that matters. A
@@ -244,7 +292,9 @@ async def mirror_landed_event(
         # its job, and the conversation comes before its jobs. Holding that job
         # while waiting for the conversation deadlocked with a cancel.
         await conn.execute(
-            """
+            _BUMP_CONVERSATION_WAKE_AFTER_COMMIT_SQL
+            if owner_wake_after_commit
+            else """
                 UPDATE agent_threads t
                 SET updated_at = NOW()
                 FROM agent_jobs j

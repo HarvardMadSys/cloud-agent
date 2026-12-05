@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -16,7 +17,11 @@ from cloud_agent.api import user_profile
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.app import create_app, create_mcp_app, install_admin_no_store
 from cloud_agent.profile.user_avatar import generate_user_avatar
-from cloud_agent.profile.user_profile import MAX_PROFILE_REQUEST_BYTES, ProfileConflict
+from cloud_agent.profile.user_profile import (
+    MAX_PROFILE_IMAGE_DATA_URL,
+    MAX_PROFILE_REQUEST_BYTES,
+    ProfileConflict,
+)
 from cloud_agent.schemas.user_profile import ProfileView
 
 PATH = "/v1/agent/profile"
@@ -131,6 +136,45 @@ async def test_invalid_updates_do_not_echo_personal_data_or_write(app, extra):
         )
     assert result.status_code == 422
     assert "private" not in result.text
+    app.state.repository.save_user_profile.assert_not_awaited()
+
+
+async def test_a_refused_picture_is_typed_apart_from_a_refused_name(app):
+    """Both are 422s, and only the picture's own refusal names it.
+
+    The editor blames, and remembers as refused, the picture it sent only for
+    that type; a name with a control character is a field error like any other.
+    """
+    body = {"first_name": "Alice", "last_name": "", "expected_revision": 0}
+    unusable = "data:image/png;base64," + base64.b64encode(b"not an image").decode()
+    oversized = "data:image/png;base64," + "A" * MAX_PROFILE_IMAGE_DATA_URL
+    tabbed = {**body, "first_name": "Ali\tcia"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as client:
+        sanitized = await client.patch(
+            PATH, headers=headers(), json={**body, "image_data_url": unusable}
+        )
+        bounded = await client.patch(
+            PATH, headers=headers(), json={**body, "image_data_url": oversized}
+        )
+        name = await client.patch(
+            PATH, headers=headers(), json={**tabbed, "image_data_url": data_url(picture())}
+        )
+        removed = await client.patch(
+            PATH, headers=headers(), json={**tabbed, "image_data_url": None}
+        )
+        both = await client.patch(
+            PATH, headers=headers(), json={**tabbed, "image_data_url": oversized}
+        )
+    answers = [sanitized, bounded, name, removed, both]
+    assert [answer.status_code for answer in answers] == [422] * 5
+    assert all(answer.headers["Cache-Control"] == "no-store" for answer in answers)
+    for refused in (sanitized, bounded):
+        assert refused.json()["detail"]["error"]["type"] == "invalid_profile_image"
+        assert "A" * 100 not in refused.text
+    for refused in (name, removed, both):
+        assert refused.json() == {"detail": "Check the profile fields and image size."}
     app.state.repository.save_user_profile.assert_not_awaited()
 
 
