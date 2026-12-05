@@ -2382,7 +2382,8 @@ async def test_public_catalog_snapshot_uses_settings_and_database_generation_fen
             old_url,
         )
     catalog = PostgresMcpCatalogRepository(mcp_pool)
-    assert await catalog.load_mcp_catalog() is None
+    async with catalog.read_mcp_catalog() as stored:
+        assert stored is None
     stale_source = await catalog.begin_mcp_catalog_sync()
     async with mcp_pool.acquire() as conn:
         await conn.execute(
@@ -2394,24 +2395,23 @@ async def test_public_catalog_snapshot_uses_settings_and_database_generation_fen
         )
     older_scan = await catalog.begin_mcp_catalog_sync()
     newer_scan = await catalog.begin_mcp_catalog_sync()
-    saved = await catalog.save_mcp_catalog([{"name": "com.example/new"}], newer_scan)
+    saved = await catalog.save_mcp_catalog('[{"name":"com.example/new"}]', newer_scan)
     assert saved.saved_at is not None
-    rejected_older = await catalog.save_mcp_catalog([{"name": "com.example/older"}], older_scan)
+    rejected_older = await catalog.save_mcp_catalog('[{"name":"com.example/older"}]', older_scan)
     assert rejected_older.saved_at is None
     assert rejected_older.registry_url == new_url
     assert rejected_older.settings_revision == newer_scan.settings_revision
-    rejected_stale = await catalog.save_mcp_catalog([{"name": "com.example/stale"}], stale_source)
+    rejected_stale = await catalog.save_mcp_catalog('[{"name":"com.example/stale"}]', stale_source)
     assert rejected_stale.saved_at is None
     assert rejected_stale.registry_url == new_url
     assert rejected_stale.settings_revision == newer_scan.settings_revision
-    restarted = PostgresMcpCatalogRepository(mcp_pool)
-    assert await restarted.load_mcp_catalog() == {
-        "entries": [{"name": "com.example/new"}],
-        "synced_at": saved.saved_at,
-        "registry_url": new_url,
-        "settings_revision": newer_scan.settings_revision,
-        "generation": newer_scan.generation,
-    }
+    async with PostgresMcpCatalogRepository(mcp_pool).read_mcp_catalog() as restarted:
+        assert restarted is not None
+        rows = [row async for batch in restarted.batches for row in batch]
+    assert rows == [(b'{"name": "com.example/new"}', "com.example/new", None, None)]
+    assert (restarted.synced_at, restarted.registry_url) == (saved.saved_at, new_url)
+    assert restarted.settings_revision == newer_scan.settings_revision
+    assert restarted.generation == newer_scan.generation
 
 
 async def test_servers_automatically_become_available_only_in_the_owners_conversations(mcp_store):
