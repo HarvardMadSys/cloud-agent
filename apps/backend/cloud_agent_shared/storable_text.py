@@ -38,17 +38,23 @@ def is_storable_json(value: Any) -> bool:
     """Whether every string in a JSON value, object keys included, is storable.
 
     For text that is dropped rather than repaired, such as an identifier, which
-    :func:`storable_json` would turn into a different one.
+    :func:`storable_json` would turn into a different one. JSON values only: the
+    walk keeps its own stack instead of recursing, so it reads any depth, and a
+    structure that contains itself would never end it.
     """
-    if isinstance(value, str):
-        return _UNSTORABLE.search(value) is None
-    if isinstance(value, dict):
-        return all(
-            (not isinstance(key, str) or is_storable_json(key)) and is_storable_json(item)
-            for key, item in value.items()
-        )
-    if isinstance(value, list | tuple):
-        return all(is_storable_json(item) for item in value)
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if _UNSTORABLE.search(item):
+                return False
+        elif isinstance(item, dict):
+            for key, child in item.items():
+                if isinstance(key, str) and _UNSTORABLE.search(key):
+                    return False
+                pending.append(child)
+        elif isinstance(item, list | tuple):
+            pending.extend(item)
     return True
 
 

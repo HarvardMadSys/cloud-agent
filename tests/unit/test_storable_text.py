@@ -51,6 +51,15 @@ def test_a_tuple_is_read_as_a_list() -> None:
     assert not is_storable_json(("a", "\x00"))
 
 
+@pytest.mark.parametrize(("leaf", "storable"), [("\x00", False), ("plain", True)])
+def test_any_depth_is_read(leaf: str, storable: bool) -> None:
+    """The walk keeps its own stack, so Python's recursion limit does not bound the depth."""
+    value: Any = leaf
+    for _ in range(10_000):
+        value = [value]
+    assert is_storable_json(value) is storable
+
+
 @pytest.mark.parametrize("value", _STORABLE + _UNSTORABLE)
 def test_storable_means_the_replacing_helpers_change_nothing(value: Any) -> None:
     assert is_storable_json(value) == (storable_json(value) == value)
