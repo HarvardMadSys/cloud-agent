@@ -9,6 +9,8 @@ but it must not replace the error that started the teardown.
 from __future__ import annotations
 
 import asyncio
+import gc
+import weakref
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock
@@ -570,6 +572,35 @@ async def test_successful_shutdown_keeps_its_order(
         "cloud agent control plane started" if background else "cloud agent relay listener started"
     )
     assert started in caplog.text
+
+
+class _Cycle:
+    """Garbage that only the cyclic collector can reclaim."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+async def test_startup_freezes_the_heap_and_shutdown_releases_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full collections skip what existed at startup, and nothing stays frozen after shutdown.
+
+    The suite starts the application many times in one process, so each
+    startup's freeze must end with its shutdown rather than pile up.
+    """
+    for _ in range(2):
+        prepared = _prepare(monkeypatch)
+        garbage = _Cycle()
+        reclaimed = weakref.ref(garbage)
+        async with lifespan(prepared.app, background=True):
+            del garbage
+            gc.collect()
+            # It existed when startup froze the heap, so no collection reaches it.
+            assert reclaimed() is not None
+        assert gc.get_freeze_count() == 0
+        gc.collect()
+        assert reclaimed() is None
 
 
 @pytest.mark.parametrize("providers_answer", [True, False], ids=["answered", "hung"])
