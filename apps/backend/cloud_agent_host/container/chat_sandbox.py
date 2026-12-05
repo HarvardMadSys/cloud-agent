@@ -992,9 +992,7 @@ class ChatSandboxManager(
             interactive=True,
             tty=True,
             user_uid=member_uid if member_uid is not None else user_uid,
-            user_gid=(
-                self.backend.gid if user_uid is not None or member_uid is not None else None
-            ),
+            user_gid=(self.backend.gid if user_uid is not None or member_uid is not None else None),
             container_id=current.container_id,
         )
         master_fd, slave_fd = os.openpty()

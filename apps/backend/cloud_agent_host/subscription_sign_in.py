@@ -18,9 +18,8 @@ sign-in" in ``docs/developer/operations.md``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import hashlib
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
@@ -30,7 +29,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_STATE_ROOTS
-from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED, SubscriptionVendor, subscription_vendor
+from cloud_agent_shared.subscriptions import (
+    SIGN_IN_REQUIRED,
+    SubscriptionVendor,
+    subscription_vendor,
+)
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec

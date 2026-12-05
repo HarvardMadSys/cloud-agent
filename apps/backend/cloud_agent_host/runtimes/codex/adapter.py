@@ -7,8 +7,8 @@ from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_shared.runtime_catalog import CODEX
-from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
+from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 
 from ..base import (
     COMPAT_ORIGIN,

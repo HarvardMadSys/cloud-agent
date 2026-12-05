@@ -223,28 +223,34 @@ class _TerminalManager:
                 try:
                     if action is not None:
                         workdir = self._action_workdir(backend, action)
-                    spec = sign_in_spec(backend.base_env(), sign_in) if sign_in else SandboxSpec(
-                        argv=["/bin/sh", "-lc", action.command] if action else ["/bin/sh"],
-                        workdir=str(workdir),
-                        env={
-                            **backend.base_env(),
-                            "GIT_CONFIG_NOSYSTEM": "1",
-                            "TERM": "xterm-256color",
-                            **(tool_environment() if environment else {}),
-                            **(environment.values("runtime") if environment else {}),
-                            **(
-                                {
-                                    "AGENT_ACTION_UID": str(
-                                        31000
-                                        + next(
-                                            i for i in range(64) if 31000 + i not in operation_uids
+                    spec = (
+                        sign_in_spec(backend.base_env(), sign_in)
+                        if sign_in
+                        else SandboxSpec(
+                            argv=["/bin/sh", "-lc", action.command] if action else ["/bin/sh"],
+                            workdir=str(workdir),
+                            env={
+                                **backend.base_env(),
+                                "GIT_CONFIG_NOSYSTEM": "1",
+                                "TERM": "xterm-256color",
+                                **(tool_environment() if environment else {}),
+                                **(environment.values("runtime") if environment else {}),
+                                **(
+                                    {
+                                        "AGENT_ACTION_UID": str(
+                                            31000
+                                            + next(
+                                                i
+                                                for i in range(64)
+                                                if 31000 + i not in operation_uids
+                                            )
                                         )
-                                    )
-                                }
-                                if action
-                                else {}
-                            ),
-                        },
+                                    }
+                                    if action
+                                    else {}
+                                ),
+                            },
+                        )
                     )
                     previous = self._reserve_action_run(
                         workspace_id,

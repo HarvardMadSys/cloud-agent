@@ -24,7 +24,6 @@ from cloud_agent_shared.model_connections import (
     MODEL_RELAY_OWNER_CAPABILITY,
     MODEL_RELAY_URL_ENV,
 )
-from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
 from cloud_agent_shared.shared_protocol import (
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
@@ -33,6 +32,7 @@ from cloud_agent_shared.shared_protocol import (
     mid_turn_input_capability,
     shared_deployment_capability,
 )
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

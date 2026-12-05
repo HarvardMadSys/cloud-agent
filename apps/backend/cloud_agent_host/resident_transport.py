@@ -419,7 +419,8 @@ class ResidentTransportFactory:
         context = self._launch_context(
             spec,
             launch,
-            credential=launch.credential,
+            # A turn on its owner's own sign-in has none: its CLI holds the login.
+            credential=launch.credential or "",
             state_dir=state_dir,
             member_processes_reaped=member_processes_reaped,
             preparation=preparation,

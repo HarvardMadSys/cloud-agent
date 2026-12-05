@@ -285,6 +285,7 @@ def connection_access(
         api_key="" if relayed else cipher.decrypt(str(row["api_key_ciphertext"])),
         local_token=token,
         relayed=relayed,
+        subscription=False,
     )
 
 

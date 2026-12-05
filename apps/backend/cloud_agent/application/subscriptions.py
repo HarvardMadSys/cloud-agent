@@ -84,6 +84,10 @@ def subscription_access(source_id: str, plan: ProtocolPlan) -> ModelConnectionAc
         revision=SUBSCRIPTION_REVISION,
         base_url=SUBSCRIPTION_VENDORS[runtime].origin,
         protocol=plan.upstream_protocol,
+        client_protocol="",
+        api_key="",
+        local_token="",
+        relayed=False,
         subscription=True,
     )
 

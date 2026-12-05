@@ -156,7 +156,9 @@ async def get_agent_config(
     offer = sign_in_offer(model_connections)
     sources = [ProvidedModelSource(**source) for source in provided]
     subscribed = [
-        SubscriptionModelSource(**{key: value for key, value in source.items() if key != "enabled"})
+        SubscriptionModelSource.model_validate(
+            {key: value for key, value in source.items() if key != "enabled"}
+        )
         for source in subscriptions
     ]
     if github.load_status == "unavailable":

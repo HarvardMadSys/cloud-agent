@@ -126,8 +126,7 @@ UNUSABLE_MESSAGES: dict[str, str] = {
         "Choose another model."
     ),
     "subscription_model_unavailable": (
-        "This deployment does not offer that model on your own subscription. "
-        "Choose another model."
+        "This deployment does not offer that model on your own subscription. Choose another model."
     ),
     "subscription_agent_mismatch": (
         "A subscription runs only its own agent. Choose a model this agent offers."
