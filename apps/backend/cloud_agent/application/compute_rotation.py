@@ -45,6 +45,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +72,8 @@ _TRANSIENT_SSH = {"result_unknown", "ssh_connection_failed"}
 _CLOCK_TOLERANCE = timedelta(seconds=2)
 _FINAL_REMINDER = timedelta(hours=1)
 _SYSTEMIC_REPEATS = 3
-_DEFAULT_TURN_LIMIT = timedelta(hours=1)
+# A host that has not reported a turn time limit runs the built-in one.
+_DEFAULT_TURN_LIMIT = timedelta(seconds=HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 _ACTIVE = {"pending", "running", "waiting", "blocked", "unknown"}
 
 _CREDENTIAL_CODES = {

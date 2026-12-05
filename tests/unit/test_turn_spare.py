@@ -46,7 +46,7 @@ from cloud_agent_host.turn import turn_child
 _CONFIG: dict[str, Any] = {
     "base_url": "http://control",
     "lease_ttl": 120.0,
-    "agent_timeout_s": 3600.0,
+    "agent_timeout_s": 7200.0,
     "host": "host-a",
 }
 
@@ -69,7 +69,7 @@ def _argv(handover_fd: str, worker_id: str) -> list[str]:
         "--lease-ttl",
         "120.0",
         "--agent-timeout",
-        "3600.0",
+        "7200.0",
     ]
 
 

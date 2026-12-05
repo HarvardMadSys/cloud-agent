@@ -496,7 +496,7 @@ Compose: they name the stack rather than configure it.
 |---|---|
 | `AGENT_HOST_CREDENTIAL` | What `/v1/agent/host/register` returns. It authenticates and names this machine's heartbeats and claims; there is no shared claim credential. Removing the host revokes it. The runner normally reads the persisted file (`AGENT_HOST_CREDENTIAL_FILE`) instead. |
 | `AGENT_LEASE_TTL` | Attempt lease length, default 120 seconds. *Host bootstrap*: the admin **Turn lease** setting (41 to 900 seconds, for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
-| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn, default 3600 seconds. Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The admin pages override it. |
+| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn, default 7200 seconds (two hours). Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The admin pages override it. |
 | `AGENT_RUNNER_HOST` | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` at first registration. After enrollment the credential decides the identity, and changing this value renames nothing; use `AGENT_PHYSICAL_HOST` to group environments for display. |
 
 ### Sandbox Manager, runtime and reporting

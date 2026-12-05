@@ -15,7 +15,7 @@ from cloud_agent_host.service.runtime_settings import RuntimeSettings
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 LOCAL = {
-    "agent_timeout_s": 3600.0,
+    "agent_timeout_s": 7200.0,
     "chat_idle_timeout_s": 1800.0,
     "source_import_max_mib": 1024,
     "shared_resident_capacity": 8,
@@ -51,7 +51,7 @@ def test_with_no_admin_values_every_setting_is_the_hosts_own():
         applied
         == local
         == {
-            "agent_timeout_s": 3600,
+            "agent_timeout_s": 7200,
             "chat_idle_timeout_s": 1800,
             "source_import_max_mib": 1024,
             "shared_resident_capacity": 8,
@@ -100,7 +100,7 @@ def test_the_sandbox_manager_is_sent_only_its_share_and_its_answer_is_what_is_re
         "terminal_max_sessions": 16,
     }
     assert local["terminal_max_sessions"] == 64
-    assert local["agent_timeout_s"] == 3600
+    assert local["agent_timeout_s"] == 7200
 
 
 def test_an_unreachable_sandbox_manager_leaves_its_settings_unconfirmed_not_assumed():
@@ -114,7 +114,7 @@ def test_an_unreachable_sandbox_manager_leaves_its_settings_unconfirmed_not_assu
     assert "terminal_max_sessions" not in applied
     assert "terminal_max_sessions" not in local
     # The runner's own share is unaffected by the sandbox manager being down.
-    assert applied["agent_timeout_s"] == 3600
+    assert applied["agent_timeout_s"] == 7200
 
 
 def test_apply_reports_a_change_only_when_the_report_would_change():
@@ -268,18 +268,18 @@ def test_with_no_sandbox_manager_the_runners_value_is_the_whole_truth():
 
 
 def test_first_adoption_and_reset_replace_legacy_environment_values():
-    legacy = {**LOCAL, "agent_timeout_s": 7200, "chat_idle_timeout_s": 600}
+    legacy = {**LOCAL, "agent_timeout_s": 10800, "chat_idle_timeout_s": 600}
     sandbox_manager = _SandboxManager()
     sandbox_manager.local["terminal_max_sessions"] = 99
     settings = RuntimeSettings(legacy, sandbox_manager=sandbox_manager)
-    assert settings.turn_settings()["agent_timeout_s"] == 7200
+    assert settings.turn_settings()["agent_timeout_s"] == 10800
 
     settings.apply({})
     assert settings.turn_settings() == LOCAL
     applied, local = settings.report()
     assert applied["terminal_max_sessions"] == 64
     assert local["terminal_max_sessions"] == 99
-    assert local["agent_timeout_s"] == 7200
+    assert local["agent_timeout_s"] == 10800
 
     settings.apply({"agent_timeout_s": 900, "terminal_max_sessions": 16})
     settings.apply({})

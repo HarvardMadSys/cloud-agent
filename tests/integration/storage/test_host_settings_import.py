@@ -32,7 +32,7 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
     await hosts.register_host(host="runner-a", credential_hash=credential)
     legacy = {
         **default_values(RUNNER_SETTING_KEYS),
-        "agent_timeout_s": 7200.0,
+        "agent_timeout_s": 10800.0,
         "chat_idle_timeout_s": 600,
         "terminal_input_max_kib": True,
         "unknown": 3,
@@ -42,11 +42,11 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
         host="runner-a", credential_hash=credential, settings_local=legacy
     )
 
-    assert first["settings_desired"] == {"agent_timeout_s": 7200, "chat_idle_timeout_s": 600}
+    assert first["settings_desired"] == {"agent_timeout_s": 10800, "chat_idle_timeout_s": 600}
     assert await _imported(upgrade_store, "runner-a")
     runtime = RuntimeSettings(legacy)
     runtime.apply(merge_admin_values(await hosts.host_settings(), first["settings_desired"]))
-    assert runtime.turn_settings()["agent_timeout_s"] == 7200
+    assert runtime.turn_settings()["agent_timeout_s"] == 10800
 
     await hosts.set_runner_host_settings(
         host="runner-a", changes={"agent_timeout_s": None, "chat_idle_timeout_s": None}
@@ -65,14 +65,14 @@ async def test_partial_runner_report_waits_for_the_sandbox_managers_legacy_setti
     await hosts.register_host(
         host="runner-a", credential_hash=credential, sandbox_manager_url="http://sandbox_manager"
     )
-    runner_local = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200}
+    runner_local = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 10800}
     first = await hosts.record_host_heartbeat(host="runner-a", settings_local=runner_local)
-    assert first["settings_desired"] == {"agent_timeout_s": 7200}
+    assert first["settings_desired"] == {"agent_timeout_s": 10800}
     assert not await _imported(upgrade_store, "runner-a")
 
     full_local = {**default_values(), **runner_local, "terminal_max_sessions": 99}
     second = await hosts.record_host_heartbeat(host="runner-a", settings_local=full_local)
-    assert second["settings_desired"] == {"agent_timeout_s": 7200, "terminal_max_sessions": 99}
+    assert second["settings_desired"] == {"agent_timeout_s": 10800, "terminal_max_sessions": 99}
     assert await _imported(upgrade_store, "runner-a")
 
     third = await hosts.record_host_heartbeat(
@@ -104,13 +104,13 @@ async def test_admin_reset_before_first_report_prevents_environment_resurrection
     else:
         await hosts.set_runner_host_settings(host="runner-a", changes={"agent_timeout_s": None})
 
-    legacy = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200}
+    legacy = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 10800}
     row = await hosts.record_host_heartbeat(host="runner-a", settings_local=legacy)
     assert row["settings_desired"] == {}
     assert await _imported(upgrade_store, "runner-a")
     assert (
         merge_admin_values(await hosts.host_settings(), row["settings_desired"])["agent_timeout_s"]
-        == 3600
+        == 7200
     )
 
 
@@ -125,7 +125,7 @@ async def test_delayed_report_with_an_old_credential_cannot_import_environment_s
     row = await hosts.record_host_heartbeat(
         host="runner-a",
         credential_hash=old,
-        settings_local={**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 7200},
+        settings_local={**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 10800},
     )
 
     # The whole beat is refused for the replaced credential, import included.
@@ -157,7 +157,7 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
 
     full_local = {
         **default_values(),
-        "agent_timeout_s": 7200,
+        "agent_timeout_s": 10800,
         "terminal_max_sessions": 99,
         "terminal_idle_ttl_s": 900,
     }
@@ -165,7 +165,7 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     assert row["settings_desired"] == {"terminal_idle_ttl_s": 900}
     assert await _imported(upgrade_store, "runner-a")
     effective = merge_admin_values(await hosts.host_settings(), row["settings_desired"])
-    assert effective["agent_timeout_s"] == 3600
+    assert effective["agent_timeout_s"] == 7200
     assert effective["terminal_max_sessions"] == 64
     assert effective["terminal_idle_ttl_s"] == 900
 
@@ -181,7 +181,7 @@ async def test_global_reset_protects_future_hosts_without_discarding_other_legac
         host="new-runner",
         settings_local={
             **default_values(RUNNER_SETTING_KEYS),
-            "agent_timeout_s": 7200,
+            "agent_timeout_s": 10800,
             "source_import_max_mib": 4096,
         },
     )
