@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from tests.unit.test_chat_sandbox import _inspect_payload, _spec
 
 from cloud_agent_host.container.chat_sandbox import (
     MEMBER_TMPFS_ROOT,
@@ -17,7 +18,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from tests.unit.test_chat_sandbox import _inspect_payload, _spec
 
 
 def test_a_member_terminal_runs_its_one_command_as_that_member(monkeypatch):
