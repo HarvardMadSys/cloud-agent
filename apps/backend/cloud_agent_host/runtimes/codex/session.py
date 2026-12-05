@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
@@ -43,7 +44,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 
 #: How long a steer waits for the CLI to say it took the message. The reply is
@@ -185,7 +186,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "model": turn_input.model,
                     "effort": turn_input.reasoning_effort,
                 },
-            }
+            },
+            activation=turn,
+            activate=True,
         )
         response = self._read_until(lambda value: value.get("id") == request_id)
         if response.get("error") is not None:
@@ -312,7 +315,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 and questions
             ):
 
-                def respond(answers: dict[str, list[str]], reject: bool) -> None:
+                def respond(
+                    answers: dict[str, list[str]],
+                    reject: bool,
+                    admission: Callable[[], bool] | None = None,
+                ) -> None:
                     # Codex's pinned protocol has no reject discriminator:
                     # an empty answers map is its skipped-question response.
                     self._write_json(
@@ -323,10 +330,19 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                                 if reject
                                 else {key: {"answers": values} for key, values in answers.items()}
                             },
-                        }
+                        },
+                        activation=turn,
+                        admission=admission,
                     )
 
-                turn.remember_question(json.dumps(native_id), questions, respond)
+                turn.remember_question(
+                    json.dumps(native_id),
+                    questions,
+                    respond,
+                    respond_with_admission=lambda answers, reject, admission: respond(
+                        answers, reject, admission
+                    ),
+                )
             elif isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
                 self._write_json(
                     {
@@ -335,7 +351,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                             "code": -32602,
                             "message": "Invalid or stale user question request.",
                         },
-                    }
+                    },
+                    activation=turn,
                 )
             return raw_notification
         if method == "serverRequest/resolved" and params.get("threadId") == self.runtime.session_id:
@@ -451,7 +468,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                         "expectedTurnId": turn.protocol_turn_id,
                         "input": [{"type": "text", "text": pending.text}],
                     },
-                }
+                },
+                activation=turn,
             )
         except DriverError:
             turn.forget_reply(request_id)
@@ -483,7 +501,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     "threadId": self.runtime.session_id,
                     "turnId": turn.protocol_turn_id,
                 },
-            }
+            },
+            activation=turn,
+            end_activation=True,
+            allow_ended_activation=True,
         )
 
     def fork_native(

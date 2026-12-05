@@ -237,6 +237,26 @@ def test_http_native_resolution_prevents_late_error_reopening(tmp_path):
     assert turn.pending_questions() == []
 
 
+def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path):
+    process, turn, request = _http_turn(tmp_path)
+    turn.events_for_line(json.dumps(request))
+    (original,) = turn.pending_questions()
+    assert turn.answer_question(original["request_id"], {"0": ["B"]}).accepted
+    command = json.loads(process.sent[-1])
+
+    # A concurrently reconciled known pre-delivery failure has already made
+    # this request eligible again. The older command result must not replace
+    # that newer request identity.
+    turn._restore_question("que-1")
+    (new_request,) = turn.pending_questions()
+    assert new_request["request_id"] != original["request_id"]
+
+    turn.events_for_line(
+        json.dumps({"bridge": "command_error", "id": command["id"], "detail": "late error"})
+    )
+    assert turn.pending_questions() == [new_request]
+
+
 def test_bridge_keeps_failed_question_post_retryable_and_fences_siblings():
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
     module = runpy.run_path(str(script))

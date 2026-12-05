@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
@@ -31,6 +32,8 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
 from cloud_agent_host.stream_deltas import StreamDelta
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.sandbox import SandboxProcess
 
 
@@ -92,7 +95,11 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     ) -> None:
         request_id = self._request_id("turn")
         turn.protocol_turn_id = request_id
-        self._write_json({"id": request_id, "type": "turn", "prompt": turn_input.prompt})
+        self._write_json(
+            {"id": request_id, "type": "turn", "prompt": turn_input.prompt},
+            activation=turn,
+            activate=True,
+        )
 
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
@@ -175,7 +182,11 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 ):
                     question_request_id: str = native_id
 
-                    def respond(answers: dict[str, list[str]], reject: bool) -> None:
+                    def respond(
+                        answers: dict[str, list[str]],
+                        reject: bool,
+                        admission: Callable[[], bool] | None = None,
+                    ) -> None:
                         command_id = self._request_id("question")
                         turn.track_question_reply(command_id, question_request_id)
                         self._write_json(
@@ -188,10 +199,19 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                                 "answers": []
                                 if reject
                                 else [answers[question["id"]] for question in questions],
-                            }
+                            },
+                            activation=turn,
+                            admission=admission,
                         )
 
-                    turn.remember_question(question_request_id, questions, respond)
+                    turn.remember_question(
+                        question_request_id,
+                        questions,
+                        respond,
+                        respond_with_admission=lambda answers, reject, admission: respond(
+                            answers, reject, admission
+                        ),
+                    )
                 elif (
                     isinstance(native_id, str)
                     and native_id
@@ -207,7 +227,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                             "request_id": native_id,
                             "reject": True,
                             "answers": [],
-                        }
+                        },
+                        activation=turn,
                     )
             elif event_type in {"question.replied", "question.rejected"}:
                 native_id = properties.get("requestID")
@@ -352,7 +373,10 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 "id": self._request_id("interrupt"),
                 "type": "interrupt",
                 "turn_id": turn.protocol_turn_id,
-            }
+            },
+            activation=turn,
+            end_activation=True,
+            allow_ended_activation=True,
         )
 
     def fork_native(
