@@ -87,6 +87,8 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
   counted.current = count;
   /** Bumped when the contents resized on their own, to run the motion again. */
   const [resized, remeasure] = useReducer((n: number) => n + 1, 0);
+  /** The `resized` the last measurement was made for. */
+  const measuredFor = useRef(resized);
 
   // The contents can change height without a change in count: a picture that
   // cannot be decoded becomes a chip, an upload lands or is refused and its
@@ -129,6 +131,13 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
       setMounted(true);
     }
 
+    // A remeasure the ResizeObserver asked for comes once the browser has drawn
+    // the new contents. With no motion to follow, holding the old height for the
+    // read would lay the composer out at a height it no longer has.
+    const observed = measuredFor.current !== resized;
+    measuredFor.current = resized;
+    const moving = typeof frame.animate === 'function' && motionAllowed();
+
     // Start where the box is drawn: at zero when appearing, at the height an
     // interrupted motion had reached, or at the height it was resting at.
     const from = growFromZero.current
@@ -142,8 +151,10 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     // that is shorter for that one layout is enough for the browser to clamp
     // the scroll offset of a transcript at its end, and the conversation takes
     // the jump for the reader leaving the end and stops following.
-    frame.style.overflow = 'hidden';
-    frame.style.height = `${from}px`;
+    if (moving || !observed) {
+      frame.style.overflow = 'hidden';
+      frame.style.height = `${from}px`;
+    }
     const target = count > 0 ? content.offsetHeight : 0;
     resting.current = target;
 
@@ -173,7 +184,7 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
 
     // Nothing to animate — no layout engine, reduced motion, or no change at
     // all: land on the final state at once.
-    if (typeof frame.animate !== 'function' || !motionAllowed() || from === target) {
+    if (!moving || from === target) {
       settle();
       return;
     }

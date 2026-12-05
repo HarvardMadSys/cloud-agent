@@ -603,3 +603,25 @@ describe('useCollapseHeight when the contents change shape without a change in c
     expect(animations.at(-2)!.finished).toBe(true);
   });
 });
+
+describe('useCollapseHeight when the contents resize on their own under reduced motion', () => {
+  it('reads the contents the observer resized without holding the old height', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true }) as MediaQueryList),
+    );
+    animations = [];
+    const observers = observeResizes();
+    drawnHeight = CONTENT_HEIGHT;
+    render(<Probe count={2} />);
+    reads = [];
+
+    // A narrower window wraps the row; the browser has drawn the taller contents.
+    contentHeight = 140;
+    drawnHeight = 140;
+    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    expect(reads.at(-1)).toEqual({ height: '', overflow: '' });
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+    expect(animations).toHaveLength(0);
+  });
+});
