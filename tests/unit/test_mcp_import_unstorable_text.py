@@ -276,6 +276,7 @@ def test_a_character_beyond_the_basic_plane_is_imported() -> None:
         pytest.param(
             {"server_secrets": {"wiki": {"API\ud800KEY": "abcdefghij"}}}, id="server-secret"
         ),
+        pytest.param({"locations": {"wiki": "sand\x00box"}}, id="location"),
     ],
 )
 def test_a_request_field_is_left_to_the_check_every_body_gets(fields: dict[str, Any]) -> None:
