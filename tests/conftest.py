@@ -98,9 +98,23 @@ def never_resolves(host: str | bytes | None) -> bool:
     return name.rsplit(".", 1)[1] in _RESERVED_SUFFIXES
 
 
+def as_ci_resolves(host: str | bytes | None) -> str | bytes | None:
+    """``host`` as the real resolver is asked for it, so it answers as CI's does.
+
+    CI's resolver answers ``localhost.``, written fully qualified, as it answers
+    ``localhost``. A resolver that reads /etc/hosts and then asks a DNS server
+    that does not know localhost, as some development containers have, knows
+    only ``localhost``, so a fully qualified localhost loses its final dot.
+    """
+    if host is None:
+        return None
+    name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+    return host[:-1] if name.lower() == "localhost." else host
+
+
 @pytest.fixture(autouse=True)
 def _ci_name_resolution(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail a name that never resolves as CI's resolver does: at once."""
+    """Resolve names as CI's resolver does: a name that never resolves fails at once."""
     if any(request.node.get_closest_marker(marker) for marker in _NETWORK_MARKERS):
         return
     real_getaddrinfo = socket.getaddrinfo
@@ -108,7 +122,7 @@ def _ci_name_resolution(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     def getaddrinfo(host: str | bytes | None, *args: Any, **kwargs: Any) -> Any:
         if never_resolves(host):
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-        return real_getaddrinfo(host, *args, **kwargs)
+        return real_getaddrinfo(as_ci_resolves(host), *args, **kwargs)
 
     # asyncio's and anyio's lookups call this module attribute too.
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)

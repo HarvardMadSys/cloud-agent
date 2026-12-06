@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import _socket
 import asyncio
 import socket
 import time
+from typing import Any
 
 import pytest
 
@@ -48,3 +50,20 @@ def test_localhost_and_addresses_still_resolve(host: str) -> None:
             pytest.skip("this host has no IPv6")
         raise
     assert found
+
+
+def test_a_fully_qualified_localhost_is_looked_up_without_its_final_dot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # CI's resolver answers ``localhost.``; one that reads /etc/hosts may not.
+    # Every other name goes to the real resolver as it was given.
+    asked: list[str | bytes] = []
+
+    def resolver(host: str | bytes, *_args: Any) -> list[Any]:
+        asked.append(host)
+        return []
+
+    monkeypatch.setattr(_socket, "getaddrinfo", resolver)
+    for host in ("LOCALHOST.", b"localhost.", "localhost", "127.0.0.1", "example.com."):
+        socket.getaddrinfo(host, 80)
+    assert asked == ["LOCALHOST", b"localhost", "localhost", "127.0.0.1", "example.com."]

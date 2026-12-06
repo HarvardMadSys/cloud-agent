@@ -18,11 +18,13 @@ from test_shared_session_supervisor import (
     _spec,
 )
 
+from cloud_agent_host import resident_transport
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import member as codex_member
+from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATHS
 
 
 def test_codex_fork_rebases_indexed_rollouts_into_the_child_home(tmp_path: Path):
@@ -252,6 +254,23 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
     )
     monkeypatch.setattr(codex_member, "fork_children", lambda *_args, **_kwargs: set())
     manager.normalize_member_files = lambda *_args, **_kwargs: None
+    # The sandbox unpacks the fork with GNU tar, which keeps a link that points
+    # outside the home. Some development containers wrap tar to save such a
+    # link as a plain file holding its target instead, which would hide the
+    # escape from the rebase. So the child gets the link back before the
+    # rebase runs, as the sandbox unpacks it; after GNU tar there is nothing to do.
+    restore_link = (
+        "import os, sys\n"
+        "_escape = os.path.join(sys.argv[1], 'sessions', 'escape')\n"
+        "if os.path.isfile(_escape) and not os.path.islink(_escape):\n"
+        "    os.remove(_escape)\n"
+        f"    os.symlink({str(external_dir)!r}, _escape)\n"
+    )
+    monkeypatch.setattr(
+        resident_transport,
+        "CODEX_REBASE_ROLLOUT_PATHS",
+        restore_link + CODEX_REBASE_ROLLOUT_PATHS,
+    )
     lifecycle: list[str] = []
     fork_source = SimpleNamespace(
         native_session_id="native-source",
