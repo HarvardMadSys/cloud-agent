@@ -144,7 +144,9 @@ def validate_target(
             cwd=str(launch["cwd"]) if launch.get("cwd") else None,
         )
         build_launch_plan(spec, connection_id="draft", location=location)
-    except LaunchPlanError as exc:
+    except (LaunchPlanError, ValueError) as exc:
+        # LaunchSpec refuses an environment name no process can take (empty,
+        # or holding "=") with a plain ValueError, not a LaunchPlanError.
         raise _invalid(str(exc)) from exc
     rendered: dict[str, Any] = {
         "command": spec.command,

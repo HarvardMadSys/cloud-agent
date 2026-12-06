@@ -95,6 +95,19 @@ def test_a_program_takes_keys_as_environment_values_not_a_sign_in() -> None:
     assert not store.connections
 
 
+@pytest.mark.parametrize("name", ["A=B", ""], ids=["equals", "empty"])
+def test_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
+    """``LaunchSpec`` refuses it with a ValueError, which was answered as a 500."""
+    launch = {**_PLAYWRIGHT["launch"], "env": {name: "x"}}
+    store = FakeStore()
+    with _client(store) as client:
+        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+
+    assert response.status_code == 400, response.text
+    assert _message(response) == f"invalid environment variable name: {name!r}"
+    assert not store.connections
+
+
 def _program(store: FakeStore, launch: dict[str, Any] | None = None, **overrides: Any) -> int:
     return _seed(
         store,
@@ -108,6 +121,24 @@ def _program(store: FakeStore, launch: dict[str, Any] | None = None, **overrides
         status="draft",
         **overrides,
     )
+
+
+@pytest.mark.parametrize("name", ["A=B", ""], ids=["equals", "empty"])
+def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
+    store = FakeStore()
+    connection_id = _program(store)
+    stored = dict(store.connections[connection_id]["launch_spec"])
+    launch = {**_PLAYWRIGHT["launch"], "env": {name: "x"}}
+    with _client(store) as client:
+        response = client.patch(
+            f"/v1/agent/mcp/connections/{connection_id}",
+            json={"expected_config_revision": 1, "launch": launch},
+        )
+
+    assert response.status_code == 400, response.text
+    assert _message(response) == f"invalid environment variable name: {name!r}"
+    assert store.connections[connection_id]["launch_spec"] == stored
+    assert store.connections[connection_id]["config_revision"] == 1
 
 
 def test_testing_a_program_makes_it_ready_to_turn_on_in_a_chat() -> None:
