@@ -199,48 +199,80 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if not isinstance(session_id, str) or not session_id:
             raise DriverError(f"{self.runtime.agent} opened no session")
         self.runtime.session_id = session_id
-        self._select_model(result)
+        self._select_thought_level(self._select_model(result))
 
-    def _select_model(self, result: dict[str, Any]) -> None:
+    def _select_model(self, result: dict[str, Any]) -> list[Any]:
         """Run the turn's model, which a resumed session may not have kept.
 
         Only when the session says it runs another one: in its model option
         (``configOptions``), or else, for an agent whose argv cannot name the
         model (``AcpRuntime.model_in_argv``), in the models it lists
         (``models``, set with ``session/set_model``). A session that lists
-        neither has nothing to change.
+        neither has nothing to change. Returns the session's options as they
+        stand afterwards: another model may offer other levels.
         """
-        if not self._model:
-            return
         options = result.get("configOptions")
-        option = next(
-            (
-                option
-                for option in (options if isinstance(options, list) else [])
-                if isinstance(option, dict)
-                and option.get("category") == "model"
-                and isinstance(option.get("id"), str)
-            ),
-            None,
-        )
+        options = options if isinstance(options, list) else []
+        if not self._model:
+            return options
+        option = _config_option(options, "model")
         if option is not None:
             if option.get("currentValue") != self._model:
-                self._set_model(
+                changed = self._set_model(
                     "session/set_config_option",
                     {"configId": option["id"], "value": self._model},
-                )
-            return
+                ).get("configOptions")
+                if isinstance(changed, list):
+                    options = changed
+            return options
         if self.runtime.model_in_argv:
-            return
+            return options
         models = result.get("models")
         current = models.get("currentModelId") if isinstance(models, dict) else None
         if isinstance(current, str) and current != self._model:
             self._set_model("session/set_model", {"modelId": self._model})
+        return options
 
-    def _set_model(self, method: str, params: dict[str, Any]) -> None:
-        self._raise_for_error(
+    def _set_model(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        return self._raise_for_error(
             "the model", self._call(method, {"sessionId": self.runtime.session_id, **params})
         )
+
+    def _select_thought_level(self, options: list[Any]) -> None:
+        """Run the turn at its reasoning level, in the session's own thinking-level option.
+
+        Only a turn that names a level sets one (an agent that takes none is
+        refused one before it starts); at Auto the session runs at whatever
+        level it has. The option's choices are matched by value as the
+        platform names the level, else by name as Antigravity names its levels
+        (Low, Medium, High, Extra, Max). A session with no such option, or no
+        such level, fails the turn rather than run at another.
+        """
+        effort = self._reasoning_effort
+        if not effort:
+            return
+        option = _config_option(options, "thought_level")
+        if option is None:
+            raise DriverError(f"{self.runtime.agent} offers no thinking level for {self._model}")
+        value = _level_choice(option, effort)
+        if value is None:
+            offered = ", ".join(_choice_label(choice) for choice in _choices(option)) or "none"
+            raise DriverError(
+                f"{self.runtime.agent} offers no {effort} thinking level for {self._model} "
+                f"(it offers {offered})"
+            )
+        if option.get("currentValue") != value:
+            self._raise_for_error(
+                "the thinking level",
+                self._call(
+                    "session/set_config_option",
+                    {
+                        "sessionId": self.runtime.session_id,
+                        "configId": option["id"],
+                        "value": value,
+                    },
+                ),
+            )
 
     def _answer_request(self, value: dict[str, Any]) -> None:
         """Answer one request of the agent's: allow a permission once, refuse the rest."""
@@ -470,6 +502,68 @@ def _error_message(error: object) -> str:
     if isinstance(error, dict):
         return str(error.get("message") or "unknown error")[:500]
     return "unknown error"
+
+
+#: What each of the platform's reasoning levels may be called in a session's
+#: thinking-level option, in lower case with all but letters dropped: the
+#: platform's own name, then those Antigravity gives its levels in the guide to
+#: its ACP mode (Low, Medium, High, Extra, Max) and in its model docs (Extra
+#: sets "Extra High").
+_LEVEL_NAMES: dict[str, tuple[str, ...]] = {
+    "low": ("low",),
+    "medium": ("medium",),
+    "high": ("high",),
+    "xhigh": ("xhigh", "extra", "extrahigh"),
+    "max": ("max",),
+}
+
+
+def _config_option(options: list[Any], category: str) -> dict[str, Any] | None:
+    """The session's option of ``category`` (ACP's ``model``, ``thought_level``), if it has one."""
+    return next(
+        (
+            option
+            for option in options
+            if isinstance(option, dict)
+            and option.get("category") == category
+            and isinstance(option.get("id"), str)
+        ),
+        None,
+    )
+
+
+def _choices(option: dict[str, Any]) -> list[dict[str, Any]]:
+    """A select option's choices, those in its groups included."""
+    found: list[Any] = []
+    entries = option.get("options")
+    for entry in entries if isinstance(entries, list) else []:
+        grouped = entry.get("options") if isinstance(entry, dict) else None
+        found.extend(grouped if isinstance(grouped, list) else [entry])
+    return [
+        choice
+        for choice in found
+        if isinstance(choice, dict) and isinstance(choice.get("value"), str)
+    ]
+
+
+def _choice_label(choice: dict[str, Any]) -> str:
+    """A choice as the session names it, bounded."""
+    return str(choice.get("name") or choice["value"])[:40]
+
+
+def _letters(text: object) -> str:
+    return "".join(character for character in str(text or "").lower() if character.isalpha())
+
+
+def _level_choice(option: dict[str, Any], effort: str) -> str | None:
+    """The value of the option's choice for ``effort``: by its value, else by its name."""
+    names = _LEVEL_NAMES.get(effort, (_letters(effort),))
+    choices = _choices(option)
+    for key in ("value", "name"):
+        for choice in choices:
+            if _letters(choice.get(key)) in names:
+                return str(choice["value"])
+    return None
 
 
 def _plan_text(entries: object) -> str:

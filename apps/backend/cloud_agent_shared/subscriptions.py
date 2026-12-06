@@ -75,6 +75,12 @@ class SubscriptionVendor:
     ``cli_env`` is what every command of the CLI runs with on a subscription,
     its launch and its sign-in alike: the vendor's own lock to the sign-in, and
     whatever keeps the pinned CLI from replacing itself.
+
+    ``model_efforts`` names, per model id, the reasoning levels the vendor
+    documents for an agent that sets one apart from the model id (in the
+    session's own thinking-level option), in the platform's names, weakest
+    first. A model it does not name runs at Auto only: no level is read from
+    an id.
     """
 
     runtime: str
@@ -96,6 +102,11 @@ class SubscriptionVendor:
     cli_env: tuple[tuple[str, str], ...] = ()
     login_dir_flag: str | None = None
     session_dirs: tuple[str, ...] = ()
+    model_efforts: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def efforts(self, model: str) -> tuple[str, ...]:
+        """The levels the vendor documents for ``model``; none for an id it does not name."""
+        return dict(self.model_efforts).get(model, ())
 
 
 CLAUDE_SUBSCRIPTION = SubscriptionVendor(
@@ -346,16 +357,19 @@ ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(
     ),
     # The release is pinned here: Antigravity must not replace itself.
     cli_env=(("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),),
-    # Antigravity's newest models, each at High, as its CLI names them
+    # Antigravity's newest models, by their own ids, without a thinking level
     # (Google's model docs, 2026-12-06): Gemini 4 Neon and Carbon on Google AI
-    # Pro and Ultra, Hydrogen on every plan, and Claude Opus 5.5 and Sonnet 5.5
-    # on Pro (not a trial) and Ultra. The CLI lists those the account offers.
-    default_models=(
-        "gemini-4-neon-high",
-        "gemini-4-carbon-high",
-        "gemini-4-hydrogen-high",
-        "claude-opus-5-5-high",
-        "claude-sonnet-5-5-high",
+    # Pro and Ultra, and Hydrogen on every plan. Its ACP session offers the
+    # model and the thinking level as two options, and Claude models only to
+    # the IDEs Google names (its ACP guide), so none is listed here.
+    default_models=("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"),
+    # The thinking levels Google documents for each (its model docs,
+    # 2026-12-06): Low, Medium (its default) and High, and Extra (``xhigh``,
+    # as its CLI names it) on Neon and Hydrogen.
+    model_efforts=(
+        ("gemini-4-neon", ("low", "medium", "high", "xhigh")),
+        ("gemini-4-carbon", ("low", "medium", "high")),
+        ("gemini-4-hydrogen", ("low", "medium", "high", "xhigh")),
     ),
     # Bookkeeping only: Google's API is closest to chat completions.
     protocol="chat_completions",

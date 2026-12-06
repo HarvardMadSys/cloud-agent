@@ -3102,10 +3102,12 @@ others, those are each vendor's newest models as of December 2026: Claude
 Code's own aliases `opus`, `fable`, `sonnet` and `haiku`; Codex's
 `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6-luna`; `grok-4.7`,
 `grok-4.6` and `grok-4.5`; `muse-wonder-1.0`, `muse-wonder-full-1.0`,
-`muse-spark-1.3` and `muse-ember-1.0`; and Antigravity's `gemini-4-neon-high`,
-`gemini-4-carbon-high`, `gemini-4-hydrogen-high`, `claude-opus-5-5-high` and
-`claude-sonnet-5-5-high`. Not every plan includes every one: a model the
-owner's plan does not include fails in the turn with the vendor's answer.
+`muse-spark-1.3` and `muse-ember-1.0`; and Antigravity's `gemini-4-neon`,
+`gemini-4-carbon` and `gemini-4-hydrogen`, by their own ids: an owner chooses
+Antigravity's thinking level apart from the model (see below). Antigravity
+offers its Claude models only to the editors Google names, so none is listed.
+Not every plan includes every one: a model the owner's plan does not include
+fails in the turn with the vendor's answer.
 Turning one off stops new turns on it; a running turn finishes
 ([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
 
@@ -3171,10 +3173,16 @@ pays for as a subscription, and never share one owner's login with another.
 
 **How an owner signs in.** The composer lists the offered models as
 *model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
-plan*, *model · your Meta plan* or *model · your Google plan*, at Auto
-reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
-one the owner's plan does not include fails in the turn with the vendor's
-answer. Prompt rewriting is not offered on a subscription.
+plan*, *model · your Meta plan* or *model · your Google plan*. They run at Auto
+reasoning only, the agent choosing its own level, except Antigravity's Gemini
+models: for those the composer offers the thinking levels Google documents,
+`low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on Neon and
+Hydrogen. Antigravity's session takes the level apart from the model, as its
+own thinking level, and a level the signed-in session does not offer for the
+model fails the turn rather than run at another. A turn on one runs only its
+own agent, and nothing verifies the models: one the owner's plan does not
+include fails in the turn with the vendor's answer. Prompt rewriting is not
+offered on a subscription.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth
@@ -3264,8 +3272,9 @@ reviewed change there.
 **What Grok Build, Muse Code and Antigravity do not do yet.** They speak the
 Agent Client Protocol, which has no fork: a chat on any of them offers no Fork,
 no fork from an earlier turn and no side chat, and the control plane refuses a
-Fork asked for anyway. They take no MCP servers, plugins or reasoning setting,
-and a message sent during a turn waits for the turn to end. The platform's
+Fork asked for anyway. They take no MCP servers or plugins, Grok Build and
+Muse Code no reasoning setting either, and a message sent during a turn waits
+for the turn to end. The platform's
 instructions reach Grok Build when the chat's session is created, Muse Code
 ahead of the session's first message, and stay with that session; Antigravity
 adds them to its system prompt each time its process opens the chat's session.

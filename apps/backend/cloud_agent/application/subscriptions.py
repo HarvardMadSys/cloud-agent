@@ -13,10 +13,12 @@ starts.
 from __future__ import annotations
 
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.model_efforts import EFFORT_SUPPORTED, SOURCE_SUBSCRIPTION_VENDOR
 from cloud_agent.domain.subscriptions import (
     SUBSCRIPTION_SETTINGS,
     SubscriptionOffer,
     configured_subscription,
+    subscription_efforts,
 )
 from cloud_agent.settings import get_setting
 from cloud_agent_shared.model_connections import ModelConnectionAccess, ProtocolPlan
@@ -49,8 +51,10 @@ def require_subscription(
     """The plan a turn on a subscription runs with, or the owner-facing refusal.
 
     A subscription runs only its own agent, only while the deployment offers
-    it, and only a listed model, at Auto: the CLI on its vendor's sign-in
-    chooses its own level, and nothing here knows which levels the owner's
+    it, and only a listed model. It runs at Auto, where the CLI on its
+    vendor's sign-in chooses its own level, unless the vendor documents levels
+    for the model that the agent sets apart from it (``subscription_efforts``):
+    then also at one of those. Nothing here knows any other level the owner's
     plan allows. The plan is always direct, in the agent's own protocol.
     """
     subscribed = subscription_runtime(source_id)
@@ -64,7 +68,11 @@ def require_subscription(
     if model not in offer.models:
         raise ModelConnectionUnusable("subscription_model_unavailable")
     if reasoning_effort is not None:
-        raise ModelConnectionUnusable("subscription_effort_auto")
+        levels = subscription_efforts(runtime, model)
+        if not levels:
+            raise ModelConnectionUnusable("subscription_effort_auto")
+        if reasoning_effort not in levels:
+            raise ModelConnectionUnusable("effort_level_unsupported", offered=list(levels))
     # The vendor's own API, which the CLI calls with its own sign-in. An agent
     # on a subscription may have no model connection protocol at all (Grok
     # Build runs on nothing else), so the plan never asks for one.
@@ -93,7 +101,9 @@ def subscription_sources() -> list[dict[str, object]]:
     """The offers as the composer and the default-model rule read sources.
 
     The shape of a provided source: ``id``, ``name``, ``models`` and, for each
-    model, the one agent that runs it. No reasoning levels: Auto only.
+    model, the one agent that runs it. Reasoning levels only for a model whose
+    vendor documents them (``subscription_efforts``); any other runs at Auto
+    only, and is left out of ``model_efforts``.
     """
     return [
         {
@@ -103,9 +113,26 @@ def subscription_sources() -> list[dict[str, object]]:
             "enabled": True,
             "models": list(offer.models),
             "model_runtimes": {model: [offer.runtime] for model in offer.models},
+            "model_efforts": _model_efforts(offer),
         }
         for offer in subscription_offers()
     ]
+
+
+def _model_efforts(offer: SubscriptionOffer) -> dict[str, dict[str, dict[str, object]]]:
+    """Per model, the levels its agent may run it at on the owner's sign-in."""
+    efforts: dict[str, dict[str, dict[str, object]]] = {}
+    for model in offer.models:
+        levels = subscription_efforts(offer.runtime, model)
+        if levels:
+            efforts[model] = {
+                offer.runtime: {
+                    "status": EFFORT_SUPPORTED,
+                    "levels": list(levels),
+                    "source": SOURCE_SUBSCRIPTION_VENDOR,
+                }
+            }
+    return efforts
 
 
 __all__ = [

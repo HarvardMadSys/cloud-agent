@@ -176,7 +176,7 @@ class AcpRuntime(AgentRuntime):
         return None
 
     def capabilities(self) -> RuntimeCapabilities:
-        """No MCP relay and no reasoning control yet."""
+        """No MCP relay yet; a reasoning level only where the session takes one (Antigravity)."""
         return RuntimeCapabilities(
             mcp=self.definition.mcp, reasoning_efforts=self.definition.reasoning_efforts
         )

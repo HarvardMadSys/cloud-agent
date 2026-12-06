@@ -1869,9 +1869,11 @@ def test_only_runtimes_with_a_verified_flag_are_advertised():
     advertised = runtime_reasoning_efforts()
 
     # Every registered runtime was captured against the pinned CLI; see
-    # tests/fixtures/agent_runtime_streams/effort_wire_shapes.md.
-    assert set(advertised) == {"claude-code", "codex", "pi", "opencode", "kilo"}
+    # tests/fixtures/agent_runtime_streams/effort_wire_shapes.md. Antigravity's
+    # level is its ACP session's own thinking-level option, captured there too.
+    assert set(advertised) == {"claude-code", "codex", "pi", "opencode", "kilo", "antigravity"}
     assert advertised["claude-code"] == ["low", "medium", "high", "xhigh", "max"]
+    assert advertised["antigravity"] == ["low", "medium", "high", "xhigh"]
     # pi is the short list, and deliberately: two of its six flag levels do not
     # survive the trip to the wire.
     assert advertised["pi"] == ["minimal", "low", "medium", "high"]

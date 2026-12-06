@@ -24387,7 +24387,7 @@
         "type": "object"
       },
       "SubscriptionModelSource": {
-        "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\nThe shape of a provided source, so the composer lists it beside them:\n``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with\n(Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that\none agent, at Auto only, so ``model_efforts`` stays empty. Whether the owner\nis signed in is known only inside a chat's sandbox; a turn that is not\nends with ``subscription_sign_in_required``.",
+        "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\nThe shape of a provided source, so the composer lists it beside them:\n``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with\n(Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that\none agent. ``model_efforts`` holds only a model whose agent sets a level\napart from the model id and whose vendor documents its levels (Antigravity);\nevery other model runs at Auto only. Whether the owner is signed in is\nknown only inside a chat's sandbox; a turn that is not ends with\n``subscription_sign_in_required``.",
         "properties": {
           "agent": {
             "title": "Agent",

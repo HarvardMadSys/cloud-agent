@@ -31,11 +31,15 @@ from cloud_agent.domain.subscriptions import (
     models_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
-from cloud_agent_shared.model_connections import HOST_MODEL_CONNECTION_CAPABILITIES
+from cloud_agent_shared.model_connections import (
+    HOST_MODEL_CONNECTION_CAPABILITIES,
+    ProtocolPlan,
+)
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
 
 CLAUDE = "sub_claude-code"
 CODEX = "sub_codex"
+ANTIGRAVITY = "sub_antigravity"
 
 
 @pytest.fixture(autouse=True)
@@ -105,8 +109,74 @@ def test_an_agent_turned_on_is_offered_with_the_models_listed(offer) -> None:
             "enabled": True,
             "models": ["opus", "sonnet"],
             "model_runtimes": {"opus": ["claude-code"], "sonnet": ["claude-code"]},
+            # Claude Code chooses its own level on a Claude plan: Auto only.
+            "model_efforts": {},
         }
     ]
+
+
+def test_antigravity_offers_the_levels_google_documents_for_each_model(offer) -> None:
+    """Its thinking level is set apart from the model id; a model Google names no level for is Auto only."""
+    offer(
+        {
+            enabled_key("antigravity"): True,
+            models_key("antigravity"): "gemini-4-neon, gemini-4-carbon, gemini-4-flash",
+        }
+    )
+    (source,) = subscription_sources()
+    assert source["models"] == ["gemini-4-neon", "gemini-4-carbon", "gemini-4-flash"]
+    assert source["model_efforts"] == {
+        "gemini-4-neon": {
+            "antigravity": {
+                "status": "supported",
+                "levels": ["low", "medium", "high", "xhigh"],
+                "source": "subscription_vendor",
+            }
+        },
+        "gemini-4-carbon": {
+            "antigravity": {
+                "status": "supported",
+                "levels": ["low", "medium", "high"],
+                "source": "subscription_vendor",
+            }
+        },
+    }
+
+
+def test_antigravity_runs_at_a_level_google_documents_for_the_model(offer) -> None:
+    offer({enabled_key("antigravity"): True})
+    plan = require_subscription(
+        ANTIGRAVITY,
+        runtime="antigravity",
+        model="gemini-4-hydrogen",
+        reasoning_effort="xhigh",
+    )
+    assert plan == ProtocolPlan("chat_completions", "chat_completions")
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "reason", "offered"),
+    [
+        ("gemini-4-carbon", "xhigh", "effort_level_unsupported", ["low", "medium", "high"]),
+        ("gemini-4-carbon", "max", "effort_level_unsupported", ["low", "medium", "high"]),
+        ("gemini-4-flash", "high", "subscription_effort_auto", []),
+    ],
+)
+def test_a_level_google_does_not_document_for_the_model_is_refused(
+    offer, model, effort, reason, offered
+) -> None:
+    offer(
+        {
+            enabled_key("antigravity"): True,
+            models_key("antigravity"): "gemini-4-carbon, gemini-4-flash",
+        }
+    )
+    with pytest.raises(ModelConnectionUnusable) as refused:
+        require_subscription(
+            ANTIGRAVITY, runtime="antigravity", model=model, reasoning_effort=effort
+        )
+    assert refused.value.reason == reason
+    assert refused.value.offered == offered
 
 
 def test_a_model_list_no_model_id_could_be_is_refused() -> None:
