@@ -12,10 +12,9 @@ requires the retained container and native CLI state.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request, Response
-from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,13 +22,10 @@ from starlette.responses import JSONResponse, PlainTextResponse
 
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
 from cloud_agent.api._parameters import refuse_unstorable_parameters
-from cloud_agent.api._sensitive_routes import encodable_json_response, no_store
+from cloud_agent.api._sensitive_routes import no_store, validation_answer
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.logging_utils import configure_process_logging, get_logger
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -63,9 +59,15 @@ def install_repository_access_errors(app: FastAPI) -> None:
 ADMIN_READ_PREFIXES = ("/admin",)
 
 
-def _input_free(errors: Sequence[Any]) -> list[dict[str, Any]]:
-    """Where each validation error is and why, without the input it refused."""
-    return [{"loc": error["loc"], "msg": error["msg"], "type": error["type"]} for error in errors]
+async def answer_validation_error(request: Request, exc: Exception) -> Response:
+    """Every listener's answer to a request that failed validation.
+
+    Where each error is and why, never the input it refused
+    (``api/_sensitive_routes.py``): the control plane's API and its MCP
+    listener both install it.
+    """
+    assert isinstance(exc, RequestValidationError)
+    return validation_answer(exc.errors())
 
 
 def install_admin_no_store(
@@ -75,52 +77,18 @@ def install_admin_no_store(
 
     A route dependency can set a header on a response the route returns, but
     FastAPI builds a fresh response for a raised refusal and for its own
-    validation errors. These handlers wrap the defaults instead of replacing
-    them (the validation answer keeps the default's shape, with what it repeats
-    made encodable and an input JSON cannot write left out), and are registered
-    here rather than as middleware: middleware would also sit in front of the
-    event streams, which are long-lived by design.
+    validation errors. These handlers answer a refusal as FastAPI's default
+    does and a validation error as every listener does
+    (:func:`answer_validation_error`), and are registered here rather than as
+    middleware: middleware would also sit in front of the event streams, which
+    are long-lived by design.
     """
     normalized = tuple(prefix.rstrip("/") for prefix in prefixes)
 
     async def with_no_store(request: Request, exc: Exception) -> Response:
         response: Response
         if isinstance(exc, RequestValidationError):
-            path = request.url.path.rstrip("/")
-            if path in {
-                "/admin/agent/settings",
-                "/admin/agent/database-tools/setup",
-            } or path.startswith("/admin/agent/database/"):
-                # Validation errors normally echo invalid input. Settings,
-                # pgAdmin setup and query filters can contain credentials,
-                # even when the request body is malformed.
-                response = encodable_json_response(
-                    {"detail": _input_free(exc.errors())}, status_code=422
-                )
-            else:
-                try:
-                    # FastAPI's own answer, which repeats each refused input.
-                    response = encodable_json_response(
-                        {"detail": jsonable_encoder(exc.errors())}, status_code=422
-                    )
-                except (RecursionError, ValueError) as unwritable:
-                    # Some inputs cannot be repeated: one nested deeper than
-                    # Python's recursion limit, and a number JSON has no
-                    # spelling for (NaN, Infinity), which Starlette reads but
-                    # refuses to write. Where each error is and why is still
-                    # answered, without the input. The warning names neither
-                    # the input nor where it was: a location holds body keys.
-                    logger.warning(
-                        "validation_answer_without_input",
-                        extra={
-                            "event": "validation_answer_without_input",
-                            "path": request.url.path,
-                            "error": type(unwritable).__name__,
-                        },
-                    )
-                    response = encodable_json_response(
-                        {"detail": _input_free(exc.errors())}, status_code=422
-                    )
+            response = await answer_validation_error(request, exc)
         else:
             response = await http_exception_handler(request, exc)  # type: ignore[arg-type]
         if any(
@@ -481,6 +449,7 @@ def create_mcp_app() -> FastAPI:
         **_NO_DOCS,
     )
     app.include_router(mcp_relay.router)
+    app.add_exception_handler(RequestValidationError, answer_validation_error)
     # A tool call that meets a database restart is one for the agent to retry.
     app.add_middleware(DatabaseUnavailableGuard)
 

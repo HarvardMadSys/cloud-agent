@@ -157,7 +157,6 @@ class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
             try:
                 response = await handler(request)
             except RequestValidationError:
-                # Missing fields otherwise repeat the entire input per error.
                 # A fixed response keeps malformed reports and their content out of logs.
                 return no_store(
                     JSONResponse(

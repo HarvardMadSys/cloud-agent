@@ -16,6 +16,7 @@ from fastapi import (
     HTTPException,
     Request,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cloud_agent.accounts.config import (
@@ -35,7 +36,7 @@ from cloud_agent.accounts.policy import (
 from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import (
     AgentConfigurationError,
@@ -80,7 +81,6 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import AccountEntry, AccountIdentity, WaitlistEntry
 from cloud_agent.schemas.session import SessionUserResponse
-from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
@@ -157,18 +157,6 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
 }
 
 
-def _encodable_step(step: Any) -> Any:
-    """A step of an error's location, with any half of a surrogate pair replaced.
-
-    Only the parameter check's own refusal can name a key holding one, since it
-    refuses a person's body holding one before validation. An ASCII step holds
-    none and is passed on as it is.
-    """
-    if isinstance(step, str) and not step.isascii():
-        return encodable_json(step)
-    return step
-
-
 class LocalAuthRoute(SensitiveRoute):
     """No caching, input-free validation errors, and the flows' refusals typed.
 
@@ -183,25 +171,8 @@ class LocalAuthRoute(SensitiveRoute):
     body_written_by_a_person: ClassVar[bool] = True
 
     def validation_response(self, exc: Exception) -> Response:
-        """Field and rule only; the refused value is never repeated.
-
-        A body key is where an error is, so a key holding half a surrogate
-        pair comes back with it replaced: UTF-8 cannot encode it.
-        """
-        errors: list[dict[str, Any]] = list(getattr(exc, "errors", list)())
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": [
-                    {
-                        "loc": [_encodable_step(step) for step in error.get("loc", ())],
-                        "msg": error.get("msg"),
-                        "type": error.get("type"),
-                    }
-                    for error in errors
-                ]
-            },
-        )
+        """Field and rule only, as every validation answer is: no value is repeated."""
+        return validation_answer(exc.errors() if isinstance(exc, RequestValidationError) else [])
 
     def domain_response(self, exc: Exception) -> Response | None:
         """Translate a flow's refusal into its fixed envelope."""
