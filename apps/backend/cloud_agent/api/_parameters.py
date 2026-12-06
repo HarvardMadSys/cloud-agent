@@ -24,6 +24,12 @@ Neither character means anything in what a person writes, and asyncpg cannot
 send a surrogate at all. What hosts and sandboxes report is not refused here,
 since refusing a report loses it: their models replace those characters
 (``cloud_agent_shared.storable_text``).
+
+A person's JSON body is also held to ``MAX_PERSON_BODY_ENTRIES`` keys and list
+items in all, nested ones included. The same walk counts them, and stops at the
+object or list that takes the count past the bound: everything after this check,
+FastAPI's validation and the route included, takes time in proportion to them.
+Such a body is refused as a whole, at ``body``, and none of it is repeated.
 """
 
 from __future__ import annotations
@@ -49,6 +55,13 @@ NO_NUL_PATTERN = "^[^\\x00]*$"
 _SHORT_DIGITS = 18
 _INTEGER: TypeAdapter[int] = TypeAdapter(int)
 _SURROGATE = re.compile("[\ud800-\udfff]")
+#: The most keys and list items a person's JSON body may hold, nested ones
+#: included. The longest list a person's route declares holds 1,024 items, and
+#: the maps none bounds by count are keyed by setting, secret, server or MCP
+#: capability: tens of keys, or hundreds. The exception is a body that names
+#: every capability of an MCP server, since nothing yet bounds how many a
+#: server lists: one that lists thousands can take such a body past the bound.
+MAX_PERSON_BODY_ENTRIES = 10_000
 
 
 def _reads_integer(annotation: Any) -> bool:
@@ -136,6 +149,18 @@ def _holds_surrogate(loc: tuple[str | int, ...], value: str) -> dict[str, Any]:
     }
 
 
+def _too_many_entries() -> dict[str, Any]:
+    """The refusal of a body holding more keys and list items than it may.
+
+    It is located at the whole body, which it does not repeat.
+    """
+    return {
+        "type": "too_long",
+        "loc": ("body",),
+        "msg": f"Body should hold at most {MAX_PERSON_BODY_ENTRIES:,} keys and list items in all",
+    }
+
+
 def _out_of_range(loc: tuple[str | int, ...], value: str, number: int) -> dict[str, Any]:
     bound, word, key = (
         (BIGINT_MAX, "less", "le") if number > BIGINT_MAX else (BIGINT_MIN, "greater", "ge")
@@ -164,18 +189,30 @@ def _location(at: _Link) -> tuple[str | int, ...]:
     return tuple(steps)
 
 
+class _TooManyEntries(Exception):
+    """A JSON value holding more than ``MAX_PERSON_BODY_ENTRIES`` keys and list items."""
+
+
 def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
     """Every string in a JSON value, object keys included, in the order it is written.
 
     A key comes before its value. Each string comes with a link to where it is,
     which ``_location`` spells out.
+
+    Each object's keys and each list's items are counted as the walk reaches
+    it. One that takes the count past ``MAX_PERSON_BODY_ENTRIES`` raises
+    ``_TooManyEntries`` before any of its children is stacked.
     """
     pending: list[tuple[Any, _Link]] = [(value, None)]
+    entries = 0
     while pending:
         item, at = pending.pop()
         if isinstance(item, str):
             yield item, at
         elif isinstance(item, dict):
+            entries += len(item)
+            if entries > MAX_PERSON_BODY_ENTRIES:
+                raise _TooManyEntries
             # Stacked last first, so the first key comes off first, each before its value.
             for key, child in reversed(item.items()):
                 here = (key, at)
@@ -183,6 +220,9 @@ def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
                 if isinstance(key, str):
                     pending.append((key, here))
         elif isinstance(item, list):
+            entries += len(item)
+            if entries > MAX_PERSON_BODY_ENTRIES:
+                raise _TooManyEntries
             pending.extend((item[index], (index, at)) for index in range(len(item) - 1, -1, -1))
 
 
@@ -207,7 +247,9 @@ def _read_as_json(content_type: str) -> bool:
 async def _body_refusal(request: Request, route: object) -> dict[str, Any] | None:
     """The refusal for a person's JSON body, which FastAPI parsed before this runs.
 
-    Only the first string refused is reported, in the order the body is written.
+    Only the first refusal the walk meets is reported, in the order the body is
+    written: a string, or the object or list that takes the body past
+    ``MAX_PERSON_BODY_ENTRIES`` keys and list items.
 
     Any other body is not read at all: nothing in it would be refused, and a
     runner's event batch, the body hosts send most often, is the largest.
@@ -226,18 +268,24 @@ async def _body_refusal(request: Request, route: object) -> dict[str, Any] | Non
         # A body that is not JSON after all, or nests deeper than it can be
         # read, is left to FastAPI, as it is without this check.
         return None
-    for text, at in _strings(body):
-        if "\x00" in text:
-            return _holds_nul(("body", *_location(at)), text)
-        # Whether a string is ASCII is known without reading it, and an ASCII
-        # string holds no surrogate.
-        if not text.isascii() and _SURROGATE.search(text):
-            return _holds_surrogate(("body", *_location(at)), text)
+    try:
+        for text, at in _strings(body):
+            if "\x00" in text:
+                return _holds_nul(("body", *_location(at)), text)
+            # Whether a string is ASCII is known without reading it, and an
+            # ASCII string holds no surrogate.
+            if not text.isascii() and _SURROGATE.search(text):
+                return _holds_surrogate(("body", *_location(at)), text)
+    except _TooManyEntries:
+        return _too_many_entries()
     return None
 
 
 async def refuse_unstorable_parameters(request: Request) -> None:
-    """Answer 422 for a parameter or a person's body that Postgres cannot take."""
+    """Answer 422 for a parameter or a person's body that Postgres cannot take.
+
+    A person's body holding more keys and list items than it may is refused too.
+    """
     route = request.scope.get("route")
     errors: list[dict[str, Any]] = []
     integers: set[tuple[str, str]] | None = None

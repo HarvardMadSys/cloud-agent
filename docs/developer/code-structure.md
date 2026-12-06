@@ -67,7 +67,9 @@ response and exception policies. On the API and MCP listeners,
 cannot store: NUL or an integer beyond `bigint` in a path or query parameter,
 and NUL or a lone surrogate in a JSON body a person sends: an owner, an
 administrator, or anyone on an account route such as sign-up or sign-in.
-Host and sandbox reports replace those characters instead.
+Host and sandbox reports replace those characters instead. The same check also
+refuses a person's JSON body holding more than 10,000 keys and list items in
+all, before FastAPI validates it.
 `bootstrap/lifespan.py` builds the resources and starts and stops background
 work; route modules own no startup or shutdown.
 
