@@ -17,6 +17,7 @@ import { Chevron } from './activityIcons';
 import type { OverviewSubagent } from './activityOverview';
 import { EventList, EventRow, type InspectTranscriptEvent } from './ChatMessages';
 import { subagentReturn, subagentStatus } from './SubagentConversation';
+import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from './TurnFooter';
@@ -36,8 +37,11 @@ const END_EPSILON_PX = 2;
 /**
  * A box's own scroller, which keeps the newest record in view while the reader
  * is at its end. A reader who scrolled up in one box is left where they are.
+ * The reply the box shows counts as a record too: the main agent records it,
+ * not the subagent, so it can arrive while the subagent's own records stay the
+ * same array.
  */
-function useFollowEnd(change: unknown) {
+function useFollowEnd(events: readonly AgentEvent[], reply: DelegationReply | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   useLayoutEffect(() => {
@@ -53,7 +57,7 @@ function useFollowEnd(change: unknown) {
   useLayoutEffect(() => {
     const body = ref.current;
     if (body && following.current) body.scrollTop = body.scrollHeight;
-  }, [change]);
+  }, [events, reply?.state, reply?.status, reply?.text, reply?.truncated]);
   return ref;
 }
 
@@ -83,7 +87,7 @@ function SubagentBox({
   // transcript did not record one, as in the subagent's own conversation.
   const answered = events.some((event) => event.kind === 'message');
   const returned = answered ? undefined : subagentReturn(agent);
-  const body = useFollowEnd(events);
+  const body = useFollowEnd(events, returned);
   const titleId = useId();
   // An article, not a region: a box is one item of the pane's list, and the
   // subagent's own conversation in Chat is the region that carries its name.
