@@ -289,6 +289,19 @@ layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.
 
+The `chameleon` runners are shared: other repositories of the organization
+send jobs to the same label, and GitHub gives each job to whichever runner is
+idle.
+Their accounts have no sudo, so a job cannot install what its machine lacks,
+and fails instead. Provision every machine before it takes jobs, and again when
+a job needs something new. `sudo deploy/ci-runner/provision.sh` installs the
+job tools, Chromium's runtime libraries, Docker with buildx and compose, the
+vhost modules and Kata at its pinned version, and puts the runner accounts in
+the `docker` group. It never restarts Docker or a runner, so it is safe on a
+busy machine. `deploy/ci-runner/provision.sh --check` changes nothing: it
+reports what the machine still lacks, a missing `/dev/kvm` or less than 40 GiB
+of free disk included, and exits non-zero until the machine can take every job.
+
 A fork can edit workflow files, so the runner expressions checked in here are
 not a security boundary. The boundary is GitHub's runner-group configuration,
 which repository tests cannot set or verify; issue

@@ -525,17 +525,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/useConversationScroll.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 819
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/lib/i18n/dictionaries/en.ts"],
       "rules": {
         "max-lines": [

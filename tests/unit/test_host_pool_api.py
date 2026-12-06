@@ -1347,7 +1347,7 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.global_settings = {"agent_timeout_s": 7200, "terminal_max_sessions": 32}
+    store.global_settings = {"agent_timeout_s": 10800, "terminal_max_sessions": 32}
     store.rows["runner-a"]["settings_desired"] = {"agent_timeout_s": 900}
 
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
@@ -1358,9 +1358,9 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     }
 
     store.rows["runner-a"]["settings_desired"] = {}
-    store.global_settings = {"agent_timeout_s": 7200}
+    store.global_settings = {"agent_timeout_s": 10800}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
-    assert body["settings"] == {**default_values(), "agent_timeout_s": 7200}
+    assert body["settings"] == {**default_values(), "agent_timeout_s": 10800}
 
     store.global_settings = {}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()

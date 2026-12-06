@@ -418,7 +418,7 @@ services:
       AGENT_HOST_STORAGE_PROBE: ${AGENT_HOST_STORAGE_PROBE:-overlay_root}
 
       AGENT_LEASE_TTL: ${AGENT_LEASE_TTL:-120}
-      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-3600}
+      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-7200}
       # Which machine this is, for the admin host switch. Filled in by
       # sandbox_host.sh from the host's own name — the whole reason a
       # second machine is worth adding is being able to select it.
