@@ -624,4 +624,30 @@ describe('useCollapseHeight when the contents resize on their own under reduced 
     expect(frameStyle()).toEqual({ height: '', overflow: '' });
     expect(animations).toHaveLength(0);
   });
+
+  it('holds the frame where a motion was cut when reduced motion came on during it', () => {
+    installAnimationSupport();
+    const observers = observeResizes();
+    contentHeight = CONTENT_HEIGHT * 2;
+    drawnHeight = CONTENT_HEIGHT * 2;
+    const { rerender } = render(<Probe count={2} />);
+    contentHeight = CONTENT_HEIGHT;
+    rerender(<Probe count={1} />);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '200px' }, { height: '100px' }]);
+
+    // Part-way down, reduced motion is switched on and the row wraps again.
+    drawnHeight = 160;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true }) as MediaQueryList),
+    );
+    reads = [];
+    contentHeight = 140;
+    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    // Unheld, the read would lay the frame out at the cancelled motion's 100 px target:
+    // shorter than what was drawn (160 px) and than what follows (140 px).
+    expect(reads.at(-1)).toEqual({ height: '160px', overflow: 'hidden' });
+    expect(frameStyle()).toEqual({ height: '', overflow: '' });
+    expect(animations.filter((animation) => !animation.finished)).toHaveLength(0);
+  });
 });

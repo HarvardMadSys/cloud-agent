@@ -24,13 +24,14 @@ const DURATION_MS = 180;
 const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 
 /**
- * Whether motion is wanted.
+ * Whether motion is wanted, and the frame can run it.
  *
  * `prefers-reduced-motion` is honoured here as well as in the stylesheet: the
  * stylesheet's blanket `transition: none` cannot switch off a Web Animation, so
  * an explicit check is what makes the reduced-motion case land immediately.
  */
-function motionAllowed(): boolean {
+function motionAllowed(frame: HTMLElement): boolean {
+  if (typeof frame.animate !== 'function') return false;
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   try {
     return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,7 +57,7 @@ interface CollapseHeight {
  *   a chip, an upload that lands or is refused. The motion then starts in that
  *   commit, before the browser lays the new contents out, instead of a frame
  *   later through the ResizeObserver. A replacement that changes no height
- *   costs one measurement; a running motion carries on from where it is.
+ *   costs one measurement; a running motion restarts from where it is drawn.
  */
 export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHeight {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -136,13 +137,16 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     // read would lay the composer out at a height it no longer has.
     const observed = measuredFor.current !== resized;
     measuredFor.current = resized;
-    const moving = typeof frame.animate === 'function' && motionAllowed();
+    const moving = motionAllowed(frame);
 
     // Start where the box is drawn: at zero when appearing, at the height an
     // interrupted motion had reached, or at the height it was resting at.
     const from = growFromZero.current
       ? 0
       : (interruptedAt.current ?? resting.current ?? frame.getBoundingClientRect().height);
+    // A motion cut short has left the frame at the target it was heading for,
+    // not where it was drawn, so it is held even when no motion follows.
+    const cut = interruptedAt.current !== null;
     growFromZero.current = false;
     interruptedAt.current = null;
     // Hold the box there while the contents are measured. Reading them lays
@@ -151,7 +155,7 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     // that is shorter for that one layout is enough for the browser to clamp
     // the scroll offset of a transcript at its end, and the conversation takes
     // the jump for the reader leaving the end and stops following.
-    if (moving || !observed) {
+    if (moving || !observed || cut) {
       frame.style.overflow = 'hidden';
       frame.style.height = `${from}px`;
     }
