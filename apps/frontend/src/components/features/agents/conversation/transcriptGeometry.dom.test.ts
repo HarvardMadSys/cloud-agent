@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  composerClamp,
   measureTranscript,
   resizedSkippedTurn,
   rowSpanAround,
@@ -128,6 +129,32 @@ describe('resizedSkippedTurn', () => {
     expect(resizedSkippedTurn(turns, container)).toBe(false);
     container.remove();
   });
+
+  it('does not count a turn that focus laid out without scrolling to it', () => {
+    const specs: TurnSpec[] = [
+      { key: 't1', top: 0, skipped: true },
+      { key: 't2', top: 1000 },
+    ];
+    const { container } = transcript(specs);
+    document.body.append(container);
+    const { turns } = measureTranscript(container, { top: 1200, bottom: 1800 });
+    const row = container.querySelector<HTMLElement>('[data-block-key="t1:500"]')!;
+    row.tabIndex = -1;
+    row.focus();
+
+    // Turn 1 is laid out 4000px taller and fills the view, while the row
+    // holding focus is 1500px above it.
+    specs[0].skipped = false;
+    specs[0].top = -2000;
+    specs[1].top = 3000;
+    expect(resizedSkippedTurn(turns, container)).toBe(false);
+
+    // Focus that scrolled to that row revealed it.
+    specs[0].top = -400;
+    specs[1].top = 4600;
+    expect(resizedSkippedTurn(turns, container)).toBe(true);
+    container.remove();
+  });
 });
 
 describe('the rows a view needs', () => {
@@ -138,5 +165,16 @@ describe('the rows a view needs', () => {
     expect(rowsCoverView(span, 400, 600)).toBe(true);
     expect(rowsCoverView(span, 1700, 600)).toBe(false);
     expect(rowsCoverView(span, 300, 600)).toBe(false);
+  });
+});
+
+describe('composerClamp', () => {
+  it('needs a composer shrink of at least 1px, and a move up of at most 1px more', () => {
+    expect(composerClamp(40, 40)).toBe(true);
+    expect(composerClamp(41, 40)).toBe(true);
+    expect(composerClamp(42, 40)).toBe(false);
+    expect(composerClamp(0, 40)).toBe(false);
+    expect(composerClamp(1, 0)).toBe(false);
+    expect(composerClamp(1, 0.5)).toBe(false);
   });
 });

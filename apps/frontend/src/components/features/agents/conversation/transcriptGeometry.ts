@@ -109,8 +109,10 @@ export function measureTranscript(
  * Whether a turn that `turns` measured as skipped now takes a different size
  * and reaches into what `container` shows: its distance to the next turn
  * changed. A skipped turn holds its size until the browser lays it out, so
- * this is a turn laid out since, in view. Reads the turns' own boxes and the
- * container's only.
+ * this is a turn laid out since, in view. Not one that holds focus out of
+ * view: focus keeps a turn laid out, so it moved there since, and laid the
+ * turn out without scrolling to it. Reads the turns' own boxes and the
+ * container's, and the focused element's in such a turn.
  */
 export function resizedSkippedTurn(turns: readonly TurnBox[], container: Element): boolean {
   let top: number | undefined; // The current top of `turns[index]`, once read.
@@ -126,7 +128,39 @@ export function resizedSkippedTurn(turns: readonly TurnBox[], container: Element
     top = next.element.getBoundingClientRect().top;
     if (Math.abs(top - turnTop - (next.top - turn.top)) < 1) continue;
     view ??= container.getBoundingClientRect();
-    if (turnTop < view.bottom && top > view.top) return true;
+    if (turnTop < view.bottom && top > view.top && !focusOutOfView(turn.element, view)) return true;
   }
   return false;
+}
+
+/** Whether the focused element is inside `turn` but out of `view`. */
+function focusOutOfView(turn: HTMLElement, view: DOMRect): boolean {
+  const focused = turn.ownerDocument.activeElement;
+  if (focused === null || !turn.contains(focused)) return false;
+  const box = focused.getBoundingClientRect();
+  return box.bottom <= view.top || box.top >= view.bottom;
+}
+
+/**
+ * Whether a move `up` px while the composer got `shrink` px shorter is the browser
+ * clamping the offset of a page that got shorter under the end: at least 1 px up,
+ * and at most 1 px more than a composer shrink of at least 1 px.
+ */
+export function composerClamp(up: number, shrink: number): boolean {
+  return shrink >= 1 && up >= 1 && up <= shrink + 1;
+}
+
+/**
+ * How much of what `container` shows the sticky `composer` covers. Only the
+ * part that floats over the visible band hides content; on short pages the
+ * composer sits in the flow and hides nothing.
+ */
+export function composerOcclusion(container: Element, composer: Element | null): number {
+  if (composer === null) return 0;
+  const bounds = container.getBoundingClientRect();
+  const composerBounds = composer.getBoundingClientRect();
+  return Math.max(
+    0,
+    Math.min(bounds.bottom, composerBounds.bottom) - Math.max(bounds.top, composerBounds.top),
+  );
 }

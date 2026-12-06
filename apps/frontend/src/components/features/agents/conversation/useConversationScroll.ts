@@ -27,6 +27,8 @@ import {
   type ReadingAnchor,
 } from './readingPosition';
 import {
+  composerClamp,
+  composerOcclusion,
   measureTranscript,
   resizedSkippedTurn,
   rowSpanAround,
@@ -195,6 +197,8 @@ export function useConversationScroll({
   const lastGestureAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** Set by every write this hook makes, consumed by the scroll event it causes. */
   const wroteScrollRef = useRef(false);
+  /** Set when a clamp this hook already answered still has its scroll event to come. */
+  const clampEventRef = useRef(false);
   /** The offset when this hook last looked or wrote, before anything since. */
   const lastScrollTopRef = useRef(0);
   const lastContentHeightRef = useRef(0);
@@ -228,19 +232,6 @@ export function useConversationScroll({
     sync();
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
-  }, []);
-
-  const measureComposerOcclusion = useCallback((target: HTMLElement): number => {
-    const sticky = composerElement.current;
-    if (!sticky) return 0;
-    const bounds = target.getBoundingClientRect();
-    const composerBounds = sticky.getBoundingClientRect();
-    // Only the part of the composer that floats over the visible band hides
-    // content; on short pages it sits in the flow and hides nothing.
-    return Math.max(
-      0,
-      Math.min(bounds.bottom, composerBounds.bottom) - Math.max(bounds.top, composerBounds.top),
-    );
   }, []);
 
   /**
@@ -301,6 +292,16 @@ export function useConversationScroll({
     lastScrollTopRef.current = target.scrollTop;
   }, []);
 
+  /** Whether the offset moved since this hook last looked as a composer clamp moves it. */
+  const composerClamped = useCallback(
+    (target: HTMLElement): boolean =>
+      composerClamp(
+        lastScrollTopRef.current - target.scrollTop,
+        lastComposerHeightRef.current - composerOcclusion(target, composerElement.current),
+      ),
+    [],
+  );
+
   const publishViewport = useCallback((next: ViewportMetrics) => {
     const current = viewportRef.current;
     if (
@@ -359,7 +360,7 @@ export function useConversationScroll({
     (target: HTMLElement) => {
       const height = target.scrollHeight;
       const width = target.clientWidth;
-      const occlusion = measureComposerOcclusion(target);
+      const occlusion = composerOcclusion(target, composerElement.current);
       const maxScroll = maxScrollTop(height, target.clientHeight);
       // Whether the reader was at the end *before* this layout change, judged
       // against the page and the viewport that were there at the time. Asking
@@ -415,12 +416,12 @@ export function useConversationScroll({
       }
       lastScrollTopRef.current = target.scrollTop;
     },
-    [enterMode, measureComposerOcclusion, readGeometry, restoreReadingPosition, writeScrollTop],
+    [enterMode, readGeometry, restoreReadingPosition, writeScrollTop],
   );
 
   /** Answer a layout change that this read is the first to see (see `absorbLayout`). */
   const absorbUnseenLayout = useCallback(
-    (target: HTMLElement) => {
+    (target: HTMLElement, expected: boolean) => {
       if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
       const { scrollHeight, clientHeight } = target;
       const seenHeight = scrollHeight === lastContentHeightRef.current;
@@ -432,9 +433,9 @@ export function useConversationScroll({
         // and scrolled to it in one task, so the offset is already in the new
         // layout. A turn laid out because a scroll neared it is not: Chrome
         // reports that to the ResizeObserver first, never to this read. Nor is
-        // one out of view, laid out by focus that did not scroll. Where the
-        // browser put the reader is the reading position: `sync` measures it
-        // afresh and judges the end against the new page.
+        // one out of view, or holding focus out of view (focus that did not
+        // scroll). Where the browser put the reader is the reading position:
+        // `sync` measures it afresh and judges the end against the new page.
         geometryStaleRef.current = true;
         return;
       }
@@ -446,26 +447,26 @@ export function useConversationScroll({
         const previous = readingAnchorRef.current;
         readingAnchorRef.current = anchorOfView(seen, target.scrollTop, readingHeight, previous);
       }
-      // The end is judged from where this scroll left the view, unless it moved
-      // no further than the composer shrank: the browser clamping the offset of
-      // a page that got shorter under the end (the back-to-bottom control hid).
-      const clamp = Math.max(0, lastComposerHeightRef.current - measureComposerOcclusion(target));
-      if (lastScrollTopRef.current - target.scrollTop > clamp + 1) {
-        lastScrollTopRef.current = target.scrollTop;
-      }
+      // The end is judged from where this scroll left the view, but for a composer
+      // clamp in a read this hook expected: its own frame, its own write's scroll
+      // event, which carries the clamp while output streams, or the scroll event of
+      // a clamp the observer saw first, which Chrome sends a frame later. A clamp
+      // kept here may have that late event still to come, so it is expected too.
+      if (!expected || !composerClamped(target)) lastScrollTopRef.current = target.scrollTop;
+      else clampEventRef.current = true;
       absorbLayout(target);
     },
-    [absorbLayout, measureComposerOcclusion],
+    [absorbLayout, composerClamped],
   );
 
   const sync = useCallback(
-    (force: boolean) => {
+    (force: boolean, expected = false) => {
       const target = containerElement.current;
       if (!target || !activeRef.current) return;
-      absorbUnseenLayout(target); // Before `force` discards the rows the reader last saw.
+      absorbUnseenLayout(target, expected); // Before `force` discards the rows the reader last saw.
       if (force) geometryStaleRef.current = true; // Means "mark stale", not "measure now".
 
-      const occlusion = measureComposerOcclusion(target);
+      const occlusion = composerOcclusion(target, composerElement.current);
       const readingHeight = Math.max(0, target.clientHeight - occlusion);
       publishViewport({
         width: target.clientWidth,
@@ -516,14 +517,7 @@ export function useConversationScroll({
       lastClientHeightRef.current = target.clientHeight;
       lastScrollTopRef.current = target.scrollTop;
     },
-    [
-      absorbUnseenLayout,
-      measureComposerOcclusion,
-      publishViewport,
-      readGeometry,
-      setActive,
-      writeScrollTop,
-    ],
+    [absorbUnseenLayout, publishViewport, readGeometry, setActive, writeScrollTop],
   );
 
   const scheduleSync = useCallback(
@@ -531,7 +525,7 @@ export function useConversationScroll({
       if (frameRef.current !== null) return;
       frameRef.current = requestAnimationFrame(() => {
         frameRef.current = null;
-        sync(force);
+        sync(force, true); // It can see a clamp before the observer or its scroll event.
       });
     },
     [sync],
@@ -671,6 +665,9 @@ export function useConversationScroll({
     const content = container.firstElementChild;
     const observer = new ResizeObserver(() => {
       if (!activeRef.current) return;
+      // At rest Chrome reports a clamp here first, the composer's or the content's,
+      // and sends its scroll event a frame later: that event is one this hook expects.
+      if (lastScrollTopRef.current - container.scrollTop >= 1) clampEventRef.current = true;
       absorbLayout(container);
       scheduleSync(false);
     });
@@ -685,8 +682,9 @@ export function useConversationScroll({
     const noteGesture = () => {
       lastGestureAtRef.current = performance.now();
       // A gesture is proof that what follows is the reader's own scroll, so any
-      // flag an earlier write left behind is stale by definition.
+      // flag an earlier write or clamp left behind is stale by definition.
       wroteScrollRef.current = false;
+      clampEventRef.current = false;
       // The reader's hand outranks a queued jump: cancel it now, not after the
       // delayed scroll sample it would otherwise arrive on.
       generationRef.current += 1;
@@ -702,7 +700,9 @@ export function useConversationScroll({
       if (!target) return;
       // The hook's own compensation and jumps are not the reader moving.
       const ours = wroteScrollRef.current;
+      const expected = ours || clampEventRef.current;
       wroteScrollRef.current = false;
+      clampEventRef.current = false;
       const gesture = !ours && performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
       const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
@@ -717,7 +717,7 @@ export function useConversationScroll({
       // next animation frame; restoring the previous frame's anchor would
       // undo the reader's scroll. Cached geometry avoids remeasuring every row
       // when the rows have not changed.
-      sync(false);
+      sync(false, expected);
     };
     const onPointerDown = (event: PointerEvent) => {
       // A press on the scrollbar lands on the container itself; anything else

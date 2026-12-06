@@ -665,9 +665,52 @@ describe('a scroll with no input event', () => {
 
     expect(layout.turnTops.t3 - region.scrollTop).toBe(24 + 300);
   });
+
+  it('holds a reader when focus that does not scroll lays out a turn that fills the view', async () => {
+    layout = {
+      ...layout,
+      contentHeight: 3000,
+      turnTops: { t1: 0, t2: 400, t3: 1400, t4: 1800 },
+      skipped: ['t1'],
+    };
+    const region = renderConversation(['t1', 't2', 't3', 't4'], false, true);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
+    await settle();
+
+    // The same script, but turn 1 is laid out 5000px taller: its rows now fill
+    // the view while the control focused at its top stays far above it. Focus
+    // laid turn 1 out without scrolling to it, so nothing was revealed.
+    const control = screen.getByTestId('prompt-t1');
+    control.tabIndex = -1;
+    control.focus({ preventScroll: true });
+    layout = {
+      ...layout,
+      contentHeight: 8000,
+      turnTops: { t1: 0, t2: 5400, t3: 6400, t4: 6800 },
+      skipped: [],
+    };
+    region.scrollTop = 1376 - 300;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(layout.turnTops.t3 - region.scrollTop).toBe(24 + 300);
+    expect(screen.getByTestId('new')).toHaveTextContent('false');
+  });
 });
 
 describe('a scroll that leaves the end while output streams', () => {
+  /** At the end, at rest: the landing write's own scroll event is spent. */
+  async function restAtEnd(): Promise<HTMLElement> {
+    const region = renderConversation();
+    await settle();
+    expect(region.scrollTop).toBe(1400);
+    fireEvent.scroll(region);
+    await settle();
+    return region;
+  }
+
   it('keeps a reveal into a turn laid out at the size it had, with output in that frame', async () => {
     layout = {
       ...layout,
@@ -760,6 +803,143 @@ describe('a scroll that leaves the end while output streams', () => {
 
     expect(screen.getByTestId('mode')).toHaveTextContent('following');
     expect(region.scrollTop).toBe(1410);
+  });
+
+  it('lets a script scroll leave the end at rest as the composer shrinks', async () => {
+    const region = await restAtEnd();
+
+    // At rest, the composer is 60px shorter, 80px of output lands and a script
+    // scrolls 30px up, all in one task. The script's scroll event comes before
+    // the observer, while a clamp at rest reaches the observer first, which
+    // marks the event to come. So this one, which nothing marked, carries the
+    // script's move, though it is no larger than the shrink.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 60, contentHeight: 2020 };
+    region.scrollTop = 1370;
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(region.scrollTop).toBe(1370);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+  });
+
+  it('keeps following when a clamp at rest is followed by another and output before its scroll event', async () => {
+    const region = await restAtEnd();
+
+    // At rest, the composer is 30px shorter and a layout read clamps the
+    // offset. The observer sees the clamp first and keeps the end without a
+    // write. The clamp's scroll event comes a frame later.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 30, contentHeight: 1970 };
+    region.scrollTop = 1370;
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+
+    // Before it, the composer is 40px shorter again, a second read clamps the
+    // offset and 80px of output lands. The event sees all of it first.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 70, contentHeight: 1930 };
+    region.scrollTop = 1330;
+    layout = { ...layout, contentHeight: 2010 };
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1410);
+  });
+
+  it('keeps following when its own frame is the first to see a composer clamp at rest', async () => {
+    const region = await restAtEnd();
+
+    // A notification that needs no write (the composer getting wider) queues the
+    // hook's frame. Before it runs, one task makes the composer 40px shorter, reads
+    // layout, which clamps the offset, and lands 50px of output. The frame sees it
+    // before the observer and before the clamp's scroll event, a frame late in Chrome.
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 40, contentHeight: 1960 };
+    region.scrollTop = 1360;
+    layout = { ...layout, contentHeight: 2010 };
+    await settle();
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    fireEvent.scroll(region);
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1410);
+  });
+
+  it("handles a script scroll in a frame callback alike, with or without the hook's frame queued", async () => {
+    const start = layout;
+    const outcome = async (queued: boolean) => {
+      layout = { ...start };
+      FakeResizeObserver.instances = [];
+      const region = await restAtEnd();
+      // A frame callback makes the composer 60px shorter, lands 80px of output
+      // and scrolls 30px up. The hook's frame, queued after it, sees this first;
+      // with no frame queued, the observer does. The scroll event comes after.
+      requestAnimationFrame(() => {
+        layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 60, contentHeight: 2020 };
+        region.scrollTop = 1370;
+      });
+      if (queued) FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+      await settle();
+      FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+      fireEvent.scroll(region);
+      await settle();
+      const seen = { top: region.scrollTop, mode: screen.getByTestId('mode').textContent };
+      cleanup();
+      return seen;
+    };
+
+    expect(await outcome(true)).toEqual(await outcome(false));
+  });
+
+  it('keeps following when a clamp at rest is followed by a composer clamp and output before its scroll event', async () => {
+    const region = await restAtEnd();
+
+    // At rest, the newest stored turn gets 300px shorter and a layout read clamps
+    // the offset. The observer sees it first; its scroll event comes a frame later.
+    layout = { ...layout, contentHeight: 1700 };
+    region.scrollTop = 1100;
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+
+    // Before it, the composer is 40px shorter, a second read clamps the offset
+    // and 80px of output lands. The event sees all of it first.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 40, contentHeight: 1660 };
+    region.scrollTop = 1060;
+    layout = { ...layout, contentHeight: 1740 };
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1140);
+  });
+
+  it('keeps following through composer clamps in consecutive frames, with output in the last', async () => {
+    const region = await restAtEnd();
+
+    // At rest, the composer gets 20px shorter with a layout read in each of
+    // three frames. The observer sees the first clamp first. Each clamp's
+    // scroll event comes a frame later and carries the next clamp with it.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 20, contentHeight: 1980 };
+    region.scrollTop = 1380;
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 40, contentHeight: 1960 };
+    region.scrollTop = 1360;
+    fireEvent.scroll(region);
+    await settle();
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    // The third clamp comes with 80px of output.
+    layout = { ...layout, composerHeight: COMPOSER_HEIGHT - 60, contentHeight: 1940 };
+    region.scrollTop = 1340;
+    layout = { ...layout, contentHeight: 2020 };
+    fireEvent.scroll(region);
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(1420);
   });
 });
 
