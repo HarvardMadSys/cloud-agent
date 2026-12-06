@@ -39,6 +39,11 @@ const INSPECTOR_DEFAULT_WIDTH = 400;
 const INSPECTOR_MIN_WIDTH = 320;
 const INSPECTOR_MAX_WIDTH = 640;
 const TRAJECTORY_MIN_WIDTH = 420;
+// The subagent pane holds a column of boxes, or a grid of them once widened.
+const SUBAGENT_PANE_WIDTH_STORAGE_KEY = 'agents.subagents.width';
+const SUBAGENT_PANE_DEFAULT_WIDTH = 420;
+const SUBAGENT_PANE_MIN_WIDTH = 320;
+const SUBAGENT_PANE_MAX_WIDTH = 1200;
 
 /** The conversation's main views: its chat, its trajectory of steps, and its context. */
 type ConversationView = 'chat' | 'trajectory' | 'context';
@@ -87,6 +92,14 @@ export function useJobDetailPanels({
     setOpenWorkspaceScope(null);
     setInitializedWorkspace(null);
   }, [workspaceScope]);
+  // The subagent pane shows a turn's subagents unless the reader closed it in
+  // this conversation; another conversation starts with it open again.
+  const [subagentsClosedScope, setSubagentsClosedScope] = useState<string | null>(null);
+  const subagentsOpen = subagentsClosedScope !== workspaceScope;
+  const setSubagentsOpen = useCallback(
+    (open: boolean) => setSubagentsClosedScope(open ? null : workspaceScope),
+    [workspaceScope],
+  );
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
   const [activityOpen, setActivityOpen] = useState(true);
@@ -190,15 +203,26 @@ export function useJobDetailPanels({
     maxViewportFraction: 0.6,
     siblingMinWidth: TRAJECTORY_MIN_WIDTH,
   });
+  const subagentPane = useResizablePane({
+    storageKey: SUBAGENT_PANE_WIDTH_STORAGE_KEY,
+    defaultWidth: SUBAGENT_PANE_DEFAULT_WIDTH,
+    minWidth: SUBAGENT_PANE_MIN_WIDTH,
+    maxWidth: SUBAGENT_PANE_MAX_WIDTH,
+    side: 'end',
+    maxViewportFraction: 0.6,
+    siblingMinWidth: TRANSCRIPT_MIN_WIDTH,
+  });
   // Measure every pane against the space remaining after the task sidebar.
   const { containerRef: workspaceContainerRef } = workspacePane;
   const { containerRef: inspectorContainerRef } = inspectorPane;
+  const { containerRef: subagentContainerRef } = subagentPane;
   const layoutContainerRef = useCallback(
     (node: HTMLElement | null) => {
       workspaceContainerRef(node);
       inspectorContainerRef(node);
+      subagentContainerRef(node);
     },
-    [inspectorContainerRef, workspaceContainerRef],
+    [inspectorContainerRef, subagentContainerRef, workspaceContainerRef],
   );
 
   // Every Markdown link in the transcript and every retained workspace panel
@@ -449,6 +473,9 @@ export function useJobDetailPanels({
     terminalInitialized,
     filesInitialized,
     wideLayout,
+    subagentsOpen,
+    setSubagentsOpen,
+    subagentPane,
     activityOpen,
     setActivityOpen,
     activityToggleRef,

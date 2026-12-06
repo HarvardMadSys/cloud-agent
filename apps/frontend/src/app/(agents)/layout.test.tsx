@@ -11,7 +11,8 @@ import { listMcpInvocations, type McpInvocationsApi } from '@/lib/api/mcp';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
-import type { AgentJob } from '@/components/features/agents/types';
+import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
+import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { onPlatform } from '@/lib/platformTestSupport';
 
@@ -341,6 +342,93 @@ describe('AgentsLayout sidebar collapse', () => {
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe('AgentsLayout when a sandbox starts', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    pathname = '/job-1';
+  });
+  afterEach(() => cleanup());
+
+  /** A page showing a run, which asks the layout to fold as its sandbox starts. */
+  function Run({ job }: { job: AgentJob }) {
+    useFoldSidebarWhenSandboxStarts(job);
+    return <textarea aria-label="Message" />;
+  }
+
+  function run(events: AgentEvent[], attempt = 1): AgentJob {
+    return {
+      id: 'job-1',
+      threadId: 'thread-1',
+      title: 'Task',
+      repo: 'owner/repository',
+      state: events.length ? 'running' : 'queued',
+      conversationState: events.length ? 'running' : 'queued',
+      baseSha: 'abcdef1',
+      branch: 'agent/task',
+      runtime: 'claude-code',
+      model: 'qwen-test',
+      sandbox: 'container',
+      attempts: [{ no: attempt, status: 'live' }],
+      currentAttemptNo: attempt,
+      turnNo: 1,
+      events,
+      diffFiles: [],
+      gates: [],
+    };
+  }
+
+  const page = (job: AgentJob) => (
+    <AgentsLayout>
+      <Run job={job} />
+    </AgentsLayout>
+  );
+  const started = (attemptNo = 1): AgentEvent => ({
+    kind: 'lifecycle',
+    text: 'started',
+    attemptNo,
+  });
+
+  it('folds the task list once for each start and remembers nothing', () => {
+    localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, '0');
+    const view = render(page(run([])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+
+    view.rerender(page(run([started()])));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+    expect(toggle()).toHaveAccessibleName('Expand task list');
+    expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('0');
+
+    // Opened again, it stays open for the rest of that start...
+    fireEvent.click(toggle());
+    const message: AgentEvent = { kind: 'user_message', text: 'Also the docs', attemptNo: 1 };
+    view.rerender(page(run([started(), message])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+
+    // ...and the next attempt's sandbox folds it again.
+    view.rerender(page(run([started(), message, started(2)], 2)));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+  });
+
+  it('leaves the task list to a reader who is using it', () => {
+    const view = render(page(run([])));
+    screen.getByRole('textbox', { name: 'Task search' }).focus();
+
+    view.rerender(page(run([started()])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Task search' })).toHaveFocus();
+
+    // That start is passed: leaving the list later does not fold it.
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    view.rerender(page(run([started(), { kind: 'user_message', text: 'Go', attemptNo: 1 }])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+  });
+
+  it('leaves a run that is already under way as it is', () => {
+    render(page(run([started(), { kind: 'message', text: 'Reading the code.', attemptNo: 1 }])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
   });
 });
 

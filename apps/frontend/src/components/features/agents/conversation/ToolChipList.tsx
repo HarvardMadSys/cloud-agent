@@ -3,10 +3,11 @@
 // The chips of a run of tool calls. They wrap onto as many rows as they need,
 // so no chip sits out of sight past the end of a row that scrolls sideways.
 //
-// A long run keeps its first and latest chips and folds the ones between into
-// one chip that counts them, which the reader opens in place and closes again.
-// The first show how the run began, such as the subagents it started; the
-// latest show what it did last, or what it is doing while the turn runs.
+// A run shows its latest two calls, which say what it did last, or what it is
+// doing while the turn runs, and every call it pins however far back, such as
+// one that starts a subagent or one that failed. The calls between fold into
+// chips that count them, which the reader opens in place and closes again. A
+// pinned call splits the fold, so every chip stays where its call is in the run.
 //
 // Every call keeps the reading anchor `transcriptGeometry` measures: a folded
 // chip's anchors are laid over the chip that counts it, as grouped reasoning
@@ -16,18 +17,28 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 
-/** How many chips a folded run keeps before the ones it folds, and after them. */
-const KEPT_FIRST = 4;
-const KEPT_LATEST = 3;
+/** How many of a run's chips stay in view while it is folded, besides the pinned: its latest. */
+const KEPT_LATEST = 2;
+
+/** Chips `start` up to `end` that one chip counts while their run is folded. */
+export type FoldedChips = { start: number; end: number };
 
 /**
- * The chips a run of `count` folds while collapsed, from `start` up to `end`,
- * or null when it shows every chip. It never folds a lone chip, which the chip
- * that counts it would only replace.
+ * The chips a run folds while collapsed, given which of them it pins: every
+ * chip but the pinned and the latest `KEPT_LATEST`, as stretches of
+ * neighbours. A pinned chip between two folded ones splits them into two
+ * stretches. Empty when the run shows every chip.
  */
-export function foldedChips(count: number): { start: number; end: number } | null {
-  const end = count - KEPT_LATEST;
-  return end - KEPT_FIRST > 1 ? { start: KEPT_FIRST, end } : null;
+export function foldedChips(pinned: readonly boolean[]): FoldedChips[] {
+  const latest = pinned.length - KEPT_LATEST;
+  const folds: FoldedChips[] = [];
+  for (const [index, keep] of pinned.entries()) {
+    if (keep || index >= latest) continue;
+    const last = folds.at(-1);
+    if (last?.end === index) last.end += 1;
+    else folds.push({ start: index, end: index + 1 });
+  }
+  return folds;
 }
 
 /** The fold and its way back, sized as a chip and outlined as a control. */
@@ -36,26 +47,29 @@ const TOGGLE =
 
 /**
  * A run's chips, as a focusable list. `renderChip` draws one chip: an `li`
- * that holds the reading anchors `anchorsOf` names for its item. `expanded`
- * says whether a long run shows every chip; the run keeps it with its other
- * disclosures.
+ * that holds the reading anchors `anchorsOf` names for its item. `pinned` says
+ * which chips stay in view however long the run grows. `expanded` says whether
+ * a long run shows every chip; the run keeps it with its other disclosures.
  */
 export function ToolChipList<Item>({
   items,
   renderChip,
   anchorsOf,
+  pinned,
   expanded,
   onExpandedChange,
 }: {
   items: readonly Item[];
   renderChip: (item: Item, index: number) => ReactNode;
   anchorsOf: (item: Item) => readonly (string | undefined)[];
+  pinned?: (item: Item) => boolean;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
   const t = useT();
   const list = useRef<HTMLUListElement>(null);
-  const fold = useRef<HTMLButtonElement>(null);
+  // The fold the reader opened, so closing the run hands focus back to it.
+  const opened = useRef<number | null>(null);
   // Where the reader's own toggle sends focus once it has drawn: into the
   // first chip it revealed, or back to the fold that replaced them. A change
   // of presentation also opens or closes a run, and moves no focus. Focus
@@ -65,16 +79,17 @@ export function ToolChipList<Item>({
     const target = focusAfter.current;
     focusAfter.current = null;
     if (target === null) return;
-    const revealed = target === 'fold' ? null : list.current?.children.item(target);
+    const folds = list.current?.querySelectorAll<HTMLElement>('[data-chip-fold]') ?? [];
     const next =
       target === 'fold'
-        ? fold.current
-        : (revealed?.querySelector<HTMLElement>('button, a[href]') ?? list.current);
+        ? ([...folds].find((fold) => fold.dataset.chipFold === String(opened.current)) ?? folds[0])
+        : (list.current?.children.item(target)?.querySelector<HTMLElement>('button, a[href]') ??
+          list.current);
     next?.focus({ preventScroll: true });
   }, [expanded]);
 
-  const range = foldedChips(items.length);
-  const folded = expanded ? null : range;
+  const folds = foldedChips(items.map((item) => pinned?.(item) ?? false));
+  const folded = expanded ? [] : folds;
   return (
     <ul
       ref={list}
@@ -84,16 +99,19 @@ export function ToolChipList<Item>({
       className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-1.5 rounded-md focus-visible:outline-crimson"
     >
       {items.map((item, index) => {
-        if (!folded || index < folded.start || index >= folded.end) return renderChip(item, index);
-        if (index > folded.start) return null;
-        const hidden = items.slice(folded.start, folded.end);
+        const fold = folded.find(({ start, end }) => index >= start && index < end);
+        if (!fold) return renderChip(item, index);
+        if (index > fold.start) return null;
+        const hidden = items.slice(fold.start, fold.end);
         return (
-          <li key="fold" className="relative inline-flex">
+          // Keyed by where it starts, which stays put as the run grows.
+          <li key={`fold:${fold.start}`} className="relative inline-flex">
             <button
-              ref={fold}
               type="button"
+              data-chip-fold={fold.start}
               onClick={() => {
-                focusAfter.current = folded.start;
+                opened.current = fold.start;
+                focusAfter.current = fold.start;
                 onExpandedChange(true);
               }}
               className={TOGGLE}
@@ -113,7 +131,7 @@ export function ToolChipList<Item>({
           </li>
         );
       })}
-      {range && expanded ? (
+      {folds.length && expanded ? (
         <li key="fewer" className="inline-flex">
           <button
             type="button"

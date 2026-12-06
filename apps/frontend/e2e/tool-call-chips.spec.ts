@@ -6,7 +6,8 @@ import { expect, test } from './network-change';
 // showed two of these twelve, and a 390px phone not even the first in full.
 
 // A turn that starts three subagents and then does its own work: one run of
-// twelve calls, as Claude Code records them.
+// twelve calls, as Claude Code records them. The run keeps the three calls
+// that start subagents and its latest two in view, and folds the seven between.
 const CALLS: { name: string; input: Record<string, unknown>; chip: string }[] = [
   ...['Review the backend changes', 'Review the frontend changes', 'Check the documentation'].map(
     (description) => ({
@@ -61,10 +62,21 @@ async function state(request: APIRequestContext) {
   return (await request.get('/__fixture/state')).json();
 }
 
-async function openRun(page: Page): Promise<Locator> {
+async function openRun(page: Page, wide: boolean): Promise<Locator> {
   await page.goto('/source');
-  // The subagents open their window over the transcript; a reader closes it.
-  await page.getByRole('button', { name: 'Close tasks and subagents' }).click();
+  if (wide) {
+    // Beside Chat the subagents have a pane, one box each, and with no tasks
+    // the window over the transcript has nothing left to show.
+    const boxes = page
+      .getByRole('region', { name: 'Subagents', exact: true })
+      .getByRole('list', { name: 'Subagents of this turn' })
+      .getByRole('article');
+    await expect(boxes).toHaveCount(3);
+    await expect(page.getByRole('region', { name: 'Tasks and subagents' })).toHaveCount(0);
+  } else {
+    // The subagents open their window over the transcript; a reader closes it.
+    await page.getByRole('button', { name: 'Close tasks and subagents' }).click();
+  }
   const calls = page.getByRole('list', { name: 'Tool calls' });
   await expect(calls).toBeVisible();
   return calls;
@@ -107,31 +119,32 @@ test.afterEach(async ({ request }) => {
 });
 
 const SCREENS = [
-  { screen: 'a 1280px window', use: { viewport: { width: 1280, height: 800 } } },
+  { screen: 'a 1280px window', wide: true, use: { viewport: { width: 1280, height: 800 } } },
   {
     screen: 'a phone',
+    wide: false,
     use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
   },
 ];
 
-for (const { screen, use } of SCREENS) {
+for (const { screen, wide, use } of SCREENS) {
   test.describe(`on ${screen}`, () => {
     test.use(use);
 
-    test('a long run shows its first and latest chips and opens the rest in place', async ({
+    test('a long run shows its subagents’ calls and latest two, and opens the rest in place', async ({
       page,
     }) => {
-      const calls = await openRun(page);
-      // The first four, a chip that counts the five between, and the latest three.
-      await expectEveryChipShown(page, calls, 8);
+      const calls = await openRun(page, wide);
+      // The three that start subagents, a chip that counts the seven between, and the latest two.
+      await expectEveryChipShown(page, calls, 6);
       const chips = calls.getByRole('listitem');
-      for (const [index, call] of [...CALLS.slice(0, 4), ...CALLS.slice(-3)].entries()) {
-        await expect(chips.nth(index < 4 ? index : index + 1)).toContainText(call.chip);
+      for (const [index, call] of [...CALLS.slice(0, 3), ...CALLS.slice(-2)].entries()) {
+        await expect(chips.nth(index < 3 ? index : index + 1)).toContainText(call.chip);
       }
-      await expect(chips.nth(4)).toHaveText('+5 more');
+      await expect(chips.nth(3)).toHaveText('+7 more');
       await expectEveryAnchor(calls);
 
-      await chips.nth(4).getByRole('button', { name: '+5 more' }).click();
+      await chips.nth(3).getByRole('button', { name: '+7 more' }).click();
 
       // All twelve, in order, and the way back.
       await expectEveryChipShown(page, calls, CALLS.length + 1);
@@ -143,29 +156,29 @@ for (const { screen, use } of SCREENS) {
     });
 
     test('the run and its fold are reachable from the keyboard', async ({ page }) => {
-      const calls = await openRun(page);
+      const calls = await openRun(page, wide);
       await calls.focus();
       await expect(calls).toBeFocused();
 
-      const fold = calls.getByRole('button', { name: '+5 more' });
+      const fold = calls.getByRole('button', { name: '+7 more' });
       await fold.focus();
       await page.keyboard.press('Enter');
-      // Focus moves into the first chip the fold revealed, the fifth call.
+      // Focus moves into the first chip the fold revealed, the fourth call.
       await expect(
-        calls.getByRole('button', { name: `Inspect ${CALLS[4].chip}`, exact: true }),
+        calls.getByRole('button', { name: `Inspect ${CALLS[3].chip}`, exact: true }),
       ).toBeFocused();
 
       await calls.getByRole('button', { name: 'Show fewer' }).focus();
       await page.keyboard.press('Enter');
       await expect(fold).toBeFocused();
-      await expectEveryChipShown(page, calls, 8);
+      await expectEveryChipShown(page, calls, 6);
     });
   });
 }
 
 test('on a phone the toggle for the calls’ details sits below the chips', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const calls = await openRun(page);
+  const calls = await openRun(page, false);
   const toggle = page.getByRole('button', { name: 'Show tool calls', exact: true });
   const list = await calls.boundingBox();
   const button = await toggle.boundingBox();

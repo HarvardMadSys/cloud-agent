@@ -42,7 +42,7 @@
     },
     {
       "files": ["src/components/features/agents/conversation/ChatMessages.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1537 }] }
+      "rules": { "max-lines": ["error", { "max": 1535 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
