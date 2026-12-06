@@ -33,7 +33,7 @@ class _MemoryValidationRoute(SensitiveRoute):
     """Keep rejected memory text out of request-validation error responses."""
 
     def validation_response(self, exc: Exception) -> JSONResponse:
-        """Replace validation errors that would otherwise echo submitted input."""
+        """Answer with the memory's typed reason, or a fixed message, instead of the errors."""
         assert isinstance(exc, RequestValidationError)
         errors = exc.errors()
         # Text over the limit is refused here, before it is normalized,
