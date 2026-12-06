@@ -185,6 +185,16 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
+In the Chat column, a run of tool calls is a list of chips that wraps onto as
+many rows as it needs, so no chip sits past the column's edge; in a narrow
+column, **Show tool calls** moves below the chips. A run of nine or more
+calls shows its first four chips and its latest three, which keep in view the
+subagents the run started and the call it is waiting on, and folds the chips
+between into one that counts them. That chip opens them in place, and
+**Show fewer** folds them again; the **Detailed** view starts with them open.
+A folded call keeps its reading anchor, laid over the chip that counts it
+(`ToolChipList.tsx`).
+
 ### Turn screenshots and sandbox incidents
 
 After a turn settles, the transcript shows up to six of the latest raster

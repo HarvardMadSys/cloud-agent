@@ -93,7 +93,10 @@ describe('transcript disclosure rendering work', () => {
   it('does not serialize or mount closed tool details while the surrounding draft changes', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     render(<Conversation events={events} presentation="standard" />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(events.length);
+    // The run shows its first four and latest three chips and folds the rest
+    // into one chip, while every call keeps its reading anchor.
+    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
     const show = screen.getByRole('button', { name: 'Show tool calls' });
     const detailsId = show.getAttribute('aria-controls')!;
     expect(document.getElementById(detailsId)).toHaveAttribute('hidden');

@@ -61,6 +61,9 @@ export const taskPageEn = {
   // A run of ordinary calls: its list, the toggle that shows each call's input
   // and result, and the mark on a call a subagent made.
   'transcript.calls': 'Tool calls',
+  // A long run's middle chips, folded into one that counts them, and the way back.
+  'transcript.moreCalls': '+{count} more',
+  'transcript.fewerCalls': 'Show fewer',
   'transcript.showCalls.one': 'Show tool call',
   'transcript.showCalls.other': 'Show tool calls',
   'transcript.hideCalls.one': 'Hide tool call',

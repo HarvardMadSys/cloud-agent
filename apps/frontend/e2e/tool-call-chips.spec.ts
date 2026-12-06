@@ -1,0 +1,176 @@
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// Only a browser lays a run's chips out, so whether each one is on screen is
+// measured here. They were one row that scrolled sideways: a 746px Chat column
+// showed two of these twelve, and a 390px phone not even the first in full.
+
+// A turn that starts three subagents and then does its own work: one run of
+// twelve calls, as Claude Code records them.
+const CALLS: { name: string; input: Record<string, unknown>; chip: string }[] = [
+  ...['Review the backend changes', 'Review the frontend changes', 'Check the documentation'].map(
+    (description) => ({
+      name: 'Agent',
+      input: { description, prompt: `${description}.`, run_in_background: true },
+      chip: `Agent: ${description}`,
+    }),
+  ),
+  ...[
+    'apps/frontend/src/components/features/agents/conversation/ChatMessages.tsx',
+    'apps/frontend/src/components/features/agents/conversation/transcriptGeometry.ts',
+  ].map((path) => ({ name: 'Read', input: { file_path: path }, chip: `Read: ${path}` })),
+  {
+    name: 'Grep',
+    input: { pattern: 'flex-nowrap', path: 'apps/frontend/src' },
+    chip: 'Grep: flex-nowrap in apps/frontend/src',
+  },
+  {
+    name: 'Edit',
+    input: { file_path: 'apps/frontend/e2e/service.mjs' },
+    chip: 'Edit: apps/frontend/e2e/service.mjs',
+  },
+  ...[
+    'npx vitest run src/components/features/agents/conversation',
+    'git status --short',
+    'npm run lint',
+    'npm run type-check',
+    'npm run format:check',
+  ].map((command) => ({ name: 'Bash', input: { command }, chip: `Bash: ${command}` })),
+];
+
+function storedEvents(jobId: string) {
+  return CALLS.map(({ name, input }, index) => ({
+    id: index + 1,
+    attempt_id: 1,
+    seq: index + 1,
+    event_type: 'tool_use',
+    payload: {
+      id: `call_${index + 1}`,
+      name,
+      input,
+      output: 'ok',
+      native_tool_status: 'completed',
+    },
+    created_at: '2026-10-17T00:00:00Z',
+    job_id: jobId,
+    turn_no: 1,
+  }));
+}
+
+async function state(request: APIRequestContext) {
+  return (await request.get('/__fixture/state')).json();
+}
+
+async function openRun(page: Page): Promise<Locator> {
+  await page.goto('/source');
+  // The subagents open their window over the transcript; a reader closes it.
+  await page.getByRole('button', { name: 'Close tasks and subagents' }).click();
+  const calls = page.getByRole('list', { name: 'Tool calls' });
+  await expect(calls).toBeVisible();
+  return calls;
+}
+
+/** Every chip of `calls` lies inside it and inside the window, and nothing scrolls sideways. */
+async function expectEveryChipShown(page: Page, calls: Locator, count: number) {
+  const chips = calls.getByRole('listitem');
+  await expect(chips).toHaveCount(count);
+  const list = await calls.boundingBox();
+  if (!list) throw new Error('Not laid out: the list of tool calls');
+  const window = page.viewportSize()!.width;
+  for (const chip of await chips.all()) {
+    await expect(chip).toBeVisible();
+    const box = await chip.boundingBox();
+    if (!box) throw new Error(`Not laid out: ${await chip.textContent()}`);
+    expect(box.x).toBeGreaterThanOrEqual(list.x - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width + 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(window);
+  }
+  const overflow = await calls.evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    window,
+  );
+}
+
+/** Each call of the run keeps one reading anchor in the list. */
+async function expectEveryAnchor(calls: Locator) {
+  await expect(calls.locator('[data-block-key]')).toHaveCount(CALLS.length);
+}
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const config = { threadEvents: { source: storedEvents('source') } };
+  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+});
+test.afterEach(async ({ request }) => {
+  expect((await state(request)).unknown).toEqual([]);
+});
+
+const SCREENS = [
+  { screen: 'a 1280px window', use: { viewport: { width: 1280, height: 800 } } },
+  {
+    screen: 'a phone',
+    use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  },
+];
+
+for (const { screen, use } of SCREENS) {
+  test.describe(`on ${screen}`, () => {
+    test.use(use);
+
+    test('a long run shows its first and latest chips and opens the rest in place', async ({
+      page,
+    }) => {
+      const calls = await openRun(page);
+      // The first four, a chip that counts the five between, and the latest three.
+      await expectEveryChipShown(page, calls, 8);
+      const chips = calls.getByRole('listitem');
+      for (const [index, call] of [...CALLS.slice(0, 4), ...CALLS.slice(-3)].entries()) {
+        await expect(chips.nth(index < 4 ? index : index + 1)).toContainText(call.chip);
+      }
+      await expect(chips.nth(4)).toHaveText('+5 more');
+      await expectEveryAnchor(calls);
+
+      await chips.nth(4).getByRole('button', { name: '+5 more' }).click();
+
+      // All twelve, in order, and the way back.
+      await expectEveryChipShown(page, calls, CALLS.length + 1);
+      for (const [index, call] of CALLS.entries()) {
+        await expect(chips.nth(index)).toContainText(call.chip);
+      }
+      await expect(chips.last()).toHaveText('Show fewer');
+      await expectEveryAnchor(calls);
+    });
+
+    test('the run and its fold are reachable from the keyboard', async ({ page }) => {
+      const calls = await openRun(page);
+      await calls.focus();
+      await expect(calls).toBeFocused();
+
+      const fold = calls.getByRole('button', { name: '+5 more' });
+      await fold.focus();
+      await page.keyboard.press('Enter');
+      // Focus moves into the first chip the fold revealed, the fifth call.
+      await expect(
+        calls.getByRole('button', { name: `Inspect ${CALLS[4].chip}`, exact: true }),
+      ).toBeFocused();
+
+      await calls.getByRole('button', { name: 'Show fewer' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(fold).toBeFocused();
+      await expectEveryChipShown(page, calls, 8);
+    });
+  });
+}
+
+test('on a phone the toggle for the calls’ details sits below the chips', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const calls = await openRun(page);
+  const toggle = page.getByRole('button', { name: 'Show tool calls', exact: true });
+  const list = await calls.boundingBox();
+  const button = await toggle.boundingBox();
+  if (!list || !button) throw new Error('Not laid out: the run of calls');
+  // Beside the chips it left them 240px; below them they have the column.
+  expect(button.y).toBeGreaterThanOrEqual(list.y + list.height);
+  expect(list.width).toBeGreaterThan(340);
+});
